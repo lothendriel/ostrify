@@ -35,7 +35,7 @@ import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
 
 const CHAT_OWNER = '0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed';
 const CHAT_COORDINATE = `34550:${CHAT_OWNER}:0a9c42eb-50c8-4953-8de0-40c50019b574`;
-const CHAT_RELAYS = ['wss://nos.lol/', 'wss://nostr.mom/', 'wss://relay.damus.io/', 'wss://relay.nostr.net/'];
+const CHAT_RELAYS = ['wss://nos.lol/', 'wss://relay.nostr.net/', 'wss://relay.primal.net/', 'wss://relay.snort.social/'];
 const CHAT_LIMIT = 100;
 type ChatUser = NonNullable<ReturnType<typeof useCurrentUser>['user']>;
 const CHAT_REACTIONS = [
