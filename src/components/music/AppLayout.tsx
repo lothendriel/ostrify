@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Home, Menu, RefreshCw, MessageCircle, Send, SmilePlus, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, RefreshCw, MessageCircle, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
 import { verifyEvent } from 'nostr-tools';
 import { useQuery } from '@tanstack/react-query';
@@ -27,6 +27,7 @@ import { NotificationsBell, NotificationsPanel } from "./NotificationsBell";
 import { GlobalSearch } from "./GlobalSearch";
 import { useTunestrPlayer } from "./TunestrPlayer";
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useToast } from '@/hooks/useToast';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useFollowedPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
@@ -264,6 +265,21 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement === document.documentElement);
+  const { toast } = useToast();
+  useEffect(() => {
+    const syncFullscreen = () => setFullscreen(document.fullscreenElement === document.documentElement);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      toast({ title: 'Fullscreen unavailable', description: 'Your browser or embedding page did not allow fullscreen.', variant: 'destructive' });
+    }
+  };
   const [chatOpenedFor, setChatOpenedFor] = useState<string | null>(null);
   const { setContentPane, expanded } = useTunestrPlayer();
   const queryClient = useQueryClient();
@@ -354,6 +370,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               <Link to="/" aria-label="Home" title="Home" className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary sm:flex">
                 <Home className="size-5 fill-current" />
               </Link>
+              {typeof document.documentElement.requestFullscreen === 'function' && <Button type="button" variant="ghost" size="icon" aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={fullscreen} onClick={() => void toggleFullscreen()} className="hidden size-10 shrink-0 rounded-full bg-secondary text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary md:flex">
+                {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+              </Button>}
               <div className="flex min-w-0 flex-1 items-center justify-center sm:px-2">
                 <GlobalSearch />
               </div>
