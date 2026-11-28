@@ -301,10 +301,12 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
       }
       if (incomplete && chosen.length && !window.confirm('Duplicate checks were incomplete. Some episodes may already exist on unreachable relays. Continue anyway?')) throw new Error('Import paused. Retry checks when your relays are available.');
       let published = 0;
+      let skipped = 0;
+      let unconfirmed = 0;
       for (let index = 0; index < chosen.length; index++) {
         const episode = chosen[index]; const identity = identities[index];
         setProgress(`Processing ${index + 1} of ${chosen.length}: ${episode.title}`);
-        if (found.has(identity)) { setResults(current => ({ ...current, [episode.id]: 'Already found on a relay; skipped' })); continue; }
+        if (found.has(identity)) { skipped++; setResults(current => ({ ...current, [episode.id]: 'Already found on a relay; skipped' })); continue; }
         try {
           const key = `ostrify-podcast-import:${pubkey}:${identity}`;
           let signed: NostrEvent | undefined;
@@ -323,10 +325,13 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
           }
           const status = await send(signed); published++;
           setResults(current => ({ ...current, [episode.id]: status }));
-        } catch (error) { setResults(current => ({ ...current, [episode.id]: `Not confirmed: ${messageOf(error)}` })); }
+        } catch (error) { unconfirmed++; setResults(current => ({ ...current, [episode.id]: `Not confirmed: ${messageOf(error)}` })); }
       }
       invalidate();
-      setNotice({ text: `Import finished. ${published} episode(s) sent; review each result. Retry unconfirmed items or return later to check for new episodes.` });
+      const summary = chosen.length
+        ? `${published ? `${published} ${published === 1 ? 'episode' : 'episodes'} sent.` : 'No new episodes sent.'}${skipped ? ` ${skipped} ${skipped === 1 ? 'was' : 'were'} already found on a relay and skipped.` : ''}${unconfirmed ? ` ${unconfirmed} ${unconfirmed === 1 ? 'episode was' : 'episodes were'} not confirmed; review the results before retrying.` : ''}`
+        : 'Show metadata published. No episodes were selected.';
+      setNotice({ text: summary, error: unconfirmed > 0 });
     } catch (error) { setNotice({ text: messageOf(error), error: true }); } finally { setProgress(''); setBusy(false); }
   }
 
