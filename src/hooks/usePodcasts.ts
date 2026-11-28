@@ -7,7 +7,7 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
-import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, recentLibraryEvent, reconcileLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, useLibraryRevision, nextLibraryTimestamp, libraryWriteWarning } from '@/lib/libraryQuery';
+import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, recentLibraryEvent, reconcileLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, useLibraryRevision, nextLibraryTimestamp, libraryWriteWarning, isNewerReplaceableEvent } from '@/lib/libraryQuery';
 import { useToast } from '@/hooks/useToast';
 import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { getUserDataReadRelays, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
@@ -722,7 +722,7 @@ export function useNostrPodcastShows(enabled = true) {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const query = useInfiniteQuery({
-    queryKey: ["podcast-shows", "nostr"],
+    queryKey: ["podcast-shows", "nostr", config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url).sort().join('|')],
     enabled,
     initialPageParam: undefined as number | undefined,
     retry: 1,
@@ -757,43 +757,47 @@ export function useNostrPodcastShows(enabled = true) {
         episodesByAuthor.set(event.pubkey, list);
       }
 
-      const shows = new Map<string, PodcastShow>();
-      for (const event of podcastEvents) {
-        if (event.kind !== NOSTR_PODCAST_SHOW_KIND) continue;
-        const title = event.tags.find(([name]) => name === "title")?.[1];
-        if (!title) continue;
-        const authorPubkeys = event.tags.filter(([name]) => name === "p").map(([, value]) => value).filter(Boolean);
-        const pubkey = episodesByAuthor.has(event.pubkey) ? event.pubkey : authorPubkeys.find((key) => episodesByAuthor.has(key));
-        if (!pubkey) continue;
-        const relatedEpisodes = episodesByAuthor.get(pubkey) ?? [];
-        if (!relatedEpisodes.length) continue;
-        shows.set(pubkey, {
-          id: `nostr:${pubkey}`,
-          pubkey,
-          title,
-          image: sanitizeUrl(event.tags.find(([name]) => name === "image")?.[1]),
-          description: event.tags.find(([name]) => name === "description")?.[1],
-          source: "nostr",
-          episodeCount: relatedEpisodes.length,
-          event,
-        });
+      // Metadata and episodes often appear in different relay pages. Resolve the
+      // discovered authors explicitly, without treating an unverified p tag as ownership.
+      const authors = [...episodesByAuthor.keys()];
+      const metadataFilters = Array.from({ length: Math.ceil(authors.length / 50) }, (_, index) => {
+        const batch = authors.slice(index * 50, (index + 1) * 50);
+        return { kinds: [NOSTR_PODCAST_SHOW_KIND], authors: batch, limit: batch.length * 3 };
+      });
+      let lookedUp: NostrEvent[] = [];
+      if (metadataFilters.length) {
+        const metadataSignal = AbortSignal.any([querySignal, AbortSignal.timeout(4000)]);
+        const [poolMetadata, catalogMetadata] = await Promise.all([
+          nostr.query(metadataFilters, { signal: metadataSignal }).catch(() => []),
+          nostr.relay(OSTRIFY_RELAY_URL).query(metadataFilters, { signal: metadataSignal }).catch(() => []),
+        ]);
+        if (querySignal.aborted) throw querySignal.reason;
+        lookedUp = [...poolMetadata, ...catalogMetadata];
       }
+      const metadata = new Map<string, NostrEvent>();
+      for (const event of [...podcastEvents, ...lookedUp]) {
+        if (event.kind !== NOSTR_PODCAST_SHOW_KIND || !episodesByAuthor.has(event.pubkey)) continue;
+        const previous = metadata.get(event.pubkey);
+        if (!previous || isNewerReplaceableEvent(event, previous)) metadata.set(event.pubkey, event);
+      }
+      const shows = new Map<string, PodcastShow>();
       for (const [pubkey, episodes] of episodesByAuthor) {
-        if (shows.has(pubkey)) continue;
-        const author = episodes[0];
-        const title = author.tags.find(([name]) => name === "podcast")?.[1] ?? "Podcast";
+        const event = metadata.get(pubkey);
+        const episode = episodes[0];
+        const title = event?.tags.find(([name]) => name === "title")?.[1] || episode.tags.find(([name]) => name === "podcast")?.[1] || "Podcast";
         shows.set(pubkey, {
           id: `nostr:${pubkey}`,
           pubkey,
           title,
-          image: sanitizeUrl(author.tags.find(([name]) => name === "image")?.[1]),
+          image: sanitizeUrl(event?.tags.find(([name]) => name === "image")?.[1]) ?? sanitizeUrl(episode.tags.find(([name]) => name === "image")?.[1]),
+          description: event?.tags.find(([name]) => name === "description")?.[1],
           source: "nostr",
           episodeCount: episodes.length,
-          event: author,
+          event: event ?? episode,
         });
       }
       const pageShows = [...shows.values()].sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title));
-      const nextUntil = events.length >= NOSTR_SHOW_PAGE_SIZE * 2 ? Math.min(...events.map((event) => event.created_at)) - 1 : undefined;
+      const nextUntil = events.length >= NOSTR_SHOW_PAGE_SIZE ? Math.min(...events.map((event) => event.created_at)) - 1 : undefined;
       return { shows: pageShows, nextUntil, hasMore: nextUntil !== undefined };
     },
     getNextPageParam: (lastPage) => lastPage.nextUntil,

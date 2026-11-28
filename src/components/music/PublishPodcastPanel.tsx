@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
-import { nip19 } from 'nostr-tools';
+import { nip19, verifyEvent } from 'nostr-tools';
 import { AudioLines, CircleAlert, Mic2, Radio, Rss, ShieldCheck, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,17 @@ type Feed = { url: string; show: Show; episodes: Episode[]; skipped: number };
 const FEED_BYTE_LIMIT = 25_000_000;
 const EPISODES_PER_PAGE = 50;
 const emptyShow: Show = { title: '', description: '', image: '', website: '' };
+const pendingEpisodeKey = (pubkey: string) => `ostrify-podcast-pending-episode:${pubkey}`;
+
+function readPendingEpisode(pubkey: string): NostrEvent | undefined {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(pendingEpisodeKey(pubkey)) ?? 'null');
+    if (!value || typeof value !== 'object') return undefined;
+    const event = value as NostrEvent;
+    if (event.pubkey === pubkey && event.kind === 54 && Array.isArray(event.tags) && verifyEvent(event)) return event;
+  } catch { /* Ignore malformed or unavailable local storage. */ }
+  return undefined;
+}
 
 /** Count decoded response bytes while streaming, even when Content-Length is absent or compressed. */
 async function readFeedResponse(response: Response, onProgress: (bytes: number) => void): Promise<string> {
@@ -126,6 +137,7 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
   const [audio, setAudio] = useState('');
   const [audioFile, setAudioFile] = useState<File>();
   const [episodeImage, setEpisodeImage] = useState<File>();
+  const [pendingEpisode, setPendingEpisode] = useState<NostrEvent | undefined>(() => readPendingEpisode(pubkey));
   const [fileReset, setFileReset] = useState(0);
   const [coverReset, setCoverReset] = useState(0);
   const [feedUrl, setFeedUrl] = useState('');
@@ -204,17 +216,47 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
     if (identity) tags.push(['i', identity]);
     return tags;
   }
+  async function deliverPendingEpisode(signed: NostrEvent) {
+    const storedBeforeSend = readPendingEpisode(pubkey);
+    if (storedBeforeSend && storedBeforeSend.id !== signed.id) throw new Error('A different saved episode is awaiting confirmation. Reopen the panel before retrying.');
+    const status = await send(signed);
+    try {
+      const stored = readPendingEpisode(pubkey);
+      if (stored?.id === signed.id) localStorage.removeItem(pendingEpisodeKey(pubkey));
+    } catch { /* A remaining record is safe to retry; it has the same event ID. */ }
+    setPendingEpisode(undefined);
+    invalidate();
+    return status;
+  }
+  async function retryPendingEpisode() {
+    if (!pendingEpisode) return;
+    setBusy(true); setNotice(undefined);
+    try {
+      const status = await withLibraryWrite(pubkey, 54, 'manual-podcast', () => deliverPendingEpisode(pendingEpisode));
+      setNotice({ text: `${status}. The saved episode was sent using its original event ID.` });
+    } catch (error) { setNotice({ text: messageOf(error), error: true }); } finally { setBusy(false); }
+  }
   async function publishEpisode(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setNotice(undefined);
     try {
-      const url = audioFile ? await uploadFile(audioFile, 'audio/') : sanitizeUrl(audio);
-      if (!url) throw new Error('Choose an audio file or enter an HTTPS audio URL.');
-      const art = episodeImage ? await uploadFile(episodeImage, 'image/') : sanitizeUrl(show.image) ?? '';
-      const signed = await sign(54, episodeTags({ title, description, audio: url, mime: audioFile?.type ?? '', image: art }, show.title));
-      const status = await send(signed); invalidate();
-      setTitle(''); setDescription(''); setAudio(''); setAudioFile(undefined); setEpisodeImage(undefined); setFileReset(value => value + 1);
-      setNotice({ text: `${status}. Your episode is available to compatible clients on relays that retained it.` });
-    } catch (error) { setNotice({ text: messageOf(error), error: true }); } finally { setBusy(false); }
+      await withLibraryWrite(pubkey, 54, 'manual-podcast', async () => {
+        if (pendingEpisode || readPendingEpisode(pubkey)) throw new Error('A previous episode is awaiting confirmation. Retry or dismiss it before publishing a new episode.');
+        const url = audioFile ? await uploadFile(audioFile, 'audio/') : sanitizeUrl(audio);
+        if (!url) throw new Error('Choose an audio file or enter an HTTPS audio URL.');
+        const art = episodeImage ? await uploadFile(episodeImage, 'image/') : sanitizeUrl(show.image) ?? '';
+        const signed = await sign(54, [...episodeTags({ title, description, audio: url, mime: audioFile?.type ?? '', image: art }, show.title), ['ostrify-manual-podcast', crypto.randomUUID()]]);
+        // Store the complete signed public event before sending. A retry after an
+        // uncertain relay response must not create a different kind-54 event.
+        try {
+          localStorage.setItem(pendingEpisodeKey(pubkey), JSON.stringify(signed));
+          if (readPendingEpisode(pubkey)?.id !== signed.id) throw new Error('Could not verify saved episode.');
+        } catch { throw new Error('Could not save retry information on this device. Nothing was sent; check browser storage and try again.'); }
+        setPendingEpisode(signed);
+        setTitle(''); setDescription(''); setAudio(''); setAudioFile(undefined); setEpisodeImage(undefined); setFileReset(value => value + 1);
+        const status = await deliverPendingEpisode(signed);
+        setNotice({ text: `${status}. Your episode is available to compatible clients on relays that retained it.` });
+      });
+    } catch (error) { const existing = readPendingEpisode(pubkey); if (existing) setPendingEpisode(existing); setNotice({ text: messageOf(error), error: true }); } finally { setBusy(false); }
   }
   async function previewFeed(event: React.FormEvent) {
     event.preventDefault(); setNotice(undefined); setFeed(undefined); setSelected(new Set()); setResults({}); setEpisodeSearch(''); setEpisodePage(0); setPreviewProgress('Connecting to the feed…'); setBusy(true);
@@ -306,14 +348,16 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
           <div className="sm:col-span-2"><Button type="submit" disabled={busy || showQuery.isFetching}>{busy ? 'Publishing…' : 'Publish show'}</Button></div>
         </form>
       </TabsContent>
-      <TabsContent value="episode" className="pt-5"><form className="grid gap-4 sm:grid-cols-2" onSubmit={event => void publishEpisode(event)}>
+      <TabsContent value="episode" className="space-y-4 pt-5">
+        {pendingEpisode && <div role="status" className="publish-studio-inset space-y-3"><p className="font-semibold">Episode awaiting confirmation: {tag(pendingEpisode, 'title') || 'Untitled episode'}</p><p className="text-sm text-muted-foreground">A relay may already have received this public event. Retry sends the exact same signed event, even after a reload. Check your relays before dismissing; publishing again could create a duplicate.</p><div className="flex flex-wrap gap-2"><Button type="button" disabled={busy} onClick={() => void retryPendingEpisode()}>Retry saved episode</Button><Button type="button" variant="outline" disabled={busy} onClick={() => { if (!window.confirm('A relay may already have received this episode. Dismissing removes the safe retry from this device. Continue?')) return; try { const current = readPendingEpisode(pubkey); if (current?.id === pendingEpisode.id) localStorage.removeItem(pendingEpisodeKey(pubkey)); setPendingEpisode(undefined); setNotice({ text: 'Saved retry dismissed. Check relays before publishing this episode again.' }); } catch { setNotice({ text: 'Could not remove the saved retry. Check browser storage.', error: true }); } }}>Dismiss saved retry</Button></div></div>}
+        <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => void publishEpisode(event)}>
         <p className="text-sm text-muted-foreground sm:col-span-2">Episodes are published under the signed-in show account. If no episode artwork is supplied, the show artwork is used.</p>
         <label className="space-y-2 text-sm font-medium sm:col-span-2">Episode title<Input required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} /></label>
         <label className="space-y-2 text-sm font-medium sm:col-span-2">Description<Textarea maxLength={5000} value={description} onChange={event => setDescription(event.target.value)} /></label>
         <label className="space-y-2 text-sm font-medium">Audio file (Blossom upload)<Input key={fileReset} type="file" accept="audio/*" onChange={event => setAudioFile(event.target.files?.[0])} /></label>
         <label className="space-y-2 text-sm font-medium">Or HTTPS audio URL<Input type="url" value={audio} onChange={event => setAudio(event.target.value)} placeholder="https://…" /></label>
         <label className="space-y-2 text-sm font-medium sm:col-span-2">Episode artwork (optional)<Input key={fileReset} type="file" accept="image/*" onChange={event => setEpisodeImage(event.target.files?.[0])} /></label>
-        <div className="sm:col-span-2"><Button type="submit" disabled={busy || !title.trim()}>{busy ? 'Publishing…' : 'Publish episode'}</Button></div>
+        <div className="sm:col-span-2"><Button type="submit" disabled={busy || !!pendingEpisode || !title.trim()}>{busy ? 'Publishing…' : 'Publish episode'}</Button></div>
       </form></TabsContent>
       <TabsContent value="rss" className="space-y-4 pt-5">
         <div className="publish-studio-inset flex items-start gap-3"><Rss aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-violet" /><p className="text-sm leading-6 text-muted-foreground"><span className="block font-semibold text-foreground">Bring your feed, on your schedule</span>Manual import only: return here and preview the feed again to check for new episodes. Importing does not change your original RSS feed. Audio stays on its existing host and may stop working if that host changes or removes it.</p></div>
