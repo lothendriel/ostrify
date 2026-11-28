@@ -15,13 +15,14 @@ import { HorizontalCarousel } from "@/components/music/HorizontalCarousel";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { buildVariedHomeShelf } from "@/lib/homeRecommendations";
+import { CATEGORIES, categoriesForTrack } from "@/lib/categories";
 import { sanitizeUrl } from "@/lib/sanitize";
 
 type DailyMix = { id: string; title: string; subtitle: string; tracks: Track[] };
 type MixSnapshot = { cards: DailyMix[]; variation: number; tasteCount: number };
 
 // Session storage survives reloads but remains private to this tab and account.
-const MIX_SNAPSHOT_PREFIX = "ostrify:made-for-you:v2:";
+const MIX_SNAPSHOT_PREFIX = "ostrify:made-for-you:v3:";
 const memorySnapshots = new Map<string, MixSnapshot>();
 
 function readMixSnapshot(scope: string): MixSnapshot | null {
@@ -142,12 +143,33 @@ export function MadeForYouSection({ candidates, isLoading, active = true, sessio
       excludeIds: [...musicHistory, ...musicLiked].map(track => track.id),
       excludeUrls: [...musicHistory, ...musicLiked].map(track => track.url),
     });
+    // Only explicit genre tags count: broad topics such as Bitcoin and untagged
+    // tracks should not become a listener's favorite musical genre.
+    const genreScores = new Map<string, number>();
+    for (const track of musicLiked) {
+      for (const id of categoriesForTrack(track)) genreScores.set(id, (genreScores.get(id) ?? 0) + 3);
+    }
+    musicHistory.forEach((track, index) => {
+      for (const id of categoriesForTrack(track)) genreScores.set(id, (genreScores.get(id) ?? 0) + Math.max(0.5, 2.5 - index * 0.08));
+    });
+    const genrePool = uniqueQueue([...musicCandidates, ...musicLiked, ...musicHistory], 400);
+    const genre = CATEGORIES
+      .filter(category => category.id !== 'general' && category.id !== 'bitcoin' && (genreScores.get(category.id) ?? 0) > 0)
+      .map(category => ({ category, tracks: genrePool.filter(track => categoriesForTrack(track).includes(category.id)) }))
+      .filter(option => option.tracks.length >= 4)
+      .sort((a, b) => (genreScores.get(b.category.id) ?? 0) - (genreScores.get(a.category.id) ?? 0))[0];
+    const genreQueue = genre ? uniqueQueue([
+      ...buildPersonalizedMix({ candidates: genre.tracks, liked: musicLiked, history: musicHistory, followedArtists: followedReferences, variation: mixVariation })
+        .map(item => item.track).filter(track => categoriesForTrack(track).includes(genre.category.id)),
+      ...genre.tracks,
+    ]) : [];
     const choices: DailyMix[] = [
       ...(tasteCount > 0 ? [{ id: 'daily', title: 'Daily Mix', subtitle: 'A little of everything you love', tracks: uniqueQueue(personalizedMix) }] : []),
       ...(musicHistory.length > 0 ? [{ id: 'on-repeat', title: 'On Repeat', subtitle: 'Inspired by your recent listening', tracks: recentQueue }] : []),
       ...(musicLiked.length > 0 ? [{ id: 'favorites', title: 'Liked & Loved', subtitle: 'Your favorites and more like them', tracks: likedQueue }] : []),
       ...(followedReferences.length > 0 ? [{ id: 'following', title: 'From Your Artists', subtitle: 'New sounds from artists you follow', tracks: followedQueue }] : []),
       ...(tasteCount > 0 ? [{ id: 'fresh', title: 'Fresh Finds', subtitle: 'Discoveries picked for your taste', tracks: freshQueue }] : []),
+      ...(genre ? [{ id: 'genre', title: `Your ${genre.category.label} Mix`, subtitle: 'A genre you love, mixed for you', tracks: genreQueue }] : []),
     ];
     const visible: DailyMix[] = [];
     for (const choice of choices) {
