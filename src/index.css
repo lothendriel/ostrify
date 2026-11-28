@@ -98,6 +98,50 @@
   box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.08);
 }
 
+/* A fine, woven green halo for the circular artist and people tiles on profiles. */
+.ostrify-avatar-mesh {
+  position: relative;
+  isolation: isolate;
+}
+
+.ostrify-avatar-mesh::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  z-index: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(45deg, #00ed69 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-45deg, #00b956 0 1px, transparent 1px 4px);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  opacity: 0.7;
+}
+
+.ostrify-avatar-mesh::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 50%;
+  box-shadow: 0 0 9px 1px rgb(0 237 105 / 0.22);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ostrify-avatar-mesh::before { animation: ostrify-mesh-pulse 3.8s ease-in-out infinite; }
+  .ostrify-avatar-mesh::after { animation: ostrify-mesh-glow 3.8s ease-in-out infinite; }
+  @keyframes ostrify-mesh-pulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 0.95; }
+  }
+  @keyframes ostrify-mesh-glow {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
+}
+
 /* Container utility replacement for v4 (previously configured in tailwind.config) */
 @utility container {
   margin-inline: auto;
