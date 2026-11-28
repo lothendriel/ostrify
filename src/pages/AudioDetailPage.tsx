@@ -291,14 +291,14 @@ export default function AudioDetailPage() {
   const releaseLabel = track.kind === "audiobook" ? "Audiobook" : track.kind === "podcast" ? "Podcast" : track.album ? "Album" : undefined;
 
   return <main className="space-y-6 p-4 sm:p-6">
-    <header className="flex min-w-0 flex-col gap-5 rounded-2xl border border-border/60 bg-gradient-to-br from-slate-900 via-emerald-950/70 to-card p-5 sm:flex-row sm:items-end sm:p-8">
+    <header className="flex min-w-0 flex-col gap-5 ostrify-detail-hero rounded-2xl p-5 sm:flex-row sm:items-end sm:p-8">
       {trackArtwork}
-      <div className="min-w-0 flex-1 text-white">
-        <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-emerald-200"><SourceIcon className="size-4" aria-hidden="true" />{source}</p>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-brand-violet"><SourceIcon className="size-4" aria-hidden="true" />{source}</p>
         <h1 className="mt-3 break-words text-3xl font-bold tracking-tight sm:text-5xl">{track.title}</h1>
-        <p className="mt-3 text-lg text-white/80">{artist || "Unknown artist"}</p>
-        <p className="mt-3 text-sm text-white/65">{pageDescription}</p>
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm text-white/65">
+        <p className="mt-3 text-lg text-muted-foreground">{artist || "Unknown artist"}</p>
+        <p className="mt-3 text-sm text-muted-foreground">{pageDescription}</p>
+        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {releaseLabel && <span>{releaseLabel}{track.album ? ` · ${track.album}` : ""}</span>}
           {track.duration && <span>{formatDuration(track.duration)}</span>}
           {track.createdAt > 0 && <time dateTime={new Date(track.createdAt * 1000).toISOString()}>{new Date(track.createdAt * 1000).toLocaleDateString()}</time>}
