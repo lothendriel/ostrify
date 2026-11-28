@@ -98,29 +98,26 @@
   box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.08);
 }
 
-/* A beveled woven rim catches the light around profile tiles. */
-.ostrify-avatar-mesh {
+/* A glossy, beveled green rim catches the light around profile tiles. */
+.ostrify-avatar-ring {
   position: relative;
   isolation: isolate;
 }
 
-.ostrify-avatar-mesh::before {
+.ostrify-avatar-ring::before {
   content: '';
   position: absolute;
   inset: -6px;
   z-index: 1;
   border-radius: 50%;
   pointer-events: none;
-  background:
-    repeating-linear-gradient(45deg, rgb(160 255 196 / 0.8) 0 1px, transparent 1px 4px),
-    repeating-linear-gradient(-45deg, rgb(0 25 13 / 0.85) 0 1px, transparent 1px 4px),
-    conic-gradient(from 135deg, #074f2b, #0e8f4d, #75ffc0, #157645, #033d24, #118a4c, #b5ffda, #096a3a, #074f2b);
+  background: conic-gradient(from 135deg, #075b30, #12a65a, #9dffce, #20ad64, #064b2b, #0a8848, #c4ffe0, #0c8446, #075b30);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
   filter: drop-shadow(0 1px 1px rgb(0 20 10 / 0.6));
 }
 
-.ostrify-avatar-mesh::after {
+.ostrify-avatar-ring::after {
   content: '';
   position: absolute;
   inset: -5px;
@@ -130,19 +127,19 @@
   pointer-events: none;
 }
 
-.group:hover .ostrify-avatar-mesh::before,
-.group:focus-visible .ostrify-avatar-mesh::before {
+.group:hover .ostrify-avatar-ring::before,
+.group:focus-visible .ostrify-avatar-ring::before {
   filter: brightness(1.65) saturate(1.6) drop-shadow(0 0 3px rgb(0 237 105 / 0.85));
 }
 
-.group:hover .ostrify-avatar-mesh::after,
-.group:focus-visible .ostrify-avatar-mesh::after {
+.group:hover .ostrify-avatar-ring::after,
+.group:focus-visible .ostrify-avatar-ring::after {
   box-shadow: 0 0 0 1px rgb(132 255 179 / 0.8), 0 0 12px 3px rgb(0 237 105 / 0.55), 0 1px 3px rgb(0 0 0 / 0.45);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ostrify-avatar-mesh::before { transition: filter 220ms ease; }
-  .ostrify-avatar-mesh::after { transition: box-shadow 220ms ease; }
+  .ostrify-avatar-ring::before { transition: filter 220ms ease; }
+  .ostrify-avatar-ring::after { transition: box-shadow 220ms ease; }
 }
 
 /* Container utility replacement for v4 (previously configured in tailwind.config) */
