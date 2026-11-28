@@ -298,6 +298,7 @@ export function parsePodcastEpisodeTrack(event: NostrEvent): Track | null {
     title,
     image,
     pubkey: event.pubkey,
+    showId: `nostr:${event.pubkey}`,
     duration,
     kind: "podcast",
     topics: allTagValues(event, "t").map((t) => t.toLowerCase()),

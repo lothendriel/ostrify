@@ -186,6 +186,7 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
     void client.invalidateQueries({ queryKey: ['podcast-shows'] });
     void client.invalidateQueries({ queryKey: ['podcast-episodes'] });
     void client.invalidateQueries({ queryKey: ['podcast-show-episodes'] });
+    void client.invalidateQueries({ queryKey: ['nostr-podcast-show'] });
     void client.invalidateQueries({ queryKey: ['publish-podcast-show'] });
   }
   async function publishShow(data: Show) {

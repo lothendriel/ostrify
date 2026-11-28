@@ -14,7 +14,6 @@ import {
   Heart,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { nip19 } from "nostr-tools";
 import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
@@ -49,11 +48,7 @@ function PodcastShowLink({ track }: { track: Track }) {
   } else if (podcastIndexShowId) {
     to = `/podcasts?source=directory&show=${encodeURIComponent(podcastIndexShowId)}`;
   } else {
-    try {
-      to = track.pubkey ? `/${nip19.npubEncode(track.pubkey)}` : "/podcasts";
-    } catch {
-      to = "/podcasts";
-    }
+    to = /^[0-9a-f]{64}$/i.test(track.pubkey) ? `/podcasts/show/${track.pubkey.toLowerCase()}` : "/podcasts";
   }
 
   return <Link to={to} className="hover:text-foreground hover:underline focus-visible:underline" title="Open this podcast show">{track.artist || "Podcast show"}</Link>;

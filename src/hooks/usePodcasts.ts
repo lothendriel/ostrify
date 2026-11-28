@@ -7,7 +7,7 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
-import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, recentLibraryEvent, reconcileLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, useLibraryRevision, nextLibraryTimestamp, libraryWriteWarning, isNewerReplaceableEvent } from '@/lib/libraryQuery';
+import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, recentLibraryEvent, reconcileLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, useLibraryRevision, nextLibraryTimestamp, libraryWriteWarning, isNewerReplaceableEvent, newestEventForCoordinate } from '@/lib/libraryQuery';
 import { useToast } from '@/hooks/useToast';
 import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { getUserDataReadRelays, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
@@ -630,13 +630,37 @@ function fountainShowFromHit(hit: Record<string, unknown>, feedGuid?: string): P
   };
 }
 
-/** Paginate recent Nostr podcast episodes from enabled relays. */
+/** Load show metadata by its author's pubkey, independent of discovery pages. */
+export function useNostrPodcastShow(pubkey: string | undefined) {
+  const { nostr } = useNostr();
+  const { config } = useAppContext();
+  const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
+  const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
+  return useQuery({
+    queryKey: ['nostr-podcast-show', pubkey ?? '', relayKey],
+    enabled: !!pubkey && /^[0-9a-f]{64}$/i.test(pubkey),
+    staleTime: 5 * 60 * 1000,
+    queryFn: async ({ signal }): Promise<PodcastShow | null> => {
+      if (!pubkey || !/^[0-9a-f]{64}$/i.test(pubkey)) return null;
+      const relays = [...new Set([...relayKey.split('|').filter(Boolean), OSTRIFY_RELAY_URL])];
+      const result = await queryLibraryEvents(nostr, relays, [{ kinds: [NOSTR_PODCAST_SHOW_KIND], authors: [pubkey], limit: 10 }], signal, { waitForAll: true });
+      if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking show details.');
+      const event = newestEventForCoordinate(result.events, pubkey, NOSTR_PODCAST_SHOW_KIND);
+      if (!event) return null;
+      return { id: `nostr:${pubkey}`, pubkey, title: text(event.tags.find(([name]) => name === 'title')?.[1]) ?? 'Podcast', image: sanitizeUrl(event.tags.find(([name]) => name === 'image')?.[1]), description: text(event.tags.find(([name]) => name === 'description')?.[1]), source: 'nostr', event };
+    },
+  });
+}
+
+/** Load recent Nostr podcast episodes from enabled relays for one show account. */
 export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
+  const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
+  const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
   return useQuery({
-    queryKey: ["podcast-show-episodes", pubkey ?? ""],
+    queryKey: ["podcast-show-episodes", pubkey ?? "", relayKey],
     enabled: !!pubkey && /^[0-9a-f]{64}$/i.test(pubkey),
     staleTime: 5 * 60 * 1000,
     queryFn: async ({ signal }): Promise<Track[]> => {
@@ -646,24 +670,19 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
         { kinds: [1063, NOSTR_NOTE_KIND], authors: [pubkey], "#t": PODCAST_TOPICS, limit: 100 },
       ];
       const querySignal = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
-      const [events, catalogEventsResult] = await Promise.all([
-        nostr.query(filters, { signal: querySignal }),
-        Promise.race([
-          nostr.relay(OSTRIFY_RELAY_URL).query(filters, { signal: querySignal }).catch(() => null),
-          new Promise<null>(resolve => setTimeout(() => resolve(null), 1000)),
-        ]),
-      ]);
-      const catalogEvents = catalogEventsResult ?? [];
-      const discoveredEvents = [...new Map([...events, ...catalogEvents].map(event => [event.id, event])).values()];
+      const relays = [...new Set([...relayKey.split('|').filter(Boolean), OSTRIFY_RELAY_URL])];
+      const result = await queryLibraryEvents(nostr, relays, filters, querySignal, { waitForAll: true });
+      if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking this show.');
+      const discoveredEvents = result.events.filter(event => event.pubkey === pubkey);
       captureDiscoveredAudioEvents(nostr, discoveredEvents, user?.pubkey);
       const seen = new Set<string>();
-      return discoveredEvents.flatMap(event => {
+      return discoveredEvents.sort((a, b) => b.created_at - a.created_at).flatMap(event => {
         const hasPodcastTopic = event.tags.some(([name, value]) => name === "t" && value && PODCAST_TOPICS.includes(value.toLowerCase()));
         if (event.kind !== NOSTR_PODCAST_EPISODE_KIND && !hasPodcastTopic) return [];
         const track = event.kind === NOSTR_PODCAST_EPISODE_KIND ? parsePodcastEpisodeTrack(event) : eventToTrack(event);
         if (!track || seen.has(track.url)) return [];
         seen.add(track.url);
-        return [{ ...track, kind: "podcast" as const }];
+        return [{ ...track, showId: `nostr:${pubkey}`, kind: "podcast" as const }];
       }).sort((left, right) => right.createdAt - left.createdAt);
     },
   });
@@ -722,7 +741,7 @@ export function useNostrPodcastShows(enabled = true) {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const query = useInfiniteQuery({
-    queryKey: ["podcast-shows", "nostr", config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url).sort().join('|')],
+    queryKey: ["podcast-shows", "nostr", config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url).sort().join('|'), [...config.excludedUserRelayUrls].sort().join('|')],
     enabled,
     initialPageParam: undefined as number | undefined,
     retry: 1,

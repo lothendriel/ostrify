@@ -23,6 +23,7 @@ const PodcastsPage = lazy(() => import("./pages/PodcastsPage"));
 const CombinedPodcastEpisodesPage = lazy(() => import("./pages/PodcastsPage").then(module => ({ default: module.CombinedPodcastEpisodesPage })));
 const FountainBrowsePage = lazy(() => import("./pages/PodcastsPage").then(module => ({ default: module.FountainBrowsePage })));
 const PodcastBrowsePage = lazy(() => import("./pages/PodcastsPage").then(module => ({ default: module.PodcastBrowsePage })));
+const NostrPodcastShowPage = lazy(() => import("./pages/PodcastsPage").then(module => ({ default: module.NostrPodcastShowPage })));
 const FountainShowPage = lazy(() => import("./pages/FountainShowPage"));
 const SavedPodcastsPage = lazy(() => import("./pages/SavedPodcastsPage"));
 const WavlakePage = lazy(() => import("./pages/WavlakePage"));
@@ -77,6 +78,7 @@ export function AppRouter() {
                     <Route path="/podcasts/fountain/episodes" element={<FountainBrowsePage type="episodes" />} />
                     <Route path="/podcasts/nostr/shows" element={<PodcastBrowsePage type="shows" />} />
                     <Route path="/podcasts/nostr/episodes" element={<PodcastBrowsePage type="episodes" />} />
+                    <Route path="/podcasts/show/:pubkey" element={<NostrPodcastShowPage />} />
                     <Route path="/podcasts/fountain/:feedGuid" element={<FountainShowPage />} />
                     <Route path="/podcast-library" element={<SavedPodcastsPage />} />
                     <Route path="/saved-albums" element={<SavedMusicPage section="albums" />} />

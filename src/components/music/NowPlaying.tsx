@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { nip19 } from 'nostr-tools';
 import { AudioLines, ChevronDown, Heart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePlayer } from '@/hooks/usePlayer';
@@ -248,9 +247,7 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
     const guid = fountainShowGuid(current.showId);
     if (guid) podcastShowPath = `/podcasts/fountain/${encodeURIComponent(guid)}`;
     else if (current.showId && /^podcast-index:\d{1,12}$/.test(current.showId)) podcastShowPath = `/podcasts?source=directory&show=${encodeURIComponent(current.showId)}`;
-    else if (current.pubkey) {
-      try { podcastShowPath = `/${nip19.npubEncode(current.pubkey)}`; } catch { /* Keep the podcast directory fallback. */ }
-    }
+    else if (/^[0-9a-f]{64}$/i.test(current.pubkey)) podcastShowPath = `/podcasts/show/${current.pubkey.toLowerCase()}`;
   }
 
   return <section aria-label="Listening room" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">

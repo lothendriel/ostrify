@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { nip19 } from 'nostr-tools';
 import { useSeoMeta } from '@unhead/react';
 import { Heart, Mic, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,7 +17,7 @@ function SavedShowCard({ show, onRemove, pending }: { show: PodcastFavorite; onR
   const title = fountainDetails.data?.title ?? rssDetails.data?.title ?? show.title;
   const image = sanitizeUrl(fountainDetails.data?.image) ?? sanitizeUrl(rssDetails.data?.image) ?? sanitizeUrl(show.image);
   const subtitle = fountainDetails.data?.publisher ?? rssDetails.data?.publisher ?? show.publisher;
-  const to = show.source === 'nostr' && show.pubkey ? `/${nip19.npubEncode(show.pubkey)}` : show.source === 'fountain' && show.feedGuid ? `/podcasts/fountain/${encodeURIComponent(show.feedGuid)}` : `/podcasts?source=directory&show=${encodeURIComponent(show.id)}`;
+  const to = show.source === 'nostr' && show.pubkey && /^[0-9a-f]{64}$/i.test(show.pubkey) ? `/podcasts/show/${show.pubkey.toLowerCase()}` : show.source === 'fountain' && show.feedGuid ? `/podcasts/fountain/${encodeURIComponent(show.feedGuid)}` : `/podcasts?source=directory&show=${encodeURIComponent(show.id)}`;
   return <article className="ostrify-audio-card group min-w-0 rounded-xl p-3"><Link to={to} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><div className="relative mb-3"><TrackArtwork track={{ id: show.id, title, image, kind: 'podcast' }} className="aspect-square w-full" rounded="rounded-lg" /><span className="ostrify-card-label">Podcast show</span></div><h3 className="truncate font-semibold group-hover:underline">{title}</h3><p className="mt-1 truncate text-sm text-muted-foreground">{subtitle ?? 'Podcast'}</p></Link><div className="mt-2"><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${show.title} from saved podcasts`} disabled={pending} onClick={onRemove}><Trash2 className="size-4" /> Remove</Button></div></article>;
 }
 
