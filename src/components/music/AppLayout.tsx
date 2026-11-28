@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Home, Menu, RefreshCw, MessageCircle, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
@@ -6,6 +6,8 @@ import { verifyEvent } from 'nostr-tools';
 import { useQuery } from '@tanstack/react-query';
 import { NSchema, type NostrEvent } from '@nostrify/nostrify';
 import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
+import { normalizeRelayAddress } from '@/lib/appRelays';
+import { useAppContext } from '@/hooks/useAppContext';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
@@ -33,7 +35,7 @@ import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
 
 const CHAT_OWNER = '0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed';
 const CHAT_COORDINATE = `34550:${CHAT_OWNER}:0a9c42eb-50c8-4953-8de0-40c50019b574`;
-const CHAT_RELAYS = ['wss://nos.lol/', 'wss://relay.studio314.us/nostrrelay/ostrify'];
+const CHAT_RELAYS = ['wss://nos.lol/', 'wss://nostr.mom/', 'wss://relay.damus.io/', 'wss://relay.nostr.net/'];
 const CHAT_LIMIT = 100;
 type ChatUser = NonNullable<ReturnType<typeof useCurrentUser>['user']>;
 const CHAT_REACTIONS = [
@@ -43,7 +45,7 @@ const CHAT_REACTIONS = [
   { emoji: '🚀', name: 'Rocket' },
 ] as const;
 
-function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, pending }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; pending: boolean }) {
+function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, pending, chatRelays }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; pending: boolean; chatRelays: string[] }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const date = new Date(message.created_at * 1000);
   const validDate = Number.isFinite(date.getTime());
@@ -75,7 +77,7 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
             return <Button key={emoji} type="button" variant="ghost" size="icon" className="size-9 text-lg" aria-label={reacted ? `${reactionName}, already reacted` : `React with ${reactionName}`} disabled={pending || reacted} onClick={() => { setPickerOpen(false); onReact(message, emoji); }}>{emoji}</Button>;
           })}</div></PopoverContent>
         </Popover>
-        {!own && <PlayerZapButton chatEvent={message} chatRelays={CHAT_RELAYS} iconClassName="size-3" />}
+        {!own && <PlayerZapButton chatEvent={message} chatRelays={chatRelays} iconClassName="size-3" />}
       </div>
     </div>
   </article>;
@@ -83,6 +85,14 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
 
 function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => void }) {
   const { nostr } = useNostr();
+  const { config } = useAppContext();
+  // NPool caches connections by exact URL, so reuse configured spellings of the
+  // same relay (including trailing-slash differences) for chat subscriptions.
+  const relayUrlsKey = config.relayMetadata.relays.map(relay => relay.url).join('|');
+  const chatRelays = useMemo(() => {
+    const configured = relayUrlsKey.split('|').filter(Boolean);
+    return CHAT_RELAYS.map(url => configured.find(candidate => normalizeRelayAddress(candidate) === normalizeRelayAddress(url)) ?? url);
+  }, [relayUrlsKey]);
   const [messages, setMessages] = useState<NostrEvent[]>([]);
   const [reactions, setReactions] = useState<NostrEvent[]>([]);
   const [pendingReaction, setPendingReaction] = useState<string | null>(null);
@@ -148,9 +158,9 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
         });
       }
     };
-    for (const relay of CHAT_RELAYS) void watch(relay);
+    for (const relay of chatRelays) void watch(relay);
     return () => controller.abort();
-  }, [nostr]);
+  }, [chatRelays, nostr]);
 
   const messageIds = messages.map(message => message.id).sort().join('|');
   useEffect(() => {
@@ -181,22 +191,22 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
         });
       }
     };
-    for (const relay of CHAT_RELAYS) void watch(relay);
+    for (const relay of chatRelays) void watch(relay);
     return () => controller.abort();
-  }, [messageIds, nostr]);
+  }, [chatRelays, messageIds, nostr]);
 
   const react = async (message: NostrEvent, emoji: string) => {
     if (reactionPendingRef.current || reactions.some(reaction => reaction.pubkey === user.pubkey && reaction.content === emoji && reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)) return;
     reactionPendingRef.current = true;
     setPendingReaction(message.id); setNotice('');
     try {
-      const event = await user.signer.signEvent({ kind: 7, content: emoji, created_at: Math.floor(Date.now() / 1000), tags: [['e', message.id, CHAT_RELAYS[0], message.pubkey], ['p', message.pubkey, CHAT_RELAYS[0]], ['k', String(message.kind)]] });
+      const event = await user.signer.signEvent({ kind: 7, content: emoji, created_at: Math.floor(Date.now() / 1000), tags: [['e', message.id, chatRelays[0], message.pubkey], ['p', message.pubkey, chatRelays[0]], ['k', String(message.kind)]] });
       if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid reaction or a different account.');
-      const outcomes = await Promise.allSettled(CHAT_RELAYS.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
+      const outcomes = await Promise.allSettled(chatRelays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
       const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
       if (!accepted) throw new Error('No relay confirmed the reaction. It may still have arrived; check before retrying.');
       setReactions(current => [...new Map([...current, event].map(reaction => [reaction.id, reaction])).values()]);
-      if (accepted < CHAT_RELAYS.length) setNotice(`Reaction accepted by ${accepted} of ${CHAT_RELAYS.length} relays. It may not appear everywhere.`);
+      if (accepted < chatRelays.length) setNotice(`Reaction accepted by ${accepted} of ${chatRelays.length} relays. It may not appear everywhere.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not send the reaction.');
     } finally { reactionPendingRef.current = false; setPendingReaction(null); }
@@ -214,21 +224,21 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
     try {
       const event = await user.signer.signEvent({
         kind: 1111, content: body, created_at: Math.floor(Date.now() / 1000),
-        tags: [['A', CHAT_COORDINATE, CHAT_RELAYS[0]], ['a', CHAT_COORDINATE, CHAT_RELAYS[0]], ['P', CHAT_OWNER], ['p', CHAT_OWNER], ['K', '34550'], ['k', '34550']],
+        tags: [['A', CHAT_COORDINATE, chatRelays[0]], ['a', CHAT_COORDINATE, chatRelays[0]], ['P', CHAT_OWNER], ['p', CHAT_OWNER], ['K', '34550'], ['k', '34550']],
       });
       if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
-      const outcomes = await Promise.allSettled(CHAT_RELAYS.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
+      const outcomes = await Promise.allSettled(chatRelays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
       const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
       if (!accepted) throw new Error('No relay confirmed the message. It may still have arrived; check before retrying.');
       setMessages(current => [...new Map([...current, event].map(item => [item.id, item])).values()].sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id)).slice(0, CHAT_LIMIT));
       setText('');
-      if (accepted < CHAT_RELAYS.length) setNotice(`Message accepted by ${accepted} of ${CHAT_RELAYS.length} relays. It may not appear everywhere.`);
+      if (accepted < chatRelays.length) setNotice(`Message accepted by ${accepted} of ${chatRelays.length} relays. It may not appear everywhere.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not send the message.');
     } finally { setSending(false); }
   };
-  const connected = CHAT_RELAYS.filter(relay => relayStatus[relay] === 'ready').length;
-  const waiting = CHAT_RELAYS.some(relay => !relayStatus[relay] || relayStatus[relay] === 'connecting');
+  const connected = chatRelays.filter(relay => relayStatus[relay] === 'ready').length;
+  const waiting = chatRelays.some(relay => !relayStatus[relay] || relayStatus[relay] === 'connecting');
   return <section aria-label="Ostrify Chat" className="flex h-full min-w-0 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border/70">
     <div className="flex items-start justify-between gap-2 border-b border-border/70 px-4 py-4">
       <div>
@@ -238,9 +248,9 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
       </div>
       <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Close chat" onClick={onClose}><X className="size-4" /></Button>
     </div>
-    <div className="border-b border-border/50 px-4 py-2 text-xs text-muted-foreground" role="status">{waiting && !connected ? 'Connecting to chat relays…' : `${connected} of ${CHAT_RELAYS.length} chat relays connected${connected < CHAT_RELAYS.length ? ' · Messages may be incomplete' : ''}`}</div>
+    <div className="border-b border-border/50 px-4 py-2 text-xs text-muted-foreground" role="status">{waiting && !connected ? 'Connecting to chat relays…' : `${connected} of ${chatRelays.length} chat relays connected${connected < chatRelays.length ? ' · Messages may be incomplete' : ''}`}</div>
     <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4"><div className="space-y-4">
-      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} pending={pendingReaction !== null} />)}
+      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} pending={pendingReaction !== null} chatRelays={chatRelays} />)}
       <div ref={messagesEndRef} />
     </div></ScrollArea>
     <div className="space-y-2 border-t border-border/70 p-4">

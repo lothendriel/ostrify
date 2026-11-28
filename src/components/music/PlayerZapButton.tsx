@@ -199,7 +199,9 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         const lnurlUrl = lnurlToUrl(recipient.source);
         const { bech32 } = await import("@scure/base");
         const lnurl = lnurlUrl ? bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(lnurlUrl)), false) : undefined;
-        const relays = [...new Set([...chatRelays, ...config.relayMetadata.relays.filter((relay) => relay.read || relay.write).map((relay) => relay.url)])];
+        const relays = chatEvent
+          ? chatRelays
+          : [...new Set(config.relayMetadata.relays.filter((relay) => relay.read || relay.write).map((relay) => relay.url))];
         const tags = [
           ["relays", ...relays],
           ["amount", String(amountMsat)],
