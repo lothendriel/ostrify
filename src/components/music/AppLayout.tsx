@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, Home, Menu, RefreshCw, MessageCircle, Send, SmilePlus, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Home, Menu, RefreshCw, MessageCircle, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
 import { verifyEvent } from 'nostr-tools';
 import { useQuery } from '@tanstack/react-query';
@@ -263,6 +263,7 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [chatOpenedFor, setChatOpenedFor] = useState<string | null>(null);
   const { setContentPane, expanded } = useTunestrPlayer();
   const queryClient = useQueryClient();
@@ -308,8 +309,21 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground">
       <div className="flex-1 flex min-h-0 gap-0 md:gap-2 md:p-2">
         {/* Desktop sidebar */}
-        <aside className="hidden md:flex shrink-0 h-full min-h-0">
-          <Sidebar />
+        <aside className={`relative z-20 hidden h-full min-h-0 shrink-0 md:flex ${sidebarCollapsed ? 'w-0' : 'w-64'} motion-safe:transition-[width] motion-safe:duration-300`}>
+          <div id="desktop-sidebar" className="h-full min-h-0 overflow-hidden" inert={sidebarCollapsed} aria-hidden={sidebarCollapsed}>
+            <Sidebar />
+          </div>
+          <button
+            type="button"
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="desktop-sidebar"
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => setSidebarCollapsed(value => !value)}
+            className="absolute right-0 top-1/2 z-30 flex h-12 w-7 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            {sidebarCollapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+          </button>
         </aside>
 
         {/* Main content and docked utility panels */}
