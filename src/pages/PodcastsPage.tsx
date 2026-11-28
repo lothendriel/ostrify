@@ -445,7 +445,7 @@ const PodcastsPage = () => {
                 </div>
                 <div className="relative max-w-xl"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={nostrCatalogSearch} onChange={event => setNostrCatalogSearch(event.target.value)} placeholder="Search Nostr shows" aria-label="Search Nostr podcast shows" maxLength={120} className="pl-10" /></div>
                 {nostrShows.isError && !nostrShowList.length && <p role="alert" className="text-sm text-destructive">Couldn’t load this show catalog. <button className="underline" onClick={() => void nostrShows.refetch()}>Try again</button></p>}
-                {nostrShows.isLoading && !nostrShowList.length ? <ShowSkeletonGrid /> : filteredNostrShows.length ? <><div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">{(normalizedNostrCatalogSearch ? filteredNostrShows : filteredNostrShows.slice().sort((a, b) => (b.episodeCount ?? perShowEpisodes.get(b.id)?.length ?? 0) - (a.episodeCount ?? perShowEpisodes.get(a.id)?.length ?? 0)).slice(0, 8)).map((show) => <ShowCard key={show.id} show={show} tracks={perShowEpisodes.get(show.id) ?? []} onPlay={(tracks) => player.playQueue(tracks)} favorites={podcastFavorites.data} onToggleFavorite={(favorite, saved) => podcastFavoriteActions.toggleFavorite.mutate({ favorite, saved })} userLoggedIn={podcastFavorites.isEnabled} />)}</div>{normalizedNostrCatalogSearch && nostrShows.hasNextPage && <Button type="button" variant="outline" disabled={nostrShows.isFetchingNextPage} onClick={() => void nostrShows.fetchNextPage()}>{nostrShows.isFetchingNextPage ? "Loading…" : "Load more Nostr shows"}</Button>}{nostrShows.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">Couldn’t load more shows. <button type="button" className="underline" onClick={() => void nostrShows.fetchNextPage()}>Try again</button></p>}</> : nostrShowList.length && normalizedNostrCatalogSearch && nostrShows.hasNextPage ? <div className="rounded-xl border border-dashed p-8 text-center"><p className="text-muted-foreground">No matching Nostr shows in the results loaded so far.</p><Button className="mt-4" type="button" variant="outline" disabled={nostrShows.isFetchingNextPage} onClick={() => void nostrShows.fetchNextPage()}>{nostrShows.isFetchingNextPage ? "Loading…" : "Load more Nostr shows"}</Button></div> : nostrShowList.length ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No Nostr shows match “{nostrCatalogSearch.trim()}”. Try another search.</div> : <EmptyShows source="nostr" />}
+                {nostrShows.isLoading && !nostrShowList.length ? <ShowSkeletonGrid /> : filteredNostrShows.length ? <><div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">{(normalizedNostrCatalogSearch ? filteredNostrShows : filteredNostrShows.slice().sort((a, b) => (b.episodeCount ?? perShowEpisodes.get(b.id)?.length ?? 0) - (a.episodeCount ?? perShowEpisodes.get(a.id)?.length ?? 0)).slice(0, 8)).map((show) => <ShowCard key={show.id} show={show} tracks={perShowEpisodes.get(show.id) ?? []} favorites={podcastFavorites.data} onToggleFavorite={(favorite, saved) => podcastFavoriteActions.toggleFavorite.mutate({ favorite, saved })} userLoggedIn={podcastFavorites.isEnabled} />)}</div>{normalizedNostrCatalogSearch && nostrShows.hasNextPage && <Button type="button" variant="outline" disabled={nostrShows.isFetchingNextPage} onClick={() => void nostrShows.fetchNextPage()}>{nostrShows.isFetchingNextPage ? "Loading…" : "Load more Nostr shows"}</Button>}{nostrShows.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">Couldn’t load more shows. <button type="button" className="underline" onClick={() => void nostrShows.fetchNextPage()}>Try again</button></p>}</> : nostrShowList.length && normalizedNostrCatalogSearch && nostrShows.hasNextPage ? <div className="rounded-xl border border-dashed p-8 text-center"><p className="text-muted-foreground">No matching Nostr shows in the results loaded so far.</p><Button className="mt-4" type="button" variant="outline" disabled={nostrShows.isFetchingNextPage} onClick={() => void nostrShows.fetchNextPage()}>{nostrShows.isFetchingNextPage ? "Loading…" : "Load more Nostr shows"}</Button></div> : nostrShowList.length ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No Nostr shows match “{nostrCatalogSearch.trim()}”. Try another search.</div> : <EmptyShows source="nostr" />}
               </section>}
 
               <section className="space-y-4">
@@ -463,24 +463,26 @@ const PodcastsPage = () => {
   );
 };
 
-function ShowCard({ show, tracks, onPlay, favorites, onToggleFavorite, userLoggedIn }: { show: PodcastShow; tracks: Track[]; onPlay?: (tracks: Track[]) => void; favorites: PodcastFavorite[]; onToggleFavorite: (favorite: PodcastFavorite, saved: boolean) => void; userLoggedIn: boolean }) {
+function ShowCard({ show, tracks, favorites, onToggleFavorite, userLoggedIn }: { show: PodcastShow; tracks: Track[]; favorites: PodcastFavorite[]; onToggleFavorite: (favorite: PodcastFavorite, saved: boolean) => void; userLoggedIn: boolean }) {
   const author = useAuthor(show.pubkey);
   const cover = sanitizeUrl(show.image) ?? sanitizeUrl(author.data?.metadata?.picture);
   const name = show.title || show.publisher || author.data?.metadata?.display_name || author.data?.metadata?.name || "Podcast show";
-  const playTracks = tracks;
+  const showPath = show.source === "fountain" && show.feedGuid
+    ? `/podcasts/fountain/${encodeURIComponent(show.feedGuid)}`
+    : show.source === "nostr" && show.pubkey && /^[0-9a-f]{64}$/i.test(show.pubkey)
+      ? `/podcasts/show/${show.pubkey.toLowerCase()}`
+      : undefined;
   const favorite = podcastFavoriteFromShow(show);
   const existingFavorite = findPodcastShowFavorite(show, favorites);
   const savedFavorite = existingFavorite ?? favorite;
   const isSaved = !!existingFavorite;
   return (
-    <article className="ostrify-audio-card group min-w-0 rounded-xl p-3">
+    <article className="ostrify-audio-card group relative min-w-0 rounded-xl p-3">
+      {showPath && <Link to={showPath} aria-label={`Open ${name}`} className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />}
       <div className="relative mb-3"><TrackArtwork track={{ id: show.id, title: name, image: cover, kind: 'podcast' }} className="aspect-square w-full" rounded="rounded-lg" /><span className="ostrify-card-label">Podcast show</span></div>
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">{show.source === "fountain" && show.feedGuid ? <Link to={`/podcasts/fountain/${encodeURIComponent(show.feedGuid)}`} className="block truncate font-semibold hover:text-primary hover:underline focus-visible:underline" title={`Open ${name}`}>{name}</Link> : <p className="truncate font-semibold" title={name}>{name}</p>}<p className="mt-1 truncate text-sm text-muted-foreground">{show.source === "fountain" ? show.publisher ?? "Fountain show" : show.source === "podcast-index" ? show.publisher ?? "Podcast Index" : "Nostr show"} · {show.episodeCount !== undefined ? `${show.episodeCount} Nostr references` : show.source === "fountain" ? "RSS available" : `${tracks.length} episodes`}</p></div>
-        {playTracks.length > 0 && onPlay && <button type="button" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-label={`Play ${name}`} onClick={() => onPlay(playTracks)}><Play className="size-4 fill-current" /></button>}
-      </div>
-      {show.pubkey && /^[0-9a-f]{64}$/i.test(show.pubkey) && <Link to={`/podcasts/show/${show.pubkey.toLowerCase()}`} className="mt-2 inline-block text-xs text-primary hover:underline">Open Nostr show</Link>}
-      <PodcastFavoriteButton favorite={savedFavorite} saved={isSaved} onToggle={saved => onToggleFavorite(savedFavorite, saved)} userLoggedIn={userLoggedIn} />
+      <p className="truncate font-semibold" title={name}>{name}</p>
+      <p className="mt-1 truncate text-sm text-muted-foreground">{show.source === "fountain" ? show.publisher ?? "Fountain show" : show.source === "podcast-index" ? show.publisher ?? "Podcast Index" : "Nostr show"} · {show.episodeCount !== undefined ? `${show.episodeCount} Nostr references` : show.source === "fountain" ? "RSS available" : `${tracks.length} episodes`}</p>
+      <div className="pointer-events-none relative z-20 w-fit"><PodcastFavoriteButton favorite={savedFavorite} saved={isSaved} onToggle={saved => onToggleFavorite(savedFavorite, saved)} userLoggedIn={userLoggedIn} /></div>
     </article>
   );
 }
@@ -505,7 +507,7 @@ function podcastFavoriteFromShow(show: PodcastShow): PodcastFavorite {
 
 function PodcastFavoriteButton({ favorite, saved, onToggle, pending = false, userLoggedIn, showLoginHint = false }: { favorite: PodcastFavorite; saved: boolean; onToggle: (saved: boolean) => void; pending?: boolean; userLoggedIn: boolean; showLoginHint?: boolean }) {
   const label = favorite.episode ? "episode" : "show";
-  return <Button type="button" variant="ghost" size="sm" className="mt-2 gap-2" disabled={pending} aria-pressed={saved} aria-label={saved ? `Remove ${favorite.title} from saved podcasts` : `Save ${favorite.title}`} onClick={event => { event.stopPropagation(); if (userLoggedIn) onToggle(!saved); }}><Heart className="size-4" fill={saved ? "currentColor" : "none"} />{saved ? "Saved" : userLoggedIn ? `Save ${label}` : showLoginHint ? "Log in to save" : `Save ${label}`}</Button>;
+  return <Button type="button" variant="ghost" size="sm" className="pointer-events-auto mt-2 gap-2" disabled={pending} aria-pressed={saved} aria-label={saved ? `Remove ${favorite.title} from saved podcasts` : `Save ${favorite.title}`} onClick={event => { event.stopPropagation(); if (userLoggedIn) onToggle(!saved); }}><Heart className="size-4" fill={saved ? "currentColor" : "none"} />{saved ? "Saved" : userLoggedIn ? `Save ${label}` : showLoginHint ? "Log in to save" : `Save ${label}`}</Button>;
 }
 
 function PodcastIndexShow({ show, tracks, isLoading, isError, onRetry, onPlay, onPlayTrack, favorites, onToggleFavorite, saving, userLoggedIn }: { show: PodcastShow; tracks: Track[]; isLoading: boolean; isError: boolean; onRetry: () => void; onPlay: () => void; onPlayTrack: (track: Track) => void; favorites: PodcastFavorite[]; onToggleFavorite: (favorite: PodcastFavorite, saved: boolean) => void; saving: boolean; userLoggedIn: boolean }) {
