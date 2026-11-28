@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -16,6 +17,36 @@ const HIDDEN_TAG = PROFILE_HIDDEN_TAG;
 export const PROFILE_SECTIONS = ['liked', 'artists', 'people', 'playlists', 'podcasts', 'albums'] as const;
 export type ProfileSection = typeof PROFILE_SECTIONS[number];
 const HEX = /^[0-9a-f]{64}$/;
+
+/** Check the latest available Ostrify follow sets, in batches, without treating missing data as a follow-back. */
+export function useMutualPeople(owner: string | undefined, people: string[]) {
+  const { user } = useCurrentUser();
+  const { nostr } = useNostr();
+  const { config } = useAppContext();
+  const client = useQueryClient();
+  const authorsKey = [...new Set(people.filter(pubkey => HEX.test(pubkey) && pubkey !== owner))].sort().join('|');
+  const authors = useMemo(() => authorsKey ? authorsKey.split('|') : [], [authorsKey]);
+  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+  const relayKey = readRelays.join('|');
+  const query = useQuery({
+    queryKey: ['ostrify-mutual-people', owner ?? '', authorsKey, relayKey],
+    enabled: !!owner && authors.length > 0 && !!relayKey,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner) return [];
+      const filters = Array.from({ length: Math.ceil(authors.length / 50) }, (_, index) => {
+        const batch = authors.slice(index * 50, index * 50 + 50);
+        return { kinds: [30000], authors: batch, '#d': [ID], limit: batch.length * 10 };
+      });
+      const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+      return authors.filter(author => {
+        const event = reconcileLibraryEvent(client, author, 30000, ID, result.events);
+        return event?.tags.some(([name, value]) => name === 'p' && value === owner) ?? false;
+      });
+    },
+  });
+  return query;
+}
 
 /** A public NIP-51 follow set separate from the user's NIP-02 follows and friends. */
 export function useFollowedPeople() {
