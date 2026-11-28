@@ -397,7 +397,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           inert={visiblePanel !== 'chat'}
           className={isMobile
             ? `fixed inset-x-0 bottom-28 z-40 mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
-            : `h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ${visiblePanel === 'chat' ? 'w-80 opacity-100 xl:w-96' : 'w-0 opacity-0'}`}
+: `h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ${visiblePanel === 'chat' ? 'w-72 opacity-100 xl:w-80' : 'w-0 opacity-0'}`} 
         >
           <CommunityChatPanel key={user.pubkey} user={user} onClose={() => setActivePanel(null)} />
         </div>}
