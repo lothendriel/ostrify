@@ -98,7 +98,7 @@ function parseDate(value: string): Date | undefined {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : undefined;
 }
 
-function calendarItem(event: NostrEvent, relay: string, now: Date): CalendarItem | undefined {
+export function calendarItem(event: NostrEvent, relay: string, now: Date): CalendarItem | undefined {
   const identifier = calendarIdentifier(event);
   const title = calendarTagValue(event, "title") || calendarTagValue(event, "name");
   const startValue = calendarTagValue(event, "start");

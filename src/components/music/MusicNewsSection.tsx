@@ -1,9 +1,12 @@
+import { useEffect, useMemo, useState } from "react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { Link } from "react-router-dom";
 import { nip19 } from "nostr-tools";
 import { CalendarDays, ExternalLink, MapPin, Newspaper } from "lucide-react";
 import { useAuthor } from "@/hooks/useAuthor";
-import { calendarIdentifier, calendarTagValue, useMusicCalendar, useMusicNews, type CalendarItem } from "@/hooks/useMusicNews";
+import { calendarIdentifier, calendarItem, calendarTagValue, isMusicNewsEvent, useMusicCalendar, useMusicNews, type CalendarItem } from "@/hooks/useMusicNews";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { readHomeSessionSnapshot, writeHomeSessionSnapshot } from "@/lib/homeSession";
 import { genUserName } from "@/lib/sanitize";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -67,11 +70,75 @@ export function MusicNewsCard({ event }: { event: NostrEvent }) {
   );
 }
 
+type SavedCalendarItem = { event: NostrEvent; relay: string };
+type NewsEventsSnapshot = { news?: NostrEvent[]; events?: SavedCalendarItem[]; cachedEvents?: boolean };
+
+function isSavedEvent(value: unknown): value is NostrEvent {
+  if (!value || typeof value !== "object") return false;
+  const event = value as Record<string, unknown>;
+  return typeof event.id === "string" && /^[0-9a-f]{64}$/.test(event.id)
+    && typeof event.pubkey === "string" && /^[0-9a-f]{64}$/.test(event.pubkey)
+    && typeof event.sig === "string" && /^[0-9a-f]{128}$/.test(event.sig)
+    && typeof event.kind === "number" && typeof event.created_at === "number"
+    && Number.isSafeInteger(event.created_at) && Number.isFinite(new Date(event.created_at * 1000).getTime())
+    && typeof event.content === "string" && Array.isArray(event.tags)
+    && event.tags.every((tag: unknown) => Array.isArray(tag) && tag.every((part: unknown) => typeof part === "string"));
+}
+
+function isNewsEventsSnapshot(value: unknown): value is NewsEventsSnapshot {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const snapshot = value as Record<string, unknown>;
+  if (snapshot.cachedEvents !== undefined && typeof snapshot.cachedEvents !== "boolean") return false;
+  if (snapshot.news !== undefined && (!Array.isArray(snapshot.news) || snapshot.news.length > 2 || !snapshot.news.every((event: unknown) => isSavedEvent(event) && isMusicNewsEvent(event)))) return false;
+  if (snapshot.events !== undefined && (!Array.isArray(snapshot.events) || snapshot.events.length > 2 || !snapshot.events.every((item: unknown) => {
+    if (!item || typeof item !== "object") return false;
+    const saved = item as Record<string, unknown>;
+    if (!isSavedEvent(saved.event) || typeof saved.relay !== "string") return false;
+    try {
+      const url = new URL(saved.relay);
+      return (url.protocol === "wss:" || url.protocol === "ws:") && !url.username && !url.password && !url.search && !url.hash;
+    } catch { return false; }
+  }))) return false;
+  return snapshot.news !== undefined || snapshot.events !== undefined;
+}
+
 export function MusicNewsSection({ enabled = true, home = false, sessionScope }: { enabled?: boolean; home?: boolean; sessionScope?: string } = {}) {
-  const news = useMusicNews(enabled, home, sessionScope);
-  const calendar = useMusicCalendar(enabled);
-  const newsItems = news.events.slice(0, 2);
-  const eventItems = calendar.events.slice(0, 2);
+  const { user } = useCurrentUser();
+  const snapshotKey = `music-news-events:${user?.pubkey ?? "public"}`;
+  const stored = useMemo(() => home ? readHomeSessionSnapshot(snapshotKey, isNewsEventsSnapshot) : null, [home, snapshotKey]);
+  const [snapshotState, setSnapshotState] = useState<{ key: string; value: NewsEventsSnapshot } | null>(() => stored ? { key: snapshotKey, value: stored } : null);
+  const snapshot = home ? (snapshotState?.key === snapshotKey ? snapshotState.value : stored) : null;
+  const savedEvents = snapshot?.events?.flatMap(({ event, relay }) => {
+    const item = calendarItem(event, relay, new Date());
+    return item ? [item] : [];
+  });
+  // Keep previously found selections stable for this tab, but look for replacements
+  // once all saved scheduled events have passed.
+  const hasCurrentEvents = savedEvents && savedEvents.length > 0;
+  const news = useMusicNews(enabled && !snapshot?.news, home, sessionScope);
+  const calendar = useMusicCalendar(enabled && (!snapshot?.events || !hasCurrentEvents));
+  const newsItems = snapshot?.news ?? news.events.slice(0, 2);
+  const eventItems = hasCurrentEvents ? savedEvents : calendar.events.slice(0, 2);
+  const showingSavedEvents = Boolean(hasCurrentEvents);
+  const eventSelectionCached = showingSavedEvents ? snapshot?.cachedEvents : calendar.cached;
+
+  useEffect(() => {
+    if (!home || !enabled) return;
+    const next: NewsEventsSnapshot = { ...snapshot };
+    let changed = false;
+    if (!snapshot?.news && news.isSuccess && !news.isFetching && news.events.length > 0) {
+      next.news = news.events.slice(0, 2);
+      changed = true;
+    }
+    if ((!snapshot?.events || !hasCurrentEvents) && !calendar.loading && calendar.events.length > 0) {
+      next.events = calendar.events.slice(0, 2).map(({ event, relay }) => ({ event, relay }));
+      next.cachedEvents = calendar.cached;
+      changed = true;
+    }
+    if (!changed) return;
+    writeHomeSessionSnapshot(snapshotKey, next);
+    setSnapshotState({ key: snapshotKey, value: next });
+  }, [home, enabled, snapshot, hasCurrentEvents, news.isSuccess, news.isFetching, news.events, calendar.loading, calendar.events, calendar.cached, snapshotKey]);
 
   return (
     <section className="w-full min-w-0 max-w-full space-y-3 overflow-hidden" aria-labelledby="music-news-heading">
@@ -98,7 +165,7 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope }:
           </div>
         )}
       </div>
-      {enabled && calendar.cached && eventItems.length > 0 && <p className="text-xs text-muted-foreground">Some events were previously found and may have changed.</p>}
+      {enabled && eventItems.length > 0 && (showingSavedEvents || eventSelectionCached) && <p className="text-xs text-muted-foreground">{showingSavedEvents ? "Showing this tab’s saved selection; event details may have changed." : "Some events were previously found and may have changed."}</p>}
     </section>
   );
 }
