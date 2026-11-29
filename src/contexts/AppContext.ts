@@ -45,10 +45,11 @@ export interface AppConfig {
   blossomServerMetadata: BlossomServerMetadata;
   /**
    * When true, the app's default Blossom servers are merged with the user's
-   * servers (app servers first, deduped). When false, only the user's servers
-   * are used.
+   * servers (deduped). When false, only the user's servers are used.
    */
   useAppBlossomServers: boolean;
+  /** Preferred upload server on this device, independent of the published list. */
+  primaryBlossomServer?: string;
 }
 
 export interface AppContextType {

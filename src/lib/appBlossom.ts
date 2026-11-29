@@ -31,32 +31,26 @@ export const APP_BLOSSOM_SERVERS: BlossomServerMetadata = {
 /**
  * Get the effective Blossom server list based on user settings.
  *
- * - If `useAppBlossomServers` is true, merges app servers with user servers (deduped,
- *   app servers first per BUD-03's "most trusted first" ordering).
- * - If `useAppBlossomServers` is false, returns only the user's servers (deduped).
+ * The locally selected primary is first when it is enabled. Otherwise the
+ * existing default-first order is retained, with personal server order preserved.
  */
 export function getEffectiveBlossomServers(
   userMeta: BlossomServerMetadata,
   useAppBlossomServers: boolean,
+  primaryServer?: string,
 ): string[] {
-  if (!useAppBlossomServers) {
-    return deduplicateServers(userMeta.servers);
+  const servers = deduplicateServers([
+    ...(useAppBlossomServers ? APP_BLOSSOM_SERVERS.servers : []),
+    ...userMeta.servers,
+  ]);
+  const primaryIndex = primaryServer
+    ? servers.findIndex(server => normalizeUrl(server) === normalizeUrl(primaryServer))
+    : -1;
+  if (primaryIndex > 0) {
+    const [primary] = servers.splice(primaryIndex, 1);
+    servers.unshift(primary);
   }
-
-  const seen = new Set<string>();
-  const merged: string[] = [];
-
-  for (const url of [...APP_BLOSSOM_SERVERS.servers, ...userMeta.servers]) {
-    const safe = sanitizeUrl(url);
-    if (!safe) continue;
-    const normalized = normalizeUrl(safe);
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      merged.push(safe);
-    }
-  }
-
-  return merged;
+  return servers;
 }
 
 /** Deduplicate servers by normalized URL, preserving order. */

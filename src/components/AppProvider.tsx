@@ -47,6 +47,7 @@ const AppConfigSchema = z.object({
   excludedUserRelayPubkey: z.string(),
   blossomServerMetadata: BlossomServerMetadataSchema,
   useAppBlossomServers: z.boolean(),
+  primaryBlossomServer: z.url().optional(),
 }) satisfies z.ZodType<AppConfig>;
 
 export function AppProvider(props: AppProviderProps) {

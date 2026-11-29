@@ -5,7 +5,7 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useToast } from '@/hooks/useToast';
-import { APP_BLOSSOM_SERVERS, parseBlossomServerList } from '@/lib/appBlossom';
+import { APP_BLOSSOM_SERVERS, getEffectiveBlossomServers, parseBlossomServerList } from '@/lib/appBlossom';
 import { newestEventForCoordinate } from '@/lib/libraryQuery';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -49,6 +49,9 @@ export function BlossomServerManager() {
   const [newServerUrl, setNewServerUrl] = useState('');
   const [loadingPublished, setLoadingPublished] = useState(false);
   const isLocalList = config.blossomServerMetadata.isLocal === true || (config.blossomServerMetadata.isLocal === undefined && config.blossomServerMetadata.updatedAt > 0 && !config.blossomServerMetadata.eventId);
+  const primaryServer = getEffectiveBlossomServers(config.blossomServerMetadata, config.useAppBlossomServers, config.primaryBlossomServer)[0];
+  const isPrimary = (url: string) => !!primaryServer && normalizeUrl(primaryServer) === normalizeUrl(url);
+  const selectPrimary = (url: string) => updateConfig(current => ({ ...current, primaryBlossomServer: url }));
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -85,7 +88,13 @@ export function BlossomServerManager() {
     setNewServerUrl('');
   };
 
-  const removeServer = (url: string) => saveServers(servers.filter(server => server !== url));
+  const removeServer = (url: string) => {
+    saveServers(servers.filter(server => server !== url));
+    // A removed choice should not silently become primary again if re-added.
+    updateConfig(current => normalizeUrl(current.primaryBlossomServer ?? '') === normalizeUrl(url)
+      ? { ...current, primaryBlossomServer: undefined }
+      : current);
+  };
 
   const toggleAppServers = (enabled: boolean) => {
     updateConfig(current => ({ ...current, useAppBlossomServers: enabled }));
@@ -143,7 +152,7 @@ export function BlossomServerManager() {
   };
 
   const resetDefaults = () => {
-    updateConfig(current => ({ ...current, useAppBlossomServers: true }));
+    updateConfig(current => ({ ...current, useAppBlossomServers: true, primaryBlossomServer: undefined }));
     saveServers([]);
     toast({ title: 'Ostrify defaults restored', description: 'Public community Blossom servers are enabled.' });
   };
@@ -173,7 +182,9 @@ export function BlossomServerManager() {
               <a className="min-w-0 flex-1 truncate font-mono text-sm underline-offset-4 hover:underline" href={url} target="_blank" rel="noreferrer" title={url}>
                 {formatServerUrl(url)}
               </a>
-              <Badge variant="secondary" className="shrink-0">Ostrify default</Badge>
+              {isPrimary(url) ? <Badge className="shrink-0">Primary</Badge> : (
+                <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => selectPrimary(url)} aria-label={`Set ${url} as primary`}>Set primary</Button>
+              )}
             </div>
           ))}
         </div>
@@ -187,7 +198,9 @@ export function BlossomServerManager() {
           <div key={url} className="flex items-center gap-3 rounded-md border bg-muted/20 p-3">
             <Server className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate font-mono text-sm" title={url}>{formatServerUrl(url)}</span>
-            <Badge variant="outline" className="shrink-0">Personal</Badge>
+            {isPrimary(url) ? <Badge className="shrink-0">Primary</Badge> : (
+              <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => selectPrimary(url)} aria-label={`Set ${url} as primary`}>Set primary</Button>
+            )}
             <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${url}`} onClick={() => removeServer(url)} className="size-8 shrink-0 text-muted-foreground hover:text-destructive">
               <X className="size-4" />
             </Button>
@@ -216,7 +229,7 @@ export function BlossomServerManager() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <p className="text-xs text-muted-foreground">Uploads try the enabled servers in order.</p>
+        <p className="text-xs text-muted-foreground">Uploads try the primary server first, then other enabled servers if it fails. Your primary choice is saved on this device and is not published to Nostr.</p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={resetDefaults}>
             <RotateCcw className="mr-2 size-4" /> Reset defaults
