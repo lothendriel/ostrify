@@ -95,17 +95,16 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
   const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
   const loading = followedPeople.isLoading || (followedPeople.people.length > 0 && mutualPeople.isLoading);
-  const issue = !followedPeople.hasReadRelays || followedPeople.isError || mutualPeople.isError || statuses.isError || followedPeople.isPartial || mutualPeople.isPartial;
-  const fetching = refreshing || followedPeople.isFetching || mutualPeople.isFetching || statuses.isFetching;
+  const issue = !followedPeople.hasReadRelays || followedPeople.isError || mutualPeople.isError || followedPeople.isPartial || mutualPeople.isPartial;
+  const fetching = refreshing || followedPeople.isFetching || mutualPeople.isFetching;
   const statusLabel = refreshing ? 'Refreshing' : issue ? 'Needs attention' : fetching ? 'Checking' : 'Relay check';
   const refresh = async () => {
     if (!user || !followedPeople.hasReadRelays || refreshing) return;
     setRefreshing(true);
     try {
       await followedPeople.refetch({ cancelRefetch: true });
-      // Invalidate all dependent keys so changes to the follow list also trigger fresh queries.
+      // Refresh reciprocal follow checks, including any newly loaded follow list.
       await client.invalidateQueries({ queryKey: ['ostrify-mutual-people', user.pubkey] });
-      await client.invalidateQueries({ queryKey: ['friend-statuses'] });
     } finally {
       setRefreshing(false);
     }
@@ -114,27 +113,27 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
   return <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-3">
         <ListeningSharingControl key={user?.pubkey ?? 'signed-out'} user={user} />
         {user && <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
-          <Popover><PopoverTrigger asChild><button type="button" aria-label={`Friend activity status: ${statusLabel.toLowerCase()}`} className={`inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${issue ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+          <Popover><PopoverTrigger asChild><button type="button" aria-label={`Friends list status: ${statusLabel.toLowerCase()}`} className={`inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${issue ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
             {refreshing || !issue && fetching ? <RefreshCw className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : issue ? <AlertCircle className="size-4" aria-hidden="true" /> : <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
             {statusLabel}
           </button></PopoverTrigger><PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-2 text-xs leading-relaxed">
-            <p className="font-semibold text-foreground">Friend activity status</p>
+            <p className="font-semibold text-foreground">Friends list status</p>
             {!followedPeople.hasReadRelays ? <p>Enable a read relay in Settings to check your friends.</p> : <>
               {(followedPeople.isPartial || mutualPeople.isPartial) && <p>Some relays did not finish checking follow lists. Mutual friends may be incomplete or out of date.</p>}
               {followedPeople.isError && <p>Could not refresh your followed people. {followedPeople.error.message}</p>}
               {mutualPeople.isError && <p>Could not check who follows you back. {mutualPeople.error.message}</p>}
-              {statuses.isError && <p>Listening statuses could not be refreshed and may be unavailable or out of date.</p>}
-              {!issue && <p>{fetching ? 'Checking follows and listening statuses with your relays.' : 'No relay errors were reported. Results can still be incomplete; relays may not have every update.'}</p>}
-              <p>Use the refresh button to check again.</p>
+              {!issue && <p>{fetching ? 'Checking your friends list with your relays.' : 'No relay errors were reported. Results can still be incomplete; relays may not have every update.'}</p>}
+              <p>Use the refresh button to check your friends list again. Listening statuses refresh automatically.</p>
             </>}
             <Link to="/settings?tab=relays" onClick={close} className="inline-block font-medium text-primary underline">Relay settings</Link>
           </PopoverContent></Popover>
-          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={refreshing ? 'Refreshing friends activity' : 'Refresh friends activity'} title="Refresh friends activity" disabled={!followedPeople.hasReadRelays || refreshing} onClick={() => void refresh()}><RefreshCw className={`size-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`} /></Button>
+          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={refreshing ? 'Refreshing friends list' : 'Refresh friends list'} title="Refresh friends list" disabled={!followedPeople.hasReadRelays || refreshing} onClick={() => void refresh()}><RefreshCw className={`size-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`} /></Button>
         </div>}
         {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">Mutual Ostrify follows appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to continue.</p></div> : loading ? <div className="space-y-2" aria-label="Checking mutual follows"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : (followedPeople.isError && !followedPeople.data || mutualPeople.isError && !mutualPeople.data) ? <p role="status" className="py-6 text-center text-sm text-muted-foreground">Friends unavailable. Check the relay status above.</p> : <div className="space-y-2">
           {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">Follow each other on Ostrify to appear here.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
             <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Mutual friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
             {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} statusUnavailable={statuses.isError} checking={statuses.isLoading} close={close} />)}
+            {statuses.isError && <p role="status" className="text-xs text-muted-foreground">Listening statuses are temporarily unavailable. Ostrify will check again automatically.</p>}
           </>}
         </div>}
       </ScrollArea>;
