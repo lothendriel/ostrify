@@ -19,9 +19,24 @@ import { ShareTrackButton } from './ShareTrackButton';
 import { PlayerZapButton } from './PlayerZapButton';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles';
+const VISUALISER_KEY = 'ostrify:visualiser-mode';
+const visualiserModes: { value: VisualiserMode; label: string }[] = [
+  { value: 'circle', label: 'Circular spectrum' },
+  { value: 'bars', label: 'Glowing bars' },
+  { value: 'wave', label: 'Flowing waveform' },
+  { value: 'particles', label: 'Reactive particles' },
+];
+
+function readVisualiserMode(): VisualiserMode {
+  try {
+    const saved = localStorage.getItem(VISUALISER_KEY);
+    return visualiserModes.find(mode => mode.value === saved)?.value ?? 'circle';
+  } catch { return 'circle'; }
+}
 
 /** Analyse a separate, inaudible CORS-enabled copy; never route the real player through Web Audio. */
-function Spectrum({ enabled, onStatus }: { enabled: boolean; onStatus: (status: VisualiserStatus) => void }) {
+function Spectrum({ enabled, mode, onStatus }: { enabled: boolean; mode: VisualiserMode; onStatus: (status: VisualiserStatus) => void }) {
   const { current, getPlaybackElement } = usePlayer();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -60,6 +75,8 @@ function Spectrum({ enabled, onStatus }: { enabled: boolean; onStatus: (status: 
       analyser.connect(silent);
       silent.connect(audioContext.destination);
       const values = new Uint8Array(analyser.frequencyBinCount);
+      const waveform = new Uint8Array(analyser.fftSize);
+      const peaks = new Float32Array(64);
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const draw = () => {
@@ -76,24 +93,83 @@ function Spectrum({ enabled, onStatus }: { enabled: boolean; onStatus: (status: 
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         ctx.clearRect(0, 0, width, height);
         analyser.getByteFrequencyData(values);
-        const count = width < 500 ? 32 : 56;
-        const gap = width < 500 ? 4 : 5;
-        const barWidth = Math.max(1, (width - gap * (count - 1)) / count);
-        const gradient = ctx.createLinearGradient(0, height, 0, 0);
-        gradient.addColorStop(0, '#42d77e');
-        gradient.addColorStop(0.55, '#a4ed9a');
-        gradient.addColorStop(1, '#c5abff');
-        ctx.fillStyle = gradient;
-        for (let i = 0; i < count; i++) {
-          const start = Math.floor(Math.pow(i / count, 2) * (values.length - 1));
-          const end = Math.max(start + 1, Math.floor(Math.pow((i + 1) / count, 2) * (values.length - 1)));
+        const frequency = (index: number, count: number) => {
+          const start = Math.floor(Math.pow(index / count, 2) * (values.length - 1));
+          const end = Math.max(start + 1, Math.floor(Math.pow((index + 1) / count, 2) * (values.length - 1)));
           let peak = 0;
           for (let j = start; j < end; j++) peak = Math.max(peak, values[j]);
-          const barHeight = Math.max(3, (peak / 255) * (height - 4));
-          ctx.globalAlpha = 0.62 + 0.38 * (peak / 255);
-          ctx.fillRect(i * (barWidth + gap), height - barHeight, barWidth, barHeight);
+          return peak / 255;
+        };
+        const gradient = ctx.createLinearGradient(0, height, width, 0);
+        gradient.addColorStop(0, '#65f4a3');
+        gradient.addColorStop(0.5, '#b9f6b6');
+        gradient.addColorStop(1, '#c5a4ff');
+        ctx.strokeStyle = gradient;
+        ctx.fillStyle = gradient;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = 'rgba(130, 234, 186, 0.65)';
+        ctx.shadowBlur = 12;
+
+        if (mode === 'circle') {
+          const count = 80;
+          const cx = width / 2;
+          const cy = height / 2;
+          const radius = Math.min(width, height) * 0.42;
+          const maxLength = Math.min(width, height) * 0.07;
+          ctx.lineWidth = Math.max(2, Math.min(width, height) * 0.007);
+          for (let i = 0; i < count; i++) {
+            const level = frequency(i < count / 2 ? i : count - 1 - i, count / 2);
+            const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
+            const length = 3 + level * maxLength;
+            ctx.globalAlpha = 0.35 + level * 0.65;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+            ctx.lineTo(cx + Math.cos(angle) * (radius + length), cy + Math.sin(angle) * (radius + length));
+            ctx.stroke();
+          }
+        } else if (mode === 'bars') {
+          const count = width < 500 ? 32 : 56;
+          const gap = width < 500 ? 4 : 5;
+          const barWidth = Math.max(1, (width - gap * (count - 1)) / count);
+          for (let i = 0; i < count; i++) {
+            const level = frequency(i, count);
+            const barHeight = Math.max(3, level * (height - 16));
+            peaks[i] = Math.max(barHeight, peaks[i] - 1.5);
+            ctx.globalAlpha = 0.5 + 0.5 * level;
+            ctx.beginPath();
+            ctx.roundRect(i * (barWidth + gap), height - barHeight, barWidth, barHeight, Math.min(barWidth / 2, 4));
+            ctx.fill();
+            ctx.fillRect(i * (barWidth + gap), height - peaks[i] - 5, barWidth, 2);
+          }
+        } else if (mode === 'wave') {
+          analyser.getByteTimeDomainData(waveform);
+          for (let layer = 0; layer < 3; layer++) {
+            ctx.globalAlpha = 0.9 - layer * 0.25;
+            ctx.lineWidth = 3 - layer * 0.5;
+            ctx.beginPath();
+            for (let i = 0; i < waveform.length; i += 4) {
+              const x = (i / (waveform.length - 1)) * width;
+              const envelope = Math.sin(Math.PI * x / width);
+              const y = height / 2 + ((waveform[i] - 128) / 128) * height * (0.34 - layer * 0.06) * envelope + (layer - 1) * 8;
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+          }
+        } else {
+          const time = performance.now() / 1000;
+          const count = width < 500 ? 54 : 90;
+          for (let i = 0; i < count; i++) {
+            const level = frequency(i % 32, 32);
+            const x = ((i * 73.73 % 100) / 100 * width + Math.sin(time * 0.4 + i) * 8 + width) % width;
+            const y = ((i * 37.17 % 100) / 100 * height + Math.cos(time * 0.35 + i * 2) * 8 + height) % height;
+            ctx.globalAlpha = 0.25 + level * 0.75;
+            ctx.beginPath();
+            ctx.arc(x, y, 1.2 + level * 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
         ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
         // A second live connection has its own timeline and cannot be sought to the
         // audible stream's currentTime. Its bars may lag or lead slightly.
         if (!isLiveRadio && performance.now() - lastSync > 2000) {
@@ -182,7 +258,7 @@ function Spectrum({ enabled, onStatus }: { enabled: boolean; onStatus: (status: 
       if (context) void context.close();
       onStatus('unavailable');
     }
-  }, [enabled, current?.id, current?.url, current?.source, getPlaybackElement, onStatus]);
+  }, [enabled, mode, current?.id, current?.url, current?.source, getPlaybackElement, onStatus]);
 
   return <canvas ref={canvasRef} aria-hidden="true" className="h-full w-full" />;
 }
@@ -225,6 +301,7 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
   const { current } = player;
   // Opening the listening room is the listener's opt-in for this session.
   const [status, setStatus] = useState<VisualiserStatus>('loading');
+  const [mode, setMode] = useState<VisualiserMode>(readVisualiserMode);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -233,6 +310,14 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
     return () => preference.removeEventListener('change', update);
   }, []);
   const isRadio = current?.source === 'radio-browser';
+  const artwork = sanitizeUrl(current?.image);
+  const changeMode = (value: string) => {
+    const next = visualiserModes.find(option => option.value === value)?.value;
+    if (!next) return;
+    setStatus('loading');
+    setMode(next);
+    try { localStorage.setItem(VISUALISER_KEY, next); } catch { /* The room still works without storage. */ }
+  };
   const control = 'inline-flex size-11 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300 disabled:opacity-30';
 
   const changeOpen = (value: boolean) => {
@@ -251,15 +336,23 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
     else if (/^[0-9a-f]{64}$/i.test(current.pubkey)) podcastShowPath = `/podcasts/show/${current.pubkey.toLowerCase()}`;
   }
 
-  return <section aria-label="Listening room" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_15%,rgba(120,83,183,0.35),transparent_48%),radial-gradient(ellipse_at_90%_85%,rgba(39,129,81,0.20),transparent_45%)]" />
+  return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-125 object-cover opacity-35 blur-[80px]" />}
+        <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(11,10,24,0.94),rgba(18,13,31,0.74)_55%,rgba(7,23,21,0.9)),radial-gradient(ellipse_at_20%_15%,rgba(150,103,225,0.38),transparent_55%)]" />
+        <div className="absolute -left-24 top-1/4 size-80 rounded-full bg-violet-500/15 blur-3xl" />
+        <div className="absolute -right-24 bottom-0 size-96 rounded-full bg-emerald-400/10 blur-3xl" />
+      </div>
       <header className="relative flex shrink-0 items-center justify-between px-5 py-4 sm:px-10 sm:py-6">
-        <div><p className="text-[10px] font-bold uppercase tracking-[0.24em] text-green-300">Ostrify / listening room</p><p className="mt-1 text-sm text-white/65">Now playing</p></div>
+        <div><p className="text-[10px] font-bold uppercase tracking-[0.24em] text-green-300">Ostrify / listening room</p><p className="mt-1 text-sm text-white/65">A little space for sound</p></div>
         <button type="button" className={control} aria-label="Close listening room" onClick={() => changeOpen(false)}><ChevronDown className="size-6" /></button>
       </header>
-      {current ? <main className="relative mx-auto flex w-full max-w-6xl flex-1 shrink-0 flex-col justify-center gap-7 px-6 pb-8 sm:px-10 lg:flex-row lg:items-center lg:gap-20">
-        <div className="flex shrink-0 justify-center lg:w-[40%]">
-          <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[min(56vw,250px)] shadow-[0_25px_80px_rgba(0,0,0,0.4)] sm:w-[min(42vw,340px)] lg:w-full lg:max-w-[420px]" />
+      {current ? <main className="relative mx-auto flex w-full max-w-6xl flex-1 shrink-0 flex-col justify-center gap-4 px-6 pb-8 sm:px-10 lg:flex-row lg:items-center lg:gap-12">
+        <div className="relative mx-auto flex aspect-square w-full max-w-[340px] shrink-0 items-center justify-center sm:max-w-[430px] lg:w-[45%] lg:max-w-[500px]">
+          <div aria-hidden="true" className="absolute inset-[14%] rounded-full bg-emerald-300/20 blur-3xl" />
+          <div aria-hidden="true" className="absolute inset-[12%] rounded-full border border-white/10" />
+          {mode === 'circle' && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} /></div>}
+          <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[58%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20 sm:rounded-3xl" />
         </div>
         <div className="mx-auto flex w-full min-w-0 max-w-xl flex-col lg:mx-0">
           <div className="min-w-0 text-center lg:text-left" onClick={closeOnNavigation}>
@@ -269,12 +362,23 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
               {isRadio ? <Link to="/radio" className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Live radio'}</Link> : current.kind === 'podcast' ? <Link to={podcastShowPath} className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Podcast show'}</Link> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} stopPropagation={false} className="hover:!text-white focus-visible:outline-2 focus-visible:outline-green-300" />}
             </div>
           </div>
-          <div className="relative mt-6 h-24 overflow-hidden rounded-xl border border-white/10 bg-white/[0.035] sm:mt-8 sm:h-36">
-            <div className="absolute inset-x-4 bottom-4 top-4"><Spectrum enabled={open} onStatus={setStatus} /></div>
+          <div className="mt-6 flex items-center justify-between gap-4 sm:mt-8">
+            <div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-green-300">The visualizer</p><p className="mt-1 text-xs text-white/60">Make it your own</p></div>
+            <label className="relative shrink-0">
+              <span className="sr-only">Visualizer style</span>
+              <select value={mode} onChange={event => changeMode(event.target.value)} className="h-10 max-w-[190px] appearance-none rounded-full border border-white/20 bg-[#171629] py-2 pl-4 pr-9 text-sm text-white outline-none transition-colors hover:border-white/40 focus-visible:ring-2 focus-visible:ring-green-300">
+                {visualiserModes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-3 size-4 text-white/70" />
+            </label>
+          </div>
+          <div className={cn('relative mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/20', mode === 'circle' ? 'min-h-14' : 'h-32 sm:h-44')}>
+            {mode !== 'circle' && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} /></div>}
+            {mode === 'circle' && status === 'active' && player.isPlaying && !reducedMotion && <div className="flex min-h-14 items-center justify-center gap-2 px-4 text-xs text-white/70"><span className="size-1.5 rounded-full bg-green-300" /> Audio reactive</div>}
             {(status === 'unavailable' || reducedMotion || !player.isPlaying) && <div className="absolute inset-0 flex items-center justify-center px-4 text-center">
-              <div className="max-w-sm"><AudioLines aria-hidden="true" className="mx-auto mb-2 size-5 text-green-300/80" /><p className="text-xs leading-relaxed text-white/70">{reducedMotion ? 'Visualiser paused to respect your reduced motion preference.' : status === 'unavailable' ? isRadio ? 'Visualisation unavailable for this station or device. Some stations do not allow audio analysis. Playback is unaffected.' : 'Visualisation unavailable for this source or device. Playback is unaffected.' : 'Visualiser is ready when playback starts.'}</p></div>
+              <div className="max-w-sm"><p className="text-xs leading-relaxed text-white/75">{reducedMotion ? 'Visualiser paused to respect your reduced motion preference.' : status === 'unavailable' ? isRadio ? 'Visualisation unavailable for this station or device. Playback is unaffected.' : 'Visualisation unavailable for this source or device. Playback is unaffected.' : 'Visualiser is ready when playback starts.'}</p></div>
             </div>}
-            {status === 'loading' && player.isPlaying && !reducedMotion && <div className="absolute inset-0 flex items-center justify-center text-xs text-white/70" role="status">Connecting visualiser…</div>}
+            {status === 'loading' && player.isPlaying && !reducedMotion && <div className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-white/70" role="status"><AudioLines aria-hidden="true" className="size-4 text-green-300" /> Connecting visualiser…</div>}
           </div>
           <div className="mt-3 flex items-center justify-center gap-2" aria-label="Listening actions">
             <ListeningRoomLike track={current} />
