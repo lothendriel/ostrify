@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, RefreshCw, MessageCircle, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
-import { verifyEvent } from 'nostr-tools';
+import { nip19, verifyEvent } from 'nostr-tools';
 import { useQuery } from '@tanstack/react-query';
 import { NSchema, type NostrEvent } from '@nostrify/nostrify';
 import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
@@ -38,6 +38,33 @@ const CHAT_OWNER = '0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e
 const CHAT_COORDINATE = `34550:${CHAT_OWNER}:0a9c42eb-50c8-4953-8de0-40c50019b574`;
 const CHAT_RELAYS = ['wss://nos.lol/', 'wss://relay.nostr.net/', 'wss://relay.primal.net/', 'wss://relay.snort.social/'];
 const CHAT_LIMIT = 100;
+const PUBLIC_OSTRIFY_ORIGIN = 'https://ostrify.studio314.us';
+const OSTRIFY_LINK_ORIGINS = new Set([PUBLIC_OSTRIFY_ORIGIN, 'https://ostrify.shakespeare.wtf']);
+const SHORT_AUDIO_PATH = /^\/s\/(?:[A-Za-z0-9_-]{12}|[A-Za-z0-9_-]{22})$/;
+
+/** Only route known, shareable pages from trusted Ostrify origins within the app. */
+function chatOstrifyLink(href: string): { path: string; short: boolean } | undefined {
+  const safe = sanitizeUrl(href);
+  if (!safe) return undefined;
+  const url = new URL(safe);
+  if (!OSTRIFY_LINK_ORIGINS.has(url.origin) && url.origin !== window.location.origin) return undefined;
+  const path = url.pathname;
+  const short = SHORT_AUDIO_PATH.test(path) && !url.search && !url.hash;
+  if (short) return url.origin === PUBLIC_OSTRIFY_ORIGIN ? { path, short: true } : undefined;
+  const staticPages = new Set(['/', '/audio', '/listen', '/music-news', '/radio', '/search', '/podcasts', '/podcasts/episodes', '/podcasts/fountain/shows', '/podcasts/fountain/episodes', '/podcasts/nostr/shows', '/podcasts/nostr/episodes', '/audiobooks', '/music', '/music/publishers', '/music/albums', '/music/playlists', '/wavlake', '/wavlake/top-artists', '/wavlake/top-albums']);
+  const dynamicPage = /^\/category\/[^/]+(?:\/(?:publishers|albums))?\/?$/.test(path)
+    || /^\/(?:playlist|ostrify-playlist|podcasts\/show|podcasts\/fountain|audiobooks|friends)\/[^/]+\/?$/.test(path)
+    || /^\/audiobooks\/gutenberg\/[^/]+\/?$/.test(path)
+    || /^\/artist\/[^/]+(?:\/album)?\/?$/.test(path)
+    || /^\/wavlake\/[^/]+\/[^/]+\/?$/.test(path);
+  let profile = false;
+  if (/^\/(?:npub1|nprofile1)[a-z0-9]+$/i.test(path)) {
+    try { const decoded = nip19.decode(path.slice(1)); profile = decoded.type === 'npub' || decoded.type === 'nprofile'; } catch { /* Invalid profile links remain external. */ }
+  }
+  if (!staticPages.has(path) && !staticPages.has(path.replace(/\/$/, '')) && !dynamicPage && !profile) return undefined;
+  return { path: `${path}${url.search}${url.hash}`, short: false };
+}
+
 type ChatUser = NonNullable<ReturnType<typeof useCurrentUser>['user']>;
 const CHAT_REACTIONS = [
   { emoji: '❤️', name: 'Heart' },
@@ -58,7 +85,7 @@ function ChatImage({ href, label }: { href: string; label: string }) {
   </a>;
 }
 
-function ChatText({ content }: { content: string }) {
+function ChatText({ content, onOpenLink }: { content: string; onOpenLink: (link: { path: string; short: boolean }, href: string) => void }) {
   const parts: React.ReactNode[] = [];
   let cursor = 0;
   for (const match of content.matchAll(/https:\/\/[^\s<>"']+/gi)) {
@@ -77,16 +104,21 @@ function ChatText({ content }: { content: string }) {
     if (!href) continue;
     parts.push(content.slice(cursor, match.index));
     const isImage = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i.test(new URL(href).pathname);
+    const internal = isImage ? undefined : chatOstrifyLink(href);
     parts.push(isImage
       ? <ChatImage key={`${match.index}-${href}`} href={href} label={candidate} />
-      : <a key={match.index} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">{candidate}<span className="sr-only"> (opens in a new tab)</span></a>);
+      : <a key={match.index} href={href} target={internal ? undefined : '_blank'} rel="noopener noreferrer" onClick={internal ? event => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onOpenLink(internal, href);
+      } : undefined} className="underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">{candidate}{!internal && <span className="sr-only"> (opens in a new tab)</span>}</a>);
     cursor = match.index + candidate.length;
   }
   parts.push(content.slice(cursor));
   return <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts}</p>;
 }
 
-function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, pending, chatRelays }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; pending: boolean; chatRelays: string[] }) {
+function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, onOpenLink, pending, chatRelays }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; onOpenLink: (link: { path: string; short: boolean }, href: string) => void; pending: boolean; chatRelays: string[] }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const date = new Date(message.created_at * 1000);
   const validDate = Number.isFinite(date.getTime());
@@ -102,7 +134,7 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
         {validDate && <time className="shrink-0 text-[11px] text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
       </div>
       <div className={`max-w-full rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${own ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm border border-border/70 bg-secondary text-secondary-foreground'}`}>
-        <ChatText content={message.content} />
+        <ChatText content={message.content} onOpenLink={onOpenLink} />
       </div>
       <div className={`flex max-w-full flex-wrap items-center gap-1 ${own ? 'justify-end' : ''}`}>
         {CHAT_REACTIONS.map(({ emoji, name: reactionName }) => {
@@ -124,7 +156,8 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
   </article>;
 }
 
-function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => void }) {
+function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUser; onClose: () => void; onNavigate: (path: string) => void; open: boolean }) {
+  const location = useLocation();
   const { nostr } = useNostr();
   const { config } = useAppContext();
   // NPool caches connections by exact URL, so reuse configured spellings of the
@@ -142,6 +175,31 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
+  const [linkStatus, setLinkStatus] = useState<{ text: string; href?: string } | null>(null);
+  const linkRequest = useRef(0);
+  useEffect(() => { ++linkRequest.current; }, [location.key, open]);
+  const openLink = (link: { path: string; short: boolean }, href: string) => {
+    const request = ++linkRequest.current;
+    setLinkStatus(null);
+    if (!link.short) { onNavigate(link.path); return; }
+    setLinkStatus({ text: 'Opening shared audio…' });
+    // Same-origin redirects expose the final URL. Cross-origin deployments may
+    // need the short-link server to allow CORS; never follow a non-Ostrify target.
+    void (async () => {
+      try {
+        const response = await fetch(href, { credentials: 'omit', signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer' });
+        if (!response.ok || !response.redirected) throw new Error('The short link could not be resolved.');
+        const target = chatOstrifyLink(response.url);
+        if (!target || target.short || new URL(response.url).pathname !== '/audio') throw new Error('The short link has an unsupported destination.');
+        if (request !== linkRequest.current) return;
+        setLinkStatus(null);
+        onNavigate(target.path);
+      } catch {
+        if (request !== linkRequest.current) return;
+        setLinkStatus({ text: 'Couldn’t open this short link here. It may have expired or the service may be unavailable.', href });
+      }
+    })();
+  };
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const authors = [...new Set(messages.map(message => message.pubkey))].sort();
   const authorKey = authors.join('|');
@@ -292,11 +350,12 @@ function CommunityChatPanel({ user, onClose }: { user: ChatUser; onClose: () => 
     <div className="border-b border-border/50 px-4 py-2 text-xs text-muted-foreground" role="status">{waiting && !connected ? 'Connecting to chat relays…' : `${connected} of ${chatRelays.length} chat relays connected${connected < chatRelays.length ? ' · Messages may be incomplete' : ''}`}</div>
     {/* Radix's default display: table content wrapper can grow wider than the chat viewport. */}
     <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full"><div className="min-w-0 space-y-4">
-      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} pending={pendingReaction !== null} chatRelays={chatRelays} />)}
+      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} />)}
       <div ref={messagesEndRef} />
     </div></ScrollArea>
     <div className="space-y-2 border-t border-border/70 p-4">
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+      {linkStatus && <p role="status" className="text-sm text-muted-foreground">{linkStatus.text}{linkStatus.href && <> <a href={linkStatus.href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">Open original link in a new tab</a></>}</p>}
       <Textarea aria-label="Message Ostrify Chat" placeholder="Message Ostrify Chat" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={sending} />
       <Button className="w-full" disabled={!text.trim() || sending} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : 'Send message'}</Button>
     </div>
@@ -473,7 +532,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             ? `fixed inset-x-0 bottom-28 z-40 mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
 : `h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ${visiblePanel === 'chat' ? 'w-72 opacity-100 xl:w-80' : 'w-0 opacity-0'}`} 
         >
-          <CommunityChatPanel key={user.pubkey} user={user} onClose={() => setActivePanel(null)} />
+          <CommunityChatPanel key={user.pubkey} user={user} open={visiblePanel === 'chat'} onClose={() => setActivePanel(null)} onNavigate={path => {
+            setListeningLocation(null);
+            navigate(path);
+            if (isMobile) setActivePanel(null);
+            const viewport = document.querySelector<HTMLElement>('.app-content-scroll [data-slot="scroll-area-viewport"]');
+            if (viewport) viewport.scrollTop = 0;
+          }} />
         </div>}
         </div>
       </div>
