@@ -80,8 +80,39 @@
   }
 }
 
-/* Listening room light is decorative; it remains vibrant when motion or analysis is unavailable. */
-.listening-atmosphere { --room-energy: 0; }
+/* Listening room light is decorative; it remains vibrant when motion or analysis is unavailable.
+   Seasonal palettes follow the same local-calendar classes as the rest of the app. */
+.listening-atmosphere {
+  --room-energy: 0;
+  --room-bloom-first: radial-gradient(circle, rgb(185 103 255 / 58%), rgb(105 53 212 / 25%) 38%, transparent 70%);
+  --room-bloom-second: radial-gradient(circle, rgb(40 224 164 / 48%), rgb(30 125 134 / 24%) 38%, transparent 70%);
+  --room-reactive-first: rgb(146 105 255 / 30%);
+  --room-reactive-second: rgb(62 255 184 / 22%);
+}
+.october .listening-atmosphere {
+  --room-bloom-first: radial-gradient(circle, rgb(169 65 227 / 62%), rgb(92 25 142 / 28%) 38%, transparent 70%);
+  --room-bloom-second: radial-gradient(circle, rgb(255 121 27 / 58%), rgb(183 49 14 / 28%) 38%, transparent 70%);
+  --room-reactive-first: rgb(191 91 255 / 34%);
+  --room-reactive-second: rgb(255 151 40 / 28%);
+}
+.november .listening-atmosphere {
+  --room-bloom-first: radial-gradient(circle, rgb(233 104 38 / 64%), rgb(156 47 15 / 30%) 38%, transparent 70%);
+  --room-bloom-second: radial-gradient(circle, rgb(255 185 73 / 54%), rgb(165 73 20 / 28%) 38%, transparent 70%);
+  --room-reactive-first: rgb(239 107 41 / 34%);
+  --room-reactive-second: rgb(255 192 80 / 28%);
+}
+.december .listening-atmosphere {
+  --room-bloom-first: radial-gradient(circle, rgb(33 175 104 / 60%), rgb(13 92 60 / 30%) 38%, transparent 70%);
+  --room-bloom-second: radial-gradient(circle, rgb(222 65 72 / 54%), rgb(133 25 41 / 28%) 38%, transparent 70%);
+  --room-reactive-first: rgb(74 234 139 / 32%);
+  --room-reactive-second: rgb(255 113 85 / 26%);
+}
+.valentines .listening-atmosphere {
+  --room-bloom-first: radial-gradient(circle, rgb(242 83 153 / 62%), rgb(164 35 93 / 30%) 38%, transparent 70%);
+  --room-bloom-second: radial-gradient(circle, rgb(255 117 131 / 56%), rgb(196 41 71 / 28%) 38%, transparent 70%);
+  --room-reactive-first: rgb(255 135 193 / 34%);
+  --room-reactive-second: rgb(255 130 141 / 28%);
+}
 .listening-bloom {
   position: absolute;
   width: min(75vw, 700px);
@@ -92,18 +123,18 @@
 .listening-bloom-violet {
   top: -35%;
   left: -18%;
-  background: radial-gradient(circle, rgb(185 103 255 / 58%), rgb(105 53 212 / 25%) 38%, transparent 70%);
+  background: var(--room-bloom-first);
 }
 .listening-bloom-green {
   right: -20%;
   bottom: -50%;
-  background: radial-gradient(circle, rgb(40 224 164 / 48%), rgb(30 125 134 / 24%) 38%, transparent 70%);
+  background: var(--room-bloom-second);
 }
 .listening-reactive-glow {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at 27% 50%, rgb(146 105 255 / 30%), transparent 48%),
-    radial-gradient(ellipse at 75% 65%, rgb(62 255 184 / 22%), transparent 50%);
+  background: radial-gradient(ellipse at 27% 50%, var(--room-reactive-first), transparent 48%),
+    radial-gradient(ellipse at 75% 65%, var(--room-reactive-second), transparent 50%);
   opacity: calc(0.18 + var(--room-energy) * 0.55);
   transition: opacity 400ms ease-out;
 }
