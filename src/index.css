@@ -665,8 +665,13 @@
   border-color: #dc7418;
   box-shadow: 0 -2px 16px rgb(255 105 0 / 22%);
 }
-.november .player-play-button { background: #ffac3e; color: #290b02; }
-.november .player-play-button:hover { background: #ffca7e; }
+.november .player-play-button {
+  background: #b85b13 var(--november-pie) center / cover no-repeat;
+  color: #fff9ed;
+  box-shadow: 0 2px 4px rgb(32 8 0 / 65%);
+}
+.november .player-play-button svg { filter: drop-shadow(0 1px 2px #321000); }
+.november .player-play-button:hover { background: #b85b13 var(--november-pie) center / cover no-repeat; }
 .november .home-greeting, .november .home-genres { text-shadow: 0 2px 8px #1b0802; }
 .november .home-genres h2, .november .home-genres a:not(.genre-pill) { color: #fff8f1; }
 .november .genre-pill {

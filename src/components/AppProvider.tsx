@@ -195,14 +195,13 @@ export function AppProvider(props: AppProviderProps) {
     if (isNovember) {
       root.style.setProperty('--november-art', 'url("/images/november-harvest.webp")');
       root.style.setProperty('--november-player', 'url("/images/november-player.webp")');
+      root.style.setProperty('--november-pie', 'url("/images/november-pumpkin-pie.webp")');
     } else {
-      root.style.removeProperty('--november-art');
-      root.style.removeProperty('--november-player');
+      for (const name of ['--november-art', '--november-player', '--november-pie']) root.style.removeProperty(name);
     }
     return () => {
       root.classList.remove('november');
-      root.style.removeProperty('--november-art');
-      root.style.removeProperty('--november-player');
+      for (const name of ['--november-art', '--november-player', '--november-pie']) root.style.removeProperty(name);
     };
   }, [isNovember]);
   useEffect(() => {
