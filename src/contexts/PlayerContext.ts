@@ -27,6 +27,9 @@ export interface PlayerState {
   duration: number;
   volume: number;
   muted: boolean;
+  /** Browser-local, best-effort music loudness leveling. */
+  loudnessNormalization: boolean;
+  setLoudnessNormalization: (enabled: boolean) => void;
   shuffle: boolean;
   repeat: RepeatMode;
   autoplay: boolean;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import { sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { PlayerContext, type RepeatMode, type SleepTimer } from "@/contexts/PlayerContext";
@@ -15,6 +15,72 @@ const PLAYER_STATE_STORAGE_PREFIX = "ostrify-player-state:";
 const PLAYER_HISTORY_STORAGE_PREFIX = "ostrify-player-history:";
 const PLAYER_AUTOPLAY_STORAGE_KEY = "ostrify-player-autoplay";
 const AUDIOBOOK_SPEED_STORAGE_KEY = "ostrify-audiobook-speed";
+const LOUDNESS_STORAGE_KEY = "ostrify-loudness-normalization";
+// Bounded downloads keep optional analysis from consuming excessive bandwidth or memory.
+const LOUDNESS_MAX_BYTES = 25 * 1024 * 1024;
+const LOUDNESS_TARGET_DB = -18;
+
+/** Estimate a track's typical level from short, gated windows across the decoded file.
+ * This is not an EBU R128 measurement; it only reduces loud tracks, never boosts them. */
+function estimateLoudnessGain(buffer: AudioBuffer): number | undefined {
+  if (!buffer.length || !buffer.numberOfChannels || !buffer.sampleRate) return undefined;
+  const windowSize = Math.max(1, Math.floor(buffer.sampleRate * 0.4));
+  const windows = Math.ceil(buffer.length / windowSize);
+  const step = Math.max(1, Math.ceil(windows / 600));
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+  const levels: number[] = [];
+  for (let w = 0; w < windows; w += step) {
+    const start = w * windowSize;
+    const end = Math.min(buffer.length, start + windowSize);
+    let sum = 0;
+    let count = 0;
+    // Sampling limits CPU use for long tracks while covering the whole recording.
+    for (let i = start; i < end; i += 16) {
+      for (const channel of channels) { sum += channel[i] * channel[i]; count++; }
+    }
+    const power = count ? sum / count : 0;
+    if (power > 1e-7) levels.push(power);
+  }
+  if (!levels.length) return undefined;
+  const mean = levels.reduce((sum, level) => sum + level, 0) / levels.length;
+  const gated = levels.filter(level => level >= mean / 10);
+  const power = gated.reduce((sum, level) => sum + level, 0) / gated.length;
+  const db = 10 * Math.log10(power);
+  if (!Number.isFinite(db)) return undefined;
+  return Math.max(0.25, Math.min(1, Math.pow(10, (LOUDNESS_TARGET_DB - db) / 20)));
+}
+
+async function analyzeTrackLoudness(url: string, signal: AbortSignal): Promise<number | undefined> {
+  if (typeof AudioContext === "undefined") return undefined;
+  const response = await fetch(url, { signal, credentials: "omit" });
+  if (!response.ok || !response.body) return undefined;
+  const length = Number(response.headers.get("content-length"));
+  if (Number.isFinite(length) && length > LOUDNESS_MAX_BYTES) {
+    await response.body.cancel();
+    return undefined;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > LOUDNESS_MAX_BYTES) { await reader.cancel(); return undefined; }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  if (signal.aborted || !size) return undefined;
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const context = new AudioContext();
+  try {
+    const decoded = await context.decodeAudioData(bytes.buffer);
+    return signal.aborted ? undefined : estimateLoudnessGain(decoded);
+  } finally { void context.close().catch(() => {}); }
+}
 const DEFAULT_PLAYER_VOLUME = 0.8;
 const PLAYER_HISTORY_LIMIT = 50;
 
@@ -318,6 +384,15 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const [progress, setProgress] = useState(() => initialPlayerState?.progress ?? 0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(() => readSavedVolume(owner));
+  const [loudnessNormalization, setLoudnessNormalizationState] = useState(() => {
+    try { return window.localStorage.getItem(accountStorageKey(window.localStorage, LOUDNESS_STORAGE_KEY, owner)) !== "false"; } catch { return true; }
+  });
+  const [loudnessResult, setLoudnessResult] = useState<{ url: string; gain: number }>();
+  const loudnessCacheRef = useRef(new Map<string, number>());
+  const setLoudnessNormalization = useCallback((enabled: boolean) => {
+    setLoudnessNormalizationState(enabled);
+    try { window.localStorage.setItem(accountStorageKey(window.localStorage, LOUDNESS_STORAGE_KEY, owner), String(enabled)); } catch { /* Keep the session preference. */ }
+  }, [owner]);
   const [muted, setMuted] = useState(() => initialPlayerState?.muted ?? false);
   const [shuffle, setShuffle] = useState(() => readSavedAutoplay(owner) ? false : initialPlayerState?.shuffle ?? false);
   const [repeat, setRepeat] = useState<RepeatMode>(() => initialPlayerState?.repeat ?? "off");
@@ -521,6 +596,37 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     setHistory(items => items[0]?.id === track.id ? items : [track, ...items].slice(0, PLAYER_HISTORY_LIMIT));
   }, [setHistory]);
 
+  // Analyze a separate bounded CORS fetch, never route the audible element through Web Audio.
+  // Unsupported or inaccessible files play normally; radio and spoken audio are untouched.
+  useEffect(() => {
+    const url = current?.kind === "music" && current.source !== "radio-browser" ? sanitizeUrl(current.url) : undefined;
+    if (!loudnessNormalization || !url) return;
+    const cached = loudnessCacheRef.current.get(url);
+    if (cached !== undefined) { setLoudnessResult({ url, gain: cached }); return; }
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20_000);
+    void analyzeTrackLoudness(url, controller.signal).then(gain => {
+      if (controller.signal.aborted || gain === undefined) return;
+      if (loudnessCacheRef.current.size >= 100) loudnessCacheRef.current.delete(loudnessCacheRef.current.keys().next().value as string);
+      loudnessCacheRef.current.set(url, gain);
+      setLoudnessResult({ url, gain });
+    }).catch(() => { /* CORS, unsupported codecs and network failures leave playback unchanged. */ })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { controller.abort(); window.clearTimeout(timeout); };
+  }, [current?.url, current?.kind, current?.source, loudnessNormalization]);
+
+  // Reset attenuation before switching sources so a new track never inherits the
+  // previous track's gain. Keep the user's volume and mute controls independent.
+  useLayoutEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const url = current?.kind === "music" && current.source !== "radio-browser" ? sanitizeUrl(current.url) : undefined;
+    const resultGain = loudnessResult && loudnessResult.url === url ? loudnessResult.gain : 1;
+    const gain = loudnessNormalization && url ? (loudnessCacheRef.current.get(url) ?? resultGain) : 1;
+    audio.volume = volume * gain;
+    audio.muted = muted;
+  }, [volume, muted, loudnessNormalization, loudnessResult, current?.url, current?.kind, current?.source]);
+
   // Load the current audio track whenever it changes. Video streams are handled
   // by their inline video player rather than the audio queue.
   useEffect(() => {
@@ -695,14 +801,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     document.addEventListener("visibilitychange", expire);
     return () => { window.clearTimeout(timeout); document.removeEventListener("visibilitychange", expire); };
   }, [sleepTimer, setSleepTimer]);
-
-  // Sync volume / mute.
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.volume = volume;
-    audio.muted = muted;
-  }, [volume, muted]);
 
   const pickNextIndex = useCallback((fromIndex: number): number => {
     const length = queueRef.current.length;
@@ -1151,6 +1249,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       duration,
       volume,
       muted,
+      loudnessNormalization,
+      setLoudnessNormalization,
       shuffle,
       repeat,
       autoplay,
@@ -1191,6 +1291,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       duration,
       volume,
       muted,
+      loudnessNormalization,
+      setLoudnessNormalization,
       shuffle,
       repeat,
       autoplay,

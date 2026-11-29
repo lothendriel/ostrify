@@ -18,6 +18,7 @@ import { useProfilePrivacy } from "@/hooks/useProfilePrivacy";
 import { BlossomServerManager } from "@/components/BlossomServerManager";
 import type { NPool } from "@nostrify/nostrify";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { usePlayer } from "@/hooks/usePlayer";
 
 interface UserRelayStatusListProps {
   relays: { url: string; read: boolean; write: boolean }[];
@@ -111,6 +112,7 @@ const SettingsPage = () => {
   const directory = useDirectoryEnrollment();
   const privacy = useProfilePrivacy();
   const { toast } = useToast();
+  const { loudnessNormalization, setLoudnessNormalization } = usePlayer();
 
   return (
     <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
@@ -232,6 +234,22 @@ const SettingsPage = () => {
           {user && !privacy.hasReadRelays && <p className="text-sm text-muted-foreground">Enable a read relay to check your saved preferences and publish changes.</p>}
           {privacy.saveError && <p role="alert" className="text-sm text-destructive">{privacy.saveError.message}</p>}
           {privacy.isSaving && <p role="status" className="text-sm text-muted-foreground">Publishing visibility to Nostr…</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Playback</CardTitle>
+          <CardDescription>Listening preferences saved on this browser for the current account.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-start gap-3">
+            <Switch id="normalize-loudness" checked={loudnessNormalization} onCheckedChange={setLoudnessNormalization} aria-describedby="normalize-loudness-description" />
+            <div className="space-y-1">
+              <label htmlFor="normalize-loudness" className="text-sm font-medium">Keep music volume more consistent</label>
+              <p id="normalize-loudness-description" className="text-xs text-muted-foreground">Ostrify estimates the level of compatible music tracks and turns louder tracks down. Analysis may take a moment and downloads a separate copy. Some sources or browsers prevent analysis, so those tracks play unchanged. Radio, podcasts, audiobooks and videos are not adjusted.</p>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
