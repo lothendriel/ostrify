@@ -351,8 +351,8 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
 
   return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
       <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
-        {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-125 object-cover opacity-70 blur-[72px] saturate-150" />}
-        <div className="absolute inset-0 bg-[linear-gradient(110deg,rgba(12,8,28,0.68),rgba(15,11,29,0.62)_55%,rgba(6,18,25,0.8))]" />
+        {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-110 object-cover opacity-85 blur-[28px] saturate-125" />}
+        <div className="absolute inset-0 bg-[linear-gradient(110deg,rgba(12,8,28,0.55),rgba(15,11,29,0.54)_55%,rgba(6,18,25,0.75))]" />
         <div className="listening-bloom listening-bloom-violet" />
         <div className="listening-bloom listening-bloom-green" />
         <div className="listening-reactive-glow" />
