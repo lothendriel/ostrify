@@ -110,7 +110,7 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
     }
   };
 
-  return <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-3">
+  return <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-3 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0 [&_[data-slot=scroll-area-viewport]>div]:max-w-full">
         <ListeningSharingControl key={user?.pubkey ?? 'signed-out'} user={user} />
         {user && <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
           <Popover><PopoverTrigger asChild><button type="button" aria-label={`Friends list status: ${statusLabel.toLowerCase()}`} className={`inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${issue ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
