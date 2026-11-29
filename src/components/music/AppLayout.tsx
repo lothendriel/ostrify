@@ -408,7 +408,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const mutualPeople = useMutualPeople(user?.pubkey, followedPeople.people, 60_000);
   const mutualKeys = followedPeople.people.filter(pubkey => mutualPeople.data?.includes(pubkey));
   const friendKey = mutualKeys.join('|');
-  const statuses = useFriendStatuses(mutualKeys, activePanel === 'friends' ? 15_000 : 60_000);
+  const statuses = useFriendStatuses(mutualKeys, activePanel === 'friends' ? 5_000 : 60_000);
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const { previousTo } = usePreviousLocation();
