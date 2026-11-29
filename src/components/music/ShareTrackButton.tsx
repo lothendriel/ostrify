@@ -1,6 +1,7 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { LoaderCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -147,11 +148,15 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
   const { user } = useCurrentUser();
   const { mutateAsync: publish, isPending } = useNostrPublish();
   const { toast } = useToast();
+  const artworkCheckboxId = useId();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [sharedTrack, setSharedTrack] = useState<Track>();
   const [isPreparingLink, setIsPreparingLink] = useState(false);
   const [linkError, setLinkError] = useState(false);
+  const [includeArtwork, setIncludeArtwork] = useState(true);
+  const [artworkFailed, setArtworkFailed] = useState(false);
+  const artworkUrl = sanitizeUrl(sharedTrack?.image);
   const compressedFallbackRef = useRef<string | undefined>(undefined);
   const shortLinkRef = useRef<string | undefined>(undefined);
   const linkRequestIdRef = useRef(0);
@@ -163,6 +168,8 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
     compressedFallbackRef.current = fallbackUrl;
     shortLinkRef.current = undefined;
     setSharedTrack(track);
+    setIncludeArtwork(true);
+    setArtworkFailed(false);
     setLinkError(false);
     setIsPreparingLink(false);
     setMessage(defaultMessage(track));
@@ -197,7 +204,13 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
       let content = message.trim();
       if (content.includes(fallbackPath)) content = content.replace(fallbackPath, shortUrl);
       else if (!content.includes(shortUrl)) content = `${content}\n\n${shortUrl}`;
-      await publish({ kind: 1, content, tags: trackTags(sharedTrack) });
+      const tags = trackTags(sharedTrack);
+      if (includeArtwork && artworkUrl && !artworkFailed) {
+        // Put the image after the share link, even if the message was edited.
+        content = `${content}\n\n${artworkUrl}`;
+        tags.push(['imeta', `url ${artworkUrl}`, `alt Cover art for ${sharedTrack.title.replace(/\s+/g, ' ').trim().slice(0, 300)}`]);
+      }
+      await publish({ kind: 1, content, tags });
       setOpen(false);
       toast({ title: 'Shared to Nostr', description: `Your post about “${sharedTrack.title}” was published.` });
     } catch (error) {
@@ -225,7 +238,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
       <Share2 className={cn("size-4", iconClassName)} />
     </Button>
     <Dialog open={open} onOpenChange={value => { if (!isPending) setOpen(value); }}>
-      <DialogContent className="min-w-0 overflow-x-hidden">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle>Share to Nostr</DialogTitle>
           <DialogDescription>
@@ -245,6 +258,16 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
             className="block h-36 max-h-48 min-w-0 max-w-full resize-y overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
             disabled={isPending || isPreparingLink}
           />
+          {artworkUrl && !artworkFailed ? <div className="flex items-center gap-3 rounded-lg border bg-muted/30 p-3">
+            <img src={artworkUrl} alt={`Cover art for ${sharedTrack?.title ?? 'this audio'}`} onError={() => setArtworkFailed(true)} className="size-16 shrink-0 rounded-md object-cover" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                <Checkbox id={artworkCheckboxId} checked={includeArtwork} onCheckedChange={checked => setIncludeArtwork(checked === true)} disabled={isPending} />
+                <label htmlFor={artworkCheckboxId} className="cursor-pointer text-sm font-medium">Include cover art</label>
+              </div>
+              <p className="text-xs text-muted-foreground">The image link will be added below the Ostrify link in your post.</p>
+            </div>
+          </div> : <p className="text-xs text-muted-foreground">No cover art available to include. You can still share the link.</p>}
           {!user && <p role="status" className="text-sm text-muted-foreground">Sign in with Nostr to publish this post.</p>}
           {user && (linkError || !compressedFallbackRef.current) && <p role="status" className="text-sm text-destructive">Could not prepare a short link. Close and reopen this dialog to try again.</p>}
           <DialogFooter>
