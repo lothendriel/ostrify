@@ -16,6 +16,8 @@ const PLAYER_HISTORY_STORAGE_PREFIX = "ostrify-player-history:";
 const PLAYER_AUTOPLAY_STORAGE_KEY = "ostrify-player-autoplay";
 const AUDIOBOOK_SPEED_STORAGE_KEY = "ostrify-audiobook-speed";
 const LOUDNESS_STORAGE_KEY = "ostrify-loudness-normalization";
+const TRACK_FADES_STORAGE_KEY = "ostrify-track-fades";
+const TRACK_FADE_SECONDS = 5;
 // Bounded downloads keep optional analysis from consuming excessive bandwidth or memory.
 const LOUDNESS_MAX_BYTES = 25 * 1024 * 1024;
 const LOUDNESS_TARGET_DB = -18;
@@ -393,6 +395,13 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     setLoudnessNormalizationState(enabled);
     try { window.localStorage.setItem(accountStorageKey(window.localStorage, LOUDNESS_STORAGE_KEY, owner), String(enabled)); } catch { /* Keep the session preference. */ }
   }, [owner]);
+  const [trackFades, setTrackFadesState] = useState(() => {
+    try { return window.localStorage.getItem(accountStorageKey(window.localStorage, TRACK_FADES_STORAGE_KEY, owner)) === "true"; } catch { return false; }
+  });
+  const setTrackFades = useCallback((enabled: boolean) => {
+    setTrackFadesState(enabled);
+    try { window.localStorage.setItem(accountStorageKey(window.localStorage, TRACK_FADES_STORAGE_KEY, owner), String(enabled)); } catch { /* Keep the session preference. */ }
+  }, [owner]);
   const [muted, setMuted] = useState(() => initialPlayerState?.muted ?? false);
   const [shuffle, setShuffle] = useState(() => readSavedAutoplay(owner) ? false : initialPlayerState?.shuffle ?? false);
   const [repeat, setRepeat] = useState<RepeatMode>(() => initialPlayerState?.repeat ?? "off");
@@ -615,17 +624,78 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     return () => { controller.abort(); window.clearTimeout(timeout); };
   }, [current?.url, current?.kind, current?.source, loudnessNormalization]);
 
-  // Reset attenuation before switching sources so a new track never inherits the
-  // previous track's gain. Keep the user's volume and mute controls independent.
-  useLayoutEffect(() => {
+  // Fade only finite music tracks, based on the media timeline rather than wall-clock
+  // timers. Pauses, buffering, seeking and background tabs therefore remain safe.
+  // Fade-out only when another music track (or repeat/autoplay) can follow.
+  const fadeAudioRef = useRef<() => void>(() => {});
+  const applyAudioVolume = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const url = current?.kind === "music" && current.source !== "radio-browser" ? sanitizeUrl(current.url) : undefined;
+    const track = queueRef.current[indexRef.current];
+    const url = track?.kind === "music" && track.source !== "radio-browser" ? sanitizeUrl(track.url) : undefined;
     const resultGain = loudnessResult && loudnessResult.url === url ? loudnessResult.gain : 1;
     const gain = loudnessNormalization && url ? (loudnessCacheRef.current.get(url) ?? resultGain) : 1;
-    audio.volume = volume * gain;
+    let fade = 1;
+    if (trackFades && url && Number.isFinite(audio.currentTime)) {
+      const position = Math.max(0, audio.currentTime);
+      const finiteDuration = Number.isFinite(audio.duration) && audio.duration > 0;
+      // Short tracks share their duration equally between the two ramps.
+      const length = finiteDuration ? Math.min(TRACK_FADE_SECONDS, audio.duration / 2) : TRACK_FADE_SECONDS;
+      const queue = queueRef.current;
+      const index = indexRef.current;
+      const next = queue[index + 1];
+      const repeatMode = playerPreferencesRef.current.repeat;
+      const canFollow = repeatMode === "one" || (playerPreferencesRef.current.shuffle && queue.length > 1
+        ? queue.every(item => item.kind === "music" && item.source !== "radio-browser")
+        : (next?.kind === "music" && next.source !== "radio-browser") ||
+          (repeatMode === "all" && !next && queue[0]?.kind === "music" && queue[0].source !== "radio-browser") ||
+          (!next && autoplayRef.current));
+      const fadeIn = Math.min(1, position / length);
+      const fadeOut = canFollow && finiteDuration ? Math.min(1, Math.max(0, (audio.duration - position) / length)) : 1;
+      fade = Math.min(fadeIn, fadeOut);
+    }
+    audio.volume = Math.max(0, Math.min(1, volume * gain * fade));
     audio.muted = muted;
-  }, [volume, muted, loudnessNormalization, loudnessResult, current?.url, current?.kind, current?.source]);
+  }, [volume, muted, loudnessNormalization, loudnessResult, trackFades]);
+  fadeAudioRef.current = applyAudioVolume;
+
+  // Reset attenuation before switching sources, and update immediately when the
+  // listener changes volume, mute, leveling, queue or fade preferences.
+  useLayoutEffect(() => {
+    applyAudioVolume();
+  }, [applyAudioVolume, current?.id, current?.url, queue, index, repeat, shuffle, autoplay]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    let timer: number | undefined;
+    const update = () => fadeAudioRef.current();
+    const start = () => {
+      update();
+      if (timer === undefined) timer = window.setInterval(update, 50);
+    };
+    const stop = () => { if (timer !== undefined) window.clearInterval(timer); timer = undefined; update(); };
+    audio.addEventListener("playing", start);
+    audio.addEventListener("pause", stop);
+    audio.addEventListener("ended", stop);
+    audio.addEventListener("seeking", update);
+    audio.addEventListener("seeked", update);
+    audio.addEventListener("loadedmetadata", update);
+    audio.addEventListener("timeupdate", update);
+    audio.addEventListener("waiting", stop);
+    if (!audio.paused) start();
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      audio.removeEventListener("playing", start);
+      audio.removeEventListener("pause", stop);
+      audio.removeEventListener("ended", stop);
+      audio.removeEventListener("seeking", update);
+      audio.removeEventListener("seeked", update);
+      audio.removeEventListener("loadedmetadata", update);
+      audio.removeEventListener("timeupdate", update);
+      audio.removeEventListener("waiting", stop);
+    };
+  }, []);
 
   // Load the current audio track whenever it changes. Video streams are handled
   // by their inline video player rather than the audio queue.
@@ -687,6 +757,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     if (audio.src !== safeUrl) {
       audio.src = safeUrl;
       audio.load();
+      fadeAudioRef.current();
     } else if (!restoredStateRef.current) {
       if (current.source !== "radio-browser") {
         try { audio.currentTime = 0; } catch { /* The source may not be seekable. */ }
@@ -1251,6 +1322,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       muted,
       loudnessNormalization,
       setLoudnessNormalization,
+      trackFades,
+      setTrackFades,
       shuffle,
       repeat,
       autoplay,
@@ -1293,6 +1366,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       muted,
       loudnessNormalization,
       setLoudnessNormalization,
+      trackFades,
+      setTrackFades,
       shuffle,
       repeat,
       autoplay,

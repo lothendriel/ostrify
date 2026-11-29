@@ -112,7 +112,7 @@ const SettingsPage = () => {
   const directory = useDirectoryEnrollment();
   const privacy = useProfilePrivacy();
   const { toast } = useToast();
-  const { loudnessNormalization, setLoudnessNormalization } = usePlayer();
+  const { loudnessNormalization, setLoudnessNormalization, trackFades, setTrackFades } = usePlayer();
 
   return (
     <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
@@ -242,12 +242,19 @@ const SettingsPage = () => {
           <CardTitle>Playback</CardTitle>
           <CardDescription>Listening preferences saved on this browser for the current account.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-5">
           <div className="flex items-start gap-3">
             <Switch id="normalize-loudness" checked={loudnessNormalization} onCheckedChange={setLoudnessNormalization} aria-describedby="normalize-loudness-description" />
             <div className="space-y-1">
               <label htmlFor="normalize-loudness" className="text-sm font-medium">Keep music volume more consistent</label>
               <p id="normalize-loudness-description" className="text-xs text-muted-foreground">Ostrify estimates the level of compatible music tracks and turns louder tracks down. Analysis may take a moment and downloads a separate copy. Some sources or browsers prevent analysis, so those tracks play unchanged. Radio, podcasts, audiobooks and videos are not adjusted.</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Switch id="track-fades" checked={trackFades} onCheckedChange={setTrackFades} aria-describedby="track-fades-description" />
+            <div className="space-y-1">
+              <label htmlFor="track-fades" className="text-sm font-medium">Fade between music tracks</label>
+              <p id="track-fades-description" className="text-xs text-muted-foreground">Fade music in over 5 seconds and out over the last 5 seconds when another music track follows. Tracks do not overlap; skips remain immediate. Radio, podcasts, audiobooks and videos are unaffected. Some devices may not support app-controlled volume.</p>
             </div>
           </div>
         </CardContent>

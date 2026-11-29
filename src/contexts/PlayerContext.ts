@@ -30,6 +30,9 @@ export interface PlayerState {
   /** Browser-local, best-effort music loudness leveling. */
   loudnessNormalization: boolean;
   setLoudnessNormalization: (enabled: boolean) => void;
+  /** Browser-local music track fade preference. */
+  trackFades: boolean;
+  setTrackFades: (enabled: boolean) => void;
   shuffle: boolean;
   repeat: RepeatMode;
   autoplay: boolean;
