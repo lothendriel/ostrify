@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { AudioLines, ChevronDown, Heart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -36,7 +36,7 @@ function readVisualiserMode(): VisualiserMode {
 }
 
 /** Analyse a separate, inaudible CORS-enabled copy; never route the real player through Web Audio. */
-function Spectrum({ enabled, mode, onStatus }: { enabled: boolean; mode: VisualiserMode; onStatus: (status: VisualiserStatus) => void }) {
+function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; mode: VisualiserMode; onStatus: (status: VisualiserStatus) => void; ambientRef: RefObject<HTMLDivElement | null> }) {
   const { current, getPlaybackElement } = usePlayer();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -77,6 +77,8 @@ function Spectrum({ enabled, mode, onStatus }: { enabled: boolean; mode: Visuali
       const values = new Uint8Array(analyser.frequencyBinCount);
       const waveform = new Uint8Array(analyser.fftSize);
       const peaks = new Float32Array(64);
+      let ambientLevel = 0;
+      let lastAmbientUpdate = 0;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const draw = () => {
@@ -93,6 +95,14 @@ function Spectrum({ enabled, mode, onStatus }: { enabled: boolean; mode: Visuali
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         ctx.clearRect(0, 0, width, height);
         analyser.getByteFrequencyData(values);
+        // Reuse the existing analyser, updating only a decorative layer rather than React state.
+        if (performance.now() - lastAmbientUpdate > 100) {
+          lastAmbientUpdate = performance.now();
+          let energy = 0;
+          for (let i = 1; i < 32; i++) energy += values[i];
+          ambientLevel += (energy / (31 * 255) - ambientLevel) * 0.18;
+          ambientRef.current?.style.setProperty('--room-energy', ambientLevel.toFixed(3));
+        }
         const frequency = (index: number, count: number) => {
           const start = Math.floor(Math.pow(index / count, 2) * (values.length - 1));
           const end = Math.max(start + 1, Math.floor(Math.pow((index + 1) / count, 2) * (values.length - 1)));
@@ -184,6 +194,8 @@ function Spectrum({ enabled, mode, onStatus }: { enabled: boolean; mode: Visuali
         syncGeneration++;
         window.clearTimeout(failureTimer);
         cancelAnimationFrame(frame);
+        ambientLevel = 0;
+        ambientRef.current?.style.removeProperty('--room-energy');
         audio.pause();
         if (isLiveRadio && sourceUrl) {
           // Disconnect the extra live stream when it is not being visualised.
@@ -258,7 +270,7 @@ function Spectrum({ enabled, mode, onStatus }: { enabled: boolean; mode: Visuali
       if (context) void context.close();
       onStatus('unavailable');
     }
-  }, [enabled, mode, current?.id, current?.url, current?.source, getPlaybackElement, onStatus]);
+  }, [enabled, mode, current?.id, current?.url, current?.source, getPlaybackElement, onStatus, ambientRef]);
 
   return <canvas ref={canvasRef} aria-hidden="true" className="h-full w-full" />;
 }
@@ -302,6 +314,7 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
   // Opening the listening room is the listener's opt-in for this session.
   const [status, setStatus] = useState<VisualiserStatus>('loading');
   const [mode, setMode] = useState<VisualiserMode>(readVisualiserMode);
+  const ambientRef = useRef<HTMLDivElement>(null);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -337,11 +350,13 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
   }
 
   return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-125 object-cover opacity-35 blur-[80px]" />}
-        <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(11,10,24,0.94),rgba(18,13,31,0.74)_55%,rgba(7,23,21,0.9)),radial-gradient(ellipse_at_20%_15%,rgba(150,103,225,0.38),transparent_55%)]" />
-        <div className="absolute -left-24 top-1/4 size-80 rounded-full bg-violet-500/15 blur-3xl" />
-        <div className="absolute -right-24 bottom-0 size-96 rounded-full bg-emerald-400/10 blur-3xl" />
+      <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
+        {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-125 object-cover opacity-70 blur-[72px] saturate-150" />}
+        <div className="absolute inset-0 bg-[linear-gradient(110deg,rgba(12,8,28,0.68),rgba(15,11,29,0.62)_55%,rgba(6,18,25,0.8))]" />
+        <div className="listening-bloom listening-bloom-violet" />
+        <div className="listening-bloom listening-bloom-green" />
+        <div className="listening-reactive-glow" />
+        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(8,7,18,0.12),rgba(8,7,18,0.25)_48%,rgba(8,7,18,0.65))]" />
       </div>
       <header className="relative flex shrink-0 items-center justify-between px-5 py-4 sm:px-10 sm:py-6">
         <div><p className="text-[10px] font-bold uppercase tracking-[0.24em] text-green-300">Ostrify / listening room</p><p className="mt-1 text-sm text-white/65">A little space for sound</p></div>
@@ -351,7 +366,7 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
         <div className="relative mx-auto flex aspect-square w-full max-w-[340px] shrink-0 items-center justify-center sm:max-w-[430px] lg:w-[45%] lg:max-w-[500px]">
           <div aria-hidden="true" className="absolute inset-[14%] rounded-full bg-emerald-300/20 blur-3xl" />
           <div aria-hidden="true" className="absolute inset-[12%] rounded-full border border-white/10" />
-          {mode === 'circle' && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} /></div>}
+          {mode === 'circle' && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
           <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[58%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20 sm:rounded-3xl" />
         </div>
         <div className="mx-auto flex w-full min-w-0 max-w-xl flex-col lg:mx-0">
@@ -373,7 +388,7 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
             </label>
           </div>
           <div className={cn('relative mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/20', mode === 'circle' ? 'min-h-14' : 'h-32 sm:h-44')}>
-            {mode !== 'circle' && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} /></div>}
+            {mode !== 'circle' && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
             {mode === 'circle' && status === 'active' && player.isPlaying && !reducedMotion && <div className="flex min-h-14 items-center justify-center gap-2 px-4 text-xs text-white/70"><span className="size-1.5 rounded-full bg-green-300" /> Audio reactive</div>}
             {(status === 'unavailable' || reducedMotion || !player.isPlaying) && <div className="absolute inset-0 flex items-center justify-center px-4 text-center">
               <div className="max-w-sm"><p className="text-xs leading-relaxed text-white/75">{reducedMotion ? 'Visualiser paused to respect your reduced motion preference.' : status === 'unavailable' ? isRadio ? 'Visualisation unavailable for this station or device. Playback is unaffected.' : 'Visualisation unavailable for this source or device. Playback is unaffected.' : 'Visualiser is ready when playback starts.'}</p></div>
