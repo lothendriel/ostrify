@@ -336,6 +336,42 @@
   --sidebar-ring: #ff9d25;
 }
 
+/* November's harvest colors are temporary and leave the saved theme untouched. */
+:root.november {
+  color-scheme: dark;
+  --background: #1b0904;
+  --foreground: #fff8f1;
+  --card: #351006;
+  --card-foreground: #fff8f1;
+  --popover: #351208;
+  --popover-foreground: #fff8f1;
+  --primary: #ffac3e;
+  --primary-foreground: #250c00;
+  --secondary: #50200f;
+  --secondary-foreground: #fff8f1;
+  --muted: #50200f;
+  --muted-foreground: #f0d2c0;
+  --accent: #78300e;
+  --accent-foreground: #fff8f1;
+  --border: #945022;
+  --input: #a75e32;
+  --ring: #ffae45;
+  --brand-violet: #ffc275;
+  --brand-surface: #622710;
+  --shell-glow: rgb(219 75 10 / 32%);
+  --shell-glow-green: rgb(255 145 30 / 15%);
+  --shell-panel: #481708;
+  --shell-edge: rgb(255 143 28 / 70%);
+  --sidebar: #210b05;
+  --sidebar-foreground: #fff3e9;
+  --sidebar-primary: #ffac3e;
+  --sidebar-primary-foreground: #250c00;
+  --sidebar-accent: #622710;
+  --sidebar-accent-foreground: #fff8f1;
+  --sidebar-border: #945022;
+  --sidebar-ring: #ffae45;
+}
+
 /* December temporarily dresses the app in evergreen without changing settings. */
 :root.december {
   color-scheme: dark;
@@ -612,6 +648,51 @@
   .october .ostrify-atmosphere { height: 380px; background-position: center, 68% top; }
 }
 
+/* Harvest artwork is decorative; controls remain above the backgrounds. */
+.november .ostrify-atmosphere {
+  height: 440px;
+  background: linear-gradient(180deg, rgb(27 9 4 / 22%) 0%, rgb(27 9 4 / 18%) 58%, var(--card) 100%),
+    var(--november-art) center 39% / cover no-repeat;
+}
+.november .ostrify-header { background: rgb(46 15 6 / 94%); }
+.november .ostrify-sidebar-panel {
+  background: linear-gradient(160deg, #461607, #260c05 75%);
+  border-color: #e37713;
+}
+.november .ostrify-player {
+  background: linear-gradient(90deg, rgb(35 10 3 / 45%), rgb(35 10 3 / 28%), rgb(35 10 3 / 48%)),
+    var(--november-player) center / 100% 330% no-repeat;
+  border-color: #dc7418;
+  box-shadow: 0 -2px 16px rgb(255 105 0 / 22%);
+}
+.november .player-play-button { background: #ffac3e; color: #290b02; }
+.november .player-play-button:hover { background: #ffca7e; }
+.november .home-greeting, .november .home-genres { text-shadow: 0 2px 8px #1b0802; }
+.november .home-genres h2, .november .home-genres a:not(.genre-pill) { color: #fff8f1; }
+.november .genre-pill {
+  background: linear-gradient(#ffca73, #ef851c);
+  border-color: #ffae45;
+  color: #260c00;
+  text-shadow: none;
+  box-shadow: 0 2px 8px rgb(40 10 0 / 35%);
+}
+.november .genre-pill:hover { background: #ffcf83; border-color: #ffcf83; }
+.november .made-for-you-section {
+  background: linear-gradient(120deg, #451506, #2c0d05);
+  border-color: #e77f16;
+  box-shadow: inset 0 1px 12px rgb(255 143 36 / 12%);
+}
+.november .mix-heading-icon { background: #6b270a; color: #ffb54d; }
+.november .ostrify-audio-card { border-color: rgb(255 143 28 / 75%); }
+.november .ostrify-audio-card:hover { border-color: #ffc275; }
+@media (max-width: 640px) {
+  .november .ostrify-atmosphere { height: 420px; background-position: center, 48% top; }
+  .november .ostrify-player {
+    background: linear-gradient(90deg, rgb(35 10 3 / 75%), rgb(35 10 3 / 60%)),
+      var(--november-player) center / auto 330% no-repeat;
+  }
+}
+
 /* Snow, fir and lights frame the December interface without blocking controls. */
 .december .ostrify-atmosphere {
   height: 480px;
@@ -861,7 +942,7 @@
 }
 
 /* The standard player has a beveled violet rim; the green arc runs within it. */
-:root:not(.october):not(.december):not(.valentines) .player-play-ring::after {
+:root:not(.october):not(.november):not(.december):not(.valentines) .player-play-ring::after {
   content: '';
   position: absolute;
   inset: -6px;
@@ -872,7 +953,7 @@
   filter: drop-shadow(0 1px 2px rgb(47 7 80 / 65%));
   pointer-events: none;
 }
-:root:not(.october):not(.december):not(.valentines) .player-play-ring-active::before {
+:root:not(.october):not(.november):not(.december):not(.valentines) .player-play-ring-active::before {
   inset: -5px;
   z-index: 11;
 }

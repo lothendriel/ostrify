@@ -4,6 +4,7 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { AppContext, type AppConfig, type AppContextType, type Theme, type RelayMetadata, type BlossomServerMetadata } from '@/contexts/AppContext';
 import { APP_RELAYS, isRequiredAppRelay } from '@/lib/appRelays';
 import { useOctober } from '@/hooks/useOctober';
+import { useCalendarMonth } from '@/hooks/useCalendarMonth';
 import { useDecember } from '@/hooks/useDecember';
 import { useValentines } from '@/hooks/useValentines';
 
@@ -174,6 +175,7 @@ export function AppProvider(props: AppProviderProps) {
 
   // The seasonal palette is temporary and never modifies the saved preference.
   const isOctober = useOctober();
+  const isNovember = useCalendarMonth(10);
   const isDecember = useDecember();
   const isValentines = useValentines();
   useApplyTheme(config.theme);
@@ -187,6 +189,22 @@ export function AppProvider(props: AppProviderProps) {
       root.style.removeProperty('--october-art');
     };
   }, [isOctober]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('november', isNovember);
+    if (isNovember) {
+      root.style.setProperty('--november-art', 'url("/images/november-harvest.webp")');
+      root.style.setProperty('--november-player', 'url("/images/november-player.webp")');
+    } else {
+      root.style.removeProperty('--november-art');
+      root.style.removeProperty('--november-player');
+    }
+    return () => {
+      root.classList.remove('november');
+      root.style.removeProperty('--november-art');
+      root.style.removeProperty('--november-player');
+    };
+  }, [isNovember]);
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('december', isDecember);

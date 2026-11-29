@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSeoMeta } from "@unhead/react";
 import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Leaf } from "lucide-react";
 import { useHomeTracks } from "@/hooks/useHomeTracks";
 import { useWavlakeCatalog, useWavlakeGenreCatalog } from "@/hooks/useWavlake";
 import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
@@ -20,6 +20,7 @@ import { DeferredHomeSection } from "@/components/music/DeferredHomeSection";
 import { HomePodcastsSection } from "@/components/music/HomePodcastsSection";
 import { FeaturedAudiobooks } from "@/components/music/FeaturedAudiobooks";
 import { useOctober } from "@/hooks/useOctober";
+import { useCalendarMonth } from "@/hooks/useCalendarMonth";
 import { useDecember } from "@/hooks/useDecember";
 import { useValentines } from "@/hooks/useValentines";
 import { CATEGORIES, categoriesForTrack, groupTracksByCategory } from "@/lib/categories";
@@ -112,6 +113,7 @@ const Index = () => {
   const { ref: featuredAudiobooksRef, isNearViewport: featuredAudiobooksEnabled } = useNearViewport<HTMLDivElement>("300px 0px");
   const { user } = useCurrentUser();
   const isOctober = useOctober();
+  const isNovember = useCalendarMonth(10);
   const isDecember = useDecember();
   const isValentines = useValentines();
   const homeAccountScope = useHomeSessionScope();
@@ -241,7 +243,7 @@ const Index = () => {
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
       <h1 className="home-greeting flex items-center gap-3 text-3xl font-bold tracking-tight">
         <span>{greeting}</span>
-        <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />
+        {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
       </h1>
 
       <section aria-labelledby="browse-genres-heading" className="home-genres relative space-y-3 text-center">

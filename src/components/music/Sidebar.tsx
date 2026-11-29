@@ -9,6 +9,7 @@ import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useDecember } from "@/hooks/useDecember";
 import { useOctober } from "@/hooks/useOctober";
+import { useCalendarMonth } from "@/hooks/useCalendarMonth";
 import { useValentines } from "@/hooks/useValentines";
 import { useRadioFavorites } from '@/hooks/useRadioFavorites';
 import { useToast } from "@/hooks/useToast";
@@ -46,6 +47,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useCurrentUser();
   const isDecember = useDecember();
   const isOctober = useOctober();
+  const isNovember = useCalendarMonth(10);
   const isValentines = useValentines();
   const { data: playlists, isLoading } = usePlaylists();
   const audiobookLibrary = useAudiobookLibrary();
@@ -73,7 +75,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         className="ostrify-logo-link relative mx-2 flex items-center gap-3 rounded-xl px-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="relative size-11 shrink-0">
-          <img src={isDecember ? "/images/december-logo.png" : isOctober ? "/images/october-logo.png" : isValentines ? "/images/valentines-logo.png" : "/ostrify-logo-512.webp?v=opt-1"} alt="" className={cn("size-full object-contain", !isDecember && !isOctober && !isValentines && "rounded-full")} />
+          <img src={isDecember ? "/images/december-logo.png" : isOctober ? "/images/october-logo.png" : isNovember ? "/images/november-logo.png" : isValentines ? "/images/valentines-logo.png" : "/ostrify-logo-512.webp?v=opt-1"} alt="" className={cn("size-full object-contain", !isDecember && !isOctober && !isNovember && !isValentines && "rounded-full")} />
         </span>
         <span className="min-w-0"><span className="block text-xl font-black tracking-tight">Ostrify<span aria-hidden="true" className="text-brand-violet">.</span></span><span className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Open protocol audio</span></span>
       </NavLink>

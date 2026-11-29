@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Pause, Play, RefreshCw, Sparkles } from "lucide-react";
+import { Leaf, Pause, Play, RefreshCw, Sparkles } from "lucide-react";
+import { useCalendarMonth } from "@/hooks/useCalendarMonth";
 import { usePlayer } from "@/hooks/usePlayer";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
@@ -93,6 +94,7 @@ function matchesArtists(track: Track, keys: Set<string>): boolean {
 
 export function MadeForYouSection({ candidates, isLoading, active = true, sessionScope }: { candidates: Track[]; isLoading: boolean; active?: boolean; sessionScope?: string }) {
   const player = usePlayer();
+  const isNovember = useCalendarMonth(10);
   const { user } = useCurrentUser();
   const snapshotScope = user?.pubkey ?? "public";
   const storedSnapshot = useMemo(() => readMixSnapshot(snapshotScope), [snapshotScope]);
@@ -226,7 +228,7 @@ export function MadeForYouSection({ candidates, isLoading, active = true, sessio
     <section aria-labelledby="made-for-you-heading" className="made-for-you-section overflow-hidden rounded-xl border border-border/60 bg-gradient-to-br from-violet-950/65 via-indigo-950/35 to-card">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="mix-heading-icon flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-100"><Sparkles className="size-4" aria-hidden="true" /></div>
+          <div className="mix-heading-icon flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-violet-100">{isNovember ? <Leaf className="size-5" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}</div>
           <div className="min-w-0">
             <h2 id="made-for-you-heading" className="text-lg font-bold tracking-tight">Made for you</h2>
             <p className="hidden text-xs text-muted-foreground sm:block">A private mix from your likes, listening, and followed artists.</p>
