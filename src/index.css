@@ -475,6 +475,14 @@
   --sidebar-ring: #ff9dc4;
 }
 
+.music-event-cta {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 4px 16px -6px var(--primary);
+  transition: filter 150ms ease, box-shadow 150ms ease;
+}
+.music-event-cta:hover { filter: brightness(1.1); }
+
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
   .publish-studio {

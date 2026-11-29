@@ -36,7 +36,7 @@ export default function MusicNewsPage() {
             <h2 id="music-events-heading" className="text-2xl font-bold tracking-tight">Upcoming music events</h2>
             <p className="mt-1 text-sm text-muted-foreground">Concerts, gigs, and music gatherings found on your relays. Results are a sample and may be incomplete.</p>
           </div>
-          <Button asChild variant="outline" className="border-primary/60 bg-card text-primary hover:bg-accent hover:text-primary"><Link to="/music-news/list-event"><CalendarPlus aria-hidden="true" className="size-4" />List Event</Link></Button>
+          <Link to="/music-news/list-event" className="music-event-cta inline-flex h-12 w-full items-center justify-center gap-2 rounded-full px-6 text-base font-bold shadow-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:w-auto"><CalendarPlus aria-hidden="true" className="size-5" />List Event</Link>
         </div>
         {calendar.events.length > 0 ? (
           <>
