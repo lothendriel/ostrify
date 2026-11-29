@@ -13,6 +13,7 @@ export interface LibraryCoverage {
 
 export interface LibraryQueryResult extends LibraryCoverage {
   events: NostrEvent[];
+  eventsByRelay: Record<string, NostrEvent[]>;
 }
 
 function coverageKey(queryKey: QueryKey): QueryKey {
@@ -45,12 +46,13 @@ export async function queryLibraryEvents(
   options: { waitForAll?: boolean } = {},
 ): Promise<LibraryQueryResult> {
   const targets = [...new Set(relays)];
-  if (!targets.length) return { events: [], complete: false, completedRelays: [], incompleteRelays: [] };
+  if (!targets.length) return { events: [], eventsByRelay: {}, complete: false, completedRelays: [], incompleteRelays: [] };
   if (signal.aborted) throw signal.reason;
 
   const controller = new AbortController();
   const relaySignal = AbortSignal.any([signal, controller.signal]);
   const events = new NSet();
+  const eventsByRelay = new Map(targets.map(url => [url, new NSet()]));
   const completed = new Set<string>();
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   const deadline = setTimeout(() => controller.abort(), LIBRARY_READ_TIMEOUT_MS);
@@ -59,7 +61,10 @@ export async function queryLibraryEvents(
     await Promise.all(targets.map(async url => {
       try {
         for await (const message of nostr.relay(url).req(filters, { signal: relaySignal })) {
-          if (message[0] === 'EVENT') events.add(message[2]);
+          if (message[0] === 'EVENT') {
+            events.add(message[2]);
+            eventsByRelay.get(url)?.add(message[2]);
+          }
           else if (message[0] === 'EOSE') {
             completed.add(url);
             if (completed.size === targets.length) controller.abort();
@@ -75,7 +80,7 @@ export async function queryLibraryEvents(
     if (signal.aborted) throw signal.reason;
     const completedRelays = targets.filter(url => completed.has(url));
     const incompleteRelays = targets.filter(url => !completed.has(url));
-    return { events: [...events], complete: incompleteRelays.length === 0, completedRelays, incompleteRelays };
+    return { events: [...events], eventsByRelay: Object.fromEntries([...eventsByRelay].map(([url, relayEvents]) => [url, [...relayEvents]])), complete: incompleteRelays.length === 0, completedRelays, incompleteRelays };
   } finally {
     clearTimeout(deadline);
     if (graceTimer) clearTimeout(graceTimer);

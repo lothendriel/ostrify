@@ -145,9 +145,9 @@ function isPublicPageQueryKey(queryKey: QueryKey): boolean {
     return hasSafeRelayKey(subtype.slice(0, separator)) && isViewerIdentity(viewer) && queryKey.length === 2;
   }
 
-  if (scope === "podcast-episodes" && subtype === "nostr-feed") return id === undefined && extra === undefined && queryKey.length === 2;
-  if (scope === "podcast-shows") return (subtype === "nostr" || subtype === "fountain") && id === undefined && extra === undefined && queryKey.length === 2;
-  if (scope === "podcast-show-episodes") return typeof subtype === "string" && /^[0-9a-f]{64}$/i.test(subtype) && id === undefined && extra === undefined && queryKey.length === 2;
+  if (scope === "podcast-episodes" && subtype === "nostr-feed") return hasSafeRelayKey(id) && extra === undefined && queryKey.length === 3;
+  if (scope === "podcast-shows") return (subtype === "nostr" && hasSafeRelayKey(id) && extra === undefined && queryKey.length === 3) || (subtype === "fountain" && id === undefined && extra === undefined && queryKey.length === 2);
+  if (scope === "podcast-show-episodes") return typeof subtype === "string" && /^[0-9a-f]{64}$/i.test(subtype) && hasSafeRelayKey(id) && extra === undefined && queryKey.length === 3;
   if (scope === "fountain-show") return typeof subtype === "string" && /^[^\s]{1,512}$/.test(subtype) && hasSafeServiceKey(id) && extra === undefined && queryKey.length === 3;
   if (scope === "fountain-rss-episodes") return hasSafePublicUrl(subtype) && typeof id === "string" && /^[^\s]{1,513}$/.test(id) && hasSafeServiceKey(extra) && queryKey.length === 4;
   if (scope === "podcast-index" && subtype === "feed") return hasSafePublicUrl(id) && extra === undefined && queryKey.length === 3;

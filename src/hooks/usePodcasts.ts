@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNostr } from "@nostrify/react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NostrEvent } from "@nostrify/nostrify";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import type { NostrEvent, NostrFilter, NPool } from "@nostrify/nostrify";
 import { eventToTrack, fountainShowGuid, parsePodcastEpisodeTrack, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -10,7 +10,8 @@ import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, recentLibraryEvent, reconcileLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, useLibraryRevision, nextLibraryTimestamp, libraryWriteWarning, isNewerReplaceableEvent, newestEventForCoordinate } from '@/lib/libraryQuery';
 import { useToast } from '@/hooks/useToast';
 import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
-import { getUserDataReadRelays, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
+import { getUserDataReadRelays, normalizeRelayAddress, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
+import type { AppConfig } from '@/contexts/AppContext';
 import { homeSessionQueryKey } from '@/lib/homeSession';
 
 export interface PodcastShow {
@@ -183,6 +184,36 @@ async function withFountainLookupCache<T extends PodcastShow | Track>(
 
 const EPISODE_GUID_RE = /^[^\s]{1,512}$/;
 const NOSTR_SHOW_PAGE_SIZE = 120;
+
+function podcastReadRelays(config: AppConfig): string[] {
+  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+  const urls = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url);
+  // The shared catalog is a discovery source, independently of the pool's read router.
+  if (!urls.some(url => normalizeRelayAddress(url) === normalizeRelayAddress(OSTRIFY_RELAY_URL))) urls.push(OSTRIFY_RELAY_URL);
+  return [...new Map(urls.map(url => [normalizeRelayAddress(url), url])).values()].sort();
+}
+
+async function queryPodcastRelays(nostr: NPool, relays: string[], filters: NostrFilter[], signal: AbortSignal) {
+  const result = await queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: true });
+  if (!result.events.length && (!result.completedRelays.length || !result.complete)) throw new Error('Not all podcast relays responded. Check your relay settings and try again.');
+  return result;
+}
+
+// Each kind has its own relay limit. Advancing to the newest saturated kind's
+// boundary avoids skipping a quieter kind when another has many older events.
+function cachedPodcastPage<T>(client: ReturnType<typeof useQueryClient>, key: readonly unknown[], pageParam: number | undefined): T | undefined {
+  const existing = client.getQueryData<InfiniteData<T, number | undefined>>(key);
+  const index = existing?.pageParams.findIndex(param => param === pageParam) ?? -1;
+  return index >= 0 ? existing?.pages[index] : undefined;
+}
+
+function podcastNextUntil(eventsByRelay: Record<string, NostrEvent[]>, kinds: number[]): number | undefined {
+  const boundaries = Object.values(eventsByRelay).flatMap(events => kinds.flatMap(kind => {
+    const matching = events.filter(event => event.kind === kind);
+    return matching.length >= NOSTR_SHOW_PAGE_SIZE ? [Math.min(...matching.map(event => event.created_at)) - 1] : [];
+  }));
+  return boundaries.length ? Math.max(...boundaries) : undefined;
+}
 const FOUNTAIN_SHOWS_PER_LOOKUP_BATCH = 5;
 const FOUNTAIN_MAX_REFERENCE_BATCH = 16;
 const FOUNTAIN_LOOKUP_TIMEOUT_MS = 10_000;
@@ -528,8 +559,9 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
   const queryClient = useQueryClient();
   const [isRetryingLookups, setIsRetryingLookups] = useState(false);
   const sessionUserScope = sessionScope ? `${sessionScope}:${user?.pubkey ?? 'public'}` : undefined;
-  const queryKey = homeSessionQueryKey(sessionUserScope, ["podcast-episodes", limit, fountainLimit, FOUNTAIN_API]);
-  const progressKey = homeSessionQueryKey(sessionUserScope, ["podcast-episode-fountain-progress", limit, fountainLimit, FOUNTAIN_API]);
+  const relayKey = podcastReadRelays(config).join('|');
+  const queryKey = homeSessionQueryKey(sessionUserScope, ["podcast-episodes", limit, fountainLimit, FOUNTAIN_API, relayKey]);
+  const progressKey = homeSessionQueryKey(sessionUserScope, ["podcast-episode-fountain-progress", limit, fountainLimit, FOUNTAIN_API, relayKey]);
   const progressQuery = useQuery<FountainEpisodeProgress>({ queryKey: progressKey, enabled: false, initialData: { tracks: [], failures: [], isResolving: false } });
   const progressTracks = (Array.isArray(progressQuery.data.tracks) ? progressQuery.data.tracks : []).filter((track): track is Track => !!track && typeof track === "object" && "url" in track);
   const fountainFailures = (Array.isArray(progressQuery.data.failures) ? progressQuery.data.failures : []).map(normalizeFountainEpisodeLookupFailure).filter((item): item is FountainEpisodeLookupFailure => !!item);
@@ -551,15 +583,7 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
         // lives in an unindexed tag value and must be resolved via Fountain.
         { kinds: [1], "#k": ["podcast:item:guid"], limit: Math.min(limit, Math.max(30, fountainLimit)) },
       ];
-      const [events, catalogEventsResult] = await Promise.all([
-        nostr.query(filters, { signal }),
-        Promise.race([
-          nostr.relay(OSTRIFY_RELAY_URL).query(filters, { signal }).catch(() => null),
-          new Promise<null>(resolve => setTimeout(() => resolve(null), 1000)),
-        ]),
-      ]);
-      const catalogEvents = catalogEventsResult ?? [];
-      const discoveredEvents = [...new Map([...events, ...catalogEvents].map(event => [event.id, event])).values()];
+      const { events: discoveredEvents } = await queryPodcastRelays(nostr, relayKey.split('|').filter(Boolean), filters, signal);
       captureDiscoveredAudioEvents(nostr, discoveredEvents, user?.pubkey);
       const tracks: Track[] = [];
       const seen = new Set<string>();
@@ -749,8 +773,11 @@ export function useNostrPodcastEpisodeFeed(enabled = true) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
+  const relayKey = podcastReadRelays(config).join('|');
+  const queryClient = useQueryClient();
+  const queryKey = ["podcast-episodes", "nostr-feed", relayKey] as const;
   return useInfiniteQuery({
-    queryKey: ["podcast-episodes", "nostr-feed"],
+    queryKey,
     enabled,
     initialPageParam: undefined as number | undefined,
     retry: 1,
@@ -763,29 +790,25 @@ export function useNostrPodcastEpisodeFeed(enabled = true) {
         { kinds: [1063], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
         { kinds: [NOSTR_NOTE_KIND], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
       ];
-      const [events, catalogEventsResult] = await Promise.all([
-        nostr.query(filters, { signal }),
-        Promise.race([
-          nostr.relay(OSTRIFY_RELAY_URL).query(filters, { signal }).catch(() => null),
-          new Promise<null>(resolve => setTimeout(() => resolve(null), 1000)),
-        ]),
-      ]);
-      const catalogEvents = catalogEventsResult ?? [];
-      const podcastEvents = [...new Map([...events, ...catalogEvents].map(event => [event.id, event])).values()];
+      const result = await queryPodcastRelays(nostr, relayKey.split('|').filter(Boolean), filters, signal);
+      const podcastEvents = result.events;
       captureDiscoveredAudioEvents(nostr, podcastEvents, user?.pubkey);
       const tracks: Track[] = [];
       const seen = new Set<string>();
       for (const event of podcastEvents) {
         const referencesFountain = event.tags.some(([name, value]) => name === "i" && (value?.startsWith("podcast:guid:") || value?.startsWith("podcast:item:guid:")));
-        if (referencesFountain) continue;
+        if (referencesFountain && event.kind !== NOSTR_PODCAST_EPISODE_KIND) continue;
         const track = event.kind === NOSTR_PODCAST_EPISODE_KIND ? parsePodcastEpisodeTrack(event) : eventToTrack(event);
         if (!track || seen.has(track.url)) continue;
         seen.add(track.url);
         tracks.push({ ...track, kind: "podcast" });
       }
-      tracks.sort((left, right) => right.createdAt - left.createdAt);
-      const nextUntil = podcastEvents.length >= NOSTR_SHOW_PAGE_SIZE * 3 ? Math.min(...podcastEvents.map(event => event.created_at)) - 1 : undefined;
-      return { tracks, nextUntil, hasMore: nextUntil !== undefined };
+      const cached = result.incompleteRelays.length ? cachedPodcastPage<{ tracks: Track[]; nextUntil?: number }>(queryClient, queryKey, pageParam) : undefined;
+      const merged = new Map((cached?.tracks ?? []).map(track => [track.url, track]));
+      for (const track of tracks) merged.set(track.url, track);
+      const nextBoundary = podcastNextUntil(result.eventsByRelay, [NOSTR_PODCAST_EPISODE_KIND, 1063, NOSTR_NOTE_KIND]);
+      const nextUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
+      return { tracks: [...merged.values()].sort((left, right) => right.createdAt - left.createdAt), nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
     },
     getNextPageParam: page => page.nextUntil,
     select: data => data,
@@ -797,8 +820,11 @@ export function useNostrPodcastShows(enabled = true) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
+  const relayKey = podcastReadRelays(config).join('|');
+  const queryClient = useQueryClient();
+  const queryKey = ["podcast-shows", "nostr", relayKey] as const;
   const query = useInfiniteQuery({
-    queryKey: ["podcast-shows", "nostr", config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url).sort().join('|'), [...config.excludedUserRelayUrls].sort().join('|')],
+    queryKey,
     enabled,
     initialPageParam: undefined as number | undefined,
     retry: 1,
@@ -806,18 +832,13 @@ export function useNostrPodcastShows(enabled = true) {
       const signal = AbortSignal.any([querySignal, AbortSignal.timeout(12000)]);
       const until = pageParam;
       const filters = [
-        { kinds: [NOSTR_PODCAST_SHOW_KIND, NOSTR_PODCAST_EPISODE_KIND], limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
-        { kinds: [1063, 1], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
+        { kinds: [NOSTR_PODCAST_SHOW_KIND], limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
+        { kinds: [NOSTR_PODCAST_EPISODE_KIND], limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
+        { kinds: [1063], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
+        { kinds: [1], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
       ];
-      const [events, catalogEventsResult] = await Promise.all([
-        nostr.query(filters, { signal }),
-        Promise.race([
-          nostr.relay(OSTRIFY_RELAY_URL).query(filters, { signal }).catch(() => null),
-          new Promise<null>(resolve => setTimeout(() => resolve(null), 1000)),
-        ]),
-      ]);
-      const catalogEvents = catalogEventsResult ?? [];
-      const podcastEvents = [...new Map([...events, ...catalogEvents].map(event => [event.id, event])).values()];
+      const result = await queryPodcastRelays(nostr, relayKey.split('|').filter(Boolean), filters, signal);
+      const podcastEvents = result.events;
       captureDiscoveredAudioEvents(nostr, podcastEvents, user?.pubkey);
       const episodesByAuthor = new Map<string, NostrEvent[]>();
       for (const event of podcastEvents) {
@@ -842,45 +863,49 @@ export function useNostrPodcastShows(enabled = true) {
       });
       let lookedUp: NostrEvent[] = [];
       if (metadataFilters.length) {
-        const metadataSignal = AbortSignal.any([querySignal, AbortSignal.timeout(4000)]);
-        const [poolMetadata, catalogMetadata] = await Promise.all([
-          nostr.query(metadataFilters, { signal: metadataSignal }).catch(() => []),
-          nostr.relay(OSTRIFY_RELAY_URL).query(metadataFilters, { signal: metadataSignal }).catch(() => []),
-        ]);
-        if (querySignal.aborted) throw querySignal.reason;
-        lookedUp = [...poolMetadata, ...catalogMetadata];
+        const metadataResult = await queryLibraryEvents(nostr, relayKey.split('|').filter(Boolean), metadataFilters, querySignal);
+        lookedUp = metadataResult.events;
       }
       const metadata = new Map<string, NostrEvent>();
       for (const event of [...podcastEvents, ...lookedUp]) {
-        if (event.kind !== NOSTR_PODCAST_SHOW_KIND || !episodesByAuthor.has(event.pubkey)) continue;
+        if (event.kind !== NOSTR_PODCAST_SHOW_KIND) continue;
         const previous = metadata.get(event.pubkey);
         if (!previous || isNewerReplaceableEvent(event, previous)) metadata.set(event.pubkey, event);
       }
       const shows = new Map<string, PodcastShow>();
-      for (const [pubkey, episodes] of episodesByAuthor) {
+      const showAuthors = new Set([...episodesByAuthor.keys(), ...metadata.keys()]);
+      for (const pubkey of showAuthors) {
+        const episodes = episodesByAuthor.get(pubkey) ?? [];
         const event = metadata.get(pubkey);
-        const episode = episodes[0];
-        const title = event?.tags.find(([name]) => name === "title")?.[1] || episode.tags.find(([name]) => name === "podcast")?.[1] || "Podcast";
+        const episode = episodes.sort((a, b) => b.created_at - a.created_at)[0];
+        const title = text(event?.tags.find(([name]) => name === "title")?.[1]) || text(episode?.tags.find(([name]) => name === "podcast")?.[1]) || "Podcast";
         shows.set(pubkey, {
           id: `nostr:${pubkey}`,
           pubkey,
           title,
-          image: sanitizeUrl(event?.tags.find(([name]) => name === "image")?.[1]) ?? sanitizeUrl(episode.tags.find(([name]) => name === "image")?.[1]),
+          image: sanitizeUrl(event?.tags.find(([name]) => name === "image")?.[1]) ?? sanitizeUrl(episode?.tags.find(([name]) => name === "image")?.[1]),
           description: event?.tags.find(([name]) => name === "description")?.[1],
           source: "nostr",
           episodeCount: episodes.length,
           event: event ?? episode,
         });
       }
-      const pageShows = [...shows.values()].sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title));
-      const nextUntil = events.length >= NOSTR_SHOW_PAGE_SIZE ? Math.min(...events.map((event) => event.created_at)) - 1 : undefined;
-      return { shows: pageShows, nextUntil, hasMore: nextUntil !== undefined };
+      const cached = result.incompleteRelays.length ? cachedPodcastPage<{ shows: PodcastShow[]; nextUntil?: number }>(queryClient, queryKey, pageParam) : undefined;
+      const merged = new Map((cached?.shows ?? []).map(show => [show.id, show]));
+      for (const show of shows.values()) {
+        const previous = merged.get(show.id);
+        merged.set(show.id, previous && show.title === 'Podcast' && previous.title !== 'Podcast' ? { ...show, title: previous.title, image: show.image ?? previous.image, description: show.description ?? previous.description } : show);
+      }
+      const pageShows = [...merged.values()].sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title));
+      const nextBoundary = podcastNextUntil(result.eventsByRelay, [NOSTR_PODCAST_SHOW_KIND, NOSTR_PODCAST_EPISODE_KIND, 1063, NOSTR_NOTE_KIND]);
+      const nextUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
+      return { shows: pageShows, nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
     },
     getNextPageParam: (lastPage) => lastPage.nextUntil,
     staleTime: 5 * 60 * 1000,
   });
   const data = query.data?.pages.flatMap((page) => page.shows) ?? [];
-  return { ...query, data, hasNextPage: query.data?.pages.at(-1)?.hasMore ?? false };
+  return { ...query, data, incompleteRelays: Math.max(0, ...(query.data?.pages.map(page => page.incompleteRelays ?? 0) ?? [])), hasNextPage: query.data?.pages.at(-1)?.hasMore ?? false };
 }
 
 /** Resolve a NIP-73 podcast feed GUID to its Fountain show metadata. */
