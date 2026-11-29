@@ -90,7 +90,9 @@ function ListeningSharingControl({ user }: { user: ReturnType<typeof useCurrentU
 }
 
 function FriendsActivityContent({ close, user, followedPeople, mutualPeople, statuses }: { close: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
-  const friendKeys = followedPeople.people.filter(pubkey => mutualPeople.data?.includes(pubkey));
+  const friendKeys = followedPeople.people
+    .filter(pubkey => mutualPeople.data?.includes(pubkey))
+    .sort((a, b) => (statuses.activityOrder?.[b]?.changedAt ?? 0) - (statuses.activityOrder?.[a]?.changedAt ?? 0));
   const statusByFriend = new Map((statuses.data ?? []).map(event => [event.pubkey, event.content]));
   const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);

@@ -1,4 +1,5 @@
 import { useNostr } from '@nostrify/react';
+import type { NostrEvent } from '@nostrify/nostrify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -68,6 +69,18 @@ export function useFriendLibrary(pubkey: string | undefined) {
   });
 }
 
+interface FriendActivityOrder {
+  signature: string;
+  revisionId: string;
+  revisionTime: number;
+  changedAt: number;
+}
+
+function activitySignature(event: NostrEvent): string {
+  const references = event.tags.filter(([name, value]) => ['e', 'a', 'r'].includes(name) && value).map(([name, value]) => `${name}:${value}`).sort();
+  return JSON.stringify([event.content, references]);
+}
+
 export function useFriendStatuses(pubkeys: string[], refetchInterval: number | false = false, enabled = true) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
@@ -79,8 +92,13 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
     ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
   ])].sort();
-  const queryKey = ['friend-statuses', authorsKey, readRelays.join('|')];
+  const queryKey = ['friend-statuses', user?.pubkey ?? '', authorsKey, readRelays.join('|')];
   const coverage = useLibraryCoverage(queryKey);
+  const activityOrder = useQuery<Record<string, FriendActivityOrder>>({
+    queryKey: ['friend-activity-order', user?.pubkey ?? ''],
+    enabled: false,
+    staleTime: Infinity,
+  }).data;
   const query = useQuery({
     queryKey,
     enabled: authors.length > 0 && enabled && readRelays.length > 0,
@@ -95,14 +113,33 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
       const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
       saveLibraryCoverage(client, queryKey, result);
       if (!result.completedRelays.length) throw new Error('No read relay finished checking listening statuses.');
+      const revisionKey = ['friend-status-revisions', user?.pubkey ?? '', authorsKey];
       const previous = client.getQueryData<typeof result.events>(queryKey)
-        ?? client.getQueryData<typeof result.events>(['friend-status-revisions', authorsKey]) ?? [];
+        ?? client.getQueryData<typeof result.events>(revisionKey) ?? [];
       const latest = authors.flatMap(author => {
         // Keep the newest revision, including empty clearing events, across partial reads.
         const event = newestEventForCoordinate([...result.events, ...previous], author, 30315, 'music');
         return event ? [event] : [];
       });
-      client.setQueryData(['friend-status-revisions', authorsKey], latest);
+      client.setQueryData(revisionKey, latest);
+      if (user) {
+        const orderKey = ['friend-activity-order', user.pubkey];
+        client.setQueryData<Record<string, FriendActivityOrder>>(orderKey, previousOrder => {
+          const next = { ...previousOrder };
+          for (const event of latest) {
+            const signature = activitySignature(event);
+            const prior = next[event.pubkey];
+            if (prior && !isNewerReplaceableEvent(event, { id: prior.revisionId, created_at: prior.revisionTime })) continue;
+            next[event.pubkey] = {
+              signature,
+              revisionId: event.id,
+              revisionTime: event.created_at,
+              changedAt: prior?.signature === signature ? prior.changedAt : event.created_at,
+            };
+          }
+          return next;
+        });
+      }
       return latest;
     },
   });
@@ -111,5 +148,5 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
     const expiration = event.tags.find(([name]) => name === 'expiration')?.[1];
     return expiration === undefined || /^\d+$/.test(expiration) && Number(expiration) > Date.now() / 1000;
   });
-  return { ...query, data: active, hasReadRelays: readRelays.length > 0, isPartial: !!coverage && !coverage.complete };
+  return { ...query, data: active, activityOrder, hasReadRelays: readRelays.length > 0, isPartial: !!coverage && !coverage.complete };
 }
