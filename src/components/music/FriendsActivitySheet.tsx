@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
 import { useToast } from '@/hooks/useToast';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useFollowedPeople } from '@/hooks/useFollowedPeople';
+import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
@@ -88,16 +88,19 @@ function ListeningSharingControl({ user }: { user: ReturnType<typeof useCurrentU
   </div>;
 }
 
-function FriendsActivityContent({ close, user, followedPeople, statuses }: { close: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
-  const friendKeys = followedPeople.people;
+function FriendsActivityContent({ close, user, followedPeople, mutualPeople, statuses }: { close: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
+  const friendKeys = followedPeople.people.filter(pubkey => mutualPeople.data?.includes(pubkey));
   const statusByFriend = new Map((statuses.data ?? []).map(event => [event.pubkey, event.content]));
 
   return <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-3">
         <ListeningSharingControl key={user?.pubkey ?? 'signed-out'} user={user} />
-        {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">Your Ostrify friends and their listening activity will appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to load your friends list.</p><Button type="button" variant="link" onClick={() => void followedPeople.refetch()}>Try again</Button></div> : followedPeople.isLoading ? <div className="space-y-2" aria-label="Loading friends"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : followedPeople.isError ? <div role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm"><p>Could not load your friends: {followedPeople.error.message}</p><Button type="button" variant="link" className="mt-2 h-auto p-0" onClick={() => void followedPeople.refetch()}>Try again</Button></div> : !friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No friends yet</p><p className="mt-1 text-sm text-muted-foreground">Add people on Ostrify to see when they’re listening.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <div className="space-y-2">
-          <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Your friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
-          {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} close={close} />)}
-          {statuses.isError && <p role="status" className="text-xs text-muted-foreground">Listening statuses are temporarily unavailable.</p>}
+        {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">People you follow who also follow you on Ostrify will appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to load your friends list.</p></div> : followedPeople.isLoading || (followedPeople.people.length > 0 && mutualPeople.isLoading) ? <div className="space-y-2" aria-label="Checking mutual follows"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : followedPeople.isError && !followedPeople.data ? <div role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm"><p>Could not load your friends: {followedPeople.error.message}</p><Button type="button" variant="link" className="mt-2 h-auto p-0" onClick={() => void followedPeople.refetch()}>Try again</Button></div> : mutualPeople.isError && !mutualPeople.data ? <div role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm"><p>Could not check who follows you back.</p><Button type="button" variant="link" className="mt-2 h-auto p-0" onClick={() => void mutualPeople.refetch()}>Try again</Button></div> : <div className="space-y-2">
+          {(followedPeople.isPartial || mutualPeople.isPartial || followedPeople.isError || mutualPeople.isError) && <p role="status" className="text-xs text-muted-foreground">Some follow lists could not be checked; mutual friends may be incomplete or out of date. <button type="button" className="underline" onClick={() => { void followedPeople.refetch(); if (followedPeople.people.length) void mutualPeople.refetch(); }}>Try again</button></p>}
+          {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">People appear here when you follow each other on Ostrify.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
+            <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Mutual friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
+            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} close={close} />)}
+            {statuses.isError && <p role="status" className="text-xs text-muted-foreground">Listening statuses are temporarily unavailable.</p>}
+          </>}
         </div>}
       </ScrollArea>;
 }
@@ -110,19 +113,19 @@ export function FriendsActivitySheet({ open, onToggle, liveFriendCount }: { open
   </Button>;
 }
 
-export function FriendsActivityPanel({ open, onClose, user, followedPeople, statuses }: { open: boolean; onClose: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
+export function FriendsActivityPanel({ open, onClose, user, followedPeople, mutualPeople, statuses }: { open: boolean; onClose: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
   return <section className="flex h-full min-w-0 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border/70" aria-label="Friends listening activity">
     <SheetHeader className="shrink-0 border-b border-border/70 px-4 py-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 font-semibold"><Users className="size-5 text-primary" /> Friends activity</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Friends and their current public listening status.</p>
+          <p className="mt-1 text-sm text-muted-foreground">People who follow each other on Ostrify and their public listening status.</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Close friends activity" onClick={onClose}><X className="size-4" /></Button>
         </div>
       </div>
     </SheetHeader>
-    {open && <FriendsActivityContent close={onClose} user={user} followedPeople={followedPeople} statuses={statuses} />}
+    {open && <FriendsActivityContent close={onClose} user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} />}
   </section>;
 };
