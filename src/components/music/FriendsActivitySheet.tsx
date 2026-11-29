@@ -37,7 +37,13 @@ function FriendActivity({ pubkey, status, statusUnavailable, statusPartial, chec
       <Link to={`/${nip19.npubEncode(pubkey)}`} onClick={close} className="block truncate text-sm font-semibold hover:underline">{name}</Link>
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
-        {listening ? <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p> : <p className="truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found; some relays unavailable' : 'Not listening right now'}</p>}
+        {listening ? <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p> : <>
+          <p className="min-w-0 truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found' : 'Not listening right now'}</p>
+          {!checking && (statusUnavailable || statusPartial) && <Popover>
+            <PopoverTrigger asChild><button type="button" aria-label={`About ${name}'s listening status`} className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" aria-hidden="true" /></button></PopoverTrigger>
+            <PopoverContent align="end" className="w-72 max-w-[calc(100vw-2rem)] space-y-2 text-xs leading-relaxed"><p className="font-semibold text-foreground">Listening status</p><p>{statusUnavailable ? 'Listening statuses are temporarily unavailable. Ostrify will check again automatically.' : 'No status was found for this friend, but some relays did not respond. Their listening status may be unavailable or out of date.'}</p></PopoverContent>
+          </Popover>}
+        </>}
       </div>
     </div>
   </article>;
@@ -135,8 +141,12 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
           {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">Follow each other on Ostrify to appear here.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
             <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Mutual friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
             {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} statusUnavailable={statuses.isError || !statuses.hasReadRelays} statusPartial={statuses.isPartial} checking={statuses.isLoading} close={close} />)}
-            {(statuses.isError || !statuses.hasReadRelays) && <p role="status" className="text-xs text-muted-foreground">Listening statuses are temporarily unavailable. Ostrify will check again automatically.</p>}
-            {!statuses.isError && statuses.isPartial && <p role="status" className="text-xs text-muted-foreground">Some relays did not respond; listening statuses may be incomplete or out of date.</p>}
+            {(statuses.isError || !statuses.hasReadRelays || statuses.isPartial) && <div className="flex items-center gap-1 text-xs text-muted-foreground" role="status">
+              <span>Listening status check</span>
+              <Popover><PopoverTrigger asChild><button type="button" aria-label="About listening status availability" className="rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" aria-hidden="true" /></button></PopoverTrigger>
+                <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-2 text-xs leading-relaxed"><p className="font-semibold text-foreground">Listening status availability</p><p>{statuses.isError || !statuses.hasReadRelays ? 'Listening statuses are temporarily unavailable. Ostrify will check again automatically.' : 'Some relays did not respond; listening statuses may be incomplete or out of date.'}</p></PopoverContent>
+              </Popover>
+            </div>}
           </>}
         </div>}
       </ScrollArea>;
