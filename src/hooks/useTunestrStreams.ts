@@ -1,12 +1,12 @@
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import type { NostrEvent } from '@nostrify/nostrify';
+import type { NPool, NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { TUNESTR_PUBKEY, TUNESTR_STREAM_HOST_PUBKEY } from '@/lib/sources';
-import { getUserRelayUrls, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
+import { getUserRelayUrls, normalizeRelayAddress, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import { isOriginalSoundTitle, type Track } from '@/lib/music';
 import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { isNewerReplaceableEvent, reconcileLibraryEvent } from '@/lib/libraryQuery';
@@ -130,7 +130,7 @@ export function parseN94Stream(event: NostrEvent): TunestrStream | null {
 export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null {
   if (event.kind !== 30311) return null;
   const client = event.tags.find(([name]) => name === 'client')?.[1]?.toLowerCase();
-  const taggedMusic = event.tags.some(([name, value]) => name === 't' && MUSIC_TAGS.includes(value));
+  const taggedMusic = event.tags.some(([name, value]) => name === 't' && value?.toLowerCase() === 'music');
   const mentionsTuneStr = event.tags.some(([name, value]) => name === 'p' && STREAM_PUBKEYS.includes(value));
   const isTuneStr = STREAM_PUBKEYS.includes(event.pubkey) || client?.includes('tunestr') || taggedMusic || mentionsTuneStr;
   if (!isTuneStr) return null;
@@ -138,12 +138,12 @@ export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null
   const d = tagValue(event, 'd');
   const streamingUrl = sanitizeUrl(tagValue(event, 'streaming'));
   const recordingUrl = sanitizeUrl(tagValue(event, 'recording'));
-  const eventStatus = tagValue(event, 'status') ?? 'unknown';
+  const eventStatus = (tagValue(event, 'status') ?? 'unknown').trim().toLowerCase();
   const title = tagValue(event, 'title')?.trim();
   if (!d || !title || isOriginalSoundTitle(title) || !['live', 'ended'].includes(eventStatus)) return null;
 
-  const isLive = eventStatus === 'live' && event.created_at >= Date.now() / 1000 - 60 * 60;
-  const sourceUrl = isLive ? streamingUrl || recordingUrl : recordingUrl || streamingUrl;
+  const isLive = eventStatus === 'live';
+  const sourceUrl = isLive ? streamingUrl : recordingUrl || streamingUrl;
   const url = sourceUrl;
   if (!url || !sourceUrl) return null;
 
@@ -171,16 +171,148 @@ export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null
   return { id: `tunestr:${event.pubkey}:${d}`, title, summary, image, thumbnailSourceUrl, url, externalUrl: sourceUrl, createdAt: event.created_at, status, isLive, format: 'nip53', event, track };
 }
 
-export function useTunestrStreams(enabled = true) {
-  const { nostr } = useNostr();
-  const client = useQueryClient();
+function useTunestrRelayUrls(): string[] {
   const { config } = useAppContext();
   const { user } = useCurrentUser();
-  const relays = [...new Set([
+  const urls = [
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
     ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
     ...TUNESTR_RELAYS,
-  ])].sort();
+  ];
+  const unique = new Map<string, string>();
+  for (const url of urls) {
+    const normalized = normalizeRelayAddress(url);
+    if (normalized !== normalizeRelayAddress(OSTRIFY_RELAY_URL) && !unique.has(normalized)) unique.set(normalized, url);
+  }
+  return [...unique.values()].sort();
+}
+
+const LIVE_READ_TIMEOUT_MS = 8000;
+const LIVE_WINDOW_SECONDS = 24 * 60 * 60;
+const LIVE_STALE_SECONDS = 60 * 60;
+
+type LiveRelayResult = { events: NostrEvent[]; complete: boolean };
+
+/** Keep useful events even when a relay disconnects or never sends EOSE. */
+async function readLiveRelay(nostr: NPool, relay: string, filters: NostrFilter[], signal: AbortSignal): Promise<LiveRelayResult> {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), LIVE_READ_TIMEOUT_MS);
+  const events: NostrEvent[] = [];
+  let complete = false;
+  try {
+    for await (const message of nostr.relay(relay).req(filters, { signal: AbortSignal.any([signal, controller.signal]) })) {
+      if (message[0] === 'EVENT') events.push(message[2]);
+      else if (message[0] === 'EOSE') { complete = true; break; }
+      if (events.length >= 1000) break;
+    }
+  } catch {
+    // Partial events are still useful and coverage is reported separately.
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+  }
+  if (signal.aborted) throw signal.reason;
+  return { events, complete };
+}
+
+/** Live discovery is independent of the paginated recording feed. */
+export function useTunestrLiveStreams(enabled = true) {
+  const { nostr } = useNostr();
+  const client = useQueryClient();
+  const relays = useTunestrRelayUrls();
+  const results = useQueries({
+    queries: relays.map(relay => ({
+      queryKey: ['tunestr-live-relay', relay],
+      enabled,
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+      refetchIntervalInBackground: false,
+      retry: false,
+      queryFn: async ({ signal }: { signal: AbortSignal }): Promise<LiveRelayResult> => {
+        const since = Math.floor(Date.now() / 1000) - LIVE_WINDOW_SECONDS;
+        // Ask for live events separately from the much larger recording catalog.
+        // A status-only filter also finds music publishers that omit topic tags.
+        const filters: NostrFilter[] = [
+          { kinds: [30311], '#status': ['live'], since, limit: PAGE_SIZE },
+          { kinds: [30311], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
+          { kinds: [30311], authors: STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+          { kinds: [30311], '#p': STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+          { kinds: [1053], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
+          { kinds: [1053], authors: STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+          { kinds: [1053], '#p': STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+        ];
+        const found = await readLiveRelay(nostr, relay, filters, signal);
+        const prior = client.getQueryData<LiveRelayResult>(['tunestr-live-relay', relay]);
+        // Retain bounded results from an interrupted relay until it recovers.
+        const previous = !found.complete ? prior?.events ?? [] : [];
+        return { events: [...new Map([...previous, ...found.events].map(event => [event.id, event])).values()].filter(event => event.created_at >= since).slice(-2000), complete: found.complete };
+      },
+    })),
+  });
+  const coordinates = new Map<string, { pubkey: string; d: string }>();
+  for (const result of results) for (const event of result.data?.events ?? []) {
+    const key = streamCoordinate(event);
+    const d = tagValue(event, 'd');
+    if (key && d && tagValue(event, 'status')?.toLowerCase() === 'live' && parseTunestrStreamEvent(event)) coordinates.set(key, { pubkey: event.pubkey, d });
+  }
+  const byAuthor = new Map<string, string[]>();
+  for (const { pubkey, d } of coordinates.values()) byAuthor.set(pubkey, [...(byAuthor.get(pubkey) ?? []), d]);
+  const authors = [...byAuthor.entries()];
+  const revisionFilters: NostrFilter[] = authors.slice(0, 250).map(([pubkey, identifiers]) => ({ kinds: [30311], authors: [pubkey], '#d': identifiers, limit: Math.max(20, identifiers.length * 10) }));
+  const revisionKey = authors.slice(0, 250).map(([pubkey, identifiers]) => `${pubkey}:${identifiers.sort().join(',')}`).sort().join('|');
+  const discoveryFetching = results.some(result => result.isFetching);
+  const checks = useQueries({
+    queries: relays.map(relay => ({
+      queryKey: ['tunestr-live-revisions', relay, revisionKey],
+      enabled: enabled && revisionFilters.length > 0 && !discoveryFetching,
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+      refetchIntervalInBackground: false,
+      retry: false,
+      queryFn: ({ signal }: { signal: AbortSignal }) => readLiveRelay(nostr, relay, revisionFilters, signal),
+    })),
+  });
+  const revisions = new Map<string, NostrEvent>();
+  const n94 = new Map<string, NostrEvent>();
+  const since = Math.floor(Date.now() / 1000) - LIVE_WINDOW_SECONDS;
+  for (const result of [...results, ...checks]) {
+    for (const event of result.data?.events ?? []) {
+      if (event.created_at < since) continue;
+      if (event.kind === 1053) { n94.set(event.id, event); continue; }
+      const key = streamCoordinate(event);
+      if (!key) continue;
+      const previous = revisions.get(key);
+      if (!previous || isNewerReplaceableEvent(event, previous)) revisions.set(key, event);
+    }
+  }
+  const streams = [...revisions.values()].flatMap(event => {
+    const d = tagValue(event, 'd');
+    const cached = d ? client.getQueryData<NostrEvent>(['library-read-event', `30311:${event.pubkey}:${d}`]) : undefined;
+    const latest = cached && isNewerReplaceableEvent(cached, event) ? cached : event;
+    const stream = parseTunestrStreamEvent(latest);
+    return stream?.isLive && latest.created_at >= since ? [stream] : [];
+  }).sort((a, b) => b.createdAt - a.createdAt);
+  // N94 events have no status updates; do not label older announcements as live.
+  streams.push(...[...n94.values()].filter(event => event.created_at >= Date.now() / 1000 - LIVE_STALE_SECONDS).flatMap(event => {
+    const stream = parseN94Stream(event);
+    return stream ? [stream] : [];
+  }).sort((a, b) => b.createdAt - a.createdAt));
+  const completed = results.filter(result => result.data?.complete && !result.isError).length;
+  const incomplete = results.filter(result => result.isError || result.data?.complete === false).length;
+  const revisionIncomplete = authors.length > 250 || (revisionFilters.length > 0 && checks.some(result => result.isError || result.data?.complete === false || result.isPending));
+  return {
+    streams, completed, incomplete: incomplete + (revisionIncomplete ? 1 : 0), relayCount: relays.length,
+    isLoading: enabled && results.some(result => result.isPending && result.isFetching),
+    isFetching: enabled && [...results, ...checks].some(result => result.isFetching),
+    refetch: () => Promise.all([...results, ...checks.filter(() => revisionFilters.length > 0)].map(result => result.refetch())),
+  };
+}
+
+export function useTunestrStreams(enabled = true) {
+  const { nostr } = useNostr();
+  const client = useQueryClient();
+  const { user } = useCurrentUser();
+  const relays = useTunestrRelayUrls();
   const relayKey = relays.join('|');
 
   return useInfiniteQuery({

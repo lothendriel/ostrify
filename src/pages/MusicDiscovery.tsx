@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { TrackList } from '@/components/music/TrackList';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMusicDiscovery } from '@/hooks/useMusicDiscovery';
-import { mergeTunestrPages, useTunestrStreams, type TunestrStream } from '@/hooks/useTunestrStreams';
+import { mergeTunestrPages, useTunestrLiveStreams, useTunestrStreams, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useTunestrPlayer, type OdyseeVideo } from '@/components/music/TunestrPlayer';
 import { Input } from '@/components/ui/input';
@@ -152,6 +152,7 @@ export default function MusicDiscovery() {
   const activeTab = source === 'wavlake' || source === 'tunestr' || source === 'odysee' ? source : 'nostr';
   const feed = useMusicDiscovery(activeTab === 'nostr');
   const tunestr = useTunestrStreams(activeTab === 'tunestr');
+  const live = useTunestrLiveStreams(activeTab === 'tunestr');
   const [hideClips, setHideClips] = useState(true);
   const [nostrSearch, setNostrSearch] = useState('');
   const { config } = useAppContext();
@@ -180,10 +181,9 @@ export default function MusicDiscovery() {
   const latest = feed.data?.pages.at(-1);
   const failed = latest?.failed ?? [];
   const tunedStreams = useMemo(() => mergeTunestrPages(tunestr.data?.pages ?? []), [tunestr.data]);
-  const liveStreams = tunedStreams.filter(stream => stream.isLive);
+  const liveStreams = live.streams;
   const recordings = tunedStreams.filter(stream => !stream.isLive);
   const visibleRecordings = recordings.slice(0, visibleRecordingCount);
-  const supportedRelayCount = config.relayMetadata.relays.filter(relay => relay.read).length;
   const loadMusicTracks = async (requiredTrackCount: number) => {
     if (feed.isFetchingNextPage) return false;
     let loadedTracks = matchingTracks.length;
@@ -243,16 +243,16 @@ export default function MusicDiscovery() {
       <TabsContent value="tunestr" className="mt-0">
         <div className="space-y-8">
           <div><p className="text-sm text-muted-foreground">NIP-53 streams and recordings published on Nostr. HLS streams and supported video files play in Ostrify when the publisher’s server and your browser allow it.</p></div>
-          {!supportedRelayCount && <div className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">Add read relays in Settings to discover TuneStr shows.</div>}
-          {tunestr.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">TuneStr shows couldn’t be loaded. <button className="underline" onClick={() => void tunestr.refetch()}>Try again</button></div>}
-          {tunestr.data?.pages.some(page => page.failed.length > 0 || page.unconfirmed) ? <p role="status" className="text-sm text-muted-foreground">Some relays or current stream revisions could not be checked. Results may be incomplete or out of date.</p> : null}
-
           <section aria-labelledby="tunestr-live-heading" className="space-y-4">
-            <div><h2 id="tunestr-live-heading" className="text-2xl font-bold">Live streams</h2><p className="text-sm text-muted-foreground">Currently live TuneStr shows.</p></div>
-            {tunestr.isLoading && liveStreams.length === 0 && <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
-            {!tunestr.isLoading && !liveStreams.length && !tunestr.isError && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">No live TuneStr streams were found.</div>}
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="tunestr-live-heading" className="text-2xl font-bold">Live streams</h2><p className="text-sm text-muted-foreground">Music streams found on your read relays and TuneStr discovery relays. Checks automatically every minute.</p></div><Button type="button" variant="outline" size="sm" disabled={live.isFetching} onClick={() => void live.refetch()}><RefreshCw className={`size-4 ${live.isFetching ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" /> {live.isFetching ? 'Checking…' : 'Refresh live streams'}</Button></div>
+            {live.isLoading && liveStreams.length === 0 && live.completed === 0 && <div className="grid gap-3 sm:grid-cols-2" aria-label="Checking for live streams">{Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
+            {(!live.isLoading || live.completed > 0) && !liveStreams.length && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{live.completed === 0 ? 'Live streams could not be checked right now. Try refreshing or checking your relay settings.' : live.isLoading ? 'No live streams found so far. Still checking other relays…' : live.incomplete ? 'No live streams found in the available relay results. Some relays did not finish, so results may be incomplete.' : 'No live music streams found in this relay sample right now.'}</div>}
             {liveStreams.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{liveStreams.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
+            {!live.isLoading && (live.incomplete > 0 || live.completed === 0) && <p role="status" className="text-sm text-muted-foreground">Some relays or stream revisions could not be checked. Available results may be incomplete or out of date. <Link to="/settings" className="text-primary underline">Relay settings</Link></p>}
+            {liveStreams.some(stream => stream.format === 'nip53' && stream.createdAt < Date.now() / 1000 - 60 * 60) && <p className="text-xs text-muted-foreground">Some live announcements have not been updated in over an hour and may have ended.</p>}
           </section>
+          {tunestr.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">TuneStr recordings couldn’t be loaded. <button className="underline" onClick={() => void tunestr.refetch()}>Try again</button></div>}
+          {tunestr.data?.pages.some(page => page.failed.length > 0 || page.unconfirmed) ? <p role="status" className="text-sm text-muted-foreground">Some recording relays or revisions could not be checked. Results may be incomplete or out of date.</p> : null}
 
           <section aria-labelledby="tunestr-recordings-heading" className="space-y-4">
             <div><h2 id="tunestr-recordings-heading" className="text-2xl font-bold">Recordings</h2><p className="text-sm text-muted-foreground">Recent recordings appear first. Load older recordings to browse further back.</p></div>
