@@ -22,7 +22,7 @@ import { useOctober } from "@/hooks/useOctober";
 import { useValentines } from "@/hooks/useValentines";
 import { formatDuration, fountainShowGuid, type Track } from "@/lib/music";
 import { TrackArtwork } from "./TrackArtwork";
-import { LikeButton } from "./LikeButton";
+import { LikeButton, PodcastEpisodeSaveButton } from "./LikeButton";
 import { ArtistLink } from "./ArtistLink";
 import { AddToPlaylistMenu } from "./AddToPlaylistMenu";
 import { QueuePanelButton } from "./QueuePanel";
@@ -82,9 +82,9 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
               {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && <div className="hidden sm:flex items-center">
                 <LikeButton trackId={current.id} size={16} />
               </div>}
-              {current.source !== 'librivox' && current.source !== 'fountain' && current.kind === 'podcast' && <div className="hidden sm:flex items-center">
-                <LikeButton trackId={current.id} size={16} />
-                <AddToPlaylistMenu trackId={current.id} />
+              {current.kind === 'podcast' && <div className="hidden sm:flex items-center">
+                <PodcastEpisodeSaveButton track={current} size={16} />
+                {current.source !== 'librivox' && current.source !== 'fountain' && <AddToPlaylistMenu trackId={current.id} />}
               </div>}
             </>
           ) : (

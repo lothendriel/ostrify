@@ -23,7 +23,7 @@ const LikedSongs = () => {
   const { data: playlist, isPartial, isFetching: isFetchingLibrary, isError: isLibraryError, hasReadRelays, refetch: refetchLibrary } = usePlaylist(LIKED_SONGS_ID);
   const { data, isLoading, isFetching, refetch } = useTracksByIds(playlist?.trackIds);
   const tracks = data?.tracks ?? [];
-  const { reorderPlaylist } = usePlaylistActions();
+  const { reorderPlaylist, removeFromPlaylist } = usePlaylistActions();
   const { toast } = useToast();
   const [sort, setSort] = useState<PlaylistSort>("original");
   const [filter, setFilter] = useState("");
@@ -123,6 +123,7 @@ const LikedSongs = () => {
           : <TrackList
               tracks={visibleTracks}
               isLoading={isLoading}
+              renderTrailingAction={track => track.kind === 'podcast' ? <Button type="button" size="sm" variant="ghost" disabled={removeFromPlaylist.isPending} onClick={() => removeFromPlaylist.mutate({ playlistId: LIKED_SONGS_ID, trackId: track.id }, { onSuccess: () => toast({ title: 'Removed from Liked Songs' }), onError: error => toast({ title: 'Could not remove episode', description: error.message, variant: 'destructive' }) })}>Remove from Liked Songs</Button> : null}
               onReorder={sort === "original" && !filter.trim() ? handleReorder : undefined}
               emptyMessage={isPartial ? "Your Liked Songs may not be fully loaded from your relays yet." : data?.unavailable ? "Your saved songs couldn't be loaded. Try again in a moment." : "Songs you like will show up here. Tap the heart on any track."}
             />}

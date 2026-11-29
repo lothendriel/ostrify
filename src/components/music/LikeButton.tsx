@@ -5,6 +5,26 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { LIKED_SONGS_ID, useIsLiked, usePlaylistActions } from "@/hooks/usePlaylists";
 import { TUNESTR_FAVORITES_IDENTIFIER } from "@/lib/musicPlaylists";
 import { useToast } from "@/hooks/useToast";
+import { podcastEpisodeFavorite, usePodcastFavoriteActions, usePodcastFavorites } from "@/hooks/usePodcasts";
+import type { Track } from "@/lib/music";
+
+export function PodcastEpisodeSaveButton({ track, className, size = 18, showLabel = false }: { track: Track; className?: string; size?: number; showLabel?: boolean }) {
+  const favorites = usePodcastFavorites();
+  const { toggleFavorite } = usePodcastFavoriteActions();
+  const { toast } = useToast();
+  const favorite = podcastEpisodeFavorite(track);
+  const saved = favorites.data.find(item => item.episode && item.id === favorite.id);
+  const label = saved ? `Remove ${track.title} from saved podcasts` : `Save ${track.title} to podcasts`;
+
+  return <Button type="button" variant="ghost" size={showLabel ? "sm" : "icon"} className={cn("rounded-full", saved ? "text-primary" : "text-muted-foreground hover:text-foreground", className)} aria-label={label} title={label} aria-pressed={!!saved} disabled={toggleFavorite.isPending || (favorites.isEnabled && favorites.isLoading)} onClick={event => {
+    event.stopPropagation();
+    if (!favorites.isEnabled) {
+      toast({ title: 'Log in to save podcasts', variant: 'destructive' });
+      return;
+    }
+    toggleFavorite.mutate({ favorite: saved ?? favorite, saved: !saved }, { onSuccess: () => toast({ title: saved ? 'Removed from Saved Podcasts' : 'Added to Saved Podcasts' }) });
+  }}><Heart style={{ width: size, height: size }} className={cn(saved && 'fill-current')} />{showLabel && (saved ? 'Saved' : 'Save episode')}</Button>;
+}
 
 interface LikeButtonProps {
   trackId: string;

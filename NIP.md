@@ -15,6 +15,7 @@ The signed-in chat panel uses the public NIP-72 community `34550:0155373ac79b7ff
 | `1`     | NIP-10 text notes                        | Tracks whose content/`imeta` carry audio files  |
 | `54`    | NIP-F4 podcast episode                   | Podcast episodes                                 |
 | `1063`  | NIP-94 file metadata                     | Music tracks (`m` = `audio/*` or audio URL)     |
+| `10054` | NIP-51 favorite podcasts                 | Saved shows and Ostrify episode extensions       |
 | `10154` | NIP-F4 podcast metadata                  | Podcast show info                                |
 | `30003` | NIP-51 bookmark set                      | User playlists, Liked Songs, TuneStr Recordings, and Saved Albums |
 | `30311` | NIP-53 Live Activities                   | TuneStr live streams and recordings             |
@@ -62,6 +63,10 @@ For manually composed episodes, Ostrify adds an `ostrify-manual-podcast` tag wit
 For manually imported episodes, Ostrify adds an `i` tag `ostrify:rss:sha256:<hex>`: SHA-256 of the UTF-8 JSON array `[normalized feed URL, episode GUID or enclosure URL]`. This Ostrify-specific identifier supports best-effort, author-filtered duplicate checks on configured read relays; changing the feed URL or GUID changes the identifier. A signed event is stored locally before delivery so a retry on the same device reuses its event ID, including after an unconfirmed send. Other clients or devices may not use this convention, relay reads can be incomplete, and simultaneous imports can create duplicates. Feed enclosures remain on their existing hosts; no RSS updates, hosting copies, background synchronization, or automatic directory listing is provided.
 
 ## Events published
+
+### Saved podcasts — NIP-51 favorite podcasts (kind `10054`)
+
+The public favorite-podcasts list retains NIP-51 `p` and `url` show references. Ostrify adds `ostrify-show` and `ostrify-episode` tags for its own library. Episode tags use `["ostrify-episode", id, title, show, image, feedId, podcastIndexEpisodeId, source, audioUrl, showId, pubkey, duration, createdAt, mimeType]`; optional fields may be empty. The original seven-field Podcast Index tags remain supported. Nostr event IDs, Fountain episode IDs, RSS-derived IDs, and Podcast Index IDs are stored as episode IDs. The sanitized HTTPS audio URL and metadata provide a playable fallback when an episode cannot be resolved from its original source; media URLs may expire or stop working. These tags are public, and other clients may not understand them. Saving does not download audio. Existing podcast entries in Liked Songs are not migrated or removed automatically.
 
 ### Playlists & Liked Songs — NIP-51 bookmark sets (kind `30003`)
 

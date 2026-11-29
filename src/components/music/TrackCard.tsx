@@ -7,7 +7,7 @@ import { TrackArtwork } from "./TrackArtwork";
 import { ArtistLink } from "./ArtistLink";
 import { QueueActionsMenu } from "./QueueActionsMenu";
 import { AddToPlaylistMenu } from "./AddToPlaylistMenu";
-import { LikeButton } from "./LikeButton";
+import { LikeButton, PodcastEpisodeSaveButton } from "./LikeButton";
 import { audioDetailPath } from "@/lib/audioDetail";
 
 interface TrackCardProps {
@@ -62,7 +62,7 @@ export function TrackCard({ track, showPlaylistAction = false, showLikeAction = 
         <div className={cn("min-w-0 truncate text-sm text-muted-foreground", compact && "text-xs")}>
           {fountainGuid ? <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} onClick={event => event.stopPropagation()} className="hover:text-foreground hover:underline focus-visible:underline">{track.artist || "Fountain show"}</Link> : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />}
         </div>
-        {showLikeAction && <LikeButton trackId={track.id} size={18} />}
+        {showLikeAction && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} size={18} /> : <LikeButton trackId={track.id} size={18} />)}
         {showPlaylistAction && <AddToPlaylistMenu trackId={track.id} />}
         {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}
       </div>

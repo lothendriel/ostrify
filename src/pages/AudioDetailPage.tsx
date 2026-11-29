@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TrackRow } from "@/components/music/TrackRow";
 import { TrackArtwork } from "@/components/music/TrackArtwork";
 import { ArtistLink } from "@/components/music/ArtistLink";
-import { LikeButton } from "@/components/music/LikeButton";
+import { LikeButton, PodcastEpisodeSaveButton } from "@/components/music/LikeButton";
 import { AddToPlaylistMenu } from "@/components/music/AddToPlaylistMenu";
 import { QueueActionsMenu } from "@/components/music/QueueActionsMenu";
 import { ShareTrackButton } from "@/components/music/ShareTrackButton";
@@ -310,6 +310,7 @@ export default function AudioDetailPage() {
       <Button type="button" className="rounded-full" onClick={() => isCurrent ? player.togglePlay() : track.source === 'radio-browser' ? player.playStation(track) : player.playTrack(track)}><span className="mr-2">{isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}</span>{isPlaying ? "Pause" : "Play"}</Button>
       {track.source === "radio-browser" && <RadioFavoriteButton track={track} station={radioStation.data?.station} className="size-10" iconClassName="size-5" />}
       {track.kind === "music" && track.source !== "tunestr" && track.source !== "radio-browser" && <LikeButton trackId={track.id} />}
+      {track.kind === "podcast" && <PodcastEpisodeSaveButton track={track} showLabel />}
       <ShareTrackButton track={shareTrack} />
       {track.kind !== "audiobook" && track.source !== "tunestr" && track.source !== "radio-browser" && <QueueActionsMenu track={track} />}
       {track.source !== "librivox" && track.source !== "gutenberg" && track.source !== "tunestr" && track.source !== "radio-browser" && <AddToPlaylistMenu trackId={track.id} />}

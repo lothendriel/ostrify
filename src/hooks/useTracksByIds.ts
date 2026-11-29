@@ -88,7 +88,7 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
       for (const id of podcastIndexIds) {
         const episodeId = Number(id.slice("podcast-index:episode:id:".length));
         if (!Number.isInteger(episodeId) || episodeId < 1) continue;
-        const track = await fetchPodcastIndexEpisodes(episodeId, AbortSignal.any([c.signal, AbortSignal.timeout(12000)]));
+        const track = await fetchPodcastIndexEpisodes(episodeId, AbortSignal.any([c.signal, AbortSignal.timeout(12000)])).catch(() => null);
         if (track) byId.set(track.id.toLowerCase(), track);
       }
       const nostrEvents = [...new Map([...await eventsPromise, ...await addressEventsPromise].map(event => [event.id, event])).values()];

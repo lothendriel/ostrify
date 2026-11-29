@@ -210,6 +210,58 @@ export interface PodcastFavorite {
   identity?: string;
   episode?: boolean;
   episodeId?: number;
+  /** Public playback metadata for episodes without a resolvable catalog reference. */
+  audioUrl?: string;
+  showId?: string;
+  duration?: number;
+  createdAt?: number;
+  mimeType?: string;
+}
+
+/** Keep the existing Podcast Index identifier so older saved episodes match. */
+export function podcastEpisodeFavorite(track: Track): PodcastFavorite {
+  const indexIdMatch = /^podcast-index:episode:id:(\d{1,12})$/.exec(track.id);
+  const candidateId = track.podcastIndexEpisodeId ?? (indexIdMatch ? Number(indexIdMatch[1]) : undefined);
+  const episodeId = candidateId && Number.isInteger(candidateId) && candidateId > 0 ? candidateId : undefined;
+  const feedMatch = /^podcast-index:(\d{1,12})$/.exec(track.showId ?? '');
+  return {
+    id: episodeId ? `podcast-index:episode:id:${episodeId}` : track.id,
+    source: episodeId || track.source === 'podcast-index' ? 'podcast-index' : track.source === 'fountain' ? 'fountain' : 'nostr',
+    title: track.title,
+    publisher: track.artist,
+    image: sanitizeUrl(track.image),
+    episode: true,
+    episodeId,
+    feedId: feedMatch ? Number(feedMatch[1]) : undefined,
+    audioUrl: sanitizeUrl(track.url),
+    showId: track.showId,
+    pubkey: /^[0-9a-f]{64}$/i.test(track.pubkey) ? track.pubkey.toLowerCase() : undefined,
+    duration: track.duration,
+    createdAt: track.createdAt,
+    mimeType: track.mimeType,
+  };
+}
+
+/** Restore a playable snapshot when a source lookup is unavailable. */
+export function podcastFavoriteTrack(favorite: PodcastFavorite): Track | undefined {
+  const url = sanitizeUrl(favorite.audioUrl);
+  if (!favorite.episode || !url) return undefined;
+  return {
+    id: favorite.id,
+    source: favorite.source === 'nostr' ? undefined : favorite.source,
+    podcastIndexEpisodeId: favorite.episodeId,
+    showId: favorite.showId ?? (favorite.feedId ? `podcast-index:${favorite.feedId}` : undefined),
+    url,
+    title: favorite.title,
+    artist: favorite.publisher,
+    image: sanitizeUrl(favorite.image),
+    pubkey: favorite.pubkey ?? '',
+    duration: favorite.duration,
+    createdAt: favorite.createdAt ?? 0,
+    mimeType: favorite.mimeType,
+    kind: 'podcast',
+    topics: ['podcast'],
+  };
 }
 
 export function parsePodcastFavorites(event: NostrEvent | undefined): PodcastFavorite[] {
@@ -250,9 +302,14 @@ export function parsePodcastFavorites(event: NostrEvent | undefined): PodcastFav
       favorites.set(id, { id, source: "podcast-index", feedId, feedUrl, title: data?.title ?? legacyTitle ?? feedUrl, publisher: data?.publisher ?? legacyPublisher ?? undefined, image: data?.image ?? legacyImage });
     }
   }
-  for (const [name, id, title, publisher, image, feedId, episodeId] of event.tags) {
-    if (name !== "ostrify-episode" || !id || !episodeId || !/^\d{1,12}$/.test(episodeId)) continue;
-    favorites.set(id, { id, source: "podcast-index", title: text(title) ?? `Episode ${episodeId}`, publisher: text(publisher), image: sanitizeUrl(image), feedId: feedId && /^\d{1,12}$/.test(feedId) ? Number(feedId) : undefined, episode: true, episodeId: Number(episodeId) });
+  for (const [name, id, title, publisher, image, feedId, episodeId, source, audioUrl, showId, pubkey, duration, createdAt, mimeType] of event.tags) {
+    if (name !== "ostrify-episode" || !id || id.length > 4096) continue;
+    const parsedEpisodeId = episodeId && /^\d{1,12}$/.test(episodeId) && Number(episodeId) > 0 ? Number(episodeId) : undefined;
+    const parsedSource = source === 'nostr' || source === 'fountain' || source === 'podcast-index' ? source : parsedEpisodeId ? 'podcast-index' : undefined;
+    if (!parsedSource) continue;
+    const parsedDuration = Number(duration);
+    const parsedCreatedAt = Number(createdAt);
+    favorites.set(id, { id, source: parsedSource, title: text(title) ?? (parsedEpisodeId ? `Episode ${parsedEpisodeId}` : 'Podcast episode'), publisher: text(publisher), image: sanitizeUrl(image), feedId: feedId && /^\d{1,12}$/.test(feedId) ? Number(feedId) : undefined, episode: true, episodeId: parsedEpisodeId, audioUrl: sanitizeUrl(audioUrl), showId: text(showId), pubkey: pubkey && /^[0-9a-f]{64}$/i.test(pubkey) ? pubkey.toLowerCase() : undefined, duration: duration && Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : undefined, createdAt: createdAt && Number.isFinite(parsedCreatedAt) && parsedCreatedAt > 0 ? parsedCreatedAt : undefined, mimeType: text(mimeType) });
   }
   for (const [name, id, title, publisher, image, identity, feedId] of event.tags) {
     if (name !== "ostrify-show" || !id) continue;
@@ -1366,7 +1423,7 @@ export function usePodcastFavoriteActions() {
         for (const favorite of next) {
           if (favorite.source === "nostr" && favorite.pubkey) tags.push(["p", favorite.pubkey]);
           else if (favorite.source === "podcast-index" && favorite.feedUrl && !favorite.episode) tags.push(["url", favorite.feedUrl]);
-          if (favorite.episode) tags.push(["ostrify-episode", favorite.id, favorite.title.slice(0, 300), favorite.publisher?.slice(0, 200) ?? "", favorite.image ?? "", favorite.feedId ? String(favorite.feedId) : "", favorite.episodeId ? String(favorite.episodeId) : ""]);
+          if (favorite.episode) tags.push(["ostrify-episode", favorite.id, favorite.title.slice(0, 300), favorite.publisher?.slice(0, 200) ?? "", sanitizeUrl(favorite.image) ?? "", favorite.feedId ? String(favorite.feedId) : "", favorite.episodeId ? String(favorite.episodeId) : "", favorite.source, sanitizeUrl(favorite.audioUrl) ?? "", favorite.showId ?? "", favorite.pubkey ?? "", favorite.duration ? String(favorite.duration) : "", favorite.createdAt ? String(favorite.createdAt) : "", favorite.mimeType ?? ""]);
           else tags.push(["ostrify-show", favorite.id, favorite.title.slice(0, 300), favorite.publisher?.slice(0, 200) ?? "", favorite.image ?? "", favorite.identity ?? (favorite.source === "nostr" ? `nostr:${favorite.pubkey ?? ""}` : favorite.source === "fountain" ? `fountain:${favorite.feedGuid ?? ""}` : favorite.feedUrl ?? ""), favorite.feedId ? String(favorite.feedId) : ""]);
         }
         tags.unshift(["d", "favorite-podcasts"]);
