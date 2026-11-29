@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { CalendarPlus } from "lucide-react";
 import { useSeoMeta } from "@unhead/react";
 import { MusicCalendarCard, MusicNewsCard } from "@/components/music/MusicNewsSection";
 import { Button } from "@/components/ui/button";
@@ -29,9 +31,12 @@ export default function MusicNewsPage() {
       </header>
 
       <section id="music-events" aria-labelledby="music-events-heading" className="space-y-4 scroll-mt-4">
-        <div>
-          <h2 id="music-events-heading" className="text-2xl font-bold tracking-tight">Upcoming music events</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Concerts, gigs, and music gatherings found on your relays. Results are a sample and may be incomplete.</p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 id="music-events-heading" className="text-2xl font-bold tracking-tight">Upcoming music events</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Concerts, gigs, and music gatherings found on your relays. Results are a sample and may be incomplete.</p>
+          </div>
+          <Button asChild variant="outline" className="border-primary/60 bg-card text-primary hover:bg-accent hover:text-primary"><Link to="/music-news/list-event"><CalendarPlus aria-hidden="true" className="size-4" />List Event</Link></Button>
         </div>
         {calendar.events.length > 0 ? (
           <>

@@ -10,6 +10,7 @@ import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
 
 const Index = lazy(() => import("./pages/Index"));
 const MusicNewsPage = lazy(() => import("./pages/MusicNewsPage"));
+const ListMusicEventPage = lazy(() => import("./pages/ListMusicEventPage"));
 const LocalRadioPage = lazy(() => import("./pages/LocalRadioPage"));
 const FavoriteRadioPage = lazy(() => import("./pages/LocalRadioPage").then(module => ({ default: module.FavoriteRadioPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
@@ -62,6 +63,7 @@ export function AppRouter() {
                     <Route path="/audio" element={<AudioDetailPage />} />
                     <Route path="/listen" element={<ListenPage />} />
                     <Route path="/music-news" element={<MusicNewsPage />} />
+                    <Route path="/music-news/list-event" element={<ListMusicEventPage />} />
                     <Route path="/radio" element={<LocalRadioPage />} />
                     <Route path="/radio-favorites" element={<FavoriteRadioPage />} />
                     <Route path="/search" element={<SearchPage />} />

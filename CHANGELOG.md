@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-11-29
 
+- Added a public Nostr music-event listing form with event details, artwork, participant tags, and music and custom hashtags.
+
 - Added optional five-second fades for music in Settings. Tracks remain sequential and skips are immediate; device volume support may vary.
 - Added optional browser-local music volume leveling, which estimates compatible tracks' loudness and reduces louder tracks. Analysis requires a separate download and may be unavailable for some sources or devices; non-music audio and video are unchanged.
 - Reduced signer requests by remembering processed non-Ostrify inbox message IDs on this device, combining rapid listening changes, refreshing active listening statuses less often, and avoiding repeated 30-second retries after status publishing failures. Each published status still requires a signature, and statuses can remain visible until expiration if clearing fails.
