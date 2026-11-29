@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { Link } from "react-router-dom";
 import { nip19 } from "nostr-tools";
-import { CalendarDays, ExternalLink, MapPin, Newspaper } from "lucide-react";
+import { CalendarDays, ExternalLink, MapPin, Newspaper, RefreshCw } from "lucide-react";
 import { useAuthor } from "@/hooks/useAuthor";
 import { calendarIdentifier, calendarItem, calendarTagValue, isMusicNewsEvent, useMusicCalendar, useMusicNews, type CalendarItem } from "@/hooks/useMusicNews";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -107,6 +107,7 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope }:
   const snapshotKey = `music-news-events:${user?.pubkey ?? "public"}`;
   const stored = useMemo(() => home ? readHomeSessionSnapshot(snapshotKey, isNewsEventsSnapshot) : null, [home, snapshotKey]);
   const [snapshotState, setSnapshotState] = useState<{ key: string; value: NewsEventsSnapshot } | null>(() => stored ? { key: snapshotKey, value: stored } : null);
+  const [refreshing, setRefreshing] = useState(false);
   const snapshot = home ? (snapshotState?.key === snapshotKey ? snapshotState.value : stored) : null;
   const savedEvents = snapshot?.events?.flatMap(({ event, relay }) => {
     const item = calendarItem(event, relay, new Date());
@@ -140,13 +141,39 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope }:
     setSnapshotState({ key: snapshotKey, value: next });
   }, [home, enabled, snapshot, hasCurrentEvents, news.isSuccess, news.isFetching, news.events, calendar.loading, calendar.events, calendar.cached, snapshotKey]);
 
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      const [updatedNews, updatedCalendar] = await Promise.all([news.refetch(), calendar.refetch()]);
+      if (!home) return;
+      const next: NewsEventsSnapshot = { ...snapshot };
+      if (updatedNews.isSuccess) {
+        next.news = [...new Map((updatedNews.data?.pages.flat() ?? []).filter(isMusicNewsEvent).map(event => [event.id, event])).values()]
+          .sort((a, b) => b.created_at - a.created_at).slice(0, 2);
+      }
+      if (updatedCalendar.hasResults) {
+        next.events = updatedCalendar.events.slice(0, 2).map(({ event, relay }) => ({ event, relay }));
+        next.cachedEvents = updatedCalendar.cached;
+      }
+      writeHomeSessionSnapshot(snapshotKey, next);
+      setSnapshotState({ key: snapshotKey, value: next });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <section className="w-full min-w-0 max-w-full space-y-3 overflow-hidden" aria-labelledby="music-news-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="music-news-heading" className="text-2xl font-bold tracking-tight">Music news & events on Nostr</h2>
-        <Link to="/music-news" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
-          See all <span aria-hidden="true">→</span>
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={() => void refresh()} disabled={!enabled || refreshing} aria-label={refreshing ? "Refreshing music news and events" : "Refresh music news and events"} title="Refresh music news and events" className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
+            <RefreshCw className={`size-4 ${refreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
+          </button>
+          <Link to="/music-news" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+            See all <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       </div>
       <p className="text-sm text-muted-foreground">Recent music updates and upcoming events shared across your relays.</p>
       <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

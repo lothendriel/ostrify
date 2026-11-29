@@ -173,6 +173,24 @@ async function readCalendarRelay(nostr: NPool, relay: string, signal: AbortSigna
   return { events, complete };
 }
 
+function collectCalendarEvents(results: Array<{ data?: RelayCalendarResult }>, relays: string[]): CalendarItem[] {
+  const latest = new Map<string, { event: NostrEvent; relay: string }>();
+  const now = new Date();
+  results.forEach((result, index) => {
+    for (const item of result.data?.events ?? []) {
+      if (now.getTime() - item.seenAt > CACHE_MAX_AGE_MS) continue;
+      const key = calendarCoordinate(item.event);
+      if (!key) continue;
+      const previous = latest.get(key)?.event;
+      if (!previous || isNewer(item.event, previous)) latest.set(key, { event: item.event, relay: relays[index] });
+    }
+  });
+  return [...latest.values()].flatMap(({ event, relay }) => {
+    const item = calendarItem(event, relay, now);
+    return item ? [item] : [];
+  }).sort((a, b) => a.start.getTime() - b.start.getTime());
+}
+
 export function useMusicCalendar(enabled = true) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
@@ -211,27 +229,20 @@ export function useMusicCalendar(enabled = true) {
     })),
   });
 
-  const latest = new Map<string, { event: NostrEvent; relay: string }>();
-  const now = new Date();
-  results.forEach((result, index) => {
-    for (const item of result.data?.events ?? []) {
-      if (now.getTime() - item.seenAt > CACHE_MAX_AGE_MS) continue;
-      const key = calendarCoordinate(item.event);
-      if (!key) continue;
-      const previous = latest.get(key)?.event;
-      if (!previous || isNewer(item.event, previous)) latest.set(key, { event: item.event, relay: relays[index] });
-    }
-  });
-  const events = [...latest.values()].flatMap(({ event, relay }) => {
-    const item = calendarItem(event, relay, now);
-    return item ? [item] : [];
-  }).sort((a, b) => a.start.getTime() - b.start.getTime());
+  const events = collectCalendarEvents(results, relays);
   const loading = enabled && results.some(result => result.isFetching);
   const incomplete = results.filter(result => result.isError || result.data?.complete === false).length;
   const cached = results.some(result => result.data?.cached || (result.isError && !!result.data?.events.length));
   return {
     events, loading, incomplete, cached, relayCount: relays.length,
     completed: results.filter(result => result.data?.complete && !result.isFetching).length,
-    refetch: () => { void Promise.all(results.map(result => result.refetch())); },
+    refetch: async () => {
+      const refreshed = await Promise.all(results.map(result => result.refetch()));
+      return {
+        events: collectCalendarEvents(refreshed, relays),
+        cached: refreshed.some(result => result.data?.cached || (result.isError && !!result.data?.events.length)),
+        hasResults: refreshed.some(result => !result.isError && !!result.data),
+      };
+    },
   };
 }
