@@ -46,6 +46,31 @@ const CHAT_REACTIONS = [
   { emoji: '🚀', name: 'Rocket' },
 ] as const;
 
+function ChatText({ content }: { content: string }) {
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const match of content.matchAll(/https:\/\/[^\s<>"']+/gi)) {
+    let candidate = match[0];
+    // Keep sentence punctuation and unmatched closing brackets outside the link.
+    while (candidate) {
+      const last = candidate.at(-1);
+      if (last && /[.,!?;:]/.test(last)) candidate = candidate.slice(0, -1);
+      else if (last && (last === ')' || last === ']' || last === '}')) {
+        const open = last === ')' ? '(' : last === ']' ? '[' : '{';
+        if (candidate.split(last).length > candidate.split(open).length) candidate = candidate.slice(0, -1);
+        else break;
+      } else break;
+    }
+    const href = sanitizeUrl(candidate);
+    if (!href) continue;
+    parts.push(content.slice(cursor, match.index));
+    parts.push(<a key={match.index} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">{candidate}<span className="sr-only"> (opens in a new tab)</span></a>);
+    cursor = match.index + candidate.length;
+  }
+  parts.push(content.slice(cursor));
+  return <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts}</p>;
+}
+
 function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, pending, chatRelays }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; pending: boolean; chatRelays: string[] }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const date = new Date(message.created_at * 1000);
@@ -62,7 +87,7 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
         {validDate && <time className="shrink-0 text-[11px] text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
       </div>
       <div className={`max-w-full rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${own ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm border border-border/70 bg-secondary text-secondary-foreground'}`}>
-        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>
+        <ChatText content={message.content} />
       </div>
       <div className={`flex max-w-full flex-wrap items-center gap-1 ${own ? 'justify-end' : ''}`}>
         {CHAT_REACTIONS.map(({ emoji, name: reactionName }) => {
