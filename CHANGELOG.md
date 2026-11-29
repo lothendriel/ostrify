@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-11-29
 
+- Replaced unavailable Flockstr event links with an Ostrify event details page, including event descriptions, dates, locations, and links when available.
+
 - Added a public Nostr music-event listing form with event details, artwork, participant tags, and music and custom hashtags.
 
 - Added optional five-second fades for music in Settings. Tracks remain sequential and skips are immediate; device volume support may vary.

@@ -189,9 +189,9 @@ export function MusicCalendarCard({ item }: { item: CalendarItem }) {
       {location && <p className="mt-2 flex min-w-0 items-start gap-2 text-sm text-muted-foreground"><MapPin className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="line-clamp-2 break-all">{location}</span></p>}
       <div className="mt-auto flex min-w-0 items-center justify-between gap-3 border-t pt-3 text-xs">
         <span className="truncate text-muted-foreground">By {authorName}</span>
-        <a href={`https://www.flockstr.com/event/${address}`} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" aria-label={`View ${title} on Flockstr`}>
-          Event details <ExternalLink className="size-3" aria-hidden="true" />
-        </a>
+        <Link to={`/${address}`} state={{ calendarEvent: event }} className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" aria-label={`View details for ${title}`}>
+          Event details <span aria-hidden="true">→</span>
+        </Link>
       </div>
     </article>
   );

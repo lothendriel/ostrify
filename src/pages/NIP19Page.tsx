@@ -4,6 +4,7 @@ import { ArtistPage } from './ArtistPage';
 import FriendsPage from './FriendsPage';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import NotFound from './NotFound';
+import MusicEventDetailPage from './MusicEventDetailPage';
 
 export function NIP19Page() {
   const { nip19: identifier } = useParams<{ nip19: string }>();
@@ -35,7 +36,9 @@ export function NIP19Page() {
       return <div>Event placeholder</div>;
 
     case 'naddr':
-      return <div>Addressable event placeholder</div>;
+      return [31922, 31923].includes(decoded.data.kind)
+        ? <MusicEventDetailPage address={decoded.data} />
+        : <div>Addressable event placeholder</div>;
 
     default:
       return <NotFound />;
