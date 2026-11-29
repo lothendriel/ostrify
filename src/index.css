@@ -92,12 +92,12 @@
 .listening-bloom-violet {
   top: -35%;
   left: -18%;
-  background: radial-gradient(circle, rgb(176 89 255 / 48%), rgb(105 53 212 / 19%) 36%, transparent 70%);
+  background: radial-gradient(circle, rgb(185 103 255 / 58%), rgb(105 53 212 / 25%) 38%, transparent 70%);
 }
 .listening-bloom-green {
   right: -20%;
   bottom: -50%;
-  background: radial-gradient(circle, rgb(40 224 164 / 38%), rgb(30 125 134 / 18%) 37%, transparent 70%);
+  background: radial-gradient(circle, rgb(40 224 164 / 48%), rgb(30 125 134 / 24%) 38%, transparent 70%);
 }
 .listening-reactive-glow {
   position: absolute;
@@ -108,10 +108,16 @@
   transition: opacity 400ms ease-out;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .listening-atmosphere-playing .listening-bloom-violet { animation: listening-drift-violet 22s ease-in-out infinite alternate; }
-  .listening-atmosphere-playing .listening-bloom-green { animation: listening-drift-green 26s ease-in-out infinite alternate; }
-  @keyframes listening-drift-violet { to { transform: translate(12%, 14%) scale(1.12); } }
-  @keyframes listening-drift-green { to { transform: translate(-12%, -14%) scale(1.1); } }
+  .listening-atmosphere-playing .listening-bloom-violet { animation: listening-drift-violet 12s ease-in-out infinite alternate; }
+  .listening-atmosphere-playing .listening-bloom-green { animation: listening-drift-green 15s ease-in-out infinite alternate; }
+  @keyframes listening-drift-violet {
+    from { transform: translate(-8%, -4%) scale(0.95); }
+    to { transform: translate(45%, 32%) scale(1.24); }
+  }
+  @keyframes listening-drift-green {
+    from { transform: translate(5%, 5%) scale(0.95); }
+    to { transform: translate(-45%, -38%) scale(1.2); }
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .listening-reactive-glow { transition: none; }
