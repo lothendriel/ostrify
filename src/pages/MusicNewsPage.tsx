@@ -22,7 +22,7 @@ export default function MusicNewsPage() {
     <main className="space-y-8 p-4 sm:p-6">
       <header>
         <p className="text-sm font-semibold uppercase tracking-wider text-primary">From your Nostr relays</p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Music news on Nostr</h1>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Music news &amp; Events on Nostr</h1>
         <p className="mt-2 max-w-2xl text-muted-foreground">Discover music updates and upcoming events shared across your enabled read relays.</p>
         <nav aria-label="On this page" className="mt-4 flex flex-wrap gap-4 text-sm font-medium text-primary">
           <a href="#music-events" className="hover:underline focus-visible:outline-2 focus-visible:outline-primary">Upcoming events</a>
