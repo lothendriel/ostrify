@@ -2,6 +2,7 @@ import { createContext } from "react";
 import type { Track } from "@/lib/music";
 
 export type RepeatMode = "off" | "all" | "one";
+export type SleepTimer = { type: "deadline"; endsAt: number } | { type: "chapter" } | null;
 
 export interface PlayerState {
   /** The current playback queue. */
@@ -30,6 +31,11 @@ export interface PlayerState {
   repeat: RepeatMode;
   autoplay: boolean;
   setAutoplay: (enabled: boolean) => void;
+  /** Browser-local audiobook speed; other audio always plays at normal speed. */
+  audiobookSpeed: number;
+  setAudiobookSpeed: (speed: number) => void;
+  sleepTimer: SleepTimer;
+  setSleepTimer: (minutes: number | "chapter" | null) => void;
 
   /** Replace the queue and start at a given index. */
   playQueue: (tracks: Track[], startIndex?: number) => void;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import { sanitizeAudioFallbacks, type Track } from "@/lib/music";
-import { PlayerContext, type RepeatMode } from "@/contexts/PlayerContext";
+import { PlayerContext, type RepeatMode, type SleepTimer } from "@/contexts/PlayerContext";
 import { recordListeningSeconds, recordListeningStart } from "@/lib/listeningAnalytics";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { useTracks } from "@/hooks/useTracks";
@@ -14,6 +14,7 @@ const PLAYER_VOLUME_STORAGE_KEY = "ostrify-player-volume";
 const PLAYER_STATE_STORAGE_PREFIX = "ostrify-player-state:";
 const PLAYER_HISTORY_STORAGE_PREFIX = "ostrify-player-history:";
 const PLAYER_AUTOPLAY_STORAGE_KEY = "ostrify-player-autoplay";
+const AUDIOBOOK_SPEED_STORAGE_KEY = "ostrify-audiobook-speed";
 const DEFAULT_PLAYER_VOLUME = 0.8;
 const PLAYER_HISTORY_LIMIT = 50;
 
@@ -321,6 +322,28 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const [shuffle, setShuffle] = useState(() => readSavedAutoplay(owner) ? false : initialPlayerState?.shuffle ?? false);
   const [repeat, setRepeat] = useState<RepeatMode>(() => initialPlayerState?.repeat ?? "off");
   const [autoplay, setAutoplayState] = useState(() => readSavedAutoplay(owner));
+  const [audiobookSpeed, setAudiobookSpeedState] = useState(() => {
+    try {
+      const stored = Number(window.localStorage.getItem(AUDIOBOOK_SPEED_STORAGE_KEY));
+      return stored >= 0.75 && stored <= 2 ? stored : 1;
+    } catch { return 1; }
+  });
+  const [sleepTimer, setSleepTimerState] = useState<SleepTimer>(null);
+  const sleepTimerRef = useRef<SleepTimer>(null);
+  const setSleepTimer = useCallback((minutes: number | "chapter" | null) => {
+    const track = queueRef.current[indexRef.current];
+    const next: SleepTimer = track?.kind !== "audiobook" || videoActiveRef.current || minutes === null
+      ? null
+      : minutes === "chapter" ? { type: "chapter" }
+      : Number.isFinite(minutes) && minutes > 0 ? { type: "deadline", endsAt: Date.now() + minutes * 60_000 } : null;
+    sleepTimerRef.current = next;
+    setSleepTimerState(next);
+  }, []);
+  const setAudiobookSpeed = useCallback((speed: number) => {
+    if (!Number.isFinite(speed) || speed < 0.75 || speed > 2) return;
+    setAudiobookSpeedState(speed);
+    try { window.localStorage.setItem(AUDIOBOOK_SPEED_STORAGE_KEY, String(speed)); } catch { /* Keep the session preference. */ }
+  }, []);
   const playerPreferencesRef = useRef({ muted, shuffle, repeat });
   playerPreferencesRef.current = { muted, shuffle, repeat };
   const autoplayRef = useRef(autoplay);
@@ -410,6 +433,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     videoActiveRef.current = active;
     setVideoActiveState(active);
     if (!active) return;
+    setSleepTimer(null);
     autoplayEpochRef.current++;
     playAttemptRef.current++;
     pendingAutoplayRef.current = false;
@@ -417,7 +441,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     audioRef.current?.pause();
     hlsRef.current?.player?.stopLoad();
     setIsPlaying(false);
-  }, []);
+  }, [setSleepTimer]);
 
   const stopHls = useCallback((audio: HTMLAudioElement) => {
     const session = hlsRef.current;
@@ -484,11 +508,12 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, [handlePlaybackFailure, playAudio, stopHls]);
 
   const commitQueue = useCallback((nextQueue: Track[], nextIndex: number) => {
+    if (nextQueue[nextIndex]?.kind !== "audiobook") setSleepTimer(null);
     queueRef.current = nextQueue;
     indexRef.current = nextIndex;
     setQueue(nextQueue);
     setIndex(nextIndex);
-  }, []);
+  }, [setSleepTimer]);
   const nostrTracks = useTracks({ limit: 150, enabled: false });
   const wavlake = useWavlakeCatalog(undefined, false);
   const recordPlayedTrack = useCallback((track: Track | undefined) => {
@@ -515,6 +540,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setDuration(0);
       return;
     }
+    audio.playbackRate = current.kind === "audiobook" ? audiobookSpeed : 1;
     const alreadyStartedHls = isHlsRadio(current) && hlsRef.current?.url === sanitizeUrl(current.url);
     if (!alreadyStartedHls) {
       playAttemptRef.current++;
@@ -648,6 +674,28 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     writeSavedPlayerState(owner, { queue, index, progress, isPlaying, muted, shuffle, repeat });
   }, [queue, index, current, progress, owner, isPlaying, muted, shuffle, repeat]);
 
+  // Changing speed must not reload or restart the current recording.
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = current?.kind === "audiobook" ? audiobookSpeed : 1;
+  }, [audiobookSpeed, current?.kind]);
+
+  // Deadlines use wall-clock time, including while paused or in a background tab.
+  useEffect(() => {
+    if (sleepTimer?.type !== "deadline") return;
+    const expire = () => {
+      if (sleepTimerRef.current !== sleepTimer || Date.now() < sleepTimer.endsAt) return;
+      playAttemptRef.current++;
+      wantsPlaybackRef.current = false;
+      pendingAutoplayRef.current = false;
+      audioRef.current?.pause();
+      setIsPlaying(false);
+      setSleepTimer(null);
+    };
+    const timeout = window.setTimeout(expire, Math.max(0, sleepTimer.endsAt - Date.now()));
+    document.addEventListener("visibilitychange", expire);
+    return () => { window.clearTimeout(timeout); document.removeEventListener("visibilitychange", expire); };
+  }, [sleepTimer, setSleepTimer]);
+
   // Sync volume / mute.
   useEffect(() => {
     const audio = audioRef.current;
@@ -671,6 +719,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const target = nextQueue[nextIndex];
     if (!target) return;
     const sameSource = previousTrack?.id === target.id && previousTrack.url === target.url;
+    if (audioRef.current && target.kind !== "audiobook") audioRef.current.playbackRate = 1;
     autoplayEpochRef.current++;
     playAttemptRef.current++;
     restoredStateRef.current = false;
@@ -806,6 +855,16 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         setPlaybackError("This live station stopped. Press Play to reconnect.");
         return;
       }
+      const timer = sleepTimerRef.current;
+      if (current.kind === "audiobook" && (timer?.type === "chapter" || (timer?.type === "deadline" && Date.now() >= timer.endsAt))) {
+        wantsPlaybackRef.current = false;
+        pendingAutoplayRef.current = false;
+        playAttemptRef.current++;
+        audio.pause();
+        setIsPlaying(false);
+        setSleepTimer(null);
+        return;
+      }
       if (playerPreferencesRef.current.repeat === "one") {
         try { audio.currentTime = 0; } catch { /* The source may not be seekable. */ }
         playAudio(audio);
@@ -838,7 +897,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("ended", onEnded);
     };
-  }, [current, recordPlayedTrack, continueWithAutoplay, pickNextIndex, selectQueueIndex, playAudio, handlePlaybackFailure, owner]);
+  }, [current, recordPlayedTrack, continueWithAutoplay, pickNextIndex, selectQueueIndex, playAudio, handlePlaybackFailure, owner, setSleepTimer]);
 
   const playQueue = useCallback((tracks: Track[], startIndex = 0) => {
     if (videoActiveRef.current || tracks.length === 0) return;
@@ -1096,6 +1155,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       repeat,
       autoplay,
       setAutoplay,
+      audiobookSpeed,
+      setAudiobookSpeed,
+      sleepTimer,
+      setSleepTimer,
       playQueue,
       playStation,
       playTrack,
@@ -1132,6 +1195,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       repeat,
       autoplay,
       setAutoplay,
+      audiobookSpeed,
+      setAudiobookSpeed,
+      sleepTimer,
+      setSleepTimer,
       playQueue,
       playStation,
       playTrack,

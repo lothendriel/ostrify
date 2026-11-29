@@ -12,11 +12,15 @@ import {
   VolumeX,
   AudioLines,
   Heart,
+  Moon,
+  MoreHorizontal,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useOctober } from "@/hooks/useOctober";
 import { useValentines } from "@/hooks/useValentines";
@@ -54,6 +58,42 @@ function PodcastShowLink({ track }: { track: Track }) {
   return <Link to={to} className="hover:text-foreground hover:underline focus-visible:underline" title="Open this podcast show">{track.artist || "Podcast show"}</Link>;
 }
 
+function AudiobookControls() {
+  const { audiobookSpeed, setAudiobookSpeed, sleepTimer, setSleepTimer, videoActive } = usePlayer();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (sleepTimer?.type !== "deadline") return;
+    const update = () => setNow(Date.now());
+    update();
+    const interval = window.setInterval(update, 10_000);
+    return () => window.clearInterval(interval);
+  }, [sleepTimer]);
+  const remaining = sleepTimer?.type === "deadline" ? Math.max(1, Math.ceil((sleepTimer.endsAt - now) / 60_000)) : 0;
+  const timerStatus = sleepTimer?.type === "chapter" ? "End of chapter" : sleepTimer ? `${remaining} min remaining` : "Off";
+
+  return <div className="flex shrink-0 items-center gap-0.5">
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={videoActive} aria-label={`Sleep timer: ${timerStatus}`} title={`Sleep timer: ${timerStatus}`} className={cn("size-8 rounded-full", sleepTimer ? "text-primary" : "text-muted-foreground")}><Moon className="size-4" />{sleepTimer && <span className="absolute mt-5 ml-5 size-1.5 rounded-full bg-primary" />}</Button></DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" className="w-48">
+        <DropdownMenuLabel>Sleep timer</DropdownMenuLabel>
+        <p className="px-2 pb-2 text-xs text-muted-foreground">{sleepTimer ? timerStatus : "Pause after…"}</p>
+        {[15, 30, 45, 60].map(minutes => <DropdownMenuItem key={minutes} onSelect={() => setSleepTimer(minutes)}>{minutes} minutes</DropdownMenuItem>)}
+        <DropdownMenuItem onSelect={() => setSleepTimer("chapter")}>End of chapter</DropdownMenuItem>
+        {sleepTimer && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setSleepTimer(null)}>Turn timer off</DropdownMenuItem></>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button variant="ghost" disabled={videoActive} aria-label={`Audiobook playback speed: ${audiobookSpeed}×`} title="Audiobook playback speed" className="h-8 min-w-9 rounded-full px-1 text-xs font-semibold tabular-nums text-muted-foreground">{audiobookSpeed}×</Button></DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" className="w-44">
+        <DropdownMenuLabel>Playback speed</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={String(audiobookSpeed)} onValueChange={value => setAudiobookSpeed(Number(value))}>
+          {[0.75, 1, 1.25, 1.5, 1.75, 2].map(speed => <DropdownMenuRadioItem key={speed} value={String(speed)}>{speed}×{speed === 1 ? " (Normal)" : ""}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </div>;
+}
+
 export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, onNowPlayingToggle, videoExpanded = false }: { onQueueToggle: () => void; queueOpen?: boolean; nowPlayingOpen: boolean; onNowPlayingToggle: () => void; videoExpanded?: boolean }) {
   const player = usePlayer();
   const isValentines = useValentines();
@@ -66,7 +106,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
   return (
     <footer className="ostrify-player relative flex h-28 shrink-0 flex-col justify-center gap-1 border-t px-3 py-2 sm:h-24 sm:flex-row sm:items-center sm:gap-3 sm:px-5 sm:py-0">
       {/* Track identity and compact mobile actions */}
-      <div className="flex w-full min-w-0 items-center gap-2 sm:w-[30%] sm:max-w-xs sm:gap-3">
+      <div className={cn("flex w-full min-w-0 items-center gap-2 sm:w-[30%] sm:max-w-xs sm:gap-3", current?.kind === "audiobook" && "sm:max-w-md")}>
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {current ? (
             <>
@@ -79,6 +119,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
                 </div>
               </div>
               {isRadio && <RadioFavoriteButton track={current} className="shrink-0" />}
+              {current.kind === 'audiobook' && <AudiobookControls />}
               {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && <div className="hidden sm:flex items-center">
                 <LikeButton trackId={current.id} size={16} />
               </div>}
@@ -94,6 +135,13 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
         {current && <PlayerZapButton key={current.id} track={current} />}
         <div className="flex shrink-0 items-center gap-1 sm:hidden">
           <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
+          {current?.kind === 'audiobook' ? <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More playback options" className="size-8 rounded-full text-muted-foreground"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end">
+              <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleShuffleAutoplay}>{player.shuffle ? "Shuffle on" : player.autoplay ? "Autoplay on" : "Shuffle and autoplay off"}</DropdownMenuItem>
+              <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleRepeat}>Repeat: {player.repeat}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu> : <>
           <Button
             variant="ghost"
             size="icon"
@@ -118,6 +166,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           >
             {player.repeat === "one" ? <Repeat1 className="size-4" /> : <Repeat className="size-4" />}
           </Button>
+          </>}
           <ShareTrackButton track={current} />
           <QueuePanelButton queueLength={player.index >= 0 ? player.queue.length - player.index - 1 : player.queue.length} open={queueOpen} onClick={onQueueToggle} />
         </div>
