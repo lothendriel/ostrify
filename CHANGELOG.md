@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-11-29
+
+- Listening activity sharing is off by default when no preference has been saved; existing saved choices remain unchanged. The friends activity panel now uses compact privacy and relay status controls with a refresh button.
+
 ## Version 2 — 2026-11-27
 
 ### Library and sync

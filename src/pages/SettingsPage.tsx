@@ -115,7 +115,7 @@ const SettingsPage = () => {
   return (
     <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
       <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-      <Tabs defaultValue={searchParams.get('tab') === 'relays' ? 'relays' : 'privacy'} className="space-y-6">
+      <Tabs key={searchParams.get('tab') === 'relays' ? 'relays' : 'privacy'} defaultValue={searchParams.get('tab') === 'relays' ? 'relays' : 'privacy'} className="space-y-6">
         <TabsList className="grid w-full max-w-md grid-cols-2">
           <TabsTrigger value="privacy">Privacy</TabsTrigger>
           <TabsTrigger value="relays">Relays</TabsTrigger>

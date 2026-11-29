@@ -1,12 +1,14 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
-import { Headphones, Users, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Headphones, Info, RefreshCw, Users, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SheetHeader } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
 import { useToast } from '@/hooks/useToast';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -24,7 +26,7 @@ function parseListeningStatus(status: string | undefined): { title: string; arti
   return title ? { title, artist: artist || undefined } : { title: status.trim() };
 }
 
-function FriendActivity({ pubkey, status, close }: { pubkey: string; status?: string; close: () => void }) {
+function FriendActivity({ pubkey, status, statusUnavailable, checking, close }: { pubkey: string; status?: string; statusUnavailable: boolean; checking: boolean; close: () => void }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
@@ -35,7 +37,7 @@ function FriendActivity({ pubkey, status, close }: { pubkey: string; status?: st
       <Link to={`/${nip19.npubEncode(pubkey)}`} onClick={close} className="block truncate text-sm font-semibold hover:underline">{name}</Link>
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
-        {listening ? <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p> : <p className="truncate text-muted-foreground">Not listening right now</p>}
+        {listening ? <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p> : <p className="truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : 'Not listening right now'}</p>}
       </div>
     </div>
   </article>;
@@ -59,13 +61,17 @@ function ListeningSharingControl({ user }: { user: ReturnType<typeof useCurrentU
     return () => window.removeEventListener(LISTENING_STATUS_CLEAR_RESULT_EVENT, handleClearResult);
   }, [toast]);
 
-  return <div className="mb-4 space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+  return <div className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-3">
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-semibold">Share my listening activity</label>
-        <p className={`text-xs font-medium ${user && sharing.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`}>
-          {!user ? 'Sign in to manage sharing' : sharing.enabled ? 'Public on Nostr' : 'Sharing off in Ostrify'}
-        </p>
+        <label htmlFor={id} className="text-sm font-semibold">Listening activity</label>
+        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span aria-hidden="true" className={`size-2 rounded-full ${user && sharing.enabled ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
+          <span id={`${id}-description`}>{!user ? 'Sign in to manage sharing' : sharing.enabled ? 'Public on Nostr' : 'Sharing off'}</span>
+          <Popover><PopoverTrigger asChild><button type="button" aria-label="About listening privacy" className="rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" /></button></PopoverTrigger>
+            <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-2 text-xs leading-relaxed"><p className="font-semibold text-foreground">Listening privacy</p><p>Sharing is off by default and saved per account on this device. When enabled, your current track or video is public on Nostr. Embedded video is reported as open because playback and pauses cannot be reliably detected.</p><p>Turning sharing off stops new statuses and attempts a clearing update. An earlier status may remain visible until it expires, and relays or clients may retain older copies.</p></PopoverContent>
+          </Popover>
+        </div>
       </div>
       <Switch id={id} aria-describedby={`${id}-description`} checked={sharing.enabled} disabled={!user} className="data-[state=checked]:bg-emerald-600" onCheckedChange={value => {
         try {
@@ -77,29 +83,58 @@ function ListeningSharingControl({ user }: { user: ReturnType<typeof useCurrentU
         }
       }} />
     </div>
-    <p id={`${id}-description`} className="text-xs text-muted-foreground">{sharing.enabled && user ? 'Your current track or video can be seen by others.' : 'New listening statuses will not be published while sharing is off.'}</p>
-    {!sharing.enabled && clearResult?.state === 'pending' && <p role="status" className="text-xs text-muted-foreground">Publishing a clearing update…</p>}
-    {!sharing.enabled && clearResult?.state === 'published' && <p role="status" className="text-xs text-muted-foreground">A clearing update was accepted by the configured relay publisher. Other relays or clients may still retain older copies.</p>}
-    {!sharing.enabled && clearResult?.state === 'failed' && <p role="alert" className="text-xs text-destructive">The clearing update failed. An earlier status may remain visible until it expires. {clearResult.message}</p>}
-    <details className="text-xs text-muted-foreground">
-      <summary className="cursor-pointer font-medium text-foreground">About listening privacy</summary>
-      <p className="mt-2">Sharing is on by default and saved per account on this device. When enabled, your current track or video is a public Nostr status. Embedded videos are reported as open because playback and pauses cannot be reliably detected. Turning sharing off stops new statuses and attempts a clearing update; a failed update can leave an earlier status visible until it expires, and relays or clients may retain older copies.</p>
-    </details>
+    {!sharing.enabled && clearResult?.state === 'pending' && <p role="status" className="mt-2 text-xs text-muted-foreground">Publishing a clearing update…</p>}
+    {!sharing.enabled && clearResult?.state === 'published' && <p role="status" className="mt-2 text-xs text-muted-foreground">Clearing update accepted; older copies may remain.</p>}
+    {!sharing.enabled && clearResult?.state === 'failed' && <p role="alert" className="mt-2 text-xs text-destructive">Clearing failed; an earlier status may remain visible. {clearResult.message}</p>}
   </div>;
 }
 
 function FriendsActivityContent({ close, user, followedPeople, mutualPeople, statuses }: { close: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
   const friendKeys = followedPeople.people.filter(pubkey => mutualPeople.data?.includes(pubkey));
   const statusByFriend = new Map((statuses.data ?? []).map(event => [event.pubkey, event.content]));
+  const client = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
+  const loading = followedPeople.isLoading || (followedPeople.people.length > 0 && mutualPeople.isLoading);
+  const issue = !followedPeople.hasReadRelays || followedPeople.isError || mutualPeople.isError || statuses.isError || followedPeople.isPartial || mutualPeople.isPartial;
+  const fetching = refreshing || followedPeople.isFetching || mutualPeople.isFetching || statuses.isFetching;
+  const statusLabel = refreshing ? 'Refreshing' : issue ? 'Needs attention' : fetching ? 'Checking' : 'Relay check';
+  const refresh = async () => {
+    if (!user || !followedPeople.hasReadRelays || refreshing) return;
+    setRefreshing(true);
+    try {
+      await followedPeople.refetch({ cancelRefetch: true });
+      // Invalidate all dependent keys so changes to the follow list also trigger fresh queries.
+      await client.invalidateQueries({ queryKey: ['ostrify-mutual-people', user.pubkey] });
+      await client.invalidateQueries({ queryKey: ['friend-statuses'] });
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-3">
         <ListeningSharingControl key={user?.pubkey ?? 'signed-out'} user={user} />
-        {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">People you follow who also follow you on Ostrify will appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to load your friends list.</p></div> : followedPeople.isLoading || (followedPeople.people.length > 0 && mutualPeople.isLoading) ? <div className="space-y-2" aria-label="Checking mutual follows"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : followedPeople.isError && !followedPeople.data ? <div role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm"><p>Could not load your friends: {followedPeople.error.message}</p><Button type="button" variant="link" className="mt-2 h-auto p-0" onClick={() => void followedPeople.refetch()}>Try again</Button></div> : mutualPeople.isError && !mutualPeople.data ? <div role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm"><p>Could not check who follows you back.</p><Button type="button" variant="link" className="mt-2 h-auto p-0" onClick={() => void mutualPeople.refetch()}>Try again</Button></div> : <div className="space-y-2">
-          {(followedPeople.isPartial || mutualPeople.isPartial || followedPeople.isError || mutualPeople.isError) && <p role="status" className="text-xs text-muted-foreground">Some follow lists could not be checked; mutual friends may be incomplete or out of date. <button type="button" className="underline" onClick={() => { void followedPeople.refetch(); if (followedPeople.people.length) void mutualPeople.refetch(); }}>Try again</button></p>}
-          {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">People appear here when you follow each other on Ostrify.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
+        {user && <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+          <Popover><PopoverTrigger asChild><button type="button" aria-label={`Friend activity status: ${statusLabel.toLowerCase()}`} className={`inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${issue ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+            {refreshing || !issue && fetching ? <RefreshCw className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : issue ? <AlertCircle className="size-4" aria-hidden="true" /> : <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
+            {statusLabel}
+          </button></PopoverTrigger><PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-2 text-xs leading-relaxed">
+            <p className="font-semibold text-foreground">Friend activity status</p>
+            {!followedPeople.hasReadRelays ? <p>Enable a read relay in Settings to check your friends.</p> : <>
+              {(followedPeople.isPartial || mutualPeople.isPartial) && <p>Some relays did not finish checking follow lists. Mutual friends may be incomplete or out of date.</p>}
+              {followedPeople.isError && <p>Could not refresh your followed people. {followedPeople.error.message}</p>}
+              {mutualPeople.isError && <p>Could not check who follows you back. {mutualPeople.error.message}</p>}
+              {statuses.isError && <p>Listening statuses could not be refreshed and may be unavailable or out of date.</p>}
+              {!issue && <p>{fetching ? 'Checking follows and listening statuses with your relays.' : 'No relay errors were reported. Results can still be incomplete; relays may not have every update.'}</p>}
+              <p>Use the refresh button to check again.</p>
+            </>}
+            <Link to="/settings?tab=relays" onClick={close} className="inline-block font-medium text-primary underline">Relay settings</Link>
+          </PopoverContent></Popover>
+          <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={refreshing ? 'Refreshing friends activity' : 'Refresh friends activity'} title="Refresh friends activity" disabled={!followedPeople.hasReadRelays || refreshing} onClick={() => void refresh()}><RefreshCw className={`size-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`} /></Button>
+        </div>}
+        {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">Mutual Ostrify follows appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to continue.</p></div> : loading ? <div className="space-y-2" aria-label="Checking mutual follows"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : (followedPeople.isError && !followedPeople.data || mutualPeople.isError && !mutualPeople.data) ? <p role="status" className="py-6 text-center text-sm text-muted-foreground">Friends unavailable. Check the relay status above.</p> : <div className="space-y-2">
+          {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">Follow each other on Ostrify to appear here.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
             <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Mutual friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
-            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} close={close} />)}
-            {statuses.isError && <p role="status" className="text-xs text-muted-foreground">Listening statuses are temporarily unavailable.</p>}
+            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} statusUnavailable={statuses.isError} checking={statuses.isLoading} close={close} />)}
           </>}
         </div>}
       </ScrollArea>;
@@ -119,7 +154,7 @@ export function FriendsActivityPanel({ open, onClose, user, followedPeople, mutu
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 font-semibold"><Users className="size-5 text-primary" /> Friends activity</h2>
-          <p className="mt-1 text-sm text-muted-foreground">People who follow each other on Ostrify and their public listening status.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Listening activity from mutual Ostrify follows.</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Close friends activity" onClick={onClose}><X className="size-4" /></Button>
