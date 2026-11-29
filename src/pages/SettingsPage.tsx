@@ -11,7 +11,6 @@ import { RelayListManager } from "@/components/RelayListManager";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
-import { LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from "@/hooks/useListeningSharing";
 import { Switch } from "@/components/ui/switch";
 import { useDirectoryEnrollment } from "@/hooks/useOstrifyDirectory";
 import { useToast } from "@/hooks/useToast";
@@ -109,23 +108,9 @@ const SettingsPage = () => {
   const { user } = useCurrentUser();
   const { nostr } = useNostr();
   const { config, updateConfig } = useAppContext();
-  const sharing = useListeningSharing();
-  const [clearResult, setClearResult] = useState<ListeningStatusClearResult | null>(null);
   const directory = useDirectoryEnrollment();
   const privacy = useProfilePrivacy();
   const { toast } = useToast();
-
-  useEffect(() => {
-    const handleClearResult = (event: Event) => {
-      const result = (event as CustomEvent<ListeningStatusClearResult>).detail;
-      setClearResult(result);
-      if (result.state === 'failed') {
-        toast({ title: 'Status clearing update failed', description: 'Sharing is off in Ostrify, but an earlier public status may remain visible until it expires.', variant: 'destructive' });
-      }
-    };
-    window.addEventListener(LISTENING_STATUS_CLEAR_RESULT_EVENT, handleClearResult);
-    return () => window.removeEventListener(LISTENING_STATUS_CLEAR_RESULT_EVENT, handleClearResult);
-  }, [toast]);
 
   return (
     <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
@@ -247,32 +232,6 @@ const SettingsPage = () => {
           {user && !privacy.hasReadRelays && <p className="text-sm text-muted-foreground">Enable a read relay to check your saved preferences and publish changes.</p>}
           {privacy.saveError && <p role="alert" className="text-sm text-destructive">{privacy.saveError.message}</p>}
           {privacy.isSaving && <p role="status" className="text-sm text-muted-foreground">Publishing visibility to Nostr…</p>}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Listening activity</CardTitle>
-          <CardDescription id="listening-sharing-description">Sharing is on by default. When sharing is on, Ostrify publishes your current track or video as a public Nostr status that other people can see. For embedded videos, Ostrify reports that the video is open because it cannot reliably detect playback or pauses. When off, Ostrify stops publishing new statuses and attempts to publish a clearing update. This preference is saved on this device; a failed update can leave an earlier status visible until it expires, and relays or other clients may retain older copies.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Switch
-              id="listening-sharing"
-              aria-describedby="listening-sharing-description"
-              checked={sharing.enabled}
-              disabled={!user}
-              className={sharing.enabled ? 'data-[state=checked]:bg-emerald-600' : 'data-[state=unchecked]:bg-destructive'}
-              onCheckedChange={value => { try { setClearResult(null); sharing.setEnabled(value); toast({ title: value ? 'Listening activity sharing enabled' : 'Sharing is off in Ostrify', description: value ? 'Your current track or video may be published publicly.' : 'Ostrify is attempting to publish a clearing update; this does not confirm that relays removed an earlier status.' }); } catch (error) { toast({ title: 'Could not update listening privacy', description: error instanceof Error ? error.message : 'Try again.', variant: 'destructive' }); } }}
-            />
-            <label htmlFor="listening-sharing" className={`text-sm font-semibold ${sharing.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive'}`}>
-              {sharing.enabled ? 'Public — share my current track or video' : 'Sharing off in Ostrify — do not publish new statuses'}
-            </label>
-          </div>
-          {!sharing.enabled && clearResult?.state === 'pending' && <p role="status" className="text-sm text-muted-foreground">Sharing is off in Ostrify. Publishing a clearing update…</p>}
-          {!sharing.enabled && clearResult?.state === 'published' && <p role="status" className="text-sm text-muted-foreground">A clearing update was accepted by the configured relay publisher. Other relays or clients may still retain older copies.</p>}
-          {!sharing.enabled && clearResult?.state === 'failed' && <p role="alert" className="text-sm text-destructive">Sharing is off in Ostrify, but the clearing update failed. An earlier status may remain visible until it expires. {clearResult.message}</p>}
-          {!user && <p className="text-sm text-muted-foreground">Log in to change this setting.</p>}
         </CardContent>
       </Card>
 

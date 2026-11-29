@@ -66,7 +66,7 @@ There is no Ostrify account server. Sign in with a Nostr-compatible signer to pu
 
 - **Friends on Ostrify:** follow accounts, browse the public profile sections they choose to display, and discover opt-in directory listings. Friend listening activity can be viewed from the Friends page or activity panel.
 - **Private invites:** send NIP-17 encrypted friend invites to a Nostr public key; the recipient chooses whether to follow you back.
-- **Listening status:** share the current track or video as a public NIP-38 status. Sharing is on by default for signed-in accounts without a saved preference; existing off choices are respected. Turn it off per account on this device, and Ostrify reports whether it could publish a clearing update. For embedded video, the status reports that the video is open because playback and pauses cannot be reliably detected.
+- **Listening status:** share the current track or video as a public NIP-38 status. Sharing is on by default for signed-in accounts without a saved preference; existing off choices are respected. Turn it off in the friends activity panel per account on this device, and Ostrify reports whether it could publish a clearing update. For embedded video, the status reports that the video is open because playback and pauses cannot be reliably detected.
 - **Relay controls:** manage Ostrify’s recommended read/write relays and Blossom upload servers separately. Optionally include your NIP-65 read relays for broader discovery; Ostrify-specific exclusions do not change your published NIP-65 list.
 - **Privacy and appearance:** opt into or withdraw from the public Ostrify directory, choose which library sections appear on your profile, and select light or dark appearance. In December, Home displays a responsive wreath and twinkling lights, and the player-bar play icon becomes a Christmas tree; these disappear automatically afterward.
 
@@ -102,7 +102,7 @@ Find people who opted into the Ostrify directory, follow friends, and explore mo
 
 ### Settings and relays
 
-Choose which relays Ostrify reads from and publishes to, independently of your NIP-65 relay list. Manage Blossom servers, directory and profile visibility, listening status, and appearance preferences.
+Choose which relays Ostrify reads from and publishes to, independently of your NIP-65 relay list. Manage Blossom servers, directory and profile visibility, and appearance preferences. Listening status sharing is controlled in the friends activity panel.
 
 ![Ostrify relay settings on mobile](public/screenshots/settings-mobile.png)
 
@@ -115,7 +115,7 @@ Ostrify uses your selected Nostr signer for signing and encryption; the app does
 - **Music visibility is not privacy:** tracks marked **Hidden in Ostrify** are omitted from Ostrify discovery and are not forwarded to the Ostrify catalog relay or DROPS. The track event and its media URL remain public on configured write relays, and relays or other clients may retain older public copies.
 - **Private audiobook sync:** favorites and collections are encrypted to your own public key with NIP-44 before publication as NIP-78 application data. Sync requires the same Nostr account on each device, a signer with NIP-44 support, and reachable write relays that retain the data. Existing browser-only saves are merged during initial sync. If your books were saved before sync, open Ostrify in the original browser and sign in to upload them first; check Saved Audiobooks for any sync errors.
 - **Private radio favorites:** station favorites are encrypted to your own public key with NIP-44 and synced as NIP-78 data. The same Nostr account, a compatible signer, and reachable write relays that retain the data are required. Open the original browser and sign in first to import its existing favorites; check Favorite Radio for sync errors. Browser-only favorites are claimed by the first account that signs in on that browser.
-- **Public listening status:** sharing is on by default for signed-in accounts with no saved preference and can be turned off in Settings on each device. Ostrify attempts to clear the current status when sharing is disabled, but a failed update or retained relay copies can leave an earlier status visible. Embedded video status indicates the video is open, not necessarily playing.
+- **Public listening status:** sharing is on by default for signed-in accounts with no saved preference and can be turned off in the friends activity panel on each device. Ostrify attempts to clear the current status when sharing is disabled, but a failed update or retained relay copies can leave an earlier status visible. Embedded video status indicates the video is open, not necessarily playing.
 - **Local to this browser:** playback queue, history, volume, position, listening analytics, and playback preferences do not automatically sync. Audiobook data is also cached locally.
 - **Relay controls:** Ostrify’s read and write relay choices apply only to this app; they do not replace or overwrite your NIP-65 relay list.
 
