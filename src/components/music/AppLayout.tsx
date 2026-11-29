@@ -46,6 +46,18 @@ const CHAT_REACTIONS = [
   { emoji: '🚀', name: 'Rocket' },
 ] as const;
 
+function ChatImage({ href, label }: { href: string; label: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">{label}<span className="sr-only"> (image failed to load; opens in a new tab)</span></a>;
+  }
+
+  return <a href={href} target="_blank" rel="noopener noreferrer" className="my-1 inline-block max-w-full align-middle focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current" aria-label="Open shared image in a new tab">
+    <img src={href} alt="Image shared in chat" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="max-h-80 max-w-full rounded-lg object-contain" />
+  </a>;
+}
+
 function ChatText({ content }: { content: string }) {
   const parts: React.ReactNode[] = [];
   let cursor = 0;
@@ -64,7 +76,10 @@ function ChatText({ content }: { content: string }) {
     const href = sanitizeUrl(candidate);
     if (!href) continue;
     parts.push(content.slice(cursor, match.index));
-    parts.push(<a key={match.index} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">{candidate}<span className="sr-only"> (opens in a new tab)</span></a>);
+    const isImage = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i.test(new URL(href).pathname);
+    parts.push(isImage
+      ? <ChatImage key={`${match.index}-${href}`} href={href} label={candidate} />
+      : <a key={match.index} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">{candidate}<span className="sr-only"> (opens in a new tab)</span></a>);
     cursor = match.index + candidate.length;
   }
   parts.push(content.slice(cursor));
