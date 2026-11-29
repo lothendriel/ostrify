@@ -26,7 +26,7 @@ function parseListeningStatus(status: string | undefined): { title: string; arti
   return title ? { title, artist: artist || undefined } : { title: status.trim() };
 }
 
-function FriendActivity({ pubkey, status, statusUnavailable, checking, close }: { pubkey: string; status?: string; statusUnavailable: boolean; checking: boolean; close: () => void }) {
+function FriendActivity({ pubkey, status, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
@@ -37,7 +37,7 @@ function FriendActivity({ pubkey, status, statusUnavailable, checking, close }: 
       <Link to={`/${nip19.npubEncode(pubkey)}`} onClick={close} className="block truncate text-sm font-semibold hover:underline">{name}</Link>
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
-        {listening ? <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p> : <p className="truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : 'Not listening right now'}</p>}
+        {listening ? <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p> : <p className="truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found; some relays unavailable' : 'Not listening right now'}</p>}
       </div>
     </div>
   </article>;
@@ -132,8 +132,9 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
         {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">Mutual Ostrify follows appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to continue.</p></div> : loading ? <div className="space-y-2" aria-label="Checking mutual follows"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : (followedPeople.isError && !followedPeople.data || mutualPeople.isError && !mutualPeople.data) ? <p role="status" className="py-6 text-center text-sm text-muted-foreground">Friends unavailable. Check the relay status above.</p> : <div className="space-y-2">
           {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">Follow each other on Ostrify to appear here.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
             <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Mutual friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
-            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} statusUnavailable={statuses.isError} checking={statuses.isLoading} close={close} />)}
-            {statuses.isError && <p role="status" className="text-xs text-muted-foreground">Listening statuses are temporarily unavailable. Ostrify will check again automatically.</p>}
+            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} statusUnavailable={statuses.isError || !statuses.hasReadRelays} statusPartial={statuses.isPartial} checking={statuses.isLoading} close={close} />)}
+            {(statuses.isError || !statuses.hasReadRelays) && <p role="status" className="text-xs text-muted-foreground">Listening statuses are temporarily unavailable. Ostrify will check again automatically.</p>}
+            {!statuses.isError && statuses.isPartial && <p role="status" className="text-xs text-muted-foreground">Some relays did not respond; listening statuses may be incomplete or out of date.</p>}
           </>}
         </div>}
       </ScrollArea>;

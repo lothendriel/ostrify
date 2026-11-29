@@ -18,6 +18,7 @@ export function ListeningStatusSync() {
   const last = useRef('');
   const sequence = useRef(0);
   const lastPublishedAt = useRef(0);
+  const [publishRetry, setPublishRetry] = useState(0);
   const publishStatus = useCallback(async (content: string, tags: string[][], expectedSequence: number) => {
     if (!user) return false;
     const wait = Math.max(0, (lastPublishedAt.current + 1) * 1000 - Date.now());
@@ -69,11 +70,13 @@ export function ListeningStatusSync() {
     const videoStatus = enabled && stream && (embed || playback === 'playing') ? stream : null;
     const track = enabled && !videoActive && !stream && current && isPlaying ? current : null;
     const active = !!videoStatus || !!track;
-    const state = videoStatus ? `${user.pubkey}:video:${videoStatus.id}:${refresh}` : track ? `${user.pubkey}:audio:${track.id}` : `${user.pubkey}:off`;
+    const state = videoStatus ? `${user.pubkey}:video:${videoStatus.id}:${refresh}:${publishRetry}` : track ? `${user.pubkey}:audio:${track.id}:${refresh}:${publishRetry}` : `${user.pubkey}:off`;
     if (!active && !last.current) return;
     if (last.current === state) return;
     last.current = state;
     const seq = ++sequence.current;
+    let retryTimer: number | undefined;
+    let disposed = false;
     const publish = async () => {
       try {
         const tags: string[][] = [['d', 'music']];
@@ -90,15 +93,19 @@ export function ListeningStatusSync() {
           tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 10 * 60)]);
         } else if (track) {
           content = [track.artist, track.title].filter(Boolean).join(' — ');
-          const seconds = Math.min(14400, Math.max(60, Number.isFinite(duration) && duration > 0 ? duration : track.duration || 3600));
+          const seconds = Math.max(600, Math.min(14400, Number.isFinite(duration) && duration > 0 ? duration : track.duration || 3600));
           tags.push(['expiration', String(Math.floor(Date.now() / 1000 + seconds))]);
           if (track.event?.id) tags.push(['e', track.event.id]);
           else if (track.source === 'wavlake' && track.id.startsWith('wavlake:')) tags.push(['r', `https://wavlake.com/track/${track.id.slice(8)}`]);
         }
         await publishStatus(content, tags, seq);
-      } catch (error) { console.warn('Could not update listening status', error); }
+      } catch (error) {
+        console.warn('Could not update listening status', error);
+        if (!disposed && active && sequence.current === seq) retryTimer = window.setTimeout(() => setPublishRetry(value => value + 1), 30_000);
+      }
     };
     void publish();
-  }, [current, isPlaying, duration, videoActive, stream, playback, refresh, enabled, user, publishStatus]);
+    return () => { disposed = true; if (retryTimer) window.clearTimeout(retryTimer); };
+  }, [current, isPlaying, duration, videoActive, stream, playback, refresh, publishRetry, enabled, user, publishStatus]);
   return null;
 }

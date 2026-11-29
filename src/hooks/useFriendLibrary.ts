@@ -1,10 +1,13 @@
 import { useNostr } from '@nostrify/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAppContext } from '@/hooks/useAppContext';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { getUserDataReadRelays } from '@/lib/appRelays';
 import { wavlakeTrackUrl, wavlakeArtistId } from '@/hooks/useWavlake';
 import { isOstrifyMusicPlaylist, playlistTrackRefs } from '@/lib/musicPlaylists';
 import { eventToTrack } from '@/lib/music';
 import { parseSavedAlbums, SAVED_ALBUMS_ID } from '@/lib/savedAlbums';
-import { isNewerReplaceableEvent, newestEventForCoordinate } from '@/lib/libraryQuery';
+import { isNewerReplaceableEvent, newestEventForCoordinate, queryLibraryEvents, saveLibraryCoverage, useLibraryCoverage } from '@/lib/libraryQuery';
 
 /** Public library content is always queried for the specific profile owner. */
 export function useFriendLibrary(pubkey: string | undefined) {
@@ -67,20 +70,46 @@ export function useFriendLibrary(pubkey: string | undefined) {
 
 export function useFriendStatuses(pubkeys: string[], refetchInterval: number | false = false, enabled = true) {
   const { nostr } = useNostr();
-  return useQuery({
-    queryKey: ['friend-statuses', ...pubkeys.slice().sort()], enabled: pubkeys.length > 0 && enabled, refetchInterval,
+  const { config } = useAppContext();
+  const { user } = useCurrentUser();
+  const client = useQueryClient();
+  const authors = [...new Set(pubkeys.filter(pubkey => /^[0-9a-f]{64}$/.test(pubkey)))].sort();
+  const authorsKey = authors.join('|');
+  const readRelays = [...new Set([
+    ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
+    ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+  ])].sort();
+  const queryKey = ['friend-statuses', authorsKey, readRelays.join('|')];
+  const coverage = useLibraryCoverage(queryKey);
+  const query = useQuery({
+    queryKey,
+    enabled: authors.length > 0 && enabled && readRelays.length > 0,
+    refetchInterval,
+    refetchIntervalInBackground: true,
     queryFn: async ({ signal }) => {
-      const events = await nostr.query([{ kinds: [30315], authors: pubkeys, '#d': ['music'], limit: Math.max(50, pubkeys.length * 3) }], { signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]) });
-      const latest = new Map<string, typeof events[number]>();
-      for (const event of events) {
-        if (event.kind !== 30315 || !pubkeys.includes(event.pubkey) || event.tags.find(([name]) => name === 'd')?.[1] !== 'music') continue;
-        const previous = latest.get(event.pubkey);
-        if (!previous || isNewerReplaceableEvent(event, previous)) latest.set(event.pubkey, event);
-      }
-      return [...latest.values()].filter(e => {
-        const expiry = Number(e.tags.find(([name]) => name === 'expiration')?.[1]);
-        return !!e.content && Number.isFinite(expiry) && expiry > Date.now() / 1000;
+      const filters = Array.from({ length: Math.ceil(authors.length / 50) }, (_, index) => {
+        const batch = authors.slice(index * 50, index * 50 + 50);
+        return { kinds: [30315], authors: batch, '#d': ['music'], limit: Math.max(50, batch.length * 10) };
       });
+      // Wait for slower configured relays instead of stopping shortly after the first EOSE.
+      const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
+      saveLibraryCoverage(client, queryKey, result);
+      if (!result.completedRelays.length) throw new Error('No read relay finished checking listening statuses.');
+      const previous = client.getQueryData<typeof result.events>(queryKey)
+        ?? client.getQueryData<typeof result.events>(['friend-status-revisions', authorsKey]) ?? [];
+      const latest = authors.flatMap(author => {
+        // Keep the newest revision, including empty clearing events, across partial reads.
+        const event = newestEventForCoordinate([...result.events, ...previous], author, 30315, 'music');
+        return event ? [event] : [];
+      });
+      client.setQueryData(['friend-status-revisions', authorsKey], latest);
+      return latest;
     },
   });
+  const active = query.data?.filter(event => {
+    if (!event.content) return false;
+    const expiration = event.tags.find(([name]) => name === 'expiration')?.[1];
+    return expiration === undefined || /^\d+$/.test(expiration) && Number(expiration) > Date.now() / 1000;
+  });
+  return { ...query, data: active, hasReadRelays: readRelays.length > 0, isPartial: !!coverage && !coverage.complete };
 }
