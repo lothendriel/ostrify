@@ -19,13 +19,16 @@ import { ShareTrackButton } from './ShareTrackButton';
 import { PlayerZapButton } from './PlayerZapButton';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
-type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
 const visualiserModes: { value: VisualiserMode; label: string }[] = [
   { value: 'circle', label: 'Circular spectrum' },
   { value: 'bars', label: 'Glowing bars' },
   { value: 'wave', label: 'Flowing waveform' },
   { value: 'particles', label: 'Reactive particles' },
+  { value: 'aurora', label: 'Aurora' },
+  { value: 'ripples', label: 'Ripple rings' },
+  { value: 'vinyl', label: 'Vinyl record' },
 ];
 
 function readVisualiserMode(): VisualiserMode {
@@ -163,6 +166,82 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
               const y = height / 2 + ((waveform[i] - 128) / 128) * height * (0.34 - layer * 0.06) * envelope + (layer - 1) * 8;
               if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
             }
+            ctx.stroke();
+          }
+        } else if (mode === 'aurora') {
+          const time = performance.now() / 1000;
+          // Layer translucent ribbons across the room, each driven by a different band.
+          const colors = ['rgba(82, 246, 176,', 'rgba(153, 128, 255,', 'rgba(113, 204, 244,'];
+          for (let layer = 0; layer < colors.length; layer++) {
+            const level = frequency(layer * 5 + 1, 24);
+            const ribbon = ctx.createLinearGradient(0, 0, 0, height);
+            ribbon.addColorStop(0, `${colors[layer]} 0)`);
+            ribbon.addColorStop(0.5, `${colors[layer]} ${0.22 + level * 0.25})`);
+            ribbon.addColorStop(1, `${colors[layer]} 0)`);
+            ctx.fillStyle = ribbon;
+            ctx.shadowBlur = 16;
+            ctx.beginPath();
+            const center = height * (0.3 + layer * 0.17);
+            const amplitude = height * (0.08 + level * 0.16);
+            for (let x = 0; x <= width; x += 4) {
+              const y = center + Math.sin(x / width * Math.PI * 2 + time * 0.45 + layer * 1.8) * amplitude
+                + Math.sin(x / width * Math.PI * 4 - time * 0.25 + layer) * height * 0.035;
+              if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            for (let x = width; x >= 0; x -= 4) {
+              const y = center + Math.sin(x / width * Math.PI * 2 + time * 0.45 + layer * 1.8) * amplitude
+                + Math.sin(x / width * Math.PI * 4 - time * 0.25 + layer) * height * 0.035 + height * (0.22 + level * 0.12);
+              ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+        } else if (mode === 'ripples') {
+          const time = performance.now() / 1000;
+          const size = Math.min(width, height);
+          const bass = frequency(1, 24);
+          const cx = width / 2;
+          const cy = height / 2;
+          for (let i = 0; i < 5; i++) {
+            const phase = (time * 0.16 + i / 5) % 1;
+            const radius = size * (0.3 + phase * 0.19 + bass * 0.015);
+            ctx.globalAlpha = Math.sin(phase * Math.PI) * (0.3 + bass * 0.6);
+            ctx.lineWidth = 1.5 + bass * 3;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        } else if (mode === 'vinyl') {
+          const time = performance.now() / 1000;
+          const bass = frequency(1, 24);
+          const radius = Math.min(width, height) * (0.39 + bass * 0.012);
+          const cx = width / 2;
+          const cy = height / 2;
+          const disc = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius);
+          disc.addColorStop(0, '#2c293b');
+          disc.addColorStop(0.38, '#171621');
+          disc.addColorStop(0.8, '#242332');
+          disc.addColorStop(1, '#09090e');
+          ctx.shadowColor = `rgba(100, 245, 174, ${0.18 + bass * 0.35})`;
+          ctx.shadowBlur = 16 + bass * 20;
+          ctx.fillStyle = disc;
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+          for (let i = 0; i < 12; i++) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * (0.38 + i * 0.05), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          // Moving reflections make the rotation visible while the album artwork stays legible.
+          ctx.strokeStyle = 'rgba(200, 244, 232, 0.17)';
+          ctx.lineWidth = radius * 0.16;
+          for (let i = 0; i < 2; i++) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * 0.7, time * 0.65 + i * Math.PI, time * 0.65 + i * Math.PI + 0.5);
             ctx.stroke();
           }
         } else {
@@ -323,6 +402,8 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
     return () => preference.removeEventListener('change', update);
   }, []);
   const isRadio = current?.source === 'radio-browser';
+  const artworkVisualiser = mode === 'circle' || mode === 'ripples' || mode === 'vinyl';
+  const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
   const changeMode = (value: string) => {
     const next = visualiserModes.find(option => option.value === value)?.value;
@@ -366,8 +447,8 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
         <div className="relative mx-auto flex aspect-square w-full max-w-[340px] shrink-0 items-center justify-center sm:max-w-[430px] lg:w-[45%] lg:max-w-[500px]">
           <div aria-hidden="true" className="absolute inset-[14%] rounded-full bg-emerald-300/20 blur-3xl" />
           <div aria-hidden="true" className="absolute inset-[12%] rounded-full border border-white/10" />
-          {mode === 'circle' && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
-          <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[58%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20 sm:rounded-3xl" />
+          {artworkVisualiser && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
+          <TrackArtwork track={current} priority rounded={vinylActive ? 'rounded-full' : 'rounded-2xl'} className={cn('aspect-square shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20', vinylActive ? 'w-[26%]' : 'w-[58%] sm:rounded-3xl')} />
         </div>
         <div className="mx-auto flex w-full min-w-0 max-w-xl flex-col lg:mx-0">
           <div className="min-w-0 text-center lg:text-left" onClick={closeOnNavigation}>
@@ -387,9 +468,9 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
               <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-3 size-4 text-white/70" />
             </label>
           </div>
-          <div className={cn('relative mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/20', mode === 'circle' ? 'min-h-14' : 'h-32 sm:h-44')}>
-            {mode !== 'circle' && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
-            {mode === 'circle' && status === 'active' && player.isPlaying && !reducedMotion && <div className="flex min-h-14 items-center justify-center gap-2 px-4 text-xs text-white/70"><span className="size-1.5 rounded-full bg-green-300" /> Audio reactive</div>}
+          <div className={cn('relative mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/20', artworkVisualiser ? 'min-h-14' : 'h-32 sm:h-44')}>
+            {!artworkVisualiser && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
+            {artworkVisualiser && status === 'active' && player.isPlaying && !reducedMotion && <div className="flex min-h-14 items-center justify-center gap-2 px-4 text-xs text-white/70"><span className="size-1.5 rounded-full bg-green-300" /> Audio reactive</div>}
             {(status === 'unavailable' || reducedMotion || !player.isPlaying) && <div className="absolute inset-0 flex items-center justify-center px-4 text-center">
               <div className="max-w-sm"><p className="text-xs leading-relaxed text-white/75">{reducedMotion ? 'Visualiser paused to respect your reduced motion preference.' : status === 'unavailable' ? isRadio ? 'Visualisation unavailable for this station or device. Playback is unaffected.' : 'Visualisation unavailable for this source or device. Playback is unaffected.' : 'Visualiser is ready when playback starts.'}</p></div>
             </div>}
