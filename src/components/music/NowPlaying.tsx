@@ -19,7 +19,7 @@ import { ShareTrackButton } from './ShareTrackButton';
 import { PlayerZapButton } from './PlayerZapButton';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
-type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
 const visualiserModes: { value: VisualiserMode; label: string }[] = [
   { value: 'circle', label: 'Circular spectrum' },
@@ -29,6 +29,7 @@ const visualiserModes: { value: VisualiserMode; label: string }[] = [
   { value: 'aurora', label: 'Aurora' },
   { value: 'ripples', label: 'Ripple rings' },
   { value: 'vinyl', label: 'Vinyl record' },
+  { value: 'tunnel', label: 'Spectrum tunnel' },
 ];
 
 function readVisualiserMode(): VisualiserMode {
@@ -195,6 +196,41 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             }
             ctx.closePath();
             ctx.fill();
+          }
+        } else if (mode === 'tunnel') {
+          const time = performance.now() / 1000;
+          const cx = width / 2;
+          const cy = height / 2;
+          const bass = frequency(1, 24);
+          const size = Math.min(width, height);
+          const glow = ctx.createRadialGradient(cx, cy, size * 0.28, cx, cy, size * 0.5);
+          glow.addColorStop(0, 'rgba(184, 161, 255, 0)');
+          glow.addColorStop(0.65, `rgba(135, 175, 245, ${0.10 + bass * 0.14})`);
+          glow.addColorStop(1, 'rgba(34, 183, 145, 0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(0, 0, width, height);
+
+          // Rings emerge from behind the artwork and expand toward the edge of the circle.
+          const ringCount = 6;
+          const segments = 64;
+          for (let ring = 0; ring < ringCount; ring++) {
+            const depth = (time * 0.16 + ring / ringCount) % 1;
+            const radius = size * (0.39 + Math.pow(depth, 1.4) * 0.09);
+            ctx.globalAlpha = Math.sin(depth * Math.PI) * (0.55 + bass * 0.4);
+            ctx.lineWidth = 0.8 + depth * 1.8;
+            ctx.shadowBlur = 4 + depth * 8;
+            ctx.beginPath();
+            for (let i = 0; i <= segments; i++) {
+              const angle = i / segments * Math.PI * 2;
+              const band = i <= segments / 2 ? i : segments - i;
+              const level = frequency(band, segments / 2);
+              const contour = radius + size * level * 0.008;
+              const x = cx + Math.cos(angle) * contour;
+              const y = cy + Math.sin(angle) * contour;
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.stroke();
           }
         } else if (mode === 'ripples') {
           const time = performance.now() / 1000;
@@ -402,7 +438,7 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
     return () => preference.removeEventListener('change', update);
   }, []);
   const isRadio = current?.source === 'radio-browser';
-  const artworkVisualiser = mode === 'circle' || mode === 'ripples' || mode === 'vinyl';
+  const artworkVisualiser = mode === 'circle' || mode === 'ripples' || mode === 'vinyl' || mode === 'tunnel';
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
   const changeMode = (value: string) => {
