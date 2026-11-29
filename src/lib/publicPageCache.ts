@@ -76,6 +76,9 @@ function isPublicPageQueryKey(queryKey: QueryKey): boolean {
   if (scope === "nostr" && subtype === "author") {
     return typeof id === "string" && /^[0-9a-f]{64}$/i.test(id) && ((extra === "public-artist-page" && queryKey.length === 4) || (extra === undefined && queryKey.length === 3));
   }
+  if (scope === "nostr" && subtype === "music-calendar-relay") {
+    return typeof id === "string" && !id.includes("|") && hasSafeRelayKey(id) && extra === undefined && queryKey.length === 3;
+  }
   if (scope === "artist-tracks") {
     return typeof subtype === "string" && /^[0-9a-f]{64}$/i.test(subtype) && hasSafeRelayKey(id) && extra === "public" && queryKey.length === 4;
   }
@@ -259,13 +262,17 @@ export async function restorePublicPageCache(queryClient: QueryClient, shouldRes
   if (!shouldRestore()) return;
   for (const entry of entries) {
     const current = queryClient.getQueryState(entry.queryKey);
-    // Routes mount while IndexedDB is being read. If a live request is in flight
-    // or the query already has data, its result takes precedence over this cache.
-    if (current && (current.fetchStatus !== "idle" || current.data !== undefined)) continue;
+    // Calendar relay queries can take several seconds. Show their cached data
+    // during an in-flight refresh; the live request merges it before finishing.
+    // Other queries retain the existing live-request-first behavior.
+    const calendarRelay = entry.queryKey[0] === "nostr" && entry.queryKey[1] === "music-calendar-relay";
+    if (current && (current.data !== undefined || (current.fetchStatus !== "idle" && !calendarRelay))) continue;
 
     // Mark restored data stale so queries can refresh normally after rendering
     // the cached result.
-    queryClient.setQueryData(entry.queryKey, entry.data, { updatedAt: 0 });
+    queryClient.setQueryData(entry.queryKey, calendarRelay && typeof entry.data === "object" && entry.data !== null
+      ? { ...entry.data, cached: true, complete: false }
+      : entry.data, { updatedAt: 0 });
   }
   // Prune old or invalid records without making router startup wait on a write.
   void writePersistedQueries(entries);

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useNostr } from "@nostrify/react";
-import type { NostrEvent } from "@nostrify/nostrify";
+import type { NPool, NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import { useSeoMeta } from "@unhead/react";
 import { CalendarDays, ExternalLink, MapPin } from "lucide-react";
 import { nip19 } from "nostr-tools";
@@ -12,11 +12,13 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useMusicNews } from "@/hooks/useMusicNews";
 import { normalizeRelayAddress } from "@/lib/appRelays";
-import { queryRelaysWithGrace } from "@/lib/progressiveRelayQuery";
 import { genUserName } from "@/lib/sanitize";
 
-const MUSIC_EVENT_TAGS = ["music", "livemusic", "live-music", "concert", "concerts", "gig", "gigs", "musicfestival", "music-festival", "musicevent", "music-event", "livemusicperformance"];
-const MUSIC_EVENT_CUE = /\b(live music|live performance|concert|music festival|music show|album release show|open mic|dj set|live gig|music gig)\b/i;
+const MUSIC_EVENT_TAGS = ["music", "Music", "MUSIC", "livemusic", "liveMusic", "live-music", "concert", "Concert", "concerts", "gig", "gigs", "musicfestival", "music-festival", "musicevent", "music-event", "livemusicperformance", "musica", "música"];
+const MUSIC_EVENT_CUE = /\b(live music|live performance|concerts?|music festival|music show|album release show|open mic|dj set|live gig|music gig|musical performance)\b/i;
+const RELAY_TIMEOUT_MS = 12000;
+const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_CACHED_RELAY_EVENTS = 1200;
 
 type CalendarItem = {
   event: NostrEvent;
@@ -50,7 +52,7 @@ function calendarItem(event: NostrEvent, relay: string, now: Date): CalendarItem
 
   const tags = event.tags.flatMap(([name, value]) => name === "t" && value ? [value.toLowerCase()] : []);
   const text = `${title} ${tagValue(event, "summary") || ""} ${event.content}`;
-  if (!tags.some(tag => MUSIC_EVENT_TAGS.includes(tag)) && !MUSIC_EVENT_CUE.test(text)) return undefined;
+  if (!tags.some(tag => MUSIC_EVENT_TAGS.some(topic => topic.toLowerCase() === tag)) && !MUSIC_EVENT_CUE.test(text)) return undefined;
 
   const endValue = tagValue(event, "end");
   let start: Date;
@@ -73,44 +75,110 @@ function calendarItem(event: NostrEvent, relay: string, now: Date): CalendarItem
   return { event, title, start, allDay: event.kind === 31922, location: tagValue(event, "location"), relay };
 }
 
+type RelayCalendarEvent = { event: NostrEvent; seenAt: number };
+type RelayCalendarResult = { events: RelayCalendarEvent[]; complete: boolean; cached: boolean };
+
+function calendarCoordinate(event: NostrEvent): string | undefined {
+  const identifier = calendarIdentifier(event);
+  return identifier && [31922, 31923].includes(event.kind) && /^[0-9a-f]{64}$/.test(event.pubkey)
+    ? `${event.kind}:${event.pubkey}:${identifier}` : undefined;
+}
+
+function isNewer(candidate: NostrEvent, previous: NostrEvent): boolean {
+  return candidate.created_at > previous.created_at || (candidate.created_at === previous.created_at && candidate.id < previous.id);
+}
+
+/** Keep partial EVENT messages even when a relay never sends EOSE. */
+async function readCalendarRelay(nostr: NPool, relay: string, signal: AbortSignal): Promise<{ events: NostrEvent[]; complete: boolean }> {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), RELAY_TIMEOUT_MS);
+  const day = Math.floor(Date.now() / 86400000);
+  const upcomingDays = Array.from({ length: 183 }, (_, index) => String(day + index));
+  const filters: NostrFilter[] = [
+    { kinds: [31922, 31923], "#t": MUSIC_EVENT_TAGS, limit: 500 },
+    // NIP-52 D tags can surface older announcements for upcoming shows. Many
+    // clients do not publish them, so keep the other filters too.
+    { kinds: [31923], "#D": upcomingDays, limit: 500 },
+    { kinds: [31922, 31923], limit: 500 },
+  ];
+  const events: NostrEvent[] = [];
+  let complete = false;
+  try {
+    for await (const message of nostr.relay(relay).req(filters, { signal: AbortSignal.any([signal, controller.signal]) })) {
+      if (message[0] === "EVENT") events.push(message[2]);
+      else if (message[0] === "EOSE") { complete = true; break; }
+      if (events.length >= MAX_CACHED_RELAY_EVENTS * 2) break;
+    }
+  } catch {
+    // A timeout, close, or disconnect does not invalidate events already received.
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+  }
+  if (signal.aborted) throw signal.reason;
+  return { events, complete };
+}
+
 function useMusicCalendar() {
   const { nostr } = useNostr();
   const { config } = useAppContext();
+  const client = useQueryClient();
   const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
   const relays = [...new Set(config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))].sort();
-
-  return useQuery({
-    queryKey: ["nostr", "music-calendar", relays],
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      if (!relays.length) throw new Error("No enabled read relays");
-      const batch = await queryRelaysWithGrace(relays, (relay, relaySignal) => nostr.relay(relay).query([
-        { kinds: [31922, 31923], "#t": MUSIC_EVENT_TAGS, limit: 250 },
-        // A bounded recent sample can find music events without standard hashtags.
-        { kinds: [31922, 31923], limit: 150 },
-      ], { signal: AbortSignal.any([relaySignal, AbortSignal.timeout(8000)]) }), signal, 1500);
-      if (!batch.results.length) throw new Error("No relays responded");
-      const latest = new Map<string, { event: NostrEvent; relay: string }>();
-      for (const { relay, value } of batch.results) {
-        for (const event of value) {
-          const identifier = calendarIdentifier(event);
-          if (!identifier || ![31922, 31923].includes(event.kind)) continue;
-          const key = `${event.kind}:${event.pubkey}:${identifier}`;
-          const previous = latest.get(key)?.event;
-          if (!previous || event.created_at > previous.created_at || (event.created_at === previous.created_at && event.id < previous.id)) {
-            latest.set(key, { event, relay });
-          }
+  const results = useQueries({
+    queries: relays.map(relay => ({
+      queryKey: ["nostr", "music-calendar-relay", relay],
+      staleTime: 5 * 60 * 1000,
+      retry: false,
+      queryFn: async ({ signal }: { signal: AbortSignal }): Promise<RelayCalendarResult> => {
+        const result = await readCalendarRelay(nostr, relay, signal);
+        const now = Date.now();
+        // Read after the network request: an IndexedDB restore may have finished
+        // while the subscription was in flight.
+        const prior = client.getQueryData<RelayCalendarResult>(["nostr", "music-calendar-relay", relay]);
+        if (!result.complete && !result.events.length && !prior?.events.length) throw new Error("Relay did not finish");
+        const merged = new Map<string, RelayCalendarEvent>();
+        for (const item of prior?.events ?? []) {
+          const key = calendarCoordinate(item.event);
+          if (key && now - item.seenAt <= CACHE_MAX_AGE_MS) merged.set(key, item);
         }
-      }
-      const now = new Date();
-      const events = [...latest.values()].flatMap(({ event, relay }) => {
-        const item = calendarItem(event, relay, now);
-        return item ? [item] : [];
-      }).sort((a, b) => a.start.getTime() - b.start.getTime());
-      return { events, incomplete: batch.failedRelays.length + batch.pendingRelays.length > 0 };
-    },
+        const observedIds = new Set<string>();
+        for (const event of result.events) {
+          const key = calendarCoordinate(event);
+          if (!key) continue;
+          observedIds.add(event.id);
+          const previous = merged.get(key);
+          if (!previous || isNewer(event, previous.event) || event.id === previous.event.id) merged.set(key, { event, seenAt: now });
+        }
+        const cached = [...merged.values()].some(item => !observedIds.has(item.event.id));
+        return { events: [...merged.values()].sort((a, b) => b.seenAt - a.seenAt).slice(0, MAX_CACHED_RELAY_EVENTS), complete: result.complete, cached };
+      },
+    })),
   });
+
+  const latest = new Map<string, { event: NostrEvent; relay: string }>();
+  const now = new Date();
+  results.forEach((result, index) => {
+    for (const item of result.data?.events ?? []) {
+      if (now.getTime() - item.seenAt > CACHE_MAX_AGE_MS) continue;
+      const key = calendarCoordinate(item.event);
+      if (!key) continue;
+      const previous = latest.get(key)?.event;
+      if (!previous || isNewer(item.event, previous)) latest.set(key, { event: item.event, relay: relays[index] });
+    }
+  });
+  const events = [...latest.values()].flatMap(({ event, relay }) => {
+    const item = calendarItem(event, relay, now);
+    return item ? [item] : [];
+  }).sort((a, b) => a.start.getTime() - b.start.getTime());
+  const loading = results.some(result => result.isFetching);
+  const incomplete = results.filter(result => result.isError || result.data?.complete === false).length;
+  const cached = results.some(result => result.data?.cached || (result.isError && !!result.data?.events.length));
+  return {
+    events, loading, incomplete, cached, relayCount: relays.length,
+    completed: results.filter(result => result.data?.complete && !result.isFetching).length,
+    refetch: () => { void Promise.all(results.map(result => result.refetch())); },
+  };
 }
 
 function MusicCalendarCard({ item }: { item: CalendarItem }) {
@@ -145,7 +213,7 @@ export default function MusicNewsPage() {
   const news = useMusicNews();
   const calendar = useMusicCalendar();
   const [showAllEvents, setShowAllEvents] = useState(false);
-  const visibleEvents = showAllEvents ? calendar.data?.events : calendar.data?.events.slice(0, 8);
+  const visibleEvents = showAllEvents ? calendar.events : calendar.events.slice(0, 8);
 
   useSeoMeta({
     title: "Music news and events on Nostr — Ostrify",
@@ -169,25 +237,29 @@ export default function MusicNewsPage() {
           <h2 id="music-events-heading" className="text-2xl font-bold tracking-tight">Upcoming music events</h2>
           <p className="mt-1 text-sm text-muted-foreground">Concerts, gigs, and music gatherings found on your relays. Results are a sample and may be incomplete.</p>
         </div>
-        {calendar.isLoading ? (
+        {calendar.events.length > 0 ? (
+          <>
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {visibleEvents.map(item => <MusicCalendarCard key={`${item.event.kind}:${item.event.pubkey}:${calendarIdentifier(item.event)}`} item={item} />)}
+            </div>
+            {calendar.events.length > 8 && <Button type="button" variant="outline" onClick={() => setShowAllEvents(!showAllEvents)}>{showAllEvents ? "Show fewer events" : `Show all ${calendar.events.length} events`}</Button>}
+          </>
+        ) : calendar.loading ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-label="Loading music events">
             {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
           </div>
-        ) : calendar.isError ? (
+        ) : calendar.completed === 0 ? (
           <div role="alert" className="rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
-            Music events could not be loaded from your read relays. <button type="button" className="font-medium text-primary hover:underline" onClick={() => void calendar.refetch()}>Try again</button>
+            {calendar.relayCount ? <>Your read relays could not finish checking for music events. <button type="button" className="font-medium text-primary hover:underline" onClick={calendar.refetch}>Try again</button> or check your relay settings.</> : "No read relays are enabled. Check your relay settings."}
           </div>
-        ) : !calendar.data?.events.length ? (
-          <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No upcoming music events found in this relay sample. Try again later or check your read relays.</div>
         ) : (
-          <>
-            <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {visibleEvents?.map(item => <MusicCalendarCard key={`${item.event.kind}:${item.event.pubkey}:${calendarIdentifier(item.event)}`} item={item} />)}
-            </div>
-            {calendar.data.events.length > 8 && <Button type="button" variant="outline" onClick={() => setShowAllEvents(!showAllEvents)}>{showAllEvents ? "Show fewer events" : `Show all ${calendar.data.events.length} events`}</Button>}
-          </>
+          <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No upcoming music events found in this relay sample. Try again later or check your read relays.</div>
         )}
-        {calendar.data?.incomplete && <p className="text-sm text-muted-foreground">Some relays did not respond in time, so more events may be available. <button type="button" className="font-medium text-primary hover:underline" onClick={() => void calendar.refetch()}>Try again</button></p>}
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {!calendar.relayCount ? "" : calendar.loading ? "Checking your read relays; events appear as relays respond…" : calendar.incomplete ? `${calendar.incomplete} ${calendar.incomplete === 1 ? "relay did" : "relays did"} not finish checking; results may be incomplete.` : "Relay checks finished. Results may still be incomplete."}
+          {calendar.cached && " Previously found events are included and may have changed."}
+          {!calendar.loading && calendar.relayCount > 0 && <> <button type="button" className="font-medium text-primary hover:underline" onClick={calendar.refetch}>Refresh events</button></>}
+        </p>
       </section>
 
       <section id="music-news" aria-labelledby="music-news-page-heading" className="space-y-4 scroll-mt-4 border-t pt-8">

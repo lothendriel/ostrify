@@ -35,7 +35,7 @@ There is no Ostrify account server. Sign in with a Nostr-compatible signer to pu
 - **Audiobooks:** search and browse volunteer-read LibriVox books and AI-narrated selections from the Project Gutenberg Open Audiobook Collection. Play available recordings in sequence, save favorites, and organize collections.
 - **Local Radio:** search Radio Browser stations by name, country, or region, play compatible live streams, and save favorite stations. Stream availability varies by station and browser.
 - **Search:** search loaded music, podcasts, Wavlake tracks and artists, audiobooks, and Ostrify profiles that opted into the public directory.
-- **Music news and events:** read recent music updates, reviews, releases, and articles, and browse upcoming NIP-52 music calendar events found on your read relays. Music tags and selected keywords help identify events; results are a bounded sample and may be incomplete. Event details open in Flockstr.
+- **Music news and events:** read recent music updates, reviews, releases, and articles, and browse upcoming NIP-52 music calendar events found on your read relays. Relays are checked independently, and previously discovered events can remain visible while refreshing or when a relay is unavailable. Cached events may have changed or been removed. Music tags and selected keywords help identify events; results are a bounded sample and may be incomplete. Event details open in Flockstr.
 
 ### Listen and manage playback
 
