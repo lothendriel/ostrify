@@ -18,7 +18,6 @@ export function ListeningStatusSync() {
   const last = useRef('');
   const sequence = useRef(0);
   const lastPublishedAt = useRef(0);
-  const [publishRetry, setPublishRetry] = useState(0);
   const publishStatus = useCallback(async (content: string, tags: string[][], expectedSequence: number) => {
     if (!user) return false;
     const wait = Math.max(0, (lastPublishedAt.current + 1) * 1000 - Date.now());
@@ -35,7 +34,8 @@ export function ListeningStatusSync() {
 
   useEffect(() => {
     if (!enabled || !user) return;
-    const timer = window.setInterval(() => setRefresh(value => value + 1), 5 * 60 * 1000);
+    // Statuses have a generous expiration; refresh only when it is needed.
+    const timer = window.setInterval(() => setRefresh(value => value + 1), 25 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [enabled, user]);
 
@@ -70,14 +70,15 @@ export function ListeningStatusSync() {
     const videoStatus = enabled && stream && (embed || playback === 'playing') ? stream : null;
     const track = enabled && !videoActive && !stream && current && isPlaying ? current : null;
     const active = !!videoStatus || !!track;
-    const state = videoStatus ? `${user.pubkey}:video:${videoStatus.id}:${refresh}:${publishRetry}` : track ? `${user.pubkey}:audio:${track.id}:${refresh}:${publishRetry}` : `${user.pubkey}:off`;
+    const state = videoStatus ? `${user.pubkey}:video:${videoStatus.id}:${refresh}` : track ? `${user.pubkey}:audio:${track.id}:${refresh}` : `${user.pubkey}:off`;
     if (!active && !last.current) return;
     if (last.current === state) return;
-    last.current = state;
     const seq = ++sequence.current;
-    let retryTimer: number | undefined;
-    let disposed = false;
+    let started = false;
+    let finished = false;
     const publish = async () => {
+      last.current = state;
+      started = true;
       try {
         const tags: string[][] = [['d', 'music']];
         let content = '';
@@ -89,11 +90,11 @@ export function ListeningStatusSync() {
             content = `${embed ? 'TuneStr video open' : 'TuneStr'} — ${videoStatus.title}`;
             if (videoStatus.event?.id) tags.push(['e', videoStatus.event.id]);
           }
-          // Refresh while open, so live sessions do not leave permanent stale statuses.
-          tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 10 * 60)]);
+          // Allow for a missed refresh without leaving a permanent stale status.
+          tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 35 * 60)]);
         } else if (track) {
           content = [track.artist, track.title].filter(Boolean).join(' — ');
-          const seconds = Math.max(600, Math.min(14400, Number.isFinite(duration) && duration > 0 ? duration : track.duration || 3600));
+          const seconds = Math.max(35 * 60, Math.min(14400, Number.isFinite(duration) && duration > 0 ? duration : track.duration || 3600));
           tags.push(['expiration', String(Math.floor(Date.now() / 1000 + seconds))]);
           if (track.event?.id) tags.push(['e', track.event.id]);
           else if (track.source === 'wavlake' && track.id.startsWith('wavlake:')) tags.push(['r', `https://wavlake.com/track/${track.id.slice(8)}`]);
@@ -101,11 +102,24 @@ export function ListeningStatusSync() {
         await publishStatus(content, tags, seq);
       } catch (error) {
         console.warn('Could not update listening status', error);
-        if (!disposed && active && sequence.current === seq) retryTimer = window.setTimeout(() => setPublishRetry(value => value + 1), 30_000);
+        // Do not repeatedly prompt a signer after a rejection or failed publish.
+        // The next playback change or periodic refresh will try again.
+      } finally {
+        finished = true;
       }
     };
-    void publish();
-    return () => { disposed = true; if (retryTimer) window.clearTimeout(retryTimer); };
-  }, [current, isPlaying, duration, videoActive, stream, playback, refresh, publishRetry, enabled, user, publishStatus]);
+    // Coalesce rapid play/pause and track skips before asking the signer. A
+    // privacy-triggered clear uses the separate immediate path above.
+    const timer = window.setTimeout(() => void publish(), active ? 3000 : 1500);
+    return () => {
+      window.clearTimeout(timer);
+      if (!finished && sequence.current === seq) {
+        sequence.current++;
+        // A pending signer response must not publish an obsolete status. If the
+        // effect runs again for the same state, let it schedule a fresh update.
+        if (started && last.current === state) last.current = '';
+      }
+    };
+  }, [current, isPlaying, duration, videoActive, stream, playback, refresh, enabled, user, publishStatus]);
   return null;
 }

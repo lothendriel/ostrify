@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-11-29
 
+- Reduced signer requests by remembering processed non-Ostrify inbox message IDs on this device, combining rapid listening changes, refreshing active listening statuses less often, and avoiding repeated 30-second retries after status publishing failures. Each published status still requires a signature, and statuses can remain visible until expiration if clearing fails.
 - Listening activity sharing is off by default when no preference has been saved; existing saved choices remain unchanged. The friends activity panel now uses compact privacy and relay status controls with a refresh button.
 
 ## Version 2 — 2026-11-27

@@ -12,6 +12,26 @@ interface Message { id: string; from: string; to: string; token: string; action:
 interface Rumor { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string }
 type UnwrapResult = { status: 'processed'; message: Message | null } | { status: 'retry' };
 const MAX_PROCESSED_WRAP_IDS = 1500;
+const ignoredWrapCacheKey = (pubkey: string) => `ostrify:friend-ignored-wraps:v1:${pubkey}`;
+
+// Only cache IDs of successfully processed non-Ostrify messages on disk. The
+// contents and metadata of private invitations remain in memory only.
+function readIgnoredWrapIds(pubkey: string): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(ignoredWrapCacheKey(pubkey)) ?? '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && HEX.test(id)).slice(-MAX_PROCESSED_WRAP_IDS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveIgnoredWrapIds(pubkey: string, ids: Set<string>): void {
+  try {
+    localStorage.setItem(ignoredWrapCacheKey(pubkey), JSON.stringify([...ids].slice(-MAX_PROCESSED_WRAP_IDS)));
+  } catch {
+    // Storage is optional; the in-memory query cache still works this session.
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -194,9 +214,11 @@ export function useFriends() {
       const cached = queryClient.getQueryData<Message[]>(['ostrify-friend-messages', user.pubkey]) ?? [];
       const seen = new Set(cached.map(message => message.id));
       const messages: Message[] = [...cached];
-      const processedWrapIds = new Set(
-        (queryClient.getQueryData<string[]>(['ostrify-friend-wrap-ids', user.pubkey]) ?? []).filter(id => HEX.test(id)),
-      );
+      const ignoredWrapIds = new Set(readIgnoredWrapIds(user.pubkey));
+      const processedWrapIds = new Set([
+        ...ignoredWrapIds,
+        ...(queryClient.getQueryData<string[]>(['ostrify-friend-wrap-ids', user.pubkey]) ?? []).filter(id => HEX.test(id)),
+      ]);
       // Signer requests can be interactive; do not decrypt hundreds in parallel.
       for (const event of events) {
         if (signal.aborted) break;
@@ -204,7 +226,11 @@ export function useFriends() {
         const result = await unwrapMessage(user, event);
         if (result.status === 'retry') continue;
         processedWrapIds.add(event.id);
-        if (result.message && !seen.has(result.message.id)) {
+        if (!result.message && isSignedEvent(event) && verifyEvent(event)) {
+          ignoredWrapIds.add(event.id);
+          // Save as we go, so completed work survives navigation or reload.
+          saveIgnoredWrapIds(user.pubkey, ignoredWrapIds);
+        } else if (result.message && !seen.has(result.message.id)) {
           seen.add(result.message.id);
           messages.push(result.message);
         }
