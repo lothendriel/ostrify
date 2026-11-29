@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSeoMeta } from "@unhead/react";
 import { Mic, Radio, Globe2, ChevronLeft, ChevronRight, Play, Search, Heart, ListPlus } from "lucide-react";
-import { usePodcastEpisodes, useNostrPodcastEpisodeFeed, useNostrPodcastShows, useNostrPodcastShow, useNostrPodcastEpisodesForShow, useFountainPodcastShows, usePodcastIndexSearch, usePodcastIndexEpisodes, usePodcastFavorites, usePodcastFavoriteActions, findPodcastShowFavorite, fountainShowFavorite, podcastEpisodeFavorite, type PodcastShow, type PodcastFavorite } from "@/hooks/usePodcasts";
+import { usePodcastEpisodes, useNostrPodcastEpisodeFeed, useNostrPodcastShows, useNostrPodcastShow, useNostrPodcastEpisodesForShow, useFountainPodcastShows, usePodcastIndexSearch, usePodcastIndexEpisodes, usePodcastFavorites, usePodcastFavoriteActions, findPodcastShowFavorite, fountainShowFavorite, podcastEpisodeFavorite, isMockPodcastTitle, type PodcastShow, type PodcastFavorite } from "@/hooks/usePodcasts";
 import { TrackCard } from "@/components/music/TrackCard";
 import { TrackArtwork } from "@/components/music/TrackArtwork";
 import { TrackList } from "@/components/music/TrackList";
@@ -168,7 +168,7 @@ export function PodcastBrowsePage({ type }: { type: "shows" | "episodes" }) {
       if (type === "shows") {
         const result = await showsQuery.fetchNextPage();
         if (result.isFetchNextPageError) break;
-        const uniqueShows = [...new Map((result.data?.pages.flatMap(batch => batch.shows) ?? []).map(show => [show.id, show])).values()];
+        const uniqueShows = [...new Map((result.data?.pages.flatMap(batch => batch.shows).filter(show => !isMockPodcastTitle(show.title)) ?? []).map(show => [show.id, show])).values()];
         count = uniqueShows.length;
         more = Boolean(result.hasNextPage);
       } else {

@@ -10,6 +10,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { isMockPodcastTitle } from '@/hooks/usePodcasts';
 
 type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Artist' | 'User' | 'Publisher';
 interface Suggestion {
@@ -138,7 +139,7 @@ export function GlobalSearch() {
       if (entry.queryKey[0] === 'podcast-shows') {
         const shows = cachedShowResults(entry.state.data);
         for (const show of shows) {
-          if (typeof show.title !== 'string') continue;
+          if (typeof show.title !== 'string' || (entry.queryKey[1] === 'nostr' && isMockPodcastTitle(show.title))) continue;
           const npub = typeof show.pubkey === 'string' ? asNpub(show.pubkey) : undefined;
           const feedGuid = typeof show.feedGuid === 'string' ? show.feedGuid : undefined;
           candidates.push({

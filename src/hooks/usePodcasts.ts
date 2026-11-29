@@ -31,6 +31,11 @@ export interface PodcastShow {
   event?: NostrEvent;
 }
 
+/** Hide the exact placeholder title used by test feeds, without suppressing real shows. */
+export function isMockPodcastTitle(title: string): boolean {
+  return title.trim().replace(/\s+/g, ' ').toLowerCase() === 'mock podcast';
+}
+
 /** Hashtags that indicate an audio track is really a podcast episode. */
 const PODCAST_TOPICS = [
   "podcast",
@@ -896,7 +901,7 @@ export function useNostrPodcastShows(enabled = true) {
         const previous = merged.get(show.id);
         merged.set(show.id, previous && show.title === 'Podcast' && previous.title !== 'Podcast' ? { ...show, title: previous.title, image: show.image ?? previous.image, description: show.description ?? previous.description } : show);
       }
-      const pageShows = [...merged.values()].sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title));
+      const pageShows = [...merged.values()].filter(show => !isMockPodcastTitle(show.title)).sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title));
       const nextBoundary = podcastNextUntil(result.eventsByRelay, [NOSTR_PODCAST_SHOW_KIND, NOSTR_PODCAST_EPISODE_KIND, 1063, NOSTR_NOTE_KIND]);
       const nextUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
       return { shows: pageShows, nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
@@ -904,7 +909,8 @@ export function useNostrPodcastShows(enabled = true) {
     getNextPageParam: (lastPage) => lastPage.nextUntil,
     staleTime: 5 * 60 * 1000,
   });
-  const data = query.data?.pages.flatMap((page) => page.shows) ?? [];
+  // Also filter hydrated pages written before this exclusion was added.
+  const data = query.data?.pages.flatMap((page) => page.shows).filter(show => !isMockPodcastTitle(show.title)) ?? [];
   return { ...query, data, incompleteRelays: Math.max(0, ...(query.data?.pages.map(page => page.incompleteRelays ?? 0) ?? [])), hasNextPage: query.data?.pages.at(-1)?.hasMore ?? false };
 }
 
