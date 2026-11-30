@@ -30,6 +30,7 @@ const SavedPodcastsPage = lazy(() => import("./pages/SavedPodcastsPage"));
 const WavlakePage = lazy(() => import("./pages/WavlakePage"));
 const RankedReleasesPage = lazy(() => import("./pages/WavlakePage").then(module => ({ default: module.RankedReleasesPage })));
 const MusicDiscovery = lazy(() => import("./pages/MusicDiscovery"));
+const TuniverseArtistPage = lazy(() => import("./pages/MusicDiscovery").then(module => ({ default: module.TuniverseArtistPage })));
 const NostrCollectionsPage = lazy(() => import("./components/music/NostrCollections").then(module => ({ default: module.NostrCollectionsPage })));
 const CategoryCollectionsPage = lazy(() => import("./components/music/NostrCollections").then(module => ({ default: module.CategoryCollectionsPage })));
 const PublicMusicPlaylists = lazy(() => import("./components/music/PublicMusicPlaylists").then(module => ({ default: module.PublicMusicPlaylists })));
@@ -90,6 +91,7 @@ export function AppRouter() {
                     <Route path="/audiobooks/gutenberg/:id" element={<AudiobooksPage />} />
                     <Route path="/audiobooks/:id" element={<AudiobooksPage />} />
                     <Route path="/music" element={<MusicDiscovery />} />
+                    <Route path="/tuniverse/artist/:feedId" element={<TuniverseArtistPage />} />
                     <Route path="/music/publishers" element={<NostrCollectionsPage type="publishers" />} />
                     <Route path="/music/albums" element={<NostrCollectionsPage type="albums" />} />
                     <Route path="/music/playlists" element={<PublicMusicPlaylists paginatedPage />} />

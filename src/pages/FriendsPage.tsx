@@ -15,6 +15,7 @@ import { useFriends, useNostrFollows } from '@/hooks/useFriends';
 import { useFriendLibrary, useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useTracksByIds } from '@/hooks/useTracksByIds';
 import { useWavlakeRelease } from '@/hooks/useWavlake';
+import { usePodcastIndexMusicRelease } from '@/hooks/usePodcasts';
 import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
 import { TrackList } from '@/components/music/TrackList';
 import type { Track } from '@/lib/music';
@@ -40,11 +41,13 @@ function Person({ pubkey, children }: { pubkey: string; children?: React.ReactNo
 
 function Artist({ reference }: { reference: string }) {
   const wavlakeId = reference.startsWith('wavlake:') ? reference.slice(8) : undefined;
+  const feedId = reference.startsWith('tuniverse:') ? reference.slice(10) : undefined;
   const { data: wavlake } = useWavlakeRelease('artist', wavlakeId);
-  const { data: author } = useAuthor(wavlakeId ? undefined : reference);
-  const name = wavlakeId ? wavlake?.title ?? 'Wavlake artist' : author?.metadata?.display_name || author?.metadata?.name || genUserName(reference);
-  const picture = sanitizeUrl(wavlake?.image ?? author?.metadata?.picture);
-  const to = wavlakeId ? `/wavlake/artist/${wavlakeId}` : `/${nip19.npubEncode(reference)}`;
+  const { data: feed } = usePodcastIndexMusicRelease(feedId ? Number(feedId) : undefined);
+  const { data: author } = useAuthor(wavlakeId || feedId ? undefined : reference);
+  const name = feedId ? feed?.artist ?? 'Tuniverse artist' : wavlakeId ? wavlake?.title ?? 'Wavlake artist' : author?.metadata?.display_name || author?.metadata?.name || genUserName(reference);
+  const picture = sanitizeUrl(feed?.image ?? wavlake?.image ?? author?.metadata?.picture);
+  const to = feedId ? `/tuniverse/artist/${feedId}` : wavlakeId ? `/wavlake/artist/${wavlakeId}` : `/${nip19.npubEncode(reference)}`;
   return <Link to={to} className="group block min-w-0 rounded-lg p-2 transition-colors hover:bg-white/[0.08] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><div className="ostrify-avatar-ring aspect-square w-full rounded-full bg-secondary shadow-lg"><div className="size-full overflow-hidden rounded-full">{picture ? <img src={picture} alt="" loading="lazy" className="size-full object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105" /> : <div className="flex size-full items-center justify-center bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-10 text-white/75" /></div>}</div></div><span className="mt-3 block truncate text-left text-sm font-medium">{name}</span><span className="mt-1 block text-left text-xs text-muted-foreground">Artist</span></Link>;
 }
 

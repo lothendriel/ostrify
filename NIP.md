@@ -119,8 +119,7 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
 
 Following a Nostr artist stores their pubkey as a `p` tag in the reserved follow set
 with `d` tag `ostrify-artists`. Wavlake artists use an `i` URL tag of the form
-`https://wavlake.com/artist/<uuid>`, an Ostrify extension. These lists are public.
-The list is replaceable and read filtered by the user's `authors` pubkey.
+`https://wavlake.com/artist/<uuid>`, an Ostrify extension. Tuniverse follows use an `i` URL tag of the form `https://podcastindex.org/podcast/<feedId>`, referencing the selected music feed as a feed-based artist profile. This is not a verified global artist identifier; the same artist may have multiple feed-based profiles, and name-matched discographies may include unrelated artists. These lists are public and other clients may interpret the URL as a release rather than an artist. The list is replaceable and read filtered by the user's `authors` pubkey.
 
 ```json
 {

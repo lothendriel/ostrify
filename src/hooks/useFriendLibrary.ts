@@ -5,6 +5,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { getUserDataReadRelays } from '@/lib/appRelays';
 import { wavlakeTrackUrl, wavlakeArtistId } from '@/hooks/useWavlake';
+import { tuniverseArtistId } from '@/hooks/useFollowedArtists';
 import { isOstrifyMusicPlaylist, playlistTrackRefs } from '@/lib/musicPlaylists';
 import { eventToTrack } from '@/lib/music';
 import { parseSavedAlbums, SAVED_ALBUMS_ID } from '@/lib/savedAlbums';
@@ -60,7 +61,8 @@ export function useFriendLibrary(pubkey: string | undefined) {
       const artists = artistEvent?.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'artists') ? [] : (artistEvent?.tags ?? []).flatMap(([name, value]) => {
         if (name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '')) return [value];
         const artistId = name === 'i' && value ? wavlakeArtistId(value) : undefined;
-        return artistId ? [`wavlake:${artistId}`] : [];
+        const feedId = name === 'i' && value ? tuniverseArtistId(value) : undefined;
+        return artistId ? [`wavlake:${artistId}`] : feedId ? [`tuniverse:${feedId}`] : [];
       });
       const peopleEvent = newestEventForCoordinate(events, pubkey, 30000, 'ostrify-people');
       const people = peopleEvent?.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'people') ? [] : [...new Set((peopleEvent?.tags ?? []).filter(([name, value]) => name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '') && value !== pubkey).map(([, value]) => value))];

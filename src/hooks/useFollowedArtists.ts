@@ -10,11 +10,20 @@ import { useToast } from '@/hooks/useToast';
 import { getUserDataReadRelays } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
 
+export function tuniverseArtistId(value: string): string | undefined {
+  return /^https:\/\/podcastindex\.org\/podcast\/([1-9]\d{0,11})$/.exec(value)?.[1];
+}
+
+export function tuniverseArtistUrl(feedId: string): string | undefined {
+  return /^[1-9]\d{0,11}$/.test(feedId) ? `https://podcastindex.org/podcast/${feedId}` : undefined;
+}
+
 function artistRefs(event: NostrEvent | undefined): string[] {
   return event?.tags.flatMap(([name, value]) => {
     if (name === 'p' && value && /^[0-9a-f]{64}$/i.test(value)) return [value];
     const artistId = name === 'i' && value ? wavlakeArtistId(value) : undefined;
-    return artistId ? [`wavlake:${artistId}`] : [];
+    const feedId = name === 'i' && value ? tuniverseArtistId(value) : undefined;
+    return artistId ? [`wavlake:${artistId}`] : feedId ? [`tuniverse:${feedId}`] : [];
   }) ?? [];
 }
 
@@ -83,11 +92,11 @@ export function useFollowArtistActions() {
 
   async function save(pubkeys: string[], existing?: NostrEvent) {
     const tags = existing ? existing.tags.filter(([name, value]) =>
-      name !== 'd' && name !== 'title' && !(name === 'p' && value && /^[0-9a-f]{64}$/i.test(value)) && !(name === 'i' && value && wavlakeArtistId(value))
+      name !== 'd' && name !== 'title' && !(name === 'p' && value && /^[0-9a-f]{64}$/i.test(value)) && !(name === 'i' && value && (wavlakeArtistId(value) || tuniverseArtistId(value)))
     ).map(tag => [...tag]) : [];
     tags.unshift(['d', FOLLOWED_ARTISTS_ID], ['title', 'Followed Artists']);
     for (const ref of pubkeys) {
-      const url = ref.startsWith('wavlake:') ? wavlakeArtistUrl(ref.slice(8)) : undefined;
+      const url = ref.startsWith('wavlake:') ? wavlakeArtistUrl(ref.slice(8)) : ref.startsWith('tuniverse:') ? tuniverseArtistUrl(ref.slice(10)) : undefined;
       const previous = existing?.tags.find(([name, value]) => url ? name === 'i' && value === url : name === 'p' && value === ref);
       if (previous) tags.push([...previous]);
       else if (url) tags.push(['i', url]);

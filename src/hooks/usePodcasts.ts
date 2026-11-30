@@ -55,21 +55,27 @@ export interface PodcastIndexMusicRelease {
   artist?: string;
   image?: string;
   trackCount?: number;
+  description?: string;
+  website?: string;
+  genres?: string[];
+  language?: string;
+  feedUrl?: string;
 }
 
 function parseMusicRelease(value: unknown): PodcastIndexMusicRelease | null {
   if (!isRecord(value) || value.medium !== 'music' || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id < 1 || value.id > 999999999999) return null;
   const title = text(value.title);
   if (!title) return null;
-  return { feedId: value.id, title, artist: text(value.author) ?? text(value.ownerName), image: sanitizeUrl(text(value.artwork)) ?? sanitizeUrl(text(value.image)), trackCount: typeof value.episodeCount === 'number' && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined };
+  const genres = isRecord(value.categories) ? Object.values(value.categories).flatMap(category => typeof category === 'string' && category.trim() ? [category.trim().slice(0, 100)] : []).slice(0, 12) : [];
+  return { feedId: value.id, title, artist: text(value.author) ?? text(value.ownerName), image: sanitizeUrl(text(value.artwork)) ?? sanitizeUrl(text(value.image)), trackCount: typeof value.episodeCount === 'number' && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined, description: text(value.description)?.slice(0, 4000), website: sanitizeUrl(text(value.link)), genres, language: text(value.language)?.slice(0, 40), feedUrl: sanitizeUrl(text(value.url)) };
 }
 
 /** A bounded sample of music feeds, or music-specific feed search results. */
-export function usePodcastIndexMusic(term: string) {
+export function usePodcastIndexMusic(term: string, enabled = true) {
   const normalized = term.trim();
   return useQuery({
     queryKey: ['podcast-index', 'music', normalized],
-    enabled: normalized.length === 0 || normalized.length >= 2,
+    enabled: enabled && (normalized.length === 0 || normalized.length >= 2),
     staleTime: 10 * 60 * 1000,
     queryFn: async ({ signal }): Promise<PodcastIndexMusicRelease[]> => {
       const endpoint = normalized ? `search/music/byterm?q=${encodeURIComponent(normalized)}` : 'podcasts/bymedium';
@@ -82,26 +88,94 @@ export function usePodcastIndexMusic(term: string) {
   });
 }
 
-export function usePodcastIndexMusicTracks(release: PodcastIndexMusicRelease | undefined) {
+export function usePodcastIndexMusicRelease(feedId: number | undefined) {
   return useQuery({
+    queryKey: ['podcast-index', 'music-release', feedId ?? 0],
+    enabled: !!feedId && Number.isSafeInteger(feedId) && feedId > 0 && feedId <= 999999999999,
+    staleTime: 10 * 60 * 1000,
+    queryFn: async ({ signal }): Promise<PodcastIndexMusicRelease | null> => {
+      const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/podcasts/byfeedid?id=${feedId}`, { signal });
+      if (!response.ok) throw podcastIndexError(response, 'Loading release details');
+      const data: unknown = await response.json();
+      if (!isRecord(data)) throw new Error('Invalid Podcast Index feed response');
+      return parseMusicRelease(data.feed);
+    },
+  });
+}
+
+export interface PodcastIndexCredit { name: string; role?: string; image?: string; website?: string; trackTitle: string }
+
+/** Channel credits are best-effort: publishers must permit cross-origin feed access. */
+export function usePodcastIndexChannelCredits(feedUrl: string | undefined) {
+  return useQuery({
+    queryKey: ['podcast-index', 'music-channel-credits', feedUrl ?? ''],
+    enabled: !!feedUrl,
+    staleTime: 30 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }): Promise<PodcastIndexCredit[]> => {
+      const safeUrl = sanitizeUrl(feedUrl);
+      if (!safeUrl) return [];
+      const response = await fetch(safeUrl, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]), credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!response.ok) throw new Error('Feed credits unavailable');
+      const reader = response.body?.getReader();
+      if (!reader) return [];
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > 1_000_000) { await reader.cancel(); throw new Error('Feed is too large'); }
+          chunks.push(value);
+        }
+      } finally { reader.releaseLock(); }
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+      const doc = new DOMParser().parseFromString(new TextDecoder().decode(bytes), 'application/xml');
+      if (doc.querySelector('parsererror')) throw new Error('Invalid feed XML');
+      const channel = doc.querySelector('channel');
+      if (!channel) return [];
+      return Array.from(channel.children).filter(element => element.localName === 'person' && element.namespaceURI === 'https://podcastindex.org/namespace/1.0').slice(0, 50).flatMap((person): PodcastIndexCredit[] => {
+        const name = person.textContent?.trim().slice(0, 200);
+        return name ? [{ name, role: person.getAttribute('role')?.trim().slice(0, 100) || undefined, image: sanitizeUrl(person.getAttribute('img')), website: sanitizeUrl(person.getAttribute('href')), trackTitle: '' }] : [];
+      });
+    },
+  });
+}
+
+export function usePodcastIndexMusicTracks(release: PodcastIndexMusicRelease | undefined) {
+  const query = useQuery({
     queryKey: ['podcast-index', 'music-tracks', release?.feedId ?? 0, release?.title ?? '', release?.artist ?? '', release?.image ?? ''],
     enabled: !!release,
     staleTime: 5 * 60 * 1000,
-    queryFn: async ({ signal }): Promise<Track[]> => {
-      if (!release) return [];
+    queryFn: async ({ signal }): Promise<{ tracks: Track[]; credits: PodcastIndexCredit[] }> => {
+      if (!release) return { tracks: [], credits: [] };
       const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${release.feedId}`, { signal });
       if (!response.ok) throw podcastIndexError(response, 'Loading release tracks');
       const data: unknown = await response.json();
       if (!isRecord(data) || !Array.isArray(data.items)) throw new Error('Invalid Podcast Index tracks response');
-      return data.items.flatMap((value): Track[] => {
+      const credits = data.items.flatMap((item): PodcastIndexCredit[] => {
+        if (!isRecord(item) || !Array.isArray(item.persons)) return [];
+        const trackTitle = text(item.title)?.slice(0, 300) ?? 'Track';
+        return item.persons.slice(0, 50).flatMap((person): PodcastIndexCredit[] => {
+          if (!isRecord(person)) return [];
+          const name = text(person.name)?.slice(0, 200);
+          return name ? [{ name, role: text(person.role)?.slice(0, 100), image: sanitizeUrl(text(person.img)), website: sanitizeUrl(text(person.href)), trackTitle }] : [];
+        });
+      }).slice(0, 200);
+      const tracks = data.items.flatMap((value): Track[] => {
         if (!isRecord(value) || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id < 1 || value.id > 999999999999) return [];
         const url = sanitizeUrl(text(value.enclosureUrl));
         const title = text(value.title);
         if (!url || !title) return [];
         return [{ id: `podcast-index:episode:id:${value.id}`, podcastIndexEpisodeId: value.id, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? release.image, pubkey: '', duration: typeof value.duration === 'number' && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined, trackNumber: typeof value.episode === 'number' && Number.isFinite(value.episode) && value.episode > 0 ? value.episode : undefined, kind: 'music', topics: ['music'], createdAt: typeof value.datePublished === 'number' && Number.isFinite(value.datePublished) ? value.datePublished : 0 }];
       }).sort((a, b) => a.trackNumber !== undefined && b.trackNumber !== undefined ? a.trackNumber - b.trackNumber : a.trackNumber !== undefined ? -1 : b.trackNumber !== undefined ? 1 : 0);
+      return { tracks, credits };
     },
   });
+  return { ...query, data: query.data?.tracks, credits: query.data?.credits };
 }
 
 function podcastIndexError(response: Response, operation: string): Error {

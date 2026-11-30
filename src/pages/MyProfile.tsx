@@ -16,7 +16,7 @@ import { useWavlakeRelease } from '@/hooks/useWavlake';
 import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { nip19 } from 'nostr-tools';
-import { usePodcastFavorites } from '@/hooks/usePodcasts';
+import { usePodcastFavorites, usePodcastIndexMusicRelease } from '@/hooks/usePodcasts';
 import { useSavedAlbums } from '@/hooks/useSavedAlbums';
 import { savedAlbumPath } from '@/lib/savedAlbums';
 import { usePlayer } from '@/hooks/usePlayer';
@@ -31,11 +31,13 @@ function FollowedPersonTile({ pubkey, mutual }: { pubkey: string; mutual: boolea
 
 function ArtistTile({ reference }: { reference: string }) {
   const wavlake = reference.startsWith('wavlake:') ? reference.slice(8) : undefined;
+  const tuniverse = reference.startsWith('tuniverse:') ? reference.slice(10) : undefined;
   const artist = useWavlakeRelease('artist', wavlake);
-  const author = useAuthor(wavlake ? undefined : reference);
-  const name = wavlake ? artist.data?.title ?? 'Wavlake artist' : author.data?.metadata?.display_name || author.data?.metadata?.name || genUserName(reference);
-  const picture = sanitizeUrl(wavlake ? artist.data?.image : author.data?.metadata?.picture);
-  return <Link to={wavlake ? `/wavlake/artist/${wavlake}` : `/${nip19.npubEncode(reference)}`} className="group block min-w-0 rounded-lg p-2 transition-colors hover:bg-white/[0.08]"><span className="ostrify-avatar-ring block aspect-square w-full rounded-full bg-secondary shadow-lg motion-safe:transition-transform motion-safe:group-hover:scale-105"><span className="block size-full overflow-hidden rounded-full">{picture ? <img src={picture} alt={name} loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center"><Music2 className="size-8" /></span>}</span></span><span className="mt-3 block truncate text-sm font-medium">{name}</span><span className="mt-1 block text-xs text-muted-foreground">{wavlake ? 'Wavlake artist' : 'Nostr artist'}</span></Link>;
+  const feed = usePodcastIndexMusicRelease(tuniverse ? Number(tuniverse) : undefined);
+  const author = useAuthor(wavlake || tuniverse ? undefined : reference);
+  const name = tuniverse ? feed.data?.artist ?? 'Tuniverse artist' : wavlake ? artist.data?.title ?? 'Wavlake artist' : author.data?.metadata?.display_name || author.data?.metadata?.name || genUserName(reference);
+  const picture = sanitizeUrl(tuniverse ? feed.data?.image : wavlake ? artist.data?.image : author.data?.metadata?.picture);
+  return <Link to={tuniverse ? `/tuniverse/artist/${tuniverse}` : wavlake ? `/wavlake/artist/${wavlake}` : `/${nip19.npubEncode(reference)}`} className="group block min-w-0 rounded-lg p-2 transition-colors hover:bg-white/[0.08]"><span className="ostrify-avatar-ring block aspect-square w-full rounded-full bg-secondary shadow-lg motion-safe:transition-transform motion-safe:group-hover:scale-105"><span className="block size-full overflow-hidden rounded-full">{picture ? <img src={picture} alt={name} loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center"><Music2 className="size-8" /></span>}</span></span><span className="mt-3 block truncate text-sm font-medium">{name}</span><span className="mt-1 block text-xs text-muted-foreground">{tuniverse ? 'Tuniverse artist' : wavlake ? 'Wavlake artist' : 'Nostr artist'}</span></Link>;
 }
 
 export default function MyProfile() {

@@ -8,6 +8,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useFollowedArtists } from "@/hooks/useFollowedArtists";
 import { useWavlakeRelease } from "@/hooks/useWavlake";
+import { usePodcastIndexMusicRelease } from "@/hooks/usePodcasts";
 import { genUserName, sanitizeUrl } from "@/lib/sanitize";
 import { LoginArea } from "@/components/auth/LoginArea";
 import { LibrarySyncStatus } from "@/components/music/CollectionHeader";
@@ -47,6 +48,15 @@ function WavlakeArtistTile({ artistId }: { artistId: string }) {
   return <Link to={`/wavlake/artist/${artistId}`} className="ostrify-audio-card group relative flex min-w-0 flex-col items-center rounded-xl p-4 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
     <span className="ostrify-card-label">Artist</span><Avatar className="size-28 max-w-full mb-3 shadow-lg"><AvatarImage src={sanitizeUrl(data?.image)} alt="" /><AvatarFallback className="text-2xl">{name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
     <div className="font-semibold truncate w-full">{name}</div><div className="text-xs text-muted-foreground mt-0.5">{isError ? 'Unavailable · Wavlake' : 'Wavlake artist'}</div>
+  </Link>;
+}
+
+function TuniverseArtistTile({ feedId }: { feedId: string }) {
+  const { data, isLoading, isError } = usePodcastIndexMusicRelease(Number(feedId));
+  const name = data?.artist ?? (isLoading ? 'Loading artist…' : 'Tuniverse artist unavailable');
+  return <Link to={`/tuniverse/artist/${feedId}`} className="ostrify-audio-card group relative flex min-w-0 flex-col items-center rounded-xl p-4 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+    <span className="ostrify-card-label">Artist</span><Avatar className="mb-3 size-28 max-w-full shadow-lg"><AvatarImage src={data?.image} alt="" /><AvatarFallback className="text-2xl">{name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
+    <div className="w-full truncate font-semibold">{name}</div><div className="mt-0.5 text-xs text-muted-foreground">{isError ? 'Unavailable · Tuniverse' : 'Tuniverse artist'}</div>
   </Link>;
 }
 
@@ -90,7 +100,9 @@ const FollowedArtists = () => {
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
-          {artists.map((ref) => ref.startsWith('wavlake:') ? (
+          {artists.map((ref) => ref.startsWith('tuniverse:') ? (
+            <TuniverseArtistTile key={ref} feedId={ref.slice(10)} />
+          ) : ref.startsWith('wavlake:') ? (
             <WavlakeArtistTile key={ref} artistId={ref.slice(8)} />
           ) : (
             <ArtistTile key={ref} pubkey={ref} />
