@@ -18,6 +18,8 @@ import { Input } from '@/components/ui/input';
 import { LikeButton } from '@/components/music/LikeButton';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { usePodcastIndexMusic, usePodcastIndexMusicTracks, type PodcastIndexMusicRelease } from '@/hooks/usePodcasts';
+import { usePlayer } from '@/hooks/usePlayer';
 
 function cloudflareThumbnail(url: string): string | undefined {
   try {
@@ -143,13 +145,54 @@ function TunestrStreamCard({ stream, onSelect }: { stream: TunestrStream; onSele
   </article>;
 }
 
+function PodcastIndexMusicDiscovery() {
+  const [input, setInput] = useState('');
+  const [term, setTerm] = useState('');
+  const [selected, setSelected] = useState<PodcastIndexMusicRelease>();
+  const [page, setPage] = useState(1);
+  const releases = usePodcastIndexMusic(term);
+  const tracks = usePodcastIndexMusicTracks(selected);
+  const player = usePlayer();
+  const items = releases.data ?? [];
+  const pageCount = Math.max(1, Math.ceil(items.length / RESULTS_PER_PAGE));
+  const currentPage = Math.min(page, pageCount);
+  const visible = items.slice((currentPage - 1) * RESULTS_PER_PAGE, currentPage * RESULTS_PER_PAGE);
+  const search = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const next = input.trim();
+    if (next.length === 1) return;
+    setTerm(next); setPage(1); setSelected(undefined);
+  };
+
+  return <div className="space-y-6">
+    <div><p className="text-sm font-semibold uppercase tracking-wider text-primary">Open audio discovery</p><h2 className="mt-2 text-2xl font-bold">Music from Podcast Index</h2><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Explore Podcasting 2.0 music feeds and play tracks directly from their publishers. Search by artist or release.</p></div>
+    <form onSubmit={search} className="flex max-w-2xl gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input aria-label="Search Podcast Index music" placeholder="Search artists and releases" value={input} maxLength={120} onChange={event => setInput(event.target.value)} className="h-11 pl-11" /></div><Button type="submit" disabled={input.trim().length === 1}>Search</Button>{term && <Button type="button" variant="outline" onClick={() => { setInput(''); setTerm(''); setSelected(undefined); setPage(1); }}>Clear</Button>}</form>
+    {selected ? <section className="space-y-4" aria-label={`Release ${selected.title}`}>
+      <Button variant="ghost" onClick={() => setSelected(undefined)}><ChevronLeft className="size-4" /> Back to releases</Button>
+      <div className="flex items-center gap-4">{selected.image ? <img src={selected.image} alt="" className="size-24 shrink-0 rounded-lg object-cover" referrerPolicy="no-referrer" /> : <div className="flex size-24 shrink-0 items-center justify-center rounded-lg bg-secondary"><Music2 className="size-8 text-muted-foreground" /></div>}<div className="min-w-0"><p className="text-sm text-muted-foreground">Podcast Index release</p><h3 className="text-xl font-bold break-words">{selected.title}</h3><p className="text-muted-foreground">{selected.artist ?? 'Unknown artist'}</p></div></div>
+      {tracks.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Tracks couldn’t be loaded. <button className="font-semibold underline" onClick={() => void tracks.refetch()}>Retry</button></div>}
+      {(tracks.data?.length ?? 0) > 0 && <Button onClick={() => player.playQueue(tracks.data ?? [])}><Play className="size-4 fill-current" /> Play release</Button>}
+      {!tracks.isError && <TrackList tracks={tracks.data ?? []} isLoading={tracks.isLoading} emptyMessage="No playable HTTPS tracks were found in this release." />}
+      <p className="text-xs text-muted-foreground">Up to 50 tracks are returned for a release. Only secure audio URLs supported by your browser can play.</p>
+    </section> : <section className="space-y-4" aria-label="Podcast Index releases">
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-xl font-bold">{term ? `Results for “${term}”` : 'Discover releases'}</h3>{!releases.isLoading && !releases.isError && <p className="text-sm text-muted-foreground">{items.length} releases returned</p>}</div>
+      {releases.isLoading && <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" aria-label="Loading music releases">{Array.from({ length: 10 }, (_, index) => <Skeleton key={index} className="aspect-square rounded-xl" />)}</div>}
+      {releases.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Podcast Index music couldn’t be loaded. The music endpoints require an updated Ostrify Worker and configured Podcast Index credentials. <button className="font-semibold underline" onClick={() => void releases.refetch()}>Retry</button></div>}
+      {!releases.isLoading && !releases.isError && !items.length && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">No music releases found. Try another artist or release.</div>}
+      {visible.length > 0 && <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">{visible.map(release => <button key={release.feedId} type="button" onClick={() => setSelected(release)} className="ostrify-audio-card group min-w-0 rounded-xl p-3 text-left focus-visible:outline-2 focus-visible:outline-primary">{release.image ? <img src={release.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-square w-full rounded-lg object-cover" /> : <div className="flex aspect-square items-center justify-center rounded-lg bg-secondary"><Music2 className="size-10 text-muted-foreground" /></div>}<span className="mt-3 block truncate font-semibold group-hover:text-primary">{release.title}</span><span className="mt-1 block truncate text-sm text-muted-foreground">{release.artist ?? 'Unknown artist'}</span>{release.trackCount !== undefined && <span className="mt-1 block text-xs text-muted-foreground">{release.trackCount} {release.trackCount === 1 ? 'track' : 'tracks'}</span>}</button>)}</div>}
+      {pageCount > 1 && <nav aria-label="Music releases pagination" className="flex items-center justify-between gap-3 border-y py-3"><Button variant="outline" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft className="size-4" /> Previous</Button><span className="text-sm text-muted-foreground">Page {currentPage} of {pageCount}</span><Button variant="outline" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Next <ChevronRight className="size-4" /></Button></nav>}
+      <p className="text-xs text-muted-foreground">Results are a limited sample of feeds tagged as music, not the complete catalog. Some may contain talk audio or overlap with other sources.</p>
+    </section>}
+  </div>;
+}
+
 export default function MusicDiscovery() {
   useSeoMeta({ title: 'Music — Ostrify', description: 'Discover Nostr, TuneStr, Wavlake, and Odysee music in one place.' });
   const [searchParams, setSearchParams] = useSearchParams();
   const { openStream } = useTunestrPlayer();
   const [visibleRecordingCount, setVisibleRecordingCount] = useState(24);
   const source = searchParams.get('source');
-  const activeTab = source === 'wavlake' || source === 'tunestr' || source === 'odysee' ? source : 'nostr';
+  const activeTab = source === 'wavlake' || source === 'tunestr' || source === 'odysee' || source === 'podcast-index' ? source : 'nostr';
   const feed = useMusicDiscovery(activeTab === 'nostr');
   const tunestr = useTunestrStreams(activeTab === 'tunestr');
   const live = useTunestrLiveStreams(activeTab === 'tunestr');
@@ -214,12 +257,13 @@ export default function MusicDiscovery() {
     <header className="rounded-xl bg-gradient-to-br from-emerald-900/70 via-teal-950 to-card p-6 sm:p-8">
       <div className="flex items-center gap-2 text-emerald-200 text-sm font-semibold uppercase tracking-wider"><Music2 className="size-4" /> Music for every listener</div>
       <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mt-3">Music</h1>
-      <p className="text-muted-foreground mt-3 max-w-2xl">Explore Nostr and TuneStr music, Wavlake’s independent catalog, and videos from Odysee.</p>
+      <p className="text-muted-foreground mt-3 max-w-2xl">Explore music from Nostr, Wavlake, and Podcast Index, plus TuneStr and Odysee videos.</p>
     </header>
     <Tabs value={activeTab} onValueChange={value => setSearchParams(value === 'nostr' ? {} : { source: value }, { replace: true })} className="space-y-6">
-      <TabsList className="grid h-auto w-full max-w-2xl grid-cols-2 gap-1 sm:grid-cols-4">
+      <TabsList className="grid h-auto w-full max-w-4xl grid-cols-2 gap-1 sm:grid-cols-5">
         <TabsTrigger value="nostr">Nostr music</TabsTrigger>
         <TabsTrigger value="wavlake">Wavlake catalog</TabsTrigger>
+        <TabsTrigger value="podcast-index">Podcast Index</TabsTrigger>
         <TabsTrigger value="tunestr">TuneStr</TabsTrigger>
         <TabsTrigger value="odysee">Odysee</TabsTrigger>
       </TabsList>
@@ -265,6 +309,7 @@ export default function MusicDiscovery() {
         </div>
       </TabsContent>
       <TabsContent value="wavlake" className="mt-0"><WavlakeDiscovery /></TabsContent>
+      <TabsContent value="podcast-index" className="mt-0"><PodcastIndexMusicDiscovery /></TabsContent>
       <TabsContent value="odysee" className="mt-0"><OdyseeDiscovery /></TabsContent>
     </Tabs>
   </div>;

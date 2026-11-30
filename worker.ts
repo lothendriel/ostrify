@@ -511,9 +511,9 @@ export default {
     if (url.pathname.startsWith("/api/podcast-index/")) {
       if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
       const route = url.pathname.slice("/api/podcast-index/".length);
-      const allowedRoutes = new Set(["search/byterm", "podcasts/byfeedid", "podcasts/byfeedurl", "podcasts/byguid", "episodes/byfeedid", "episodes/byid", "recent/episodes"]);
+      const allowedRoutes = new Set(["search/byterm", "search/music/byterm", "podcasts/bymedium", "podcasts/byfeedid", "podcasts/byfeedurl", "podcasts/byguid", "episodes/byfeedid", "episodes/byid", "recent/episodes"]);
       if (!allowedRoutes.has(route)) return jsonResponse({ error: "Unknown Podcast Index endpoint" }, 404);
-      if (route === "search/byterm") {
+      if (route === "search/byterm" || route === "search/music/byterm") {
         const term = url.searchParams.get("q")?.trim();
         if (!term || term.length < 2 || term.length > 120) return jsonResponse({ error: "Search term must be between 2 and 120 characters" }, 400);
       }
@@ -539,7 +539,8 @@ export default {
       }
       try {
         const upstream = new URL(`${PODCAST_INDEX_API}/${route}`);
-        if (route === "search/byterm") upstream.searchParams.set("q", url.searchParams.get("q")!.trim());
+        if (route === "search/byterm" || route === "search/music/byterm") upstream.searchParams.set("q", url.searchParams.get("q")!.trim());
+        else if (route === "podcasts/bymedium") { upstream.searchParams.set("medium", "music"); upstream.searchParams.set("max", "100"); }
         else if (route === "podcasts/byfeedid" || route === "episodes/byfeedid" || route === "episodes/byid") upstream.searchParams.set("id", url.searchParams.get("id")!);
         else if (route === "podcasts/byfeedurl" || route === "episodes/byfeedurl") upstream.searchParams.set("url", url.searchParams.get("url")!);
         else if (route === "podcasts/byguid") upstream.searchParams.set("guid", url.searchParams.get("guid")!.trim());

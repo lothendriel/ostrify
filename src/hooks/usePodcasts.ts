@@ -49,6 +49,61 @@ const PODCAST_TOPICS = [
 const FOUNTAIN_API = (import.meta.env.VITE_FOUNTAIN_API_URL ?? "/api/fountain").replace(/\/$/, "");
 const PODCAST_INDEX_WORKER = (import.meta.env.VITE_PODCAST_INDEX_WORKER_URL ?? "https://ostrify.lothendriel.workers.dev").replace(/\/$/, "");
 
+export interface PodcastIndexMusicRelease {
+  feedId: number;
+  title: string;
+  artist?: string;
+  image?: string;
+  trackCount?: number;
+}
+
+function parseMusicRelease(value: unknown): PodcastIndexMusicRelease | null {
+  if (!isRecord(value) || value.medium !== 'music' || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id < 1 || value.id > 999999999999) return null;
+  const title = text(value.title);
+  if (!title) return null;
+  return { feedId: value.id, title, artist: text(value.author) ?? text(value.ownerName), image: sanitizeUrl(text(value.artwork)) ?? sanitizeUrl(text(value.image)), trackCount: typeof value.episodeCount === 'number' && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined };
+}
+
+/** A bounded sample of music feeds, or music-specific feed search results. */
+export function usePodcastIndexMusic(term: string) {
+  const normalized = term.trim();
+  return useQuery({
+    queryKey: ['podcast-index', 'music', normalized],
+    enabled: normalized.length === 0 || normalized.length >= 2,
+    staleTime: 10 * 60 * 1000,
+    queryFn: async ({ signal }): Promise<PodcastIndexMusicRelease[]> => {
+      const endpoint = normalized ? `search/music/byterm?q=${encodeURIComponent(normalized)}` : 'podcasts/bymedium';
+      const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/${endpoint}`, { signal });
+      if (!response.ok) throw podcastIndexError(response, 'Loading Podcast Index music');
+      const data: unknown = await response.json();
+      if (!isRecord(data) || !Array.isArray(data.feeds)) throw new Error('Invalid Podcast Index music response');
+      return data.feeds.map(parseMusicRelease).filter((release): release is PodcastIndexMusicRelease => !!release);
+    },
+  });
+}
+
+export function usePodcastIndexMusicTracks(release: PodcastIndexMusicRelease | undefined) {
+  return useQuery({
+    queryKey: ['podcast-index', 'music-tracks', release?.feedId ?? 0, release?.title ?? '', release?.artist ?? '', release?.image ?? ''],
+    enabled: !!release,
+    staleTime: 5 * 60 * 1000,
+    queryFn: async ({ signal }): Promise<Track[]> => {
+      if (!release) return [];
+      const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${release.feedId}`, { signal });
+      if (!response.ok) throw podcastIndexError(response, 'Loading release tracks');
+      const data: unknown = await response.json();
+      if (!isRecord(data) || !Array.isArray(data.items)) throw new Error('Invalid Podcast Index tracks response');
+      return data.items.flatMap((value): Track[] => {
+        if (!isRecord(value) || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || value.id < 1 || value.id > 999999999999) return [];
+        const url = sanitizeUrl(text(value.enclosureUrl));
+        const title = text(value.title);
+        if (!url || !title) return [];
+        return [{ id: `podcast-index:episode:id:${value.id}`, podcastIndexEpisodeId: value.id, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? release.image, pubkey: '', duration: typeof value.duration === 'number' && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined, trackNumber: typeof value.episode === 'number' && Number.isFinite(value.episode) && value.episode > 0 ? value.episode : undefined, kind: 'music', topics: ['music'], createdAt: typeof value.datePublished === 'number' && Number.isFinite(value.datePublished) ? value.datePublished : 0 }];
+      }).sort((a, b) => a.trackNumber !== undefined && b.trackNumber !== undefined ? a.trackNumber - b.trackNumber : a.trackNumber !== undefined ? -1 : b.trackNumber !== undefined ? 1 : 0);
+    },
+  });
+}
+
 function podcastIndexError(response: Response, operation: string): Error {
   return new Error(`${operation} failed with HTTP ${response.status}. Check the Ostrify Worker configuration.`);
 }
@@ -1495,19 +1550,34 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
   const title = text(value.title);
   if (!enclosure || !title) return null;
   const publishedAt = typeof value.datePublished === "number" && Number.isFinite(value.datePublished) ? value.datePublished : 0;
+  const feedId = typeof value.feedId === 'number' && Number.isSafeInteger(value.feedId) && value.feedId > 0 && value.feedId <= 999999999999 ? value.feedId : undefined;
+  let musicRelease: PodcastIndexMusicRelease | null = null;
+  if (feedId) {
+    try {
+      const feedResponse = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/podcasts/byfeedid?id=${feedId}`, { signal });
+      if (feedResponse.ok) {
+        const feedData: unknown = await feedResponse.json();
+        if (isRecord(feedData)) musicRelease = parseMusicRelease(feedData.feed);
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // The episode can still play if its feed metadata is unavailable.
+    }
+  }
   return {
     id: `podcast-index:episode:id:${episodeId}`,
     source: "podcast-index",
-    showId: typeof value.feedId === "number" && Number.isInteger(value.feedId) ? `podcast-index:${value.feedId}` : undefined,
+    showId: !musicRelease && feedId ? `podcast-index:${feedId}` : undefined,
     podcastIndexEpisodeId: episodeId,
     url: enclosure,
     title,
-    artist: text(value.feedTitle) ?? text(showTitle),
-    image: sanitizeUrl(text(value.image) ?? text(value.feedImage)),
+    artist: musicRelease?.artist ?? text(value.feedTitle) ?? text(showTitle),
+    album: musicRelease?.title,
+    image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? musicRelease?.image,
     pubkey: "",
     duration: typeof value.duration === "number" && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined,
-    kind: "podcast",
-    topics: ["podcast"],
+    kind: musicRelease ? "music" : "podcast",
+    topics: [musicRelease ? "music" : "podcast"],
     createdAt: publishedAt,
   };
 }
