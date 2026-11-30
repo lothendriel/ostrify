@@ -34,6 +34,11 @@ const SEASON_MONTHS: Record<string, string> = {
   valentines: 'February',
 };
 
+/** Real app screenshots of each holiday look, shown as store thumbnails when available. */
+const THUMBNAILS: Partial<Record<string, string>> = {
+  christmas: '/holiday-thumbnails/christmas.png',
+};
+
 /** Only a plain Lightning invoice is linked, so unexpected provider output is never placed in a link. */
 const INVOICE_PATTERN = /^ln[a-z0-9]+$/i;
 
@@ -243,7 +248,16 @@ export default function HolidayThemesPage() {
                 <CardDescription>Shows automatically in {SEASON_MONTHS[theme.season ?? ''] ?? 'its season'}. {theme.description}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div aria-hidden="true" className="h-3 rounded-full" style={{ background: `linear-gradient(90deg, ${stops[0]}, ${stops[1]}, ${stops[2]})` }} />
+                {THUMBNAILS[theme.id] ? (
+                  <img
+                    src={THUMBNAILS[theme.id]}
+                    alt={`${theme.label} theme preview`}
+                    loading="lazy"
+                    className="aspect-video w-full rounded-lg border border-border/60 object-cover"
+                  />
+                ) : (
+                  <div aria-hidden="true" className="h-3 rounded-full" style={{ background: `linear-gradient(90deg, ${stops[0]}, ${stops[1]}, ${stops[2]})` }} />
+                )}
                 {isOwned ? (
                   <p className="text-sm text-muted-foreground">Choose it any time from Settings &gt; Color theme.</p>
                 ) : (
