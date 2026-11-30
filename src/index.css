@@ -871,9 +871,9 @@
   --sidebar-ring: hsl(43 90% 60%);
 }
 /* The window pattern shows as a fading band across the top of the page, so it reads clearly without covering content. */
-:root.palette-stained-glass body::before {
+:root.palette-stained-glass .home-page::before {
   content: "";
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -992,9 +992,9 @@
   border-radius: 4px;
 }
 
-:root.palette-stained-glass body::after {
+:root.palette-stained-glass .home-page::after {
   content: "";
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -1048,6 +1048,11 @@
 /* Tape-label strip on the home page tiles and track cards. */
 :root.palette-cassette .ostrify-audio-card {
   border-top: 6px solid hsl(40 55% 84%);
+}
+/* Stained glass: the window band sits behind the home page content, inside its own stacking context. */
+:root.palette-stained-glass .home-page {
+  position: relative;
+  isolation: isolate;
 }
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
