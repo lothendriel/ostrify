@@ -180,8 +180,8 @@ for (const category of CATEGORY_MATCHES) {
   }
 }
 
-/** All genre/topic categories assigned by the track's explicit Nostr topic tags. */
-export function categoriesForTrack(track: Track): string[] {
+/** All genre/topic categories assigned by explicit track or source metadata. */
+export function categoriesForTrack(track: Pick<Track, 'topics'>): string[] {
   const matched = new Set<string>();
   for (const topic of track.topics) {
     for (const categoryId of CATEGORY_IDS_BY_TAG.get(normalizeGenreTag(topic)) ?? []) matched.add(categoryId);

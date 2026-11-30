@@ -13,6 +13,7 @@ import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { getUserDataReadRelays, normalizeRelayAddress, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import type { AppConfig } from '@/contexts/AppContext';
 import { homeSessionQueryKey } from '@/lib/homeSession';
+import { categoriesForTrack, CATEGORIES } from '@/lib/categories';
 
 export interface PodcastShow {
   id: string;
@@ -88,6 +89,67 @@ export function usePodcastIndexMusic(term: string, enabled = true) {
       return data.feeds.map(parseMusicRelease).filter((release): release is PodcastIndexMusicRelease => !!release);
     },
   });
+}
+
+const HOME_MUSIC_FEED_LIMIT = 24;
+const HOME_MUSIC_TRACKS_PER_FEED = 5;
+
+/** Small, diverse and bounded sample for Home; failed feeds don't hide successful ones. */
+export function usePodcastIndexHomeMusic(enabled: boolean, sessionScope?: string) {
+  const catalog = usePodcastIndexMusic('', enabled);
+  const queryClient = useQueryClient();
+  const queryKey = homeSessionQueryKey(sessionScope, ['podcast-index', 'home-music']);
+  const query = useQuery({
+    queryKey,
+    enabled: enabled && !!catalog.data,
+    staleTime: sessionScope ? Infinity : 10 * 60 * 1000,
+    refetchOnMount: sessionScope ? false : true,
+    refetchOnWindowFocus: sessionScope ? false : undefined,
+    retry: false,
+    queryFn: async ({ signal }): Promise<{ tracks: Track[]; failed: number }> => {
+      const candidates = (catalog.data ?? []).filter(release => !/\b(podcast|interview|talk show)\b/i.test(release.title));
+      const byId = new Map<number, PodcastIndexMusicRelease>();
+      // Prefer explicit genres, then add unclassified releases for General.
+      for (const category of CATEGORIES.filter(category => category.id !== 'general' && category.id !== 'bitcoin')) {
+        const genreFeeds = candidates.filter(release => !byId.has(release.feedId) && categoriesForTrack({ topics: release.genres ?? [] }).includes(category.id));
+        for (const release of genreFeeds.slice(0, 2)) if (byId.size < HOME_MUSIC_FEED_LIMIT) byId.set(release.feedId, release);
+      }
+      for (const release of candidates) {
+        if (byId.size >= HOME_MUSIC_FEED_LIMIT) break;
+        byId.set(release.feedId, release);
+      }
+      const feeds = [...byId.values()];
+      let failed = 0;
+      const results = await Promise.allSettled(feeds.map(async release => {
+          const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${release.feedId}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) });
+          if (!response.ok) throw podcastIndexError(response, 'Loading Home music');
+          const data: unknown = await response.json();
+          if (!isRecord(data) || !Array.isArray(data.items)) throw new Error('Invalid Podcast Index tracks response');
+          return data.items.flatMap((item): Track[] => {
+            if (!isRecord(item) || typeof item.id !== 'number' || !Number.isSafeInteger(item.id) || item.id < 1 || item.id > 999999999999) return [];
+            const title = text(item.title);
+            const url = sanitizeUrl(text(item.enclosureUrl));
+            if (!title || !url) return [];
+            return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) && item.datePublished > 0 ? item.datePublished : 0 }];
+          }).slice(0, HOME_MUSIC_TRACKS_PER_FEED);
+      }));
+      if (signal.aborted) throw signal.reason;
+      failed += results.filter(result => result.status === 'rejected').length;
+      const tracks = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+      if (feeds.length && failed === feeds.length) {
+        const previous = queryClient.getQueryData<{ tracks: Track[]; failed: number }>(queryKey);
+        if (previous?.tracks.length) return { tracks: previous.tracks, failed };
+        throw new Error('Podcast Index music feeds are unavailable.');
+      }
+      const seenIds = new Set<string>();
+      const seenUrls = new Set<string>();
+      return { tracks: tracks.filter(track => {
+        if (seenIds.has(track.id) || seenUrls.has(track.url)) return false;
+        seenIds.add(track.id); seenUrls.add(track.url); return true;
+      }), failed };
+    },
+  });
+  return { ...query, catalogFailed: catalog.isError, catalogLoading: catalog.isLoading && !query.data, catalogRefetch: catalog.refetch, feedsPending: !!catalog.data && !query.data && query.isPending };
 }
 
 export function usePodcastIndexMusicRelease(feedId: number | undefined) {

@@ -11,6 +11,7 @@ import { useFollowedArtists } from "@/hooks/useFollowedArtists";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
+import { usePodcastIndexHomeMusic } from "@/hooks/usePodcasts";
 import { Shelf } from "@/components/music/Shelf";
 import { MadeForYouSection } from "@/components/music/MadeForYouSection";
 import { DailyDiscoverySection } from "@/components/music/DailyDiscoverySection";
@@ -32,6 +33,7 @@ import { isSessionMusicTrack, readHomeSessionSnapshot, writeHomeSessionSnapshot 
 
 const HOME_SHELF_CATEGORIES = CATEGORIES.filter(category => category.id !== "bitcoin");
 const HOME_WAVLAKE_GENRES = [...new Set(HOME_SHELF_CATEGORIES.flatMap(category => category.wavlakeGenres ?? []))];
+const NO_TUNIVERSE_TRACKS: Track[] = [];
 type HomeCategoryShelves = { category: typeof CATEGORIES[number]; tracks: Track[] }[];
 function isSavedCategoryShelves(value: unknown): value is Record<string, Track[]> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -43,12 +45,12 @@ function isSavedCategoryShelves(value: unknown): value is Record<string, Track[]
 }
 
 function readCategoryShelves(scope: string): HomeCategoryShelves | null {
-  const saved = readHomeSessionSnapshot(`genres:${scope}`, isSavedCategoryShelves);
+  const saved = readHomeSessionSnapshot(`genres-tuniverse-v2:${scope}`, isSavedCategoryShelves);
   return saved ? HOME_SHELF_CATEGORIES.map(category => ({ category, tracks: saved[category.id] })) : null;
 }
 
 function saveCategoryShelves(scope: string, shelves: HomeCategoryShelves) {
-  writeHomeSessionSnapshot(`genres:${scope}`, Object.fromEntries(shelves.map(({ category, tracks }) => [category.id, tracks])));
+  writeHomeSessionSnapshot(`genres-tuniverse-v2:${scope}`, Object.fromEntries(shelves.map(({ category, tracks }) => [category.id, tracks])));
 }
 
 function groupHomeTracksByCategory(allMusic: Track[], genreCatalogTracksByGenre: Map<string, Track[]>): Map<string, Track[]> {
@@ -123,8 +125,11 @@ const Index = () => {
   const tracksLoading = homeTracksQuery.isLoading;
   const wavlake = useWavlakeCatalog(undefined, discoveryEnabled, homeAccountScope);
   const wavlakeTracks = useMemo(() => wavlake.data?.pages.flatMap(page => page.tracks) ?? [], [wavlake.data]);
-  const baseMusic = useMemo(() => [...tracks, ...wavlakeTracks], [tracks, wavlakeTracks]);
+  const tuniverse = usePodcastIndexHomeMusic(discoveryEnabled, homeAccountScope);
+  const tuniverseTracks = tuniverse.data?.tracks ?? NO_TUNIVERSE_TRACKS;
+  const baseMusic = useMemo(() => [...tracks, ...wavlakeTracks, ...tuniverseTracks], [tracks, wavlakeTracks, tuniverseTracks]);
   const baseSourcesLoading = homeTracksQuery.isLoading || wavlake.isLoading;
+  const musicSourcesLoading = baseSourcesLoading || tuniverse.catalogLoading || tuniverse.feedsPending;
   const baseTracksByCategory = useMemo(() => groupTracksByCategory(baseMusic), [baseMusic]);
   const categoriesNeedingCatalog = useMemo(() => new Set(baseSourcesLoading ? [] : HOME_SHELF_CATEGORIES
     .filter(category => category.wavlakeGenres?.length && new Set((baseTracksByCategory.get(category.id) ?? []).map(track => track.url)).size < 8)
@@ -140,7 +145,7 @@ const Index = () => {
   const pendingGenreRefresh = useRef(new Set<string>());
   const recentShelfHistory = useRef(readHomeShelfHistory(user?.pubkey ?? 'anonymous'));
   const currentShelves = useRef<{ categoryId: string; tracks: Track[] }[]>([]);
-  const allMusic = useMemo(() => [...tracks, ...wavlakeTracks, ...genreCatalogTracks], [tracks, wavlakeTracks, genreCatalogTracks]);
+  const allMusic = useMemo(() => [...baseMusic, ...genreCatalogTracks], [baseMusic, genreCatalogTracks]);
   const playlists = usePlaylists(discoveryEnabled, homeAccountScope);
   const likedPlaylist = playlists.data?.find(playlist => playlist.isLiked);
   const likedQuery = useTracksByIds(likedPlaylist?.trackIds, discoveryEnabled, [], homeAccountScope);
@@ -191,7 +196,7 @@ const Index = () => {
 
     // Disabled queries report isLoading=false, so don't freeze the initially empty
     // shelves before the deferred Home discovery queries have even started.
-    if (discoveryEnabled && !baseSourcesLoading && !personalizedInputsLoading && !neededCatalogStillLoading && (shouldRefreshSnapshot || refreshedCategoryIds.size > 0)) {
+    if (discoveryEnabled && !baseSourcesLoading && !personalizedInputsLoading && !neededCatalogStillLoading && !tuniverse.catalogLoading && !tuniverse.feedsPending && (shouldRefreshSnapshot || refreshedCategoryIds.size > 0)) {
       const existingShelves = sessionCategoryShelves ?? categoryShelves;
       const shelves = refreshedCategoryIds.size
         ? existingShelves.map(shelf => refreshedCategoryIds.has(shelf.category.id)
@@ -203,7 +208,7 @@ const Index = () => {
       saveCategoryShelves(shelfSessionScope, shelves);
       setDisplayShelves(snapshot);
     }
-  }, [sessionCategoryShelves, categoryShelves, baseSourcesLoading, personalizedInputsLoading, neededCatalogStillLoading, shelfSessionScope, discoveryEnabled]);
+  }, [sessionCategoryShelves, categoryShelves, baseSourcesLoading, personalizedInputsLoading, neededCatalogStillLoading, shelfSessionScope, discoveryEnabled, tuniverse.catalogLoading, tuniverse.feedsPending]);
 
   useEffect(() => {
     currentShelves.current = visibleCategoryShelves.map(({ category, tracks: shelfTracks }) => ({ categoryId: category.id, tracks: shelfTracks }));
@@ -258,12 +263,12 @@ const Index = () => {
       </section>
 
       <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
-      <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || baseSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
+      <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <Shelf title="Jump back in" subtitle="Your recent listening" tracks={player.history.slice(0, 10)} dense compactCards />
       <div ref={featuredAudiobooksRef}>
         <FeaturedAudiobooks enabled={featuredAudiobooksEnabled} />
       </div>
-      <DeferredHomeSection title="Discover something new">{near => <DailyDiscoverySection candidates={allMusic} isLoading={!discoveryEnabled || baseSourcesLoading || neededCatalogStillLoading || !near} active={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
+      <DeferredHomeSection title="Discover something new">{near => <DailyDiscoverySection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading || !near} active={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
 
       <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} />}</DeferredHomeSection>
       <DeferredHomeSection title="Fresh on Nostr">{near => <HomeFreshTracks candidates={tracks} enabled={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
@@ -271,7 +276,8 @@ const Index = () => {
 
       {homeTracksQuery.isError && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-muted-foreground">Couldn’t load music from your read relays. Genre shelves may be unavailable. <button type="button" className="font-semibold text-primary underline" onClick={() => void homeTracksQuery.refetch()}>Try again</button></div>}
       {homeTracksQuery.data?.failedRelays.length ? <p role="status" className="text-xs text-muted-foreground">Some read relays didn’t respond; showing available music while they’re unavailable.</p> : null}
-      {wavlake.isError && <p role="status" className="text-xs text-muted-foreground">Wavlake catalog results aren’t available right now; genre shelves use music from responding relays.</p>}
+      {wavlake.isError && <p role="status" className="text-xs text-muted-foreground">Wavlake catalog results aren’t available right now; genre shelves use other available music sources.</p>}
+      {(tuniverse.catalogFailed || tuniverse.isError || !!tuniverse.data?.failed) && <p role="status" className="text-xs text-muted-foreground">Some Tuniverse music couldn’t be loaded; Home shows music from available sources. <button type="button" className="font-semibold text-primary underline" onClick={() => void (tuniverse.catalogFailed ? tuniverse.catalogRefetch() : tuniverse.refetch())}>Retry</button></p>}
       <section aria-label="Browse music by genre" className="grid grid-cols-1 gap-6 sm:grid-cols-2 2xl:grid-cols-3">
         {orderedCategoryShelves.map(({ category, tracks: categoryTracks }) => (
           <DeferredHomeSection key={category.id} title={category.label} rootMargin="600px 0px">
@@ -280,7 +286,7 @@ const Index = () => {
         ))}
       </section>
 
-      {discoveryEnabled && !tracksLoading && !wavlake.isLoading && allMusic.length === 0 && (
+      {discoveryEnabled && !tracksLoading && !wavlake.isLoading && !tuniverse.catalogLoading && !tuniverse.feedsPending && allMusic.length === 0 && (
         <div className="rounded-lg border border-dashed border-border px-8 py-16 text-center">
           <p className="mx-auto max-w-sm text-muted-foreground">
             No audio found yet. Try again in a moment, or check your relay connections — music and
