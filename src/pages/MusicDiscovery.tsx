@@ -260,12 +260,22 @@ export default function MusicDiscovery() {
       <p className="text-muted-foreground mt-3 max-w-2xl">Explore music from Nostr, Wavlake, and Podcast Index, plus TuneStr and Odysee videos.</p>
     </header>
     <Tabs value={activeTab} onValueChange={value => setSearchParams(value === 'nostr' ? {} : { source: value }, { replace: true })} className="space-y-6">
-      <TabsList className="grid h-auto w-full max-w-4xl grid-cols-2 gap-1 sm:grid-cols-5">
-        <TabsTrigger value="nostr">Nostr music</TabsTrigger>
-        <TabsTrigger value="wavlake">Wavlake catalog</TabsTrigger>
-        <TabsTrigger value="podcast-index">Tuniverse</TabsTrigger>
-        <TabsTrigger value="tunestr">TuneStr</TabsTrigger>
-        <TabsTrigger value="odysee">Odysee</TabsTrigger>
+      <TabsList aria-label="Music and video sources" className="grid h-auto w-full max-w-4xl items-start gap-4 bg-transparent p-0 sm:grid-cols-[3fr_2fr]">
+        <div role="group" aria-label="Audio sources" className="min-w-0 space-y-2">
+          <div aria-hidden="true" className="flex items-center gap-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><Music2 className="size-4" /> Audio</div>
+          <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+            <TabsTrigger value="nostr" className="min-h-9">Nostr music</TabsTrigger>
+            <TabsTrigger value="wavlake" className="min-h-9">Wavlake catalog</TabsTrigger>
+            <TabsTrigger value="podcast-index" className="min-h-9">Tuniverse</TabsTrigger>
+          </div>
+        </div>
+        <div role="group" aria-label="Video sources" className="min-w-0 space-y-2">
+          <div aria-hidden="true" className="flex items-center gap-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><Video className="size-4" /> Video</div>
+          <div className="flex gap-1 rounded-lg bg-muted p-1">
+            <TabsTrigger value="tunestr" className="min-h-9">TuneStr</TabsTrigger>
+            <TabsTrigger value="odysee" className="min-h-9">Odysee</TabsTrigger>
+          </div>
+        </div>
       </TabsList>
       <TabsContent value="nostr" className="mt-0">
         <div className="space-y-6">
