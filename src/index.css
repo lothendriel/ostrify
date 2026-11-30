@@ -1054,6 +1054,18 @@
   position: relative;
   isolation: isolate;
 }
+/* Stained glass cards: dark lead-line borders with a jewel-toned glass strip along the top edge. */
+:root.palette-stained-glass [data-slot="card"],
+:root.palette-stained-glass .ostrify-audio-card,
+:root.palette-stained-glass .made-for-you-section {
+  border: 3px solid hsl(20 30% 8%);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px hsl(43 90% 60% / 0.4), 0 0 14px hsl(350 80% 50% / 0.18);
+  background-image: linear-gradient(90deg, #c2263f 0 25%, #e8a317 25% 50%, #1f9d55 50% 75%, #2b5fd9 75% 100%);
+  background-repeat: no-repeat;
+  background-size: 100% 6px;
+  background-position: top;
+}
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
   .publish-studio {
