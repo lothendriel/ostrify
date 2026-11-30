@@ -5,6 +5,7 @@ import { homeSessionQueryKey } from '@/lib/homeSession';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { normalizeRelayAddress } from '@/lib/appRelays';
+import { readRelayEvents } from '@/lib/relayReads';
 
 export const MUSIC_NEWS_TAGS = [
   "music",
@@ -22,6 +23,8 @@ export const MUSIC_NEWS_TAGS = [
 
 const PAGE_SIZE = 60;
 const HOME_PAGE_SIZE = 20;
+/** A relay is dropped from pagination after this many consecutive incomplete windows. */
+const MAX_FAILED_WINDOWS = 2;
 
 export function isMusicNewsEvent(event: NostrEvent): boolean {
   if (event.kind !== 1 && event.kind !== 30023) return false;
@@ -35,44 +38,22 @@ export function isMusicNewsEvent(event: NostrEvent): boolean {
   return focusedTopic || (broadMusicTag && editorialCue);
 }
 
-const NEWS_RELAY_TIMEOUT_MS = 10000;
-
-/** Per-relay pagination cursors. `null` means "retry this relay from its newest events". */
-export type MusicNewsCursors = Record<string, number | null>;
+/** Per-relay pagination state. `until` is the next window; `failures` counts consecutive incomplete windows. */
+export type MusicNewsCursor = { until: number | null; failures: number };
+export type MusicNewsCursors = Record<string, MusicNewsCursor>;
 export type MusicNewsPage = {
   events: NostrEvent[];
   cursors: MusicNewsCursors;
-  /** Relays that errored or did not send EOSE before the deadline. */
+  /** Relays that errored, closed, or did not send EOSE in this page. */
   incomplete: number;
 };
 
-/** Read relays used for music news, matching the calendar's relay selection. */
+/** Read relays used for music news and the calendar. */
 export function readRelayUrls(config: { relayMetadata: { relays: { url: string; read: boolean }[] }; excludedUserRelayUrls: string[] }): string[] {
   const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
   return [...new Set(config.relayMetadata.relays
     .filter((relay) => relay.read && !excluded.has(normalizeRelayAddress(relay.url)))
     .map((relay) => relay.url))].sort();
-}
-
-/** Collect EVENT messages from one relay until EOSE or the deadline, keeping partial results. */
-async function readNewsRelay(nostr: NPool, relay: string, filter: NostrFilter, signal: AbortSignal): Promise<{ events: NostrEvent[]; complete: boolean }> {
-  const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), NEWS_RELAY_TIMEOUT_MS);
-  const events: NostrEvent[] = [];
-  let complete = false;
-  try {
-    for await (const message of nostr.relay(relay).req([filter], { signal: AbortSignal.any([signal, controller.signal]) })) {
-      if (message[0] === "EVENT") events.push(message[2]);
-      else if (message[0] === "EOSE") { complete = true; break; }
-    }
-  } catch {
-    // Timeouts, closes, and disconnects keep any events already received.
-  } finally {
-    clearTimeout(deadline);
-    controller.abort();
-  }
-  if (signal.aborted) throw signal.reason;
-  return { events, complete };
 }
 
 /** Fetch one page from every targeted relay, merging whatever each relay returned. */
@@ -81,23 +62,19 @@ async function fetchMusicNewsPage(
   relays: string[],
   limit: number,
   cursors: MusicNewsCursors | undefined,
-  signal: AbortSignal,
 ): Promise<MusicNewsPage> {
   const targets = cursors ? relays.filter((relay) => relay in cursors) : relays;
   const results = await Promise.all(targets.map(async (relay) => {
-    const until = cursors?.[relay];
+    const cursor = cursors?.[relay];
+    const until = cursor?.until ?? undefined;
     const filter: NostrFilter = {
       kinds: [1, 30023],
       "#t": MUSIC_NEWS_TAGS,
       limit,
-      ...(until !== undefined && until !== null ? { until } : {}),
+      ...(until !== undefined ? { until } : {}),
     };
-    try {
-      return { relay, until, failed: false, ...(await readNewsRelay(nostr, relay, filter, signal)) };
-    } catch (error) {
-      if (signal.aborted) throw error;
-      return { relay, until, failed: true, events: [] as NostrEvent[], complete: false };
-    }
+    const read = await readRelayEvents(nostr, relay, [filter], limit);
+    return { relay, until, priorFailures: cursor?.failures ?? 0, ...read };
   }));
 
   if (results.length > 0 && results.every((result) => result.failed)) {
@@ -107,14 +84,16 @@ async function fetchMusicNewsPage(
   const nextCursors: MusicNewsCursors = {};
   for (const result of results) {
     const oldest = result.events.length ? Math.min(...result.events.map((event) => event.created_at)) : undefined;
-    if (result.events.length >= limit || (oldest !== undefined && !result.complete)) {
-      // Full page, or a partial page from a slow relay: continue below the oldest event seen.
-      nextCursors[result.relay] = (oldest as number) - 1;
-    } else if (result.failed || !result.complete) {
-      // Nothing usable from this relay yet: retry the same window next time.
-      nextCursors[result.relay] = result.until ?? null;
+    if (result.complete) {
+      // A full page means older events may exist. A short, complete page means this relay is exhausted.
+      if (oldest !== undefined && result.events.length >= limit) nextCursors[result.relay] = { until: oldest - 1, failures: 0 };
+      continue;
     }
-    // A complete, short page means this relay has no older events, so it drops out.
+    // Incomplete: continue below what arrived, or retry the same window if nothing did.
+    const failures = result.priorFailures + 1;
+    if (failures >= MAX_FAILED_WINDOWS) continue;
+    const until = oldest !== undefined ? oldest - 1 : (result.until ?? null);
+    nextCursors[result.relay] = { until, failures };
   }
 
   const events = [...new Map(results.flatMap((result) => result.events).map((event) => [event.id, event])).values()]
@@ -123,7 +102,7 @@ async function fetchMusicNewsPage(
   return {
     events,
     cursors: nextCursors,
-    incomplete: results.filter((result) => result.failed || !result.complete).length,
+    incomplete: results.filter((result) => !result.complete).length,
   };
 }
 
@@ -135,18 +114,18 @@ export function useMusicNews(enabled = true, home = false, sessionScope?: string
   const scopedSession = sessionScope ? `${sessionScope}:${user?.pubkey ?? 'public'}` : undefined;
   const limit = home ? HOME_PAGE_SIZE : PAGE_SIZE;
   const query = useInfiniteQuery({
-    queryKey: homeSessionQueryKey(scopedSession, ["music-news-v2", MUSIC_NEWS_TAGS, home ? "home" : "full"]),
+    queryKey: homeSessionQueryKey(scopedSession, ["music-news-v3", MUSIC_NEWS_TAGS, home ? "home" : "full"]),
     initialPageParam: undefined as MusicNewsCursors | undefined,
     staleTime: sessionScope ? Infinity : 5 * 60 * 1000,
     enabled: enabled && relays.length > 0,
     refetchOnMount: sessionScope ? false : true,
     refetchOnWindowFocus: sessionScope ? false : undefined,
-    retry: 1,
-    queryFn: async ({ pageParam, signal }): Promise<MusicNewsPage> => {
-      return fetchMusicNewsPage(nostr, relays, limit, pageParam, signal);
+    retry: false,
+    queryFn: async ({ pageParam }): Promise<MusicNewsPage> => {
+      return fetchMusicNewsPage(nostr, relays, limit, pageParam);
     },
     getNextPageParam: (lastPage) => {
-      // Stop when nothing came back; otherwise continue each relay from its own cursor.
+      // Stop when nothing came back or every relay is exhausted or dropped.
       if (lastPage.events.length === 0 || Object.keys(lastPage.cursors).length === 0) return undefined;
       return lastPage.cursors;
     },
@@ -167,7 +146,6 @@ export function useMusicNews(enabled = true, home = false, sessionScope?: string
 }
 const MUSIC_EVENT_TAGS = ["music", "Music", "MUSIC", "livemusic", "liveMusic", "live-music", "concert", "Concert", "concerts", "gig", "gigs", "musicfestival", "music-festival", "musicevent", "music-event", "livemusicperformance", "musica", "música"];
 const MUSIC_EVENT_CUE = /\b(live music|live performance|concerts?|music festival|music show|album release show|open mic|dj set|live gig|music gig|musical performance)\b/i;
-const RELAY_TIMEOUT_MS = 12000;
 const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHED_RELAY_EVENTS = 1200;
 
@@ -240,9 +218,7 @@ function isNewer(candidate: NostrEvent, previous: NostrEvent): boolean {
 }
 
 /** Keep partial EVENT messages even when a relay never sends EOSE. */
-async function readCalendarRelay(nostr: NPool, relay: string, signal: AbortSignal): Promise<{ events: NostrEvent[]; complete: boolean }> {
-  const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), RELAY_TIMEOUT_MS);
+async function readCalendarRelay(nostr: NPool, relay: string): Promise<{ events: NostrEvent[]; complete: boolean }> {
   const day = Math.floor(Date.now() / 86400000);
   const upcomingDays = Array.from({ length: 183 }, (_, index) => String(day + index));
   const filters: NostrFilter[] = [
@@ -252,22 +228,8 @@ async function readCalendarRelay(nostr: NPool, relay: string, signal: AbortSigna
     { kinds: [31923], "#D": upcomingDays, limit: 500 },
     { kinds: [31922, 31923], limit: 500 },
   ];
-  const events: NostrEvent[] = [];
-  let complete = false;
-  try {
-    for await (const message of nostr.relay(relay).req(filters, { signal: AbortSignal.any([signal, controller.signal]) })) {
-      if (message[0] === "EVENT") events.push(message[2]);
-      else if (message[0] === "EOSE") { complete = true; break; }
-      if (events.length >= MAX_CACHED_RELAY_EVENTS * 2) break;
-    }
-  } catch {
-    // A timeout, close, or disconnect does not invalidate events already received.
-  } finally {
-    clearTimeout(deadline);
-    controller.abort();
-  }
-  if (signal.aborted) throw signal.reason;
-  return { events, complete };
+  const result = await readRelayEvents(nostr, relay, filters, MAX_CACHED_RELAY_EVENTS * 2);
+  return { events: result.events, complete: result.complete };
 }
 
 function collectCalendarEvents(results: Array<{ data?: RelayCalendarResult }>, relays: string[]): CalendarItem[] {
@@ -292,16 +254,15 @@ export function useMusicCalendar(enabled = true) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const client = useQueryClient();
-  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
-  const relays = [...new Set(config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))].sort();
+  const relays = readRelayUrls(config);
   const results = useQueries({
     queries: relays.map(relay => ({
       queryKey: ["nostr", "music-calendar-relay", relay],
       staleTime: 5 * 60 * 1000,
       enabled,
       retry: false,
-      queryFn: async ({ signal }: { signal: AbortSignal }): Promise<RelayCalendarResult> => {
-        const result = await readCalendarRelay(nostr, relay, signal);
+      queryFn: async (): Promise<RelayCalendarResult> => {
+        const result = await readCalendarRelay(nostr, relay);
         const now = Date.now();
         // Read after the network request: an IndexedDB restore may have finished
         // while the subscription was in flight.

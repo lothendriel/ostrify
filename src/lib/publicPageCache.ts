@@ -125,7 +125,7 @@ function isPublicPageQueryKey(queryKey: QueryKey): boolean {
   if (scope === "wavlake" && subtype === "track-detail") {
     return typeof id === "string" && WAVLAKE_ID_PATTERN.test(id) && extra === undefined && queryKey.length === 3;
   }
-  if (scope === "music-news-v2") {
+  if (scope === "music-news-v3") {
     return isStringArray(subtype) && subtype.length === MUSIC_NEWS_TAGS.size && subtype.every(tag => MUSIC_NEWS_TAGS.has(tag)) && (id === "home" || id === "full") && extra === undefined && queryKey.length === 3;
   }
   if (scope === "music-publisher-profiles") {
