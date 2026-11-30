@@ -1021,6 +1021,31 @@
 :root.palette-cassette [data-slot="card"] {
   border-top: 8px solid hsl(40 55% 84%);
 }
+/* Ostrify's default green and purple accents follow the chosen palette. Holiday looks keep their own styling. */
+:root[class*="palette-"] .genre-pill {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+:root[class*="palette-"] .genre-pill:hover {
+  background: var(--accent);
+}
+:root[class*="palette-"] .made-for-you-section {
+  background: var(--card);
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+  box-shadow: none;
+}
+:root[class*="palette-"] .player-play-ring::after {
+  background: linear-gradient(145deg, var(--primary), var(--accent), var(--primary)) !important;
+  filter: none !important;
+}
+:root[class*="palette-"] .player-play-ring-active::before {
+  background: conic-gradient(from 0deg, transparent 0deg, transparent 255deg, var(--primary) 345deg, var(--foreground) 360deg) !important;
+}
+/* The small Ostrify badge on Made for you tiles is a fixed green image; tint it to the palette. */
+:root[class*="palette-"] .made-for-you-section img[src*="ostrify-logo"] {
+  filter: sepia(1) saturate(4) hue-rotate(-15deg) brightness(1.05);
+}
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
   .publish-studio {
