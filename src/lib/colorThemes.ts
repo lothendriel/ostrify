@@ -5,6 +5,10 @@ export const COLOR_THEMES = [
   { id: 'lofi-dusk', label: 'Lo-Fi Dusk', mode: 'dark', description: 'Deep indigo and slate with muted teal and soft peach.' },
   { id: 'neon-synth', label: 'Neon Synth', mode: 'dark', description: 'Midnight blue-black with magenta and electric cyan.' },
   { id: 'paper-press', label: 'Paper Press', mode: 'light', description: 'Warm cream paper with ink-black text and a deep red accent.' },
+  { id: 'cassette', label: 'Cassette Tape', mode: 'dark', description: 'Warm charcoal with cream and orange, a subtle grain, and square tape-label edges.' },
+  { id: 'postcard', label: 'Vintage Postcard', mode: 'light', description: 'Faded cream landscape backdrop with double-ruled card borders.' },
+  { id: 'blueprint', label: 'Blueprint', mode: 'dark', description: 'Deep blue with a fine drafting grid and corner-bracket cards.' },
+  { id: 'stained-glass', label: 'Stained Glass', mode: 'dark', description: 'Dark plum with a jewel-toned window pattern and leaded card borders.' },
 ] as const;
 
 export type ColorTheme = (typeof COLOR_THEMES)[number]['id'];

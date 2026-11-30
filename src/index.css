@@ -652,6 +652,239 @@
   --sidebar-ring: hsl(4 65% 42%);
 }
 
+/* Image, texture, and border palettes chosen in Settings. Each sets its own light or dark mode. */
+:root.palette-cassette {
+  color-scheme: dark;
+  --background: hsl(20 10% 9%);
+  --foreground: hsl(40 30% 92%);
+  --card: hsl(20 9% 13%);
+  --card-foreground: hsl(40 30% 92%);
+  --popover: hsl(20 9% 14%);
+  --popover-foreground: hsl(40 30% 92%);
+  --primary: hsl(14 85% 60%);
+  --primary-foreground: hsl(20 10% 9%);
+  --secondary: hsl(20 8% 19%);
+  --secondary-foreground: hsl(40 30% 92%);
+  --muted: hsl(20 8% 19%);
+  --muted-foreground: hsl(35 12% 68%);
+  --brand-violet: hsl(48 80% 70%);
+  --brand-surface: hsl(20 14% 18%);
+  --shell-glow: hsl(14 80% 55% / 0.18);
+  --shell-glow-green: hsl(48 80% 60% / 0.1);
+  --shell-panel: hsl(20 10% 11%);
+  --shell-edge: hsl(40 60% 70% / 0.4);
+  --accent: hsl(48 80% 66%);
+  --accent-foreground: hsl(20 10% 9%);
+  --destructive: hsl(0 72% 55%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: hsl(20 8% 24%);
+  --input: hsl(20 8% 28%);
+  --ring: hsl(48 80% 66%);
+  --chart-1: hsl(14 85% 60%);
+  --chart-2: hsl(48 80% 66%);
+  --chart-3: hsl(150 40% 55%);
+  --chart-4: hsl(200 40% 60%);
+  --chart-5: hsl(340 50% 65%);
+  --sidebar: hsl(20 12% 7%);
+  --sidebar-foreground: hsl(35 12% 74%);
+  --sidebar-primary: hsl(14 85% 60%);
+  --sidebar-primary-foreground: hsl(20 10% 9%);
+  --sidebar-accent: hsl(20 10% 16%);
+  --sidebar-accent-foreground: hsl(40 30% 92%);
+  --sidebar-border: hsl(20 8% 20%);
+  --sidebar-ring: hsl(48 80% 66%);
+}
+:root.palette-cassette body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: var(--palette-grain) repeat;
+  opacity: 0.05;
+}
+:root.palette-cassette [data-slot="card"] {
+  border: 2px solid hsl(40 60% 70% / 0.45);
+  border-radius: 4px;
+}
+
+:root.palette-postcard {
+  color-scheme: light;
+  --background: hsl(40 45% 95%);
+  --foreground: hsl(25 25% 18%);
+  --card: hsl(42 50% 98%);
+  --card-foreground: hsl(25 25% 18%);
+  --popover: hsl(42 50% 98%);
+  --popover-foreground: hsl(25 25% 18%);
+  --primary: hsl(200 45% 38%);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(40 35% 90%);
+  --secondary-foreground: hsl(25 25% 18%);
+  --muted: hsl(40 35% 90%);
+  --muted-foreground: hsl(25 14% 38%);
+  --brand-violet: hsl(200 45% 38%);
+  --brand-surface: hsl(40 40% 88%);
+  --shell-glow: hsl(200 40% 50% / 0.1);
+  --shell-glow-green: hsl(40 60% 60% / 0.1);
+  --shell-panel: hsl(42 45% 94%);
+  --shell-edge: hsl(25 25% 55% / 0.4);
+  --accent: hsl(200 45% 38%);
+  --accent-foreground: hsl(0 0% 100%);
+  --destructive: hsl(0 70% 45%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --border: hsl(30 25% 70%);
+  --input: hsl(30 25% 65%);
+  --ring: hsl(200 45% 38%);
+  --chart-1: hsl(200 45% 38%);
+  --chart-2: hsl(12 55% 48%);
+  --chart-3: hsl(40 70% 45%);
+  --chart-4: hsl(150 30% 35%);
+  --chart-5: hsl(280 25% 45%);
+  --sidebar: hsl(40 40% 92%);
+  --sidebar-foreground: hsl(25 20% 22%);
+  --sidebar-primary: hsl(200 45% 38%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(40 30% 86%);
+  --sidebar-accent-foreground: hsl(25 25% 18%);
+  --sidebar-border: hsl(30 25% 74%);
+  --sidebar-ring: hsl(200 45% 38%);
+}
+:root.palette-postcard body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--palette-art) center / cover no-repeat;
+  opacity: 0.35;
+}
+:root.palette-postcard [data-slot="card"] {
+  border: 3px double hsl(25 30% 55% / 0.7);
+  border-radius: 6px;
+}
+
+:root.palette-blueprint {
+  color-scheme: dark;
+  --background: hsl(212 70% 9%);
+  --foreground: hsl(200 60% 92%);
+  --card: hsl(212 62% 12%);
+  --card-foreground: hsl(200 60% 92%);
+  --popover: hsl(212 62% 13%);
+  --popover-foreground: hsl(200 60% 92%);
+  --primary: hsl(195 90% 66%);
+  --primary-foreground: hsl(212 70% 9%);
+  --secondary: hsl(212 50% 18%);
+  --secondary-foreground: hsl(200 60% 92%);
+  --muted: hsl(212 50% 18%);
+  --muted-foreground: hsl(200 30% 72%);
+  --brand-violet: hsl(195 90% 72%);
+  --brand-surface: hsl(212 55% 17%);
+  --shell-glow: hsl(195 90% 60% / 0.14);
+  --shell-glow-green: hsl(195 90% 60% / 0.08);
+  --shell-panel: hsl(212 64% 10%);
+  --shell-edge: hsl(195 80% 60% / 0.35);
+  --accent: hsl(195 90% 66%);
+  --accent-foreground: hsl(212 70% 9%);
+  --destructive: hsl(0 72% 58%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: hsl(205 50% 26%);
+  --input: hsl(205 50% 30%);
+  --ring: hsl(195 90% 66%);
+  --chart-1: hsl(195 90% 66%);
+  --chart-2: hsl(210 90% 70%);
+  --chart-3: hsl(170 70% 60%);
+  --chart-4: hsl(230 80% 75%);
+  --chart-5: hsl(190 60% 55%);
+  --sidebar: hsl(212 75% 7%);
+  --sidebar-foreground: hsl(200 30% 76%);
+  --sidebar-primary: hsl(195 90% 66%);
+  --sidebar-primary-foreground: hsl(212 70% 9%);
+  --sidebar-accent: hsl(212 55% 15%);
+  --sidebar-accent-foreground: hsl(200 60% 92%);
+  --sidebar-border: hsl(205 50% 22%);
+  --sidebar-ring: hsl(195 90% 66%);
+}
+:root.palette-blueprint body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background-image:
+    linear-gradient(hsl(195 90% 70% / 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(195 90% 70% / 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+:root.palette-blueprint [data-slot="card"] {
+  --corner: hsl(195 90% 66%);
+  border: 1px solid hsl(205 50% 26%);
+  border-radius: 0;
+  background-image:
+    linear-gradient(var(--corner), var(--corner)), linear-gradient(var(--corner), var(--corner)),
+    linear-gradient(var(--corner), var(--corner)), linear-gradient(var(--corner), var(--corner)),
+    linear-gradient(var(--corner), var(--corner)), linear-gradient(var(--corner), var(--corner)),
+    linear-gradient(var(--corner), var(--corner)), linear-gradient(var(--corner), var(--corner));
+  background-size: 14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px, 14px 2px, 2px 14px;
+  background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right;
+  background-repeat: no-repeat;
+}
+
+:root.palette-stained-glass {
+  color-scheme: dark;
+  --background: hsl(260 30% 7%);
+  --foreground: hsl(40 25% 95%);
+  --card: hsl(262 26% 11%);
+  --card-foreground: hsl(40 25% 95%);
+  --popover: hsl(262 26% 12%);
+  --popover-foreground: hsl(40 25% 95%);
+  --primary: hsl(43 90% 60%);
+  --primary-foreground: hsl(262 30% 7%);
+  --secondary: hsl(262 22% 18%);
+  --secondary-foreground: hsl(40 25% 95%);
+  --muted: hsl(262 22% 18%);
+  --muted-foreground: hsl(270 15% 74%);
+  --brand-violet: hsl(43 90% 66%);
+  --brand-surface: hsl(262 28% 16%);
+  --shell-glow: hsl(350 80% 50% / 0.18);
+  --shell-glow-green: hsl(150 60% 40% / 0.12);
+  --shell-panel: hsl(262 28% 9%);
+  --shell-edge: hsl(43 80% 60% / 0.35);
+  --accent: hsl(150 60% 45%);
+  --accent-foreground: hsl(262 30% 7%);
+  --destructive: hsl(0 75% 58%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: hsl(262 22% 24%);
+  --input: hsl(262 22% 28%);
+  --ring: hsl(43 90% 60%);
+  --chart-1: hsl(43 90% 60%);
+  --chart-2: hsl(350 75% 58%);
+  --chart-3: hsl(150 60% 45%);
+  --chart-4: hsl(220 75% 62%);
+  --chart-5: hsl(280 60% 65%);
+  --sidebar: hsl(262 34% 5%);
+  --sidebar-foreground: hsl(270 15% 78%);
+  --sidebar-primary: hsl(43 90% 60%);
+  --sidebar-primary-foreground: hsl(262 30% 7%);
+  --sidebar-accent: hsl(262 24% 14%);
+  --sidebar-accent-foreground: hsl(40 25% 95%);
+  --sidebar-border: hsl(262 22% 20%);
+  --sidebar-ring: hsl(43 90% 60%);
+}
+:root.palette-stained-glass body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--palette-art) center / 520px 520px repeat;
+  opacity: 0.16;
+}
+:root.palette-stained-glass [data-slot="card"] {
+  border: 3px solid hsl(20 30% 10%);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px hsl(43 90% 60% / 0.45), 0 0 14px hsl(350 80% 50% / 0.18);
+}
+
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
   .publish-studio {

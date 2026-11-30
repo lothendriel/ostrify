@@ -269,8 +269,27 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
 
     const className = colorThemeClass(colorTheme);
     if (className) root.classList.add(className);
+
+    // Palette artwork is supplied as variables so the stylesheet never references
+    // public-folder paths directly.
+    const assets = PALETTE_ASSETS[colorTheme];
+    root.style.removeProperty('--palette-art');
+    root.style.removeProperty('--palette-grain');
+    if (assets?.art) root.style.setProperty('--palette-art', `url("${assets.art}")`);
+    if (assets?.grain) root.style.setProperty('--palette-grain', `url("${assets.grain}")`);
+    return () => {
+      root.style.removeProperty('--palette-art');
+      root.style.removeProperty('--palette-grain');
+    };
   }, [colorTheme]);
 }
+
+/** Image and texture files used by palettes; only palettes that need them appear here. */
+const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string }>> = {
+  cassette: { grain: '/palettes/grain.svg' },
+  postcard: { art: '/palettes/postcard.webp' },
+  'stained-glass': { art: '/palettes/stained-glass.webp' },
+};
 
 /**
  * Hook to apply theme changes to the document root

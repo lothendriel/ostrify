@@ -320,7 +320,7 @@ const SettingsPage = () => {
             <p className="text-sm font-medium">Light or dark</p>
             <div className="flex items-center gap-2">
               <Button
-                variant={theme === "dark" ? "default" : "outline"}
+                variant={!paletteApplied && theme === "dark" ? "default" : "outline"}
                 onClick={() => setTheme("dark")}
                 className="gap-2"
                 disabled={paletteApplied}
@@ -328,7 +328,7 @@ const SettingsPage = () => {
                 <Moon className="size-4" /> Dark
               </Button>
               <Button
-                variant={theme === "light" ? "default" : "outline"}
+                variant={!paletteApplied && theme === "light" ? "default" : "outline"}
                 onClick={() => setTheme("light")}
                 className="gap-2"
                 disabled={paletteApplied}
