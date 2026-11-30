@@ -160,6 +160,7 @@ function restoreTrack(value: unknown): Track | undefined {
     podcastIndexEpisodeId: typeof value.podcastIndexEpisodeId === "number" && Number.isFinite(value.podcastIndexEpisodeId)
       ? value.podcastIndexEpisodeId
       : undefined,
+    podcastIndexFeedId: source === 'podcast-index' && kind === 'music' && typeof value.podcastIndexFeedId === 'number' && Number.isSafeInteger(value.podcastIndexFeedId) && value.podcastIndexFeedId > 0 && value.podcastIndexFeedId <= 999999999999 ? value.podcastIndexFeedId : undefined,
     url: safeUrl,
     fallbackUrls: sanitizeAudioFallbacks(value.fallbackUrls, safeUrl),
     mimeType: optionalString(value.mimeType),
@@ -204,6 +205,7 @@ function writeSavedHistory(owner: string, history: Track[]): void {
       albumId: track.albumId,
       showId: track.showId,
       podcastIndexEpisodeId: track.podcastIndexEpisodeId,
+      podcastIndexFeedId: track.podcastIndexFeedId,
       url: track.url,
       fallbackUrls: sanitizeAudioFallbacks(track.fallbackUrls, track.url),
       mimeType: track.mimeType,
@@ -286,6 +288,7 @@ function writeSavedPlayerState(owner: string, state: SavedPlayerState | undefine
         albumId: track.albumId,
         showId: track.showId,
         podcastIndexEpisodeId: track.podcastIndexEpisodeId,
+        podcastIndexFeedId: track.podcastIndexFeedId,
         url: track.url,
         fallbackUrls: sanitizeAudioFallbacks(track.fallbackUrls, track.url),
         mimeType: track.mimeType,

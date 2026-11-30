@@ -87,7 +87,7 @@ export function TrackRow({ track, index, selectable = false, selected = false, o
         <div className="min-w-0">
           <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("block truncate font-medium hover:underline focus-visible:underline", isCurrent && "text-primary")} title={`View details for ${track.title}`}>{track.title}</Link>
           <div className="truncate text-sm text-muted-foreground">
-            <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />
+            <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />
           </div>
         </div>
       </div>

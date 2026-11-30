@@ -159,6 +159,7 @@ export default function AudioDetailPage() {
       source,
       eventKind,
       artistId: searchParams.get("artistId")?.slice(0, 100) || undefined,
+      podcastIndexFeedId: source === 'podcast-index' && kind === 'music' && /^[1-9]\d{0,11}$/.test(searchParams.get('podcastIndexFeedId') ?? '') ? Number(searchParams.get('podcastIndexFeedId')) : undefined,
       artistPubkey: /^[0-9a-f]{64}$/i.test(searchParams.get("artistPubkey") ?? "") ? searchParams.get("artistPubkey")!.toLowerCase() : undefined,
       showId: searchParams.get("showId")?.slice(0, 256) || undefined,
       url,
@@ -276,7 +277,7 @@ export default function AudioDetailPage() {
       ? <Link to={`/podcasts?source=directory&show=${encodeURIComponent(podcastIndexShowId)}`} className="hover:underline">{track.artist || "Podcast show"}</Link>
       : track.kind === 'podcast' && /^[0-9a-f]{64}$/i.test(track.pubkey)
         ? <Link to={`/podcasts/show/${track.pubkey.toLowerCase()}`} className="hover:underline">{track.artist || 'Podcast show'}</Link>
-        : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />;
+        : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} podcastIndexEpisodeId={track.source === 'podcast-index' && track.kind === 'music' && !track.podcastIndexFeedId ? track.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(track.id)?.[1]) : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />;
   const sourceIcon = track.source === "radio-browser" || track.kind === "podcast" ? Radio : track.kind === "audiobook" ? BookOpen : Music2;
   const SourceIcon = sourceIcon;
   const trackArtwork = <TrackArtwork track={track} className="aspect-square w-full max-w-48 shadow-lg sm:max-w-56" rounded="rounded-xl" priority />;

@@ -60,7 +60,7 @@ export function TrackCard({ track, showPlaylistAction = false, showLikeAction = 
       </Link>
       <div className={cn("flex items-center justify-between gap-2", compact && "text-xs")}>
         <div className={cn("min-w-0 truncate text-sm text-muted-foreground", compact && "text-xs")}>
-          {fountainGuid ? <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} onClick={event => event.stopPropagation()} className="hover:text-foreground hover:underline focus-visible:underline">{track.artist || "Fountain show"}</Link> : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />}
+          {fountainGuid ? <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} onClick={event => event.stopPropagation()} className="hover:text-foreground hover:underline focus-visible:underline">{track.artist || "Fountain show"}</Link> : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />}
         </div>
         {showLikeAction && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} size={18} /> : <LikeButton trackId={track.id} size={18} />)}
         {showPlaylistAction && <AddToPlaylistMenu trackId={track.id} />}

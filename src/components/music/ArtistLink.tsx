@@ -3,11 +3,16 @@ import { nip19 } from "nostr-tools";
 import { cn } from "@/lib/utils";
 import { useAuthor } from "@/hooks/useAuthor";
 import { genUserName } from "@/lib/sanitize";
+import { useQuery } from '@tanstack/react-query';
+import { fetchPodcastIndexEpisodes } from '@/hooks/usePodcasts';
 
 interface ArtistLinkProps {
   pubkey: string;
   artistId?: string;
   artistPubkey?: string;
+  /** Only supplied for Podcast Index music, not spoken-word shows. */
+  podcastIndexFeedId?: number;
+  podcastIndexEpisodeId?: number;
   /** A name in event metadata can describe someone other than the publisher. */
   isUnverifiedArtist?: boolean;
   /** Preferred display name (e.g. the track's `artist` tag). */
@@ -18,7 +23,17 @@ interface ArtistLinkProps {
 }
 
 /** A clickable artist name that navigates to the artist's page. */
-export function ArtistLink({ pubkey, artistId, artistPubkey, fallbackName, isUnverifiedArtist, className, stopPropagation = true }: ArtistLinkProps) {
+export function ArtistLink({ pubkey, artistId, artistPubkey, podcastIndexFeedId, podcastIndexEpisodeId, fallbackName, isUnverifiedArtist, className, stopPropagation = true }: ArtistLinkProps) {
+  const validFeedId = typeof podcastIndexFeedId === 'number' && Number.isSafeInteger(podcastIndexFeedId) && podcastIndexFeedId > 0 && podcastIndexFeedId <= 999999999999 ? podcastIndexFeedId : undefined;
+  const validEpisodeId = typeof podcastIndexEpisodeId === 'number' && Number.isSafeInteger(podcastIndexEpisodeId) && podcastIndexEpisodeId > 0 && podcastIndexEpisodeId <= 999999999999 ? podcastIndexEpisodeId : undefined;
+  const legacyTrack = useQuery({
+    queryKey: ['podcast-index', 'artist-link', validEpisodeId ?? 0],
+    enabled: !validFeedId && !!validEpisodeId,
+    queryFn: ({ signal }) => fetchPodcastIndexEpisodes(validEpisodeId!, AbortSignal.any([signal, AbortSignal.timeout(12000)])),
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+  const feedId = validFeedId ?? (legacyTrack.data?.kind === 'music' ? legacyTrack.data.podcastIndexFeedId : undefined);
   const artistAuthor = useAuthor(artistPubkey);
   const author = useAuthor(fallbackName || artistId ? undefined : pubkey || undefined);
   const name =
@@ -29,6 +44,9 @@ export function ArtistLink({ pubkey, artistId, artistPubkey, fallbackName, isUnv
     author.data?.metadata?.display_name ||
     genUserName(pubkey);
 
+  if (feedId) {
+    return <Link to={`/tuniverse/artist/${feedId}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className={cn("hover:underline hover:text-foreground focus-visible:underline focus-visible:outline-2 focus-visible:outline-primary", className)} title="Open the Tuniverse artist page">{name}</Link>;
+  }
   if (artistId) {
     return <Link to={`/wavlake/artist/${artistId}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className={cn("hover:underline hover:text-foreground focus-visible:underline", className)}>{name}</Link>;
   }

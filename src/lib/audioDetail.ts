@@ -52,6 +52,7 @@ export function decodeAudioDetailFallback(value: string | null): Track | undefin
       artistPubkey: typeof candidate.artistPubkey === "string" && /^[0-9a-f]{64}$/i.test(candidate.artistPubkey) ? candidate.artistPubkey.toLowerCase() : undefined,
       showId: typeof candidate.showId === "string" ? candidate.showId.slice(0, 256) : undefined,
       podcastIndexEpisodeId: Number.isInteger(candidate.podcastIndexEpisodeId) ? candidate.podcastIndexEpisodeId : undefined,
+      podcastIndexFeedId: candidate.source === 'podcast-index' && kind === 'music' && typeof candidate.podcastIndexFeedId === 'number' && Number.isSafeInteger(candidate.podcastIndexFeedId) && candidate.podcastIndexFeedId > 0 && candidate.podcastIndexFeedId <= 999999999999 ? candidate.podcastIndexFeedId : undefined,
       url,
       fallbackUrls: sanitizeAudioFallbacks(candidate.fallbackUrls, url),
       mimeType: typeof candidate.mimeType === "string" ? candidate.mimeType.slice(0, 100) : undefined,
@@ -75,7 +76,7 @@ export function decodeAudioDetailFallback(value: string | null): Track | undefin
   }
 }
 
-export function audioDetailPath(track: Pick<Track, "id" | "url" | "title" | "artist" | "pubkey" | "artistId" | "artistPubkey" | "album" | "showId" | "image" | "duration" | "kind" | "source" | "topics" | "createdAt" | "eventKind" | "event" | "fallbackUrls">): string {
+export function audioDetailPath(track: Pick<Track, "id" | "url" | "title" | "artist" | "pubkey" | "artistId" | "artistPubkey" | "podcastIndexFeedId" | "album" | "showId" | "image" | "duration" | "kind" | "source" | "topics" | "createdAt" | "eventKind" | "event" | "fallbackUrls">): string {
   const params = new URLSearchParams({ track: track.id.slice(0, 2048) });
   const url = sanitizeUrl(track.url);
   if (url && url.length <= 2048) params.set("url", url);
@@ -86,6 +87,7 @@ export function audioDetailPath(track: Pick<Track, "id" | "url" | "title" | "art
   if (eventKind && Number.isInteger(eventKind) && eventKind > 0) params.set("eventKind", String(eventKind));
   if (track.artist) params.set("artist", track.artist.slice(0, 300));
   if (track.artistId) params.set("artistId", track.artistId.slice(0, 100));
+  if (track.source === 'podcast-index' && track.kind === 'music' && typeof track.podcastIndexFeedId === 'number' && Number.isSafeInteger(track.podcastIndexFeedId) && track.podcastIndexFeedId > 0 && track.podcastIndexFeedId <= 999999999999) params.set('podcastIndexFeedId', String(track.podcastIndexFeedId));
   if (track.artistPubkey && /^[0-9a-f]{64}$/i.test(track.artistPubkey)) params.set("artistPubkey", track.artistPubkey);
   if (track.album) params.set("album", track.album.slice(0, 300));
   if (track.showId && track.showId.length <= 256) params.set("showId", track.showId);

@@ -24,6 +24,8 @@ export interface Track {
   showId?: string;
   /** Podcast Index episode identifier for restoring saved directory episodes. */
   podcastIndexEpisodeId?: number;
+  /** Source music feed used by Tuniverse's feed-based artist profile. */
+  podcastIndexFeedId?: number;
   /** Direct audio URL (https). */
   url: string;
   /** Alternate URLs published for the same audio file, in preference order. */

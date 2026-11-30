@@ -130,7 +130,7 @@ export function usePodcastIndexHomeMusic(enabled: boolean, sessionScope?: string
             const title = text(item.title);
             const url = sanitizeUrl(text(item.enclosureUrl));
             if (!title || !url) return [];
-            return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) && item.datePublished > 0 ? item.datePublished : 0 }];
+            return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) && item.datePublished > 0 ? item.datePublished : 0 }];
           }).slice(0, HOME_MUSIC_TRACKS_PER_FEED);
       }));
       if (signal.aborted) throw signal.reason;
@@ -178,7 +178,7 @@ export async function searchPodcastIndexMusicFeed(term: string, release: Podcast
     const title = text(item.title);
     const url = sanitizeUrl(text(item.enclosureUrl));
     if (!title || !url || !title.toLocaleLowerCase().includes(normalized)) return [];
-    return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) ? item.datePublished : 0 }];
+    return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) ? item.datePublished : 0 }];
   });
 }
 
@@ -249,7 +249,7 @@ export function usePodcastIndexMusicTracks(release: PodcastIndexMusicRelease | u
         const url = sanitizeUrl(text(value.enclosureUrl));
         const title = text(value.title);
         if (!url || !title) return [];
-        return [{ id: `podcast-index:episode:id:${value.id}`, podcastIndexEpisodeId: value.id, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? release.image, pubkey: '', duration: typeof value.duration === 'number' && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined, trackNumber: typeof value.episode === 'number' && Number.isFinite(value.episode) && value.episode > 0 ? value.episode : undefined, kind: 'music', topics: ['music'], createdAt: typeof value.datePublished === 'number' && Number.isFinite(value.datePublished) ? value.datePublished : 0 }];
+        return [{ id: `podcast-index:episode:id:${value.id}`, podcastIndexEpisodeId: value.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? release.image, pubkey: '', duration: typeof value.duration === 'number' && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined, trackNumber: typeof value.episode === 'number' && Number.isFinite(value.episode) && value.episode > 0 ? value.episode : undefined, kind: 'music', topics: ['music'], createdAt: typeof value.datePublished === 'number' && Number.isFinite(value.datePublished) ? value.datePublished : 0 }];
       }).sort((a, b) => a.trackNumber !== undefined && b.trackNumber !== undefined ? a.trackNumber - b.trackNumber : a.trackNumber !== undefined ? -1 : b.trackNumber !== undefined ? 1 : 0);
       return { tracks, credits };
     },
@@ -1722,6 +1722,7 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
     source: "podcast-index",
     showId: !musicRelease && feedId ? `podcast-index:${feedId}` : undefined,
     podcastIndexEpisodeId: episodeId,
+    podcastIndexFeedId: musicRelease ? feedId : undefined,
     url: enclosure,
     title,
     artist: musicRelease?.artist ?? text(value.feedTitle) ?? text(showTitle),
