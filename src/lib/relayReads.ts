@@ -12,7 +12,7 @@ const START_GAP_MS = 150;
 
 export type RelayReadResult = {
   events: NostrEvent[];
-  /** The relay sent EOSE before the deadline. */
+  /** The relay sent EOSE or returned a full page before the deadline. */
   complete: boolean;
   /** No events and no EOSE: the relay gave us nothing usable. */
   failed: boolean;
@@ -79,7 +79,8 @@ async function runRead(nostr: NPool, relay: string, filters: NostrFilter[], maxE
       if (message[0] === "EVENT") events.push(message[2]);
       else if (message[0] === "EOSE") { complete = true; break; }
       else if (message[0] === "CLOSED") break;
-      if (events.length >= maxEvents) break;
+      // A full page is a complete answer even without EOSE; stop early and close the subscription.
+      if (events.length >= maxEvents) { complete = true; break; }
     }
   } catch {
     // Timeouts, closes, and disconnects keep any events already received.
