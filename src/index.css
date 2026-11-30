@@ -1035,6 +1035,40 @@
 :root.palette-cassette .player-play-button:hover {
   background: radial-gradient(circle, #1b1410 0 26%, #f3e4c3 27% 46%, #d9c49a 47% 100%);
 }
+/* Cassette reel: hide the play/pause glyph and show only the reel. */
+:root.palette-cassette .player-play-button > svg {
+  display: none;
+}
+/* Reel spokes, drawn over the reel so the spin is visible. Frozen by default, spins while playing. */
+:root.palette-cassette .player-play-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 20deg, #1b1410 20deg 40deg, transparent 40deg 120deg,
+    #1b1410 120deg 140deg, transparent 140deg 220deg,
+    #1b1410 220deg 240deg, transparent 240deg 320deg,
+    #1b1410 320deg 340deg, transparent 340deg 360deg
+  );
+  -webkit-mask-image: radial-gradient(circle, transparent 0 30%, #000 32% 45%, transparent 47%);
+  mask-image: radial-gradient(circle, transparent 0 30%, #000 32% 45%, transparent 47%);
+  animation: cassette-reel-spin 4s linear infinite;
+  animation-play-state: paused;
+}
+:root.palette-cassette .player-play-ring-active .player-play-button::before {
+  animation-play-state: running;
+}
+@keyframes cassette-reel-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root.palette-cassette .player-play-ring-active .player-play-button::before {
+    animation-play-state: paused;
+  }
+}
 :root.palette-cassette [data-slot="card"] {
   border-top: 8px solid hsl(40 55% 84%);
 }
