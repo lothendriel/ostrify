@@ -112,6 +112,9 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
   display/discovery preference, not access control: bookmark data remains public on
   Nostr. Album state syncs between devices through the user's authored replaceable
   bookmark set.
+- Tuniverse releases use `ostrify-tuniverse-album` tags containing the Podcast Index
+  feed ID, title, artist, image, and Ostrify visibility. The feed ID is the stable
+  identity, so a saved release resolves back to its Tuniverse release page.
 - Because these are addressable, replaceable events, all reads are filtered by the
   user's `authors` pubkey.
 

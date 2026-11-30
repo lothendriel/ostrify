@@ -3,17 +3,32 @@ import { Button } from '@/components/ui/button';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useSavedAlbums } from '@/hooks/useSavedAlbums';
 import { useToast } from '@/hooks/useToast';
-import { nostrAlbumId, type SavedAlbum } from '@/lib/savedAlbums';
+import { nostrAlbumId, tuniverseAlbumId, type SavedAlbum } from '@/lib/savedAlbums';
 
 type AlbumInput = Omit<SavedAlbum, 'isListed'>;
 
-export function SaveAlbumButton({ album, artist, image, artistPubkey, className }: { album: { id?: string; title: string }; artist?: string; image?: string; artistPubkey?: string; className?: string }) {
+interface SaveAlbumButtonProps {
+  album: { id?: string; title: string };
+  artist?: string;
+  image?: string;
+  artistPubkey?: string;
+  /** Podcast Index feed ID for a Tuniverse release. */
+  tuniverseFeedId?: number;
+  /** Icon-only button for dense lists such as release cards. */
+  compact?: boolean;
+  className?: string;
+}
+
+export function SaveAlbumButton({ album, artist, image, artistPubkey, tuniverseFeedId, compact = false, className }: SaveAlbumButtonProps) {
   const { user } = useCurrentUser();
   const library = useSavedAlbums();
   const { toast } = useToast();
-  const source = artistPubkey ? 'nostr' : 'wavlake';
-  const id = artistPubkey ? nostrAlbumId(artistPubkey, album.title) : album.id;
+  const isTuniverse = tuniverseFeedId !== undefined;
+  const source = isTuniverse ? 'tuniverse' : artistPubkey ? 'nostr' : 'wavlake';
+  const id = isTuniverse ? tuniverseAlbumId(tuniverseFeedId) : artistPubkey ? nostrAlbumId(artistPubkey, album.title) : album.id;
   const saved = library.albums.some(item => item.id === id);
+  const label = saved ? `Remove ${album.title} from Saved Albums` : `Save ${album.title} to Saved Albums`;
+
   const handleClick = () => {
     if (!user) {
       toast({ title: 'Log in to save albums', description: 'Sign in with Nostr to sync saved albums across your devices.' });
@@ -34,7 +49,16 @@ export function SaveAlbumButton({ album, artist, image, artistPubkey, className 
       toast({ title: 'Could not update Saved Albums', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
     });
   };
-  return <Button type="button" variant={saved ? 'default' : 'outline'} className={className} onClick={handleClick} disabled={library.isSaving || !id} aria-pressed={saved} aria-label={saved ? `Remove ${album.title} from Saved Albums` : `Save ${album.title} to Saved Albums`}>
-    <Heart className={saved ? 'size-4 fill-current' : 'size-4'} />{saved ? 'Saved' : 'Save album'}
+
+  const icon = <Heart className={saved ? 'size-4 fill-current' : 'size-4'} aria-hidden="true" />;
+
+  if (compact) {
+    return <Button type="button" variant={saved ? 'default' : 'outline'} size="icon" className={className} onClick={handleClick} disabled={library.isSaving || !id} aria-pressed={saved} aria-label={label} title={saved ? 'Saved' : 'Save album'}>
+      {icon}
+    </Button>;
+  }
+
+  return <Button type="button" variant={saved ? 'default' : 'outline'} className={className} onClick={handleClick} disabled={library.isSaving || !id} aria-pressed={saved} aria-label={label}>
+    {icon}{saved ? 'Saved' : 'Save album'}
   </Button>;
 }

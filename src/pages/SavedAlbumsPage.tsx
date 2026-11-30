@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Disc3, Globe, LoaderCircle, LockKeyhole, Pause, Play, Trash2 } from 'lucide-react';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useWavlakeRelease } from '@/hooks/useWavlake';
+import { usePodcastIndexMusicRelease, usePodcastIndexMusicTracks } from '@/hooks/usePodcasts';
 import { groupIntoAlbums, useArtistTracks } from '@/hooks/useArtistTracks';
 import type { SavedAlbum } from '@/lib/savedAlbums';
 import type { Track } from '@/lib/music';
@@ -21,9 +22,11 @@ export default function SavedAlbumsPage() {
   const player = usePlayer();
   const [selectedAlbum, setSelectedAlbum] = useState<SavedAlbum>();
   const [loading, setLoading] = useState(false);
-  const isSavedAlbumQueue = !!player.queue.length && library.albums.some(album => player.queue.every(track => album.source === 'wavlake'
-    ? track.source === 'wavlake' && track.albumId?.toLowerCase() === album.id.toLowerCase()
-    : track.pubkey.toLowerCase() === album.artistPubkey?.toLowerCase() && track.album?.toLocaleLowerCase() === album.title.toLocaleLowerCase()));
+  const isSavedAlbumQueue = !!player.queue.length && library.albums.some(album => player.queue.every(track => {
+    if (album.source === 'tuniverse') return track.podcastIndexFeedId !== undefined && track.podcastIndexFeedId === tuniverseFeedIdOf(album);
+    if (album.source === 'wavlake') return track.source === 'wavlake' && track.albumId?.toLowerCase() === album.id.toLowerCase();
+    return track.pubkey.toLowerCase() === album.artistPubkey?.toLowerCase() && track.album?.toLocaleLowerCase() === album.title.toLocaleLowerCase();
+  }));
   const playSavedAlbum = () => {
     if (isSavedAlbumQueue) { player.togglePlay(); return; }
     if (!library.albums.length) { toast({ title: 'No saved albums', description: 'Save an album to your library first.' }); return; }
@@ -44,7 +47,7 @@ export default function SavedAlbumsPage() {
 
       <p className="mt-5 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-emerald-200"><Disc3 className="size-4" /> Your library</p>
       <h2 className="mt-2 text-4xl font-bold tracking-tight">Saved Albums</h2>
-      <p className="mt-2 text-muted-foreground">Nostr and Wavlake albums saved to your account. Your collection syncs across devices.</p>
+      <p className="mt-2 text-muted-foreground">Nostr, Wavlake, and Tuniverse albums saved to your account. Your collection syncs across devices.</p>
       {library.isEnabled && <p className="mt-3 text-xs text-white/70">Public/private controls hide albums from Ostrify profiles and discovery when private. Nostr bookmark data itself remains public.</p>}
     </header>
 
@@ -57,14 +60,14 @@ export default function SavedAlbumsPage() {
         return <article key={album.id} className="ostrify-audio-card overflow-hidden rounded-xl">
           <Link to={savedAlbumPath(album)} className="group flex min-w-0 items-center gap-3 p-3 focus-visible:outline-2 focus-visible:outline-primary">
             <TrackArtwork track={{ id: album.id, title: album.title, image: album.image, kind: 'music' }} className="size-16" rounded="rounded-lg" />
-            <span className="min-w-0 flex-1"><span className="block truncate font-semibold group-hover:underline">{album.title}</span><span className="mt-1 block truncate text-sm text-muted-foreground">Album · {album.artist ?? (album.source === 'nostr' ? 'Nostr' : 'Wavlake')}</span><span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">{album.isListed ? <Globe className="size-3" /> : <LockKeyhole className="size-3" />}{album.isListed ? 'Public on profile' : 'Private on profile'}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate font-semibold group-hover:underline">{album.title}</span><span className="mt-1 block truncate text-sm text-muted-foreground">Album · {album.artist ?? (album.source === 'nostr' ? 'Nostr' : album.source === 'tuniverse' ? 'Tuniverse' : 'Wavlake')}</span><span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">{album.isListed ? <Globe className="size-3" /> : <LockKeyhole className="size-3" />}{album.isListed ? 'Public on profile' : 'Private on profile'}</span></span>
           </Link>
           <div className="flex items-center justify-between gap-3 border-t border-border/50 px-3 py-2">
             <label className="flex items-center gap-2 text-xs text-muted-foreground"><Switch checked={album.isListed} disabled={library.isSaving || !library.hasReadRelays} onCheckedChange={visible => updateVisibility(album.id, visible)} aria-label={`Show ${album.title} on public Ostrify profile`} />{album.isListed ? 'Public' : 'Private'}</label>
             <Button type="button" variant="ghost" size="sm" disabled={library.isSaving} onClick={() => remove(album.id)} aria-label={`Remove ${album.title} from Saved Albums`}><Trash2 className="size-4" /> Remove</Button>
           </div>
         </article>;
-      })}</div> : <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">No albums saved yet. Open a Wavlake or Nostr album and choose Save album to add it here.</p>}
+      })}</div> : <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">No albums saved yet. Open a Wavlake, Nostr, or Tuniverse album and choose Save album to add it here.</p>}
       {library.saveError && <p role="alert" className="text-sm text-destructive">{library.saveError.message}</p>}
       {library.isSaving && <p role="status" className="text-sm text-muted-foreground">Syncing Saved Albums to Nostr…</p>}
     </section>
@@ -72,7 +75,12 @@ export default function SavedAlbumsPage() {
   </div>;
 }
 
+function tuniverseFeedIdOf(album: SavedAlbum): number {
+  return Number(album.id.replace(/^tuniverse:/, ''));
+}
+
 function SavedAlbumQueueLoader({ album, onLoaded, onError }: { album: SavedAlbum; onLoaded: (tracks: Track[]) => void; onError: (message: string) => void }) {
+  if (album.source === 'tuniverse') return <TuniverseAlbumQueueLoader album={album} onLoaded={onLoaded} onError={onError} />;
   if (album.source === 'wavlake') return <WavlakeAlbumQueueLoader album={album} onLoaded={onLoaded} onError={onError} />;
   if (!album.artistPubkey) return <AlbumTracksLoader tracks={[]} loading={false} onLoaded={onLoaded} onError={onError} />;
   return <NostrAlbumQueueLoader album={album} onLoaded={onLoaded} onError={onError} />;
@@ -81,6 +89,15 @@ function SavedAlbumQueueLoader({ album, onLoaded, onError }: { album: SavedAlbum
 function WavlakeAlbumQueueLoader({ album, onLoaded, onError }: { album: SavedAlbum; onLoaded: (tracks: Track[]) => void; onError: (message: string) => void }) {
   const query = useWavlakeRelease('album', album.id);
   return <AlbumTracksLoader tracks={query.data?.tracks ?? []} loading={query.isLoading} error={query.isError ? 'Wavlake could not load this album right now.' : undefined} onLoaded={onLoaded} onError={onError} />;
+}
+
+function TuniverseAlbumQueueLoader({ album, onLoaded, onError }: { album: SavedAlbum; onLoaded: (tracks: Track[]) => void; onError: (message: string) => void }) {
+  const release = usePodcastIndexMusicRelease(tuniverseFeedIdOf(album));
+  const releaseReady = !!release.data;
+  const tracks = usePodcastIndexMusicTracks(release.data ?? undefined);
+  const loading = release.isLoading || (releaseReady && tracks.isPending && !tracks.isError);
+  const error = release.isError || tracks.isError ? 'Tuniverse could not load this release right now.' : release.data === null ? 'This release is no longer available on Tuniverse.' : undefined;
+  return <AlbumTracksLoader tracks={tracks.data ?? []} loading={loading} error={error} onLoaded={onLoaded} onError={onError} />;
 }
 
 function NostrAlbumQueueLoader({ album, onLoaded, onError }: { album: SavedAlbum; onLoaded: (tracks: Track[]) => void; onError: (message: string) => void }) {

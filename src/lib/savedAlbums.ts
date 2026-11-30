@@ -7,10 +7,12 @@ const HEX_PUBKEY = /^[0-9a-f]{64}$/i;
 export const SAVED_ALBUMS_ID = 'ostrify-wavlake-albums-v1';
 export const WAVLAKE_ALBUM_TAG = 'ostrify-album';
 export const NOSTR_ALBUM_TAG = 'ostrify-nostr-album';
+export const TUNIVERSE_ALBUM_TAG = 'ostrify-tuniverse-album';
+const FEED_ID = /^[1-9]\d{0,11}$/;
 
 export interface SavedAlbum {
   id: string;
-  source: 'wavlake' | 'nostr';
+  source: 'wavlake' | 'nostr' | 'tuniverse';
   title: string;
   artist?: string;
   artistPubkey?: string;
@@ -27,7 +29,15 @@ export function nostrAlbumId(pubkey: string, title: string): string | undefined 
   return `nostr:${pubkey.toLowerCase()}:${encodeURIComponent(title.trim().toLocaleLowerCase())}`;
 }
 
+export function tuniverseAlbumId(feedId: number): string {
+  return `tuniverse:${feedId}`;
+}
+
 export function savedAlbumPath(album: SavedAlbum): string {
+  if (album.source === 'tuniverse') {
+    const feedId = album.id.replace(/^tuniverse:/, '');
+    return `/music?source=podcast-index&release=${encodeURIComponent(feedId)}`;
+  }
   if (album.source === 'nostr' && album.artistPubkey) {
     return `/artist/${nip19.npubEncode(album.artistPubkey)}/album?title=${encodeURIComponent(album.title)}`;
   }
@@ -48,6 +58,11 @@ export function parseSavedAlbums(event: NostrEvent | undefined): SavedAlbum[] {
       image: sanitizeUrl(image),
       isListed: visibility !== 'private',
     });
+  }
+  for (const [name, feedId, title, artist, image, visibility] of event.tags) {
+    if (name !== TUNIVERSE_ALBUM_TAG || !feedId || !FEED_ID.test(feedId) || !title?.trim()) continue;
+    const id = tuniverseAlbumId(Number(feedId));
+    albums.set(id, { id, source: 'tuniverse', title: title.trim().slice(0, 300), artist: artist?.trim().slice(0, 200) || undefined, image: sanitizeUrl(image), isListed: visibility !== 'private' });
   }
   for (const [name, pubkey, title, artist, image, visibility] of event.tags) {
     if (name !== NOSTR_ALBUM_TAG || !pubkey || !HEX_PUBKEY.test(pubkey) || !title?.trim()) continue;
@@ -73,11 +88,18 @@ export function buildSavedAlbumsEvent(existing: NostrEvent | undefined, albums: 
     !(name === 'title' && value === 'Saved Albums') &&
     !(name === WAVLAKE_ALBUM_TAG) &&
     !(name === NOSTR_ALBUM_TAG) &&
+    !(name === TUNIVERSE_ALBUM_TAG) &&
     !(name === 'i' && value && /^https:\/\/wavlake\.com\/album\/[0-9a-f-]+$/i.test(value)),
   ).map(tag => [...tag]) ?? [];
   tags.unshift(['d', SAVED_ALBUMS_ID], ['title', 'Saved Albums']);
 
   for (const album of albums) {
+    if (album.source === 'tuniverse') {
+      const feedId = album.id.replace(/^tuniverse:/, '');
+      if (!FEED_ID.test(feedId) || !titleIsValid(album.title)) continue;
+      tags.push([TUNIVERSE_ALBUM_TAG, feedId, album.title.trim().slice(0, 300), album.artist?.trim().slice(0, 200) ?? '', sanitizeUrl(album.image) ?? '', album.isListed ? 'public' : 'private']);
+      continue;
+    }
     if (!titleIsValid(album.title) || album.artist?.length && album.artist.length > 200) continue;
     const image = sanitizeUrl(album.image) ?? '';
     const visibility = album.isListed ? 'public' : 'private';
