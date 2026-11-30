@@ -1743,12 +1743,11 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 340px;
+  height: 460px;
   z-index: -1;
   pointer-events: none;
-  background: linear-gradient(to bottom, hsl(18 30% 6% / 0.55), hsl(18 30% 6% / 0.9)), var(--palette-page-art, none) center top / cover no-repeat;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
+  background: linear-gradient(to bottom, hsl(18 30% 6% / 0.25), hsl(18 30% 6% / 0.85) 85%, hsl(18 30% 6%)), var(--palette-page-art, none) center top / cover no-repeat;
+  opacity: 0.9;
 }
 
 /* Top-of-sidebar logo and cards carry gold trim. */

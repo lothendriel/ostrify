@@ -266,7 +266,7 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
     root.style.removeProperty('--palette-player-art');
     if (assets?.art) root.style.setProperty('--palette-art', `url("${assets.art}")`);
     if (assets?.grain) root.style.setProperty('--palette-grain', `url("${assets.grain}")`);
-    if (assets?.art) root.style.setProperty('--palette-page-art', `url("${assets.art}")`);
+    if (assets?.pageArt) root.style.setProperty('--palette-page-art', `url("${assets.pageArt}")`);
     if (assets?.playerArt) root.style.setProperty('--palette-player-art', `url("${assets.playerArt}")`);
     return () => {
       root.style.removeProperty('--palette-art');
@@ -278,12 +278,12 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
 }
 
 /** Image and texture files used by palettes; only palettes that need them appear here. */
-const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string; playerArt?: string }>> = {
+const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string; pageArt?: string; playerArt?: string }>> = {
   cassette: { grain: '/palettes/grain.svg' },
   'paper-press': { grain: '/palettes/grain.svg' },
   postcard: { art: '/palettes/postcard.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp' },
-  dnd: { art: '/palettes/dnd-player-source.png', playerArt: '/palettes/dnd-player-bg.png' },
+  dnd: { art: '/palettes/dnd-player-source.png', pageArt: '/palettes/dnd-main-bg.png', playerArt: '/palettes/dnd-player-bg.png' },
 };
 
 /**
