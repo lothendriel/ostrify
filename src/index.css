@@ -961,18 +961,17 @@
   background-image: repeating-linear-gradient(to bottom, transparent 0 27px, hsl(4 65% 42% / 0.09) 27px 28px);
 }
 
+/* Thin tape-label stripe across the top edge, drawn above the page so it always shows. */
 :root.palette-cassette body::before {
   content: "";
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 64px;
-  z-index: -1;
+  height: 6px;
+  z-index: 9999;
   pointer-events: none;
-  background: repeating-linear-gradient(-45deg, hsl(14 85% 60% / 0.16) 0 10px, transparent 10px 20px);
-  -webkit-mask-image: linear-gradient(#000, transparent);
-  mask-image: linear-gradient(#000, transparent);
+  background: repeating-linear-gradient(90deg, hsl(14 85% 60%) 0 48px, hsl(40 55% 84%) 48px 96px, hsl(48 80% 66%) 96px 144px);
 }
 
 :root.palette-postcard body::before {
@@ -1045,6 +1044,10 @@
 /* The small Ostrify badge on Made for you tiles is a fixed green image; tint it to the palette. */
 :root[class*="palette-"] .made-for-you-section img[src*="ostrify-logo"] {
   filter: sepia(1) saturate(4) hue-rotate(-15deg) brightness(1.05);
+}
+/* Tape-label strip on the home page tiles and track cards. */
+:root.palette-cassette .ostrify-audio-card {
+  border-top: 6px solid hsl(40 55% 84%);
 }
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
