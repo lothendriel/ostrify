@@ -51,7 +51,7 @@ function chatOstrifyLink(href: string): { path: string; short: boolean } | undef
   const path = url.pathname;
   const short = SHORT_AUDIO_PATH.test(path) && !url.search && !url.hash;
   if (short) return url.origin === PUBLIC_OSTRIFY_ORIGIN ? { path, short: true } : undefined;
-  const staticPages = new Set(['/', '/audio', '/listen', '/music-news', '/radio', '/search', '/podcasts', '/podcasts/episodes', '/podcasts/fountain/shows', '/podcasts/fountain/episodes', '/podcasts/nostr/shows', '/podcasts/nostr/episodes', '/audiobooks', '/music', '/music/publishers', '/music/albums', '/music/playlists', '/wavlake', '/wavlake/top-artists', '/wavlake/top-albums']);
+  const staticPages = new Set(['/', '/audio', '/listen', '/music-news', '/radio', '/search', '/podcasts', '/podcasts/episodes', '/podcasts/fountain/shows', '/podcasts/fountain/episodes', '/podcasts/nostr/shows', '/podcasts/nostr/episodes', '/audiobooks', '/music', '/tuniverse/search', '/music/publishers', '/music/albums', '/music/playlists', '/wavlake', '/wavlake/top-artists', '/wavlake/top-albums']);
   const dynamicPage = /^\/category\/[^/]+(?:\/(?:publishers|albums))?\/?$/.test(path)
     || /^\/(?:playlist|ostrify-playlist|podcasts\/show|podcasts\/fountain|audiobooks|friends)\/[^/]+\/?$/.test(path)
     || /^\/audiobooks\/gutenberg\/[^/]+\/?$/.test(path)

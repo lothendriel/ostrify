@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FollowButton } from '@/components/music/FollowButton';
 import { usePodcastIndexChannelCredits, usePodcastIndexMusicRelease } from '@/hooks/usePodcasts';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
 import { ChevronLeft, ChevronRight, ExternalLink, Music2, Play, Radio, RefreshCw, Search, Video } from 'lucide-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -21,7 +21,9 @@ import { Input } from '@/components/ui/input';
 import { LikeButton } from '@/components/music/LikeButton';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
 import { sanitizeUrl } from '@/lib/sanitize';
-import { usePodcastIndexMusic, usePodcastIndexMusicTracks, usePodcastIndexMusicTrackSearch, type PodcastIndexMusicRelease } from '@/hooks/usePodcasts';
+import { usePodcastIndexMusic, usePodcastIndexMusicTracks, searchPodcastIndexMusicFeed, type PodcastIndexMusicRelease } from '@/hooks/usePodcasts';
+import { CATEGORIES, categoriesForTrack } from '@/lib/categories';
+import type { Track } from '@/lib/music';
 import { SharePageButton } from '@/components/music/SharePageButton';
 import { usePlayer } from '@/hooks/usePlayer';
 
@@ -149,10 +151,20 @@ function TunestrStreamCard({ stream, onSelect }: { stream: TunestrStream; onSele
   </article>;
 }
 
+function tuniverseCatalogSelection(releases: PodcastIndexMusicRelease[], genre: string, hideTalk: boolean): PodcastIndexMusicRelease[] {
+  const seen = new Set<string>();
+  return releases.filter(release => {
+    const keys = [`id:${release.feedId}`, ...(release.guid ? [`guid:${release.guid.toLowerCase()}`] : []), ...(release.feedUrl ? [`url:${release.feedUrl}`] : [])];
+    if (keys.some(key => seen.has(key))) return false;
+    keys.forEach(key => seen.add(key));
+    return (genre === 'all' || categoriesForTrack({ topics: release.genres ?? [] }).includes(genre)) && (!hideTalk || !/\b(podcast|interview|talk show)\b/i.test(release.title));
+  });
+}
+
 function PodcastIndexMusicDiscovery() {
   const [input, setInput] = useState('');
-  const [term, setTerm] = useState('');
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const releaseParam = params.get('release');
   const releaseId = releaseParam && /^[1-9]\d{0,11}$/.test(releaseParam) ? Number(releaseParam) : undefined;
   const releaseDetail = usePodcastIndexMusicRelease(releaseId);
@@ -168,23 +180,12 @@ function PodcastIndexMusicDiscovery() {
   const [genre, setGenre] = useState('all');
   const [hideTalk, setHideTalk] = useState(true);
   const [trackInput, setTrackInput] = useState('');
-  const [trackTerm, setTrackTerm] = useState('');
-  const releases = usePodcastIndexMusic(term);
+  const releases = usePodcastIndexMusic('');
   const tracks = usePodcastIndexMusicTracks(selected);
   const channelCredits = usePodcastIndexChannelCredits(selected?.feedUrl);
   const player = usePlayer();
-  const unique = useMemo(() => {
-    const seen = new Set<string>();
-    return (releases.data ?? []).filter(release => {
-      const keys = [`id:${release.feedId}`, ...(release.guid ? [`guid:${release.guid.toLowerCase()}`] : []), ...(release.feedUrl ? [`url:${release.feedUrl}`] : [])];
-      if (keys.some(key => seen.has(key))) return false;
-      keys.forEach(key => seen.add(key));
-      return true;
-    });
-  }, [releases.data]);
-  const genres = [...new Set(unique.flatMap(release => release.genres ?? []).filter(value => value.toLocaleLowerCase() !== 'music'))].sort((a, b) => a.localeCompare(b));
-  const items = unique.filter(release => (genre === 'all' || release.genres?.includes(genre)) && (!hideTalk || !/\b(podcast|interview|talk show)\b/i.test(release.title)));
-  const trackSearch = usePodcastIndexMusicTrackSearch(trackTerm, items);
+  const genres = CATEGORIES.filter(category => category.id !== 'bitcoin');
+  const items = useMemo(() => tuniverseCatalogSelection(releases.data ?? [], genre, hideTalk), [releases.data, genre, hideTalk]);
   const artistsByName = new Map<string, PodcastIndexMusicRelease>();
   for (const release of items) {
     const key = release.artist?.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
@@ -201,8 +202,8 @@ function PodcastIndexMusicDiscovery() {
   const search = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = input.trim();
-    if (next.length === 1) return;
-    setTerm(next); setGenre('all'); setTrackTerm(''); setPage(1); setArtistPage(1); setSelected(undefined);
+    if (next.length < 2) return;
+    navigate(`/tuniverse/search?${new URLSearchParams({ type: 'releases', q: next }).toString()}`);
   };
   const pagination = (type: 'artists' | 'releases', position: 'top' | 'bottom') => {
     const isArtists = type === 'artists';
@@ -216,10 +217,12 @@ function PodcastIndexMusicDiscovery() {
 
   return <div className="space-y-6">
     <div><p className="text-sm font-semibold uppercase tracking-wider text-primary">Open audio discovery</p><h2 className="mt-2 text-2xl font-bold">Music from the Tuniverse</h2><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Explore Podcasting 2.0 music feeds and play tracks directly from their publishers. Search by artist or release.</p></div>
-    <form onSubmit={search} className="flex max-w-2xl gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input aria-label="Search Podcast Index music" placeholder="Search artists and releases" value={input} maxLength={120} onChange={event => setInput(event.target.value)} className="h-11 pl-11" /></div><Button type="submit" disabled={input.trim().length === 1}>Search</Button>{term && <Button type="button" variant="outline" onClick={() => { setInput(''); setTerm(''); setGenre('all'); setTrackTerm(''); setSelected(undefined); setPage(1); setArtistPage(1); }}>Clear</Button>}</form>
+    {!releaseId && recentlyUpdated.length > 0 && <section className="space-y-3"><h3 className="text-xl font-bold">Recently updated feeds</h3><p className="text-sm text-muted-foreground">Ordered by the latest item date in this sample, not when a release was added.</p><div className="flex flex-wrap gap-2">{recentlyUpdated.map(release => <Button key={release.feedId} type="button" variant="outline" onClick={() => setSelected(release)}>{release.title}</Button>)}</div></section>}
+    {!releaseId && <div className="grid gap-4 lg:grid-cols-2"><form onSubmit={search} className="space-y-2"><label htmlFor="tuniverse-artist-search" className="block text-sm font-semibold">Search artists and releases</label><div className="flex gap-2"><div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input id="tuniverse-artist-search" placeholder="Search artists and releases" value={input} maxLength={120} onChange={event => setInput(event.target.value)} className="h-11 pl-11" /></div><Button type="submit" disabled={input.trim().length < 2}>Search</Button></div></form><form className="space-y-2" onSubmit={event => { event.preventDefault(); const query = trackInput.trim(); if (query.length >= 2) navigate(`/tuniverse/search?${new URLSearchParams({ type: 'tracks', q: query, genre, talk: hideTalk ? 'hide' : 'show' }).toString()}`); }}><label htmlFor="tuniverse-track-search" className="block text-sm font-semibold">Search tracks</label><div className="flex gap-2"><Input id="tuniverse-track-search" className="h-11 min-w-0 flex-1" value={trackInput} onChange={event => setTrackInput(event.target.value)} maxLength={120} placeholder="Search track titles" /><Button type="submit" disabled={trackInput.trim().length < 2}>Find tracks</Button></div><p className="text-xs text-muted-foreground">Search up to 50 feeds from the selected genre, not the entire catalog.</p></form></div>}
     {releaseId && releaseDetail.isFetching && !selected && <Skeleton className="h-48 rounded-xl" />}
     {releaseId && !releaseDetail.isFetching && !selected && <div role="alert" className="rounded-lg border p-4 text-sm">This release couldn’t be loaded. <button type="button" className="underline" onClick={() => void releaseDetail.refetch()}>Retry</button> <button type="button" className="underline" onClick={() => setSelected(undefined)}>Back to releases</button></div>}
-    {!releaseId && <div className="flex flex-wrap items-center gap-4"><Link to="/artists" className="inline-flex text-sm font-semibold text-primary hover:underline">View followed artists</Link><label className="flex items-center gap-2 text-sm text-muted-foreground">Genre <select aria-label="Filter releases by genre" value={genre} onChange={event => { setGenre(event.target.value); setPage(1); setArtistPage(1); }} className="rounded-md border bg-background px-3 py-2 text-foreground"><option value="all">All genres</option>{genres.map(value => <option key={value} value={value}>{value}</option>)}</select></label><label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={hideTalk} onChange={event => { setHideTalk(event.target.checked); setPage(1); setArtistPage(1); }} className="size-4 accent-green-500" /> Hide likely talk shows</label></div>}
+    {!releaseId && <div className="flex flex-wrap items-center gap-4"><Link to="/artists" className="inline-flex text-sm font-semibold text-primary hover:underline">View followed artists</Link><label className="flex items-center gap-2 text-sm text-muted-foreground">Genre <select aria-label="Filter releases by genre" value={genre} onChange={event => { setGenre(event.target.value); setPage(1); setArtistPage(1); }} className="rounded-md border bg-background px-3 py-2 text-foreground"><option value="all">All genres</option>{genres.map(value => <option key={value.id} value={value.id}>{value.label}</option>)}</select></label><label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={hideTalk} onChange={event => { setHideTalk(event.target.checked); setPage(1); setArtistPage(1); }} className="size-4 accent-green-500" /> Hide likely talk shows</label></div>}
+    {!releaseId && <p className="text-xs text-muted-foreground">Genres use the feed’s available category metadata; General includes releases without a recognized music genre. Some results may be missing or misclassified.</p>}
     {selected ? <section className="space-y-4" aria-label={`Release ${selected.title}`}>
       <Button variant="ghost" onClick={() => setSelected(undefined)}><ChevronLeft className="size-4" /> Back to releases</Button>
       <div className="flex items-center gap-4">{selected.image ? <img src={selected.image} alt="" className="size-24 shrink-0 rounded-lg object-cover" referrerPolicy="no-referrer" /> : <div className="flex size-24 shrink-0 items-center justify-center rounded-lg bg-secondary"><Music2 className="size-8 text-muted-foreground" /></div>}<div className="min-w-0"><p className="text-sm text-muted-foreground">Podcast Index release</p><h3 className="text-xl font-bold break-words">{selected.title}</h3>{selected.artist ? <Link to={`/tuniverse/artist/${selected.feedId}`} className="text-primary hover:underline">{selected.artist} · View artist</Link> : <p className="text-muted-foreground">Unknown artist</p>}</div></div>
@@ -230,11 +233,9 @@ function PodcastIndexMusicDiscovery() {
       {!!tracks.credits?.length && <section className="space-y-3"><h4 className="text-lg font-semibold">Track credits</h4><ul className="space-y-1 text-sm text-muted-foreground">{tracks.credits.map((credit, index) => <li key={`${credit.name}-${credit.trackTitle}-${index}`}>{credit.website ? <a href={credit.website} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{credit.name}</a> : credit.name}{credit.role ? ` · ${credit.role}` : ''} — {credit.trackTitle}</li>)}</ul></section>}
       <p className="text-xs text-muted-foreground">Credits are shown when available; checking release credits contacts the feed host and requires browser access permission. Up to 50 tracks are returned for a release. Only secure audio URLs supported by your browser can play.</p>
     </section> : !releaseId ? <div className="space-y-8">
-      <section className="space-y-4"><div><h3 className="text-xl font-bold">Find tracks in this selection</h3><p className="text-sm text-muted-foreground">Searches track titles in up to 12 feeds in this selection. This contacts Podcast Index, not the full catalog.</p></div><form className="flex max-w-xl gap-2" onSubmit={event => { event.preventDefault(); if (trackInput.trim().length >= 2) setTrackTerm(trackInput.trim()); }}><Input aria-label="Search track titles in loaded feeds" value={trackInput} onChange={event => setTrackInput(event.target.value)} maxLength={120} placeholder="Search track titles" /><Button type="submit" disabled={trackInput.trim().length < 2}>Find tracks</Button>{trackTerm && <Button type="button" variant="outline" onClick={() => { setTrackInput(''); setTrackTerm(''); }}>Clear</Button>}</form>{trackTerm && <div className="space-y-2"><p className="text-sm text-muted-foreground">Results for “{trackTerm}” · checking up to {Math.min(items.length, 12)} feeds</p>{trackSearch.data?.failed ? <p role="status" className="text-sm text-muted-foreground">Some feeds could not be searched; results may be incomplete.</p> : null}<TrackList tracks={trackSearch.data?.tracks ?? []} isLoading={trackSearch.isFetching} emptyMessage="No matching playable tracks found in the checked feeds." /></div>}</section>
       {artists.length > 0 && <section className="space-y-4"><div><h3 className="text-xl font-bold">Artists</h3><p className="text-sm text-muted-foreground">Artists from these releases, grouped by name; different artists can share a name.</p></div>{pagination('artists', 'top')}<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{visibleArtists.map(artist => <Link key={artist.feedId} to={`/tuniverse/artist/${artist.feedId}`} className="ostrify-audio-card min-w-0 rounded-xl p-3 text-center focus-visible:outline-2 focus-visible:outline-primary">{artist.image ? <img src={artist.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="mx-auto aspect-square w-full max-w-32 rounded-full object-cover" /> : <span className="mx-auto flex aspect-square w-full max-w-32 items-center justify-center rounded-full bg-secondary"><Music2 className="size-8 text-muted-foreground" /></span>}<span className="mt-3 block truncate font-semibold">{artist.artist}</span><span className="mt-1 block text-xs text-muted-foreground">View artist</span></Link>)}</div>{pagination('artists', 'bottom')}</section>}
-      {!term && recentlyUpdated.length > 0 && <section className="space-y-3"><h3 className="text-xl font-bold">Recently updated feeds</h3><p className="text-sm text-muted-foreground">Ordered by the latest item date in this sample, not when a release was added.</p><div className="flex flex-wrap gap-2">{recentlyUpdated.map(release => <Button key={release.feedId} type="button" variant="outline" onClick={() => setSelected(release)}>{release.title}</Button>)}</div></section>}
       <section className="space-y-4" aria-label="Podcast Index releases">
-      <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-xl font-bold">{term ? `Results for “${term}”` : 'Discover releases'}</h3>{!releases.isLoading && !releases.isError && <p className="text-sm text-muted-foreground">{items.length} releases returned</p>}</div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-xl font-bold">Discover releases</h3>{!releases.isLoading && !releases.isError && <p className="text-sm text-muted-foreground">{items.length} releases returned</p>}</div>
       {releases.isLoading && <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" aria-label="Loading music releases">{Array.from({ length: 10 }, (_, index) => <Skeleton key={index} className="aspect-square rounded-xl" />)}</div>}
       {releases.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Podcast Index music couldn’t be loaded. The music endpoints require an updated Ostrify Worker and configured Podcast Index credentials. <button className="font-semibold underline" onClick={() => void releases.refetch()}>Retry</button></div>}
       {!releases.isLoading && !releases.isError && !items.length && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">No music releases found. Try another artist or release.</div>}
@@ -244,6 +245,93 @@ function PodcastIndexMusicDiscovery() {
       <p className="text-xs text-muted-foreground">Results are a limited sample of feeds tagged as music, not the complete catalog. Duplicate feed IDs, GUIDs or URLs are suppressed; cross-source duplicates may remain. The optional talk filter uses titles and can make mistakes.</p>
     </section></div> : null}
   </div>;
+}
+
+const TUNIVERSE_SEARCH_FEED_LIMIT = 50;
+const TUNIVERSE_SEARCH_BATCH_SIZE = 5;
+type TuniverseSearchProgress = { key: string; tracks: Track[]; checked: number; failed: PodcastIndexMusicRelease[]; complete: boolean; retrying: boolean };
+
+export function TuniverseSearchPage() {
+  const [params, setParams] = useSearchParams();
+  const type = params.get('type') === 'tracks' ? 'tracks' : 'releases';
+  const query = (params.get('q') ?? '').trim().slice(0, 120);
+  const genreParam = params.get('genre') ?? 'all';
+  const genre = CATEGORIES.some(category => category.id === genreParam && category.id !== 'bitcoin') ? genreParam : 'all';
+  const hideTalk = params.get('talk') !== 'show';
+  const [input, setInput] = useState(query);
+  const [artistPage, setArtistPage] = useState(1);
+  const [releasePage, setReleasePage] = useState(1);
+  const [trackPage, setTrackPage] = useState(1);
+  const [progress, setProgress] = useState<TuniverseSearchProgress>();
+  const [retryVersion, setRetryVersion] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const [retryFeeds, setRetryFeeds] = useState<PodcastIndexMusicRelease[]>([]);
+  const [retrySearchKey, setRetrySearchKey] = useState('');
+  const latestProgress = useRef<TuniverseSearchProgress | undefined>(undefined);
+  const catalog = usePodcastIndexMusic(type === 'tracks' ? '' : query, query.length >= 2);
+  const selected = useMemo(() => tuniverseCatalogSelection(catalog.data ?? [], type === 'tracks' ? genre : 'all', hideTalk), [catalog.data, type, genre, hideTalk]);
+  const candidates = useMemo(() => selected.slice(0, TUNIVERSE_SEARCH_FEED_LIMIT), [selected]);
+  const searchKey = `${type}:${query.toLocaleLowerCase()}:${genre}:${hideTalk}`;
+  const candidateKey = candidates.map(item => item.feedId).join(',');
+  const current = progress?.key === searchKey ? progress : undefined;
+  const checkedCandidates = new Set(candidates.map(feed => feed.feedId));
+  const failedFeeds = current?.failed.filter(feed => checkedCandidates.has(feed.feedId)) ?? [];
+  useSeoMeta({ title: `Tuniverse search — Ostrify` });
+  useEffect(() => { setInput(query); setArtistPage(1); setReleasePage(1); setTrackPage(1); }, [query, type, genre, hideTalk]);
+  useEffect(() => {
+    if (type !== 'tracks' || query.length < 2 || !catalog.data) return;
+    const controller = new AbortController();
+    const isRetry = retryVersion > 0 && retrying && retrySearchKey === searchKey;
+    if (isRetry && latestProgress.current?.key === searchKey && latestProgress.current.complete && latestProgress.current.retrying) return;
+    if (!isRetry && latestProgress.current?.key === searchKey && latestProgress.current.complete) return;
+    const feeds = isRetry ? retryFeeds.filter(feed => candidates.some(candidate => candidate.feedId === feed.feedId)) : candidates;
+    if (!isRetry) {
+      const initial: TuniverseSearchProgress = { key: searchKey, tracks: [], checked: 0, failed: [], complete: false, retrying: false };
+      latestProgress.current = initial;
+      setProgress(initial);
+    }
+    const run = async () => {
+      for (let offset = 0; offset < feeds.length; offset += TUNIVERSE_SEARCH_BATCH_SIZE) {
+        const batch = feeds.slice(offset, offset + TUNIVERSE_SEARCH_BATCH_SIZE);
+        const responses = await Promise.allSettled(batch.map(feed => searchPodcastIndexMusicFeed(query, feed, controller.signal)));
+        if (controller.signal.aborted) return;
+        {
+          const previous = latestProgress.current;
+          const base = previous?.key === searchKey ? previous : { key: searchKey, tracks: [], checked: 0, failed: [], complete: false, retrying: false };
+          const existingIds = new Set(base.tracks.map(track => track.id));
+          const existingUrls = new Set(base.tracks.map(track => track.url));
+          const next = [...base.tracks];
+          for (const result of responses) if (result.status === 'fulfilled') for (const track of result.value) {
+            if (existingIds.has(track.id) || existingUrls.has(track.url)) continue;
+            existingIds.add(track.id); existingUrls.add(track.url); next.push(track);
+          }
+          const failed = isRetry ? base.failed.filter(feed => !batch.some(item => item.feedId === feed.feedId)) : base.failed;
+          responses.forEach((result, index) => { if (result.status === 'rejected') failed.push(batch[index]); });
+          const updated: TuniverseSearchProgress = { key: searchKey, tracks: next, checked: isRetry ? base.checked : base.checked + batch.length, failed, complete: offset + batch.length >= feeds.length, retrying: isRetry };
+          latestProgress.current = updated;
+          setProgress(updated);
+        }
+      }
+      if (!controller.signal.aborted && feeds.length === 0) {
+        const updated: TuniverseSearchProgress = { key: searchKey, tracks: [], checked: 0, failed: [], complete: true, retrying: false };
+        latestProgress.current = updated;
+        setProgress(updated);
+      }
+    };
+    void run();
+    return () => controller.abort();
+    // Candidate IDs determine this bounded search; changing a query aborts the previous run.
+  }, [searchKey, candidateKey, catalog.data, retryVersion, retrying, retryFeeds, retrySearchKey, type, query, candidates]);
+  const byName = new Map<string, PodcastIndexMusicRelease>();
+  for (const release of selected) { const key = release.artist?.trim().replace(/\s+/g, ' ').toLocaleLowerCase(); if (key && !byName.has(key)) byName.set(key, release); }
+  const artists = [...byName.values()];
+  const paging = (label: string, currentPage: number, total: number, update: (page: number) => void, position: string) => {
+    const pages = Math.max(1, Math.ceil(total / RESULTS_PER_PAGE));
+    const page = Math.min(currentPage, pages);
+    return pages > 1 ? <nav aria-label={`${label} pagination (${position})`} className="flex flex-wrap items-center justify-between gap-3 border-y py-3"><Button variant="outline" disabled={page <= 1} onClick={() => update(page - 1)}><ChevronLeft className="size-4" /> Previous</Button><span className="text-sm text-muted-foreground" aria-live="polite">Page {page} of {pages} · {total} {label.toLowerCase()}</span><Button variant="outline" disabled={page >= pages} onClick={() => update(page + 1)}>Next <ChevronRight className="size-4" /></Button></nav> : null;
+  };
+  const submit = (event: React.FormEvent<HTMLFormElement>) => { event.preventDefault(); const value = input.trim(); if (value.length < 2) return; const next = new URLSearchParams(params); next.set('q', value); setRetryVersion(0); setRetrying(false); setRetryFeeds([]); setParams(next); };
+  return <div className="space-y-6 p-4 sm:p-6"><Link to="/music?source=podcast-index" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"><ChevronLeft className="size-4" /> Back to Tuniverse</Link><header><p className="text-sm font-semibold uppercase tracking-wider text-primary">Tuniverse</p><h1 className="mt-2 text-3xl font-bold">{type === 'tracks' ? 'Track search' : 'Artist and release search'}</h1><p className="mt-2 text-sm text-muted-foreground">{type === 'tracks' ? 'Track titles are checked in the first 50 matching music feeds in the current catalog selection, with up to 50 tracks per feed.' : 'Search music feed titles, artists, and owners in Podcast Index.'}</p></header><form onSubmit={submit} className="flex max-w-2xl gap-2"><Input aria-label={type === 'tracks' ? 'Search track titles' : 'Search artists and releases'} value={input} onChange={event => setInput(event.target.value)} maxLength={120} className="min-w-0 flex-1" /><Button type="submit" disabled={input.trim().length < 2}>Search</Button></form>{query.length < 2 ? <p className="text-muted-foreground">Enter at least two characters to search.</p> : <><h2 className="text-xl font-bold break-words">Results for “{query}”</h2>{catalog.isLoading && <div className="space-y-3"><Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" /></div>}{catalog.isError && <p role="alert" className="text-sm text-destructive">Couldn’t load music feeds. <button className="underline" onClick={() => void catalog.refetch()}>Retry</button></p>}{catalog.data && type === 'tracks' && <><p role="status" aria-live="polite" className="text-sm text-muted-foreground">{current?.complete ? 'Checked' : 'Checking'} {current?.checked ?? 0} of {candidates.length} feeds{current?.retrying && !current.complete ? ' · retrying failed feeds' : ''}. Results are partial and not a full-catalog search; duplicate audio URLs are combined.</p>{!!failedFeeds.length && <p className="text-sm text-muted-foreground">{failedFeeds.length} feeds couldn’t be checked. {current?.complete && <button type="button" className="font-semibold text-primary underline" onClick={() => { setRetryFeeds(failedFeeds); setRetrySearchKey(searchKey); setRetrying(true); setProgress({ ...current, complete: false, retrying: true }); setRetryVersion(value => value + 1); }}>Retry failed feeds</button>}</p>}<TrackList tracks={current?.tracks ?? []} isLoading={!current || !current.complete && !current.tracks.length} page={Math.min(trackPage, Math.max(1, Math.ceil((current?.tracks.length ?? 0) / RESULTS_PER_PAGE)))} onPageChange={setTrackPage} alwaysShowPagination emptyMessage="No matching playable tracks were found in the checked feeds." /></>}{catalog.data && type === 'releases' && <><section className="space-y-4"><h3 className="text-xl font-bold">Artists</h3><p className="text-sm text-muted-foreground">Grouped by name; different artists may share a name.</p>{paging('Artists', artistPage, artists.length, setArtistPage, 'top')}<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{artists.slice((artistPage - 1) * RESULTS_PER_PAGE, artistPage * RESULTS_PER_PAGE).map(artist => <Link key={artist.feedId} to={`/tuniverse/artist/${artist.feedId}`} className="ostrify-audio-card min-w-0 rounded-xl p-3 text-center">{artist.image ? <img src={artist.image} alt="" referrerPolicy="no-referrer" loading="lazy" className="mx-auto aspect-square w-full max-w-32 rounded-full object-cover" /> : <span className="mx-auto flex aspect-square w-full max-w-32 items-center justify-center rounded-full bg-secondary"><Music2 className="size-8" /></span>}<span className="mt-3 block truncate font-semibold">{artist.artist}</span></Link>)}</div>{!artists.length && <p className="text-sm text-muted-foreground">No artists found.</p>}{paging('Artists', artistPage, artists.length, setArtistPage, 'bottom')}</section><section className="space-y-4"><h3 className="text-xl font-bold">Releases</h3>{paging('Releases', releasePage, selected.length, setReleasePage, 'top')}<div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">{selected.slice((releasePage - 1) * RESULTS_PER_PAGE, releasePage * RESULTS_PER_PAGE).map(release => <article key={release.feedId} className="ostrify-audio-card min-w-0 rounded-xl p-3"><Link to={`/music?source=podcast-index&release=${release.feedId}`} className="block min-w-0">{release.image ? <img src={release.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-square w-full rounded-lg object-cover" /> : <span className="flex aspect-square items-center justify-center rounded-lg bg-secondary"><Music2 className="size-10" /></span>}<span className="mt-3 block truncate font-semibold">{release.title}</span></Link>{release.artist && <Link to={`/tuniverse/artist/${release.feedId}`} className="mt-1 block truncate text-sm text-muted-foreground hover:underline">{release.artist}</Link>}</article>)}</div>{!selected.length && <p className="text-sm text-muted-foreground">No releases found.</p>}{paging('Releases', releasePage, selected.length, setReleasePage, 'bottom')}<p className="text-xs text-muted-foreground">Results depend on Podcast Index and may be incomplete.</p></section></>}</>}</div>;
 }
 
 export function TuniverseArtistPage() {
