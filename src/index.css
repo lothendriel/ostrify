@@ -1728,7 +1728,7 @@
 /* Player bar: the tabletop artwork sits behind the bar. Its black lower half is faded out. */
 :root.palette-dnd .ostrify-player {
   background-color: hsl(18 30% 6%);
-  background-image: url("/palettes/dnd-player-bg.png");
+  background-image: var(--palette-player-art, none);
   background-size: cover;
   background-position: center 20%;
   background-repeat: no-repeat;
@@ -1746,7 +1746,7 @@
   height: 340px;
   z-index: -1;
   pointer-events: none;
-  background: linear-gradient(to bottom, hsl(18 30% 6% / 0.55), hsl(18 30% 6% / 0.9)), url("/palettes/dnd-player-source.png") center top / cover no-repeat;
+  background: linear-gradient(to bottom, hsl(18 30% 6% / 0.55), hsl(18 30% 6% / 0.9)), var(--palette-page-art, none) center top / cover no-repeat;
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
 }

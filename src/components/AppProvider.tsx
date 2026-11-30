@@ -262,22 +262,28 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
     const assets = PALETTE_ASSETS[colorTheme];
     root.style.removeProperty('--palette-art');
     root.style.removeProperty('--palette-grain');
+    root.style.removeProperty('--palette-page-art');
+    root.style.removeProperty('--palette-player-art');
     if (assets?.art) root.style.setProperty('--palette-art', `url("${assets.art}")`);
     if (assets?.grain) root.style.setProperty('--palette-grain', `url("${assets.grain}")`);
+    if (assets?.art) root.style.setProperty('--palette-page-art', `url("${assets.art}")`);
+    if (assets?.playerArt) root.style.setProperty('--palette-player-art', `url("${assets.playerArt}")`);
     return () => {
       root.style.removeProperty('--palette-art');
       root.style.removeProperty('--palette-grain');
+      root.style.removeProperty('--palette-page-art');
+      root.style.removeProperty('--palette-player-art');
     };
   }, [colorTheme]);
 }
 
 /** Image and texture files used by palettes; only palettes that need them appear here. */
-const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string }>> = {
+const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string; playerArt?: string }>> = {
   cassette: { grain: '/palettes/grain.svg' },
   'paper-press': { grain: '/palettes/grain.svg' },
   postcard: { art: '/palettes/postcard.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp' },
-  dnd: { art: '/palettes/dnd-player-bg.png' },
+  dnd: { art: '/palettes/dnd-player-source.png', playerArt: '/palettes/dnd-player-bg.png' },
 };
 
 /**
