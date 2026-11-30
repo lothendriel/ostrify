@@ -26,6 +26,7 @@ import { CATEGORIES, categoriesForTrack } from '@/lib/categories';
 import type { Track } from '@/lib/music';
 import { SharePageButton } from '@/components/music/SharePageButton';
 import { usePlayer } from '@/hooks/usePlayer';
+import { usePageParam } from '@/hooks/usePageParam';
 
 function cloudflareThumbnail(url: string): string | undefined {
   try {
@@ -175,8 +176,8 @@ function PodcastIndexMusicDiscovery() {
     if (release) next.set('release', String(release.feedId)); else next.delete('release');
     setParams(next);
   };
-  const [page, setPage] = useState(1);
-  const [artistPage, setArtistPage] = useState(1);
+  const [page, setPage] = usePageParam('rpage');
+  const [artistPage, setArtistPage] = usePageParam('apage');
   const [genre, setGenre] = useState('all');
   const [hideTalk, setHideTalk] = useState(true);
   const [trackInput, setTrackInput] = useState('');
@@ -259,9 +260,9 @@ export function TuniverseSearchPage() {
   const genre = CATEGORIES.some(category => category.id === genreParam && category.id !== 'bitcoin') ? genreParam : 'all';
   const hideTalk = params.get('talk') !== 'show';
   const [input, setInput] = useState(query);
-  const [artistPage, setArtistPage] = useState(1);
-  const [releasePage, setReleasePage] = useState(1);
-  const [trackPage, setTrackPage] = useState(1);
+  const [artistPage, setArtistPage] = usePageParam('apage');
+  const [releasePage, setReleasePage] = usePageParam('rpage');
+  const [trackPage, setTrackPage] = usePageParam('tpage');
   const [progress, setProgress] = useState<TuniverseSearchProgress>();
   const [retryVersion, setRetryVersion] = useState(0);
   const [retrying, setRetrying] = useState(false);
@@ -277,7 +278,7 @@ export function TuniverseSearchPage() {
   const checkedCandidates = new Set(candidates.map(feed => feed.feedId));
   const failedFeeds = current?.failed.filter(feed => checkedCandidates.has(feed.feedId)) ?? [];
   useSeoMeta({ title: `Tuniverse search — Ostrify` });
-  useEffect(() => { setInput(query); setArtistPage(1); setReleasePage(1); setTrackPage(1); }, [query, type, genre, hideTalk]);
+  useEffect(() => { setInput(query); }, [query]);
   useEffect(() => {
     if (type !== 'tracks' || query.length < 2 || !catalog.data) return;
     const controller = new AbortController();
@@ -394,7 +395,7 @@ export default function MusicDiscovery() {
     });
   }, [hideClips, nostrSearch, tracks]);
   const trackPageCount = Math.max(1, Math.ceil(matchingTracks.length / RESULTS_PER_PAGE));
-  const [trackPage, setTrackPage] = useState(1);
+  const [trackPage, setTrackPage] = usePageParam('npage');
   const currentTrackPage = Math.min(trackPage, trackPageCount);
   const filteredTracks = matchingTracks;
   const latest = feed.data?.pages.at(-1);

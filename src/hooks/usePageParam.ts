@@ -1,0 +1,24 @@
+import { useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+/**
+ * Keep a list's page number in the URL, so Back from a detail page returns to
+ * the same page. Page changes replace the current history entry so they don't
+ * add a Back step for every Next click.
+ */
+export function usePageParam(name: string): [number, (page: number) => void] {
+  const [params, setParams] = useSearchParams();
+  const raw = Number(params.get(name));
+  const page = Number.isSafeInteger(raw) && raw >= 1 && raw <= 100000 ? raw : 1;
+
+  const setPage = useCallback((next: number) => {
+    setParams(previous => {
+      const updated = new URLSearchParams(previous);
+      if (next <= 1) updated.delete(name);
+      else updated.set(name, String(next));
+      return updated;
+    }, { replace: true });
+  }, [name, setParams]);
+
+  return [page, setPage];
+}
