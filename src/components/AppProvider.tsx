@@ -7,6 +7,7 @@ import { useOctober } from '@/hooks/useOctober';
 import { useCalendarMonth } from '@/hooks/useCalendarMonth';
 import { useDecember } from '@/hooks/useDecember';
 import { useValentines } from '@/hooks/useValentines';
+import { COLOR_THEMES, COLOR_THEME_IDS, DEFAULT_COLOR_THEME, colorThemeClass, type ColorTheme } from '@/lib/colorThemes';
 
 interface AppProviderProps {
   children: ReactNode;
@@ -39,6 +40,8 @@ const BlossomServerMetadataSchema = z.object({
 // Zod schema for AppConfig validation
 const AppConfigSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']),
+  colorTheme: z.enum(COLOR_THEME_IDS).optional(),
+  overrideSeasonalTheme: z.boolean().optional(),
   relayMetadata: RelayMetadataSchema,
   appRelayMetadata: RelayMetadataSchema,
   userRelayMetadata: RelayMetadataSchema,
@@ -173,12 +176,25 @@ export function AppProvider(props: AppProviderProps) {
     updateConfig,
   };
 
-  // The seasonal palette is temporary and never modifies the saved preference.
-  const isOctober = useOctober();
-  const isNovember = useCalendarMonth(10);
-  const isDecember = useDecember();
-  const isValentines = useValentines();
-  useApplyTheme(config.theme);
+  // Seasonal looks are temporary and never modify the saved preference. They
+  // apply automatically during their month unless the listener chooses to
+  // override them with their own color theme.
+  const scheduledOctober = useOctober();
+  const scheduledNovember = useCalendarMonth(10);
+  const scheduledDecember = useDecember();
+  const scheduledValentines = useValentines();
+  const seasonalActive = scheduledOctober || scheduledNovember || scheduledDecember || scheduledValentines;
+  const seasonalOn = seasonalActive && !config.overrideSeasonalTheme;
+  const isOctober = seasonalOn && scheduledOctober;
+  const isNovember = seasonalOn && scheduledNovember;
+  const isDecember = seasonalOn && scheduledDecember;
+  const isValentines = seasonalOn && scheduledValentines;
+
+  // The chosen palette applies whenever no seasonal look is in effect.
+  const colorTheme: ColorTheme = seasonalOn ? DEFAULT_COLOR_THEME : (config.colorTheme ?? DEFAULT_COLOR_THEME);
+  const paletteMode = COLOR_THEMES.find((palette) => palette.id === colorTheme)?.mode ?? 'system';
+  useApplyTheme(colorTheme === DEFAULT_COLOR_THEME ? config.theme : paletteMode === 'system' ? config.theme : paletteMode);
+  useApplyColorTheme(colorTheme);
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('october', isOctober);
@@ -240,6 +256,20 @@ export function AppProvider(props: AppProviderProps) {
       {children}
     </AppContext.Provider>
   );
+}
+
+/**
+ * Hook to apply the chosen color palette class to the document root
+ */
+function useApplyColorTheme(colorTheme: ColorTheme) {
+  useEffect(() => {
+    const root = window.document.documentElement;
+    const classes = COLOR_THEME_IDS.map((id) => colorThemeClass(id)).filter((name): name is string => name !== null);
+    root.classList.remove(...classes);
+
+    const className = colorThemeClass(colorTheme);
+    if (className) root.classList.add(className);
+  }, [colorTheme]);
 }
 
 /**

@@ -19,6 +19,10 @@ import { BlossomServerManager } from "@/components/BlossomServerManager";
 import type { NPool } from "@nostrify/nostrify";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePlayer } from "@/hooks/usePlayer";
+import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { COLOR_THEMES, DEFAULT_COLOR_THEME } from "@/lib/colorThemes";
 
 interface UserRelayStatusListProps {
   relays: { url: string; read: boolean; write: boolean }[];
@@ -109,6 +113,11 @@ const SettingsPage = () => {
   const { user } = useCurrentUser();
   const { nostr } = useNostr();
   const { config, updateConfig } = useAppContext();
+  const seasonalActive = useSeasonalThemeActive();
+  const colorTheme = config.colorTheme ?? DEFAULT_COLOR_THEME;
+  const selectedPalette = COLOR_THEMES.find((palette) => palette.id === colorTheme) ?? COLOR_THEMES[0];
+  const seasonalShowing = seasonalActive && !config.overrideSeasonalTheme;
+  const paletteApplied = !seasonalShowing && colorTheme !== DEFAULT_COLOR_THEME;
   const directory = useDirectoryEnrollment();
   const privacy = useProfilePrivacy();
   const { toast } = useToast();
@@ -265,22 +274,69 @@ const SettingsPage = () => {
           <CardTitle>Appearance</CardTitle>
           <CardDescription>Choose how Ostrify looks.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <div className="flex items-center gap-2">
-            <Button
-              variant={theme === "dark" ? "default" : "outline"}
-              onClick={() => setTheme("dark")}
-              className="gap-2"
+        <CardContent className="space-y-5">
+          <div className="space-y-2">
+            <label htmlFor="color-theme" className="text-sm font-medium">Color theme</label>
+            <Select
+              value={colorTheme}
+              onValueChange={(value) => {
+                const next = COLOR_THEMES.find((palette) => palette.id === value);
+                if (next) updateConfig((current) => ({ ...current, colorTheme: next.id }));
+              }}
             >
-              <Moon className="size-4" /> Dark
-            </Button>
-            <Button
-              variant={theme === "light" ? "default" : "outline"}
-              onClick={() => setTheme("light")}
-              className="gap-2"
-            >
-              <Sun className="size-4" /> Light
-            </Button>
+              <SelectTrigger id="color-theme" className="w-full max-w-xs" aria-describedby="color-theme-description">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {COLOR_THEMES.map((palette) => (
+                  <SelectItem key={palette.id} value={palette.id}>{palette.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p id="color-theme-description" className="text-xs text-muted-foreground">{selectedPalette.description}</p>
+          </div>
+
+          {seasonalActive && (
+            <div className="flex items-start gap-3 rounded-lg border border-border/60 p-3">
+              <Checkbox
+                id="override-seasonal-theme"
+                checked={!!config.overrideSeasonalTheme}
+                onCheckedChange={(checked) => updateConfig((current) => ({ ...current, overrideSeasonalTheme: checked === true }))}
+                aria-describedby="override-seasonal-theme-description"
+                className="mt-0.5"
+              />
+              <div className="space-y-1">
+                <label htmlFor="override-seasonal-theme" className="text-sm font-medium">Use my color theme instead of the seasonal theme</label>
+                <p id="override-seasonal-theme-description" className="text-xs text-muted-foreground">
+                  {config.overrideSeasonalTheme
+                    ? 'Your chosen color theme is showing instead of the seasonal look.'
+                    : 'A seasonal look is showing this month. Check this box to use your chosen color theme instead.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Light or dark</p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant={theme === "dark" ? "default" : "outline"}
+                onClick={() => setTheme("dark")}
+                className="gap-2"
+                disabled={paletteApplied}
+              >
+                <Moon className="size-4" /> Dark
+              </Button>
+              <Button
+                variant={theme === "light" ? "default" : "outline"}
+                onClick={() => setTheme("light")}
+                className="gap-2"
+                disabled={paletteApplied}
+              >
+                <Sun className="size-4" /> Light
+              </Button>
+            </div>
+            {paletteApplied && <p className="text-xs text-muted-foreground">{selectedPalette.label} sets its own light or dark mode.</p>}
           </div>
         </CardContent>
       </Card>

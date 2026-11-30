@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import type { ColorTheme } from "@/lib/colorThemes";
 
 export type Theme = "dark" | "light" | "system";
 
@@ -27,6 +28,13 @@ export interface BlossomServerMetadata {
 export interface AppConfig {
   /** Current theme */
   theme: Theme;
+  /** Color palette chosen in Settings. Defaults to the Ostrify look. */
+  colorTheme?: ColorTheme;
+  /**
+   * When true, the chosen color palette replaces any seasonal look that is
+   * scheduled for the current month. Unchecked by default.
+   */
+  overrideSeasonalTheme?: boolean;
   /** Effective relay set used by Ostrify's relay pool and features. */
   relayMetadata: RelayMetadata;
   /** Relay choices managed in Ostrify settings, stored locally and never synced to NIP-65. */
