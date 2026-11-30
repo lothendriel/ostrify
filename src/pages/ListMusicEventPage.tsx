@@ -1,3 +1,4 @@
+import { useReturnPath } from "@/lib/returnPath";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useNostr } from "@nostrify/react";
@@ -62,6 +63,7 @@ type Pending = { event: NostrEvent; relays: string[] };
 type Result = { event: NostrEvent; accepted: string[]; total: number };
 
 export default function ListMusicEventPage() {
+  const returnPath = useReturnPath("/music-news#music-events");
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const { nostr } = useNostr();
@@ -165,7 +167,7 @@ export default function ListMusicEventPage() {
   const address = result && identifier ? nip19.naddrEncode({ kind: result.event.kind, pubkey: result.event.pubkey, identifier, relays: result.accepted }) : undefined;
 
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-    <Link to="/music-news#music-events" className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"><ArrowLeft className="size-4" aria-hidden="true" />Back to music events</Link>
+    <Link to={returnPath} className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"><ArrowLeft className="size-4" aria-hidden="true" />Back to music events</Link>
     <header className="space-y-2"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-primary"><CalendarDays className="size-4" aria-hidden="true" />Share on Nostr</p><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">List a music event</h1><p className="max-w-2xl text-muted-foreground">Bring people together around live music. Your event will be signed by your Nostr account and published publicly to your write relays.</p></header>
     {result ? <div role="status" className="space-y-4 rounded-xl border bg-card p-6"><div className="flex items-center gap-2 font-semibold"><CheckCircle2 className="size-5 text-primary" />Your event was published</div><p className="text-sm text-muted-foreground">{result.accepted.length} of {result.total} write relays confirmed the event. Other relays may not have received it, and acceptance does not guarantee retention. Discovery depends on your read relays.</p><div className="flex flex-wrap gap-3">{address && <Button asChild><Link to={`/${address}`} state={{ calendarEvent: result.event }}>View event details</Link></Button>}<Button variant="outline" asChild><Link to="/music-news">Back to music news</Link></Button></div></div> : <>
       {!user && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">Sign in with Nostr to publish your event.</p><LoginArea /></div>}

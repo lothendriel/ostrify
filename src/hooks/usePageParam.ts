@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 
 /**
  * Keep a list's page number in the URL, so Back from a detail page returns to
@@ -8,6 +8,7 @@ import { useSearchParams } from 'react-router-dom';
  */
 export function usePageParam(name: string): [number, (page: number) => void] {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const raw = Number(params.get(name));
   const page = Number.isSafeInteger(raw) && raw >= 1 && raw <= 100000 ? raw : 1;
 
@@ -17,8 +18,8 @@ export function usePageParam(name: string): [number, (page: number) => void] {
       if (next <= 1) updated.delete(name);
       else updated.set(name, String(next));
       return updated;
-    }, { replace: true });
-  }, [name, setParams]);
+    }, { replace: true, state });
+  }, [name, setParams, state]);
 
   return [page, setPage];
 }

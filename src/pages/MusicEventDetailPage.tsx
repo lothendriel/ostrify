@@ -1,3 +1,4 @@
+import { useReturnPath } from "@/lib/returnPath";
 import { useQueries } from "@tanstack/react-query";
 import { useNostr } from "@nostrify/react";
 import type { NostrEvent } from "@nostrify/nostrify";
@@ -59,6 +60,7 @@ function Participant({ pubkey, role }: { pubkey: string; role?: string }) {
 }
 
 export default function MusicEventDetailPage({ address }: { address: Address }) {
+  const returnPath = useReturnPath("/music-news#music-events");
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const location = useLocation();
@@ -103,7 +105,7 @@ export default function MusicEventDetailPage({ address }: { address: Address }) 
   const people = event?.tags.flatMap(([name, pubkey, , role]) => name === "p" && /^[0-9a-f]{64}$/.test(pubkey ?? "") ? [{ pubkey, role }] : []).slice(0, 30) ?? [];
 
   return <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-    <Link to="/music-news#music-events" className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"><ArrowLeft className="size-4" aria-hidden="true" />Back to music events</Link>
+    <Link to={returnPath} className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"><ArrowLeft className="size-4" aria-hidden="true" />Back to music events</Link>
     {!event && loading ? <div className="space-y-4 rounded-xl border bg-card p-6" aria-label="Loading event details"><Skeleton className="h-4 w-32" /><Skeleton className="h-10 w-3/4" /><Skeleton className="h-4 w-1/2" /><Skeleton className="h-28 w-full" /></div> : !event ? <div className="space-y-4 rounded-xl border border-dashed bg-card p-6"><h1 className="text-2xl font-bold">Event unavailable</h1><p className="text-sm text-muted-foreground">{relays.length ? "The event could not be found on your available configured relays. It may have been removed, or relays may be unavailable." : "No configured relays are available to look up this event."}</p><div className="flex flex-wrap gap-3"><Button variant="outline" onClick={() => queries.forEach(query => void query.refetch())} disabled={!relays.length || loading}>Try again</Button><Button variant="outline" asChild><Link to="/settings?tab=relays">Relay settings</Link></Button></div></div> : <article className="overflow-hidden rounded-xl border bg-card shadow-sm">
       {image && <img src={image} alt="" referrerPolicy="no-referrer" className="max-h-96 w-full object-contain bg-secondary" />}
       <div className="space-y-7 p-5 sm:p-8">
