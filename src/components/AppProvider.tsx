@@ -277,6 +277,7 @@ const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string 
   'paper-press': { grain: '/palettes/grain.svg' },
   postcard: { art: '/palettes/postcard.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp' },
+  dnd: { art: '/palettes/dnd-player-bg.png' },
 };
 
 /**

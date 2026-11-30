@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
+import { useDndTheme } from "@/hooks/useDndTheme";
 import { formatDuration, fountainShowGuid, type Track } from "@/lib/music";
 import { TrackArtwork } from "./TrackArtwork";
 import { LikeButton, PodcastEpisodeSaveButton } from "./LikeButton";
@@ -98,6 +99,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
   const player = usePlayer();
   // Follows the active seasonal look, so a purchased or previewed Valentine's theme shows the heart too.
   const isValentines = useActiveSeason() === "valentines";
+  const isDnd = useDndTheme();
   const { current } = player;
   const isRadio = current?.source === 'radio-browser';
   const canGoNext = !isRadio && !!current && (player.index < player.queue.length - 1 || player.repeat === "all" || (player.shuffle && player.queue.length > 1));
@@ -212,7 +214,8 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
                 <Heart aria-hidden="true" className="valentines-player-fill pointer-events-none absolute inset-0 size-full" />
                 <img src="/images/valentines-heart.webp" alt="" aria-hidden="true" className="valentines-player-heart pointer-events-none absolute inset-0 size-full object-contain" />
               </>}
-              {player.isPlaying ? <Pause className="size-5 fill-current" /> : <SeasonalPlayIcon />}
+              {isDnd && <img src="/palettes/dnd-d20.png" alt="" aria-hidden="true" className="dnd-player-die pointer-events-none absolute inset-0 m-auto size-9" />}
+              {player.isPlaying ? <Pause className={cn("size-5 fill-current", isDnd && "hidden")} /> : isDnd ? null : <SeasonalPlayIcon />}
             </Button>
           </span>
           <Button

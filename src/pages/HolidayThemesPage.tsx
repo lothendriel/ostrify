@@ -40,6 +40,7 @@ const THUMBNAILS: Partial<Record<string, string>> = {
   thanksgiving: '/holiday-thumbnails/thanksgiving.jpg',
   christmas: '/holiday-thumbnails/christmas.jpg',
   valentines: '/holiday-thumbnails/valentines.jpg',
+  dnd: '/holiday-thumbnails/dnd.png',
 };
 
 /** Only a plain Lightning invoice is linked, so unexpected provider output is never placed in a link. */
@@ -164,7 +165,7 @@ export default function HolidayThemesPage() {
       <div className="space-y-2">
         <h1 className="text-3xl font-bold tracking-tight">Holiday themes</h1>
         <p className="text-muted-foreground">
-          Each holiday look shows automatically in its season for everyone. Buy one to keep it in your Color theme menu all year.
+          Seasonal looks show automatically in their season for everyone. Buy any theme to keep it in your Color theme menu all year.
         </p>
       </div>
 
@@ -248,7 +249,7 @@ export default function HolidayThemesPage() {
                   <CardTitle className="text-lg">{theme.label}</CardTitle>
                   {isOwned ? <Badge>Owned</Badge> : <Badge variant="outline">${HOLIDAY_PRICE_USD.toFixed(2)}</Badge>}
                 </div>
-                <CardDescription>Shows automatically in {SEASON_MONTHS[theme.season ?? ''] ?? 'its season'}. {theme.description}</CardDescription>
+                <CardDescription>{theme.season ? <>Shows automatically in {SEASON_MONTHS[theme.season] ?? 'its season'}. </> : null}{theme.description}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 {THUMBNAILS[theme.id] ? (

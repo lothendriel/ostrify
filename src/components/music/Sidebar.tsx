@@ -8,6 +8,7 @@ import { useFountainRssEpisodes, useFountainShow, useNostrPodcastEpisodesForShow
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
+import { useDndTheme } from "@/hooks/useDndTheme";
 import { useRadioFavorites } from '@/hooks/useRadioFavorites';
 import { useToast } from "@/hooks/useToast";
 import type { Track } from "@/lib/music";
@@ -48,6 +49,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const isOctober = activeSeason === 'october';
   const isNovember = activeSeason === 'november';
   const isValentines = activeSeason === 'valentines';
+  const isDnd = useDndTheme();
   const { data: playlists, isLoading } = usePlaylists();
   const audiobookLibrary = useAudiobookLibrary();
   const podcastFavorites = usePodcastFavorites();
@@ -74,7 +76,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         className="ostrify-logo-link relative mx-2 flex items-center gap-3 rounded-xl px-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="relative size-11 shrink-0">
-          <img src={isDecember ? "/images/december-logo.png" : isOctober ? "/images/october-logo.png" : isNovember ? "/images/november-logo.png" : isValentines ? "/images/valentines-logo.png" : "/ostrify-logo-512.webp?v=opt-1"} alt="" className={cn("size-full object-contain", !isDecember && !isOctober && !isNovember && !isValentines && "rounded-full")} />
+          <img src={isDnd ? "/palettes/dnd-logo.png" : isDecember ? "/images/december-logo.png" : isOctober ? "/images/october-logo.png" : isNovember ? "/images/november-logo.png" : isValentines ? "/images/valentines-logo.png" : "/ostrify-logo-512.webp?v=opt-1"} alt="" className={cn("size-full object-contain", !isDnd && !isDecember && !isOctober && !isNovember && !isValentines && "rounded-full")} />
         </span>
         <span className="min-w-0"><span className="block text-xl font-black tracking-tight">Ostrify<span aria-hidden="true" className="text-brand-violet">.</span></span><span className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Open protocol audio</span></span>
       </NavLink>

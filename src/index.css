@@ -1681,3 +1681,108 @@
     line-height: 1.4;
   }
 }
+
+/* Dungeons & Dragons palette: dungeon stone, crimson banners, and gold trim. */
+:root.palette-dnd {
+  color-scheme: dark;
+  --background: hsl(20 22% 8%);
+  --foreground: hsl(42 60% 88%);
+  --card: hsl(18 24% 12%);
+  --card-foreground: hsl(42 60% 88%);
+  --popover: hsl(18 24% 12%);
+  --popover-foreground: hsl(42 60% 88%);
+  --primary: hsl(44 90% 58%);
+  --primary-foreground: hsl(18 30% 8%);
+  --secondary: hsl(12 40% 20%);
+  --secondary-foreground: hsl(42 60% 88%);
+  --muted: hsl(12 30% 16%);
+  --muted-foreground: hsl(36 25% 70%);
+  --brand-violet: hsl(44 90% 62%);
+  --brand-surface: hsl(12 40% 16%);
+  --shell-glow: hsl(18 90% 50% / 0.2);
+  --shell-glow-green: hsl(44 90% 55% / 0.1);
+  --shell-panel: hsl(18 28% 9%);
+  --shell-edge: hsl(44 85% 55% / 0.45);
+  --accent: hsl(4 70% 42%);
+  --accent-foreground: hsl(42 60% 92%);
+  --destructive: hsl(0 70% 55%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: hsl(12 30% 22%);
+  --input: hsl(12 30% 26%);
+  --ring: hsl(44 90% 58%);
+  --chart-1: hsl(44 90% 58%);
+  --chart-2: hsl(4 70% 48%);
+  --chart-3: hsl(28 80% 52%);
+  --chart-4: hsl(36 60% 62%);
+  --chart-5: hsl(0 45% 40%);
+  --sidebar: hsl(18 30% 6%);
+  --sidebar-foreground: hsl(36 25% 78%);
+  --sidebar-primary: hsl(44 90% 58%);
+  --sidebar-primary-foreground: hsl(18 30% 8%);
+  --sidebar-accent: hsl(12 36% 14%);
+  --sidebar-accent-foreground: hsl(42 60% 92%);
+  --sidebar-border: hsl(12 30% 20%);
+  --sidebar-ring: hsl(44 90% 58%);
+}
+
+/* Player bar: the tabletop artwork sits behind the bar. Its black lower half is faded out. */
+:root.palette-dnd .ostrify-player {
+  background-color: hsl(18 30% 6%);
+  background-image:
+    linear-gradient(to bottom, transparent 0%, hsl(18 30% 6% / 0.35) 60%, hsl(18 30% 6%) 100%),
+    var(--palette-art);
+  background-size: 100% auto, cover;
+  background-position: center bottom, center;
+  background-repeat: no-repeat;
+  border-top: 2px solid hsl(44 85% 55% / 0.6);
+  box-shadow: inset 0 1px 0 hsl(44 90% 70% / 0.25), 0 -6px 18px hsl(18 90% 30% / 0.25);
+}
+
+/* Top-of-sidebar logo and cards carry gold trim. */
+:root.palette-dnd [data-slot="card"] {
+  border: 2px solid hsl(44 80% 45% / 0.55);
+  box-shadow: inset 0 0 0 1px hsl(0 0% 0% / 0.4), 0 0 14px hsl(4 80% 40% / 0.2);
+}
+:root.palette-dnd .ostrify-logo-link img {
+  filter: drop-shadow(0 0 6px hsl(20 95% 50% / 0.5));
+}
+
+/* The d20 play button: flaming die that rolls while audio is playing. */
+:root.palette-dnd .player-play-button {
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+:root.palette-dnd .player-play-button:hover {
+  background: transparent;
+}
+:root.palette-dnd .player-play-button > svg {
+  display: none;
+}
+:root.palette-dnd .player-play-ring::after,
+:root.palette-dnd .player-play-ring-active::before {
+  display: none;
+}
+.dnd-player-die {
+  object-fit: contain;
+  filter: drop-shadow(0 0 4px hsl(20 95% 50% / 0.6));
+  animation: dnd-die-idle 6s ease-in-out infinite;
+}
+.player-play-ring-active .dnd-player-die {
+  animation: dnd-die-roll 1.1s linear infinite;
+}
+@keyframes dnd-die-idle {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(12deg); }
+}
+@keyframes dnd-die-roll {
+  0% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(180deg) scale(1.08); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dnd-player-die,
+  .player-play-ring-active .dnd-player-die {
+    animation: none;
+  }
+}

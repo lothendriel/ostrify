@@ -22,7 +22,11 @@ export const COLOR_THEMES = [
   { id: 'thanksgiving', label: 'Thanksgiving', mode: 'dark', season: 'november', description: 'Harvest browns and golds. Available any time of year.' },
   { id: 'christmas', label: 'Christmas', mode: 'dark', season: 'december', description: 'Evergreen night with garland and bows. Available any time of year.' },
   { id: 'valentines', label: "Valentine's", mode: 'dark', season: 'valentines', description: 'Rose and blush hearts. Available any time of year.' },
+  { id: 'dnd', label: 'Dungeons & Dragons', mode: 'dark', season: null, description: 'Dungeon stone, crimson banners, gold trim, and a flaming d20 play button. Available any time of year.' },
 ] as const;
+
+/** Purchasable palettes that are not tied to a calendar season. */
+const PURCHASABLE_WITHOUT_SEASON: readonly string[] = ['dnd'];
 
 export type ColorTheme = (typeof COLOR_THEMES)[number]['id'];
 
@@ -31,7 +35,7 @@ export const COLOR_THEME_IDS = COLOR_THEMES.map((theme) => theme.id) as [ColorTh
 export const DEFAULT_COLOR_THEME: ColorTheme = 'ostrify';
 
 /** Holiday theme IDs that can be purchased. */
-export const HOLIDAY_THEMES = COLOR_THEMES.filter((theme) => theme.season !== null);
+export const HOLIDAY_THEMES = COLOR_THEMES.filter((theme) => theme.season !== null || PURCHASABLE_WITHOUT_SEASON.includes(theme.id));
 
 export function isHolidayTheme(id: string): boolean {
   return HOLIDAY_THEMES.some((theme) => theme.id === id);
@@ -68,6 +72,7 @@ export const VISUALIZER_PALETTES: Record<ColorTheme, VisualizerPalette> = {
   thanksgiving: { stops: ['#d9822b', '#f2c078', '#8a4b1f'], glow: '217, 130, 43', ribbons: ['217, 130, 43', '242, 192, 120', '138, 75, 31'] },
   christmas: { stops: ['#ff4d4d', '#3ddc84', '#ffd166'], glow: '255, 77, 77', ribbons: ['255, 77, 77', '61, 220, 132', '255, 209, 102'] },
   valentines: { stops: ['#ff548d', '#ffe7f1', '#ff9bc7'], glow: '255, 84, 141', ribbons: ['255, 84, 141', '255, 231, 241', '255, 155, 199'] },
+  dnd: { stops: ['#ff5a2e', '#ffc83d', '#8e1b1b'], glow: '255, 90, 46', ribbons: ['255, 90, 46', '255, 200, 61', '142, 27, 27'] },
 };
 
 /** Visualizer colors for the palette currently applied to the document, including calendar looks. */
