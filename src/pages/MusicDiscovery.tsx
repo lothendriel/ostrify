@@ -165,7 +165,7 @@ function PodcastIndexMusicDiscovery() {
   };
 
   return <div className="space-y-6">
-    <div><p className="text-sm font-semibold uppercase tracking-wider text-primary">Open audio discovery</p><h2 className="mt-2 text-2xl font-bold">Music from Podcast Index</h2><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Explore Podcasting 2.0 music feeds and play tracks directly from their publishers. Search by artist or release.</p></div>
+    <div><p className="text-sm font-semibold uppercase tracking-wider text-primary">Open audio discovery</p><h2 className="mt-2 text-2xl font-bold">Music from the Tuniverse</h2><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Explore Podcasting 2.0 music feeds and play tracks directly from their publishers. Search by artist or release.</p></div>
     <form onSubmit={search} className="flex max-w-2xl gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input aria-label="Search Podcast Index music" placeholder="Search artists and releases" value={input} maxLength={120} onChange={event => setInput(event.target.value)} className="h-11 pl-11" /></div><Button type="submit" disabled={input.trim().length === 1}>Search</Button>{term && <Button type="button" variant="outline" onClick={() => { setInput(''); setTerm(''); setSelected(undefined); setPage(1); }}>Clear</Button>}</form>
     {selected ? <section className="space-y-4" aria-label={`Release ${selected.title}`}>
       <Button variant="ghost" onClick={() => setSelected(undefined)}><ChevronLeft className="size-4" /> Back to releases</Button>
