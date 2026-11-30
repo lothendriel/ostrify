@@ -287,6 +287,7 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
 /** Image and texture files used by palettes; only palettes that need them appear here. */
 const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string }>> = {
   cassette: { grain: '/palettes/grain.svg' },
+  'paper-press': { grain: '/palettes/grain.svg' },
   postcard: { art: '/palettes/postcard.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp' },
 };

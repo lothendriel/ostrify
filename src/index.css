@@ -891,6 +891,124 @@
   box-shadow: inset 0 0 0 1px hsl(43 90% 60% / 0.45), 0 0 14px hsl(350 80% 50% / 0.18);
 }
 
+/* Decorative patterns for the other palettes. Each is faint and ignores pointer input. */
+:root.palette-vinyl body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: repeating-radial-gradient(circle at 50% 50%, hsl(38 60% 60% / 0.035) 0 1px, transparent 1px 5px);
+}
+
+:root.palette-lofi-dusk body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: radial-gradient(circle, hsl(24 80% 78% / 0.07) 1px, transparent 1.5px) 0 0 / 16px 16px;
+}
+:root.palette-lofi-dusk body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30vh;
+  z-index: 9998;
+  pointer-events: none;
+  background: linear-gradient(to top, hsl(24 80% 70% / 0.08), transparent);
+}
+
+:root.palette-neon-synth body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, hsl(0 0% 0% / 0.18) 3px 4px);
+}
+:root.palette-neon-synth body::after {
+  content: "";
+  position: fixed;
+  left: -50%;
+  right: -50%;
+  bottom: 0;
+  height: 42vh;
+  z-index: 9998;
+  pointer-events: none;
+  background-image:
+    linear-gradient(hsl(320 100% 62% / 0.28) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(185 100% 55% / 0.28) 1px, transparent 1px);
+  background-size: 60px 60px;
+  transform: perspective(300px) rotateX(60deg);
+  transform-origin: bottom;
+  -webkit-mask-image: linear-gradient(transparent, #000 70%);
+  mask-image: linear-gradient(transparent, #000 70%);
+}
+
+:root.palette-paper-press body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: var(--palette-grain) repeat;
+  opacity: 0.05;
+}
+:root.palette-paper-press [data-slot="card"] {
+  background-image: repeating-linear-gradient(to bottom, transparent 0 27px, hsl(4 65% 42% / 0.09) 27px 28px);
+}
+
+:root.palette-cassette body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 64px;
+  z-index: -1;
+  pointer-events: none;
+  background: repeating-linear-gradient(-45deg, hsl(14 85% 60% / 0.16) 0 10px, transparent 10px 20px);
+  -webkit-mask-image: linear-gradient(#000, transparent);
+  mask-image: linear-gradient(#000, transparent);
+}
+
+:root.palette-postcard body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: radial-gradient(circle, hsl(25 30% 45% / 0.06) 1px, transparent 1.5px) 0 0 / 18px 18px;
+}
+:root.palette-postcard body::after {
+  content: "";
+  position: fixed;
+  inset: 8px;
+  z-index: 9999;
+  pointer-events: none;
+  border: 6px dotted hsl(25 30% 55% / 0.35);
+  border-radius: 4px;
+}
+
+:root.palette-stained-glass body::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 320px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(60deg, hsl(20 30% 10% / 0.45) 0 2px, transparent 2px 56px),
+    repeating-linear-gradient(-60deg, hsl(20 30% 10% / 0.45) 0 2px, transparent 2px 56px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 35%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 35%, transparent 100%);
+}
+
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
   .publish-studio {
