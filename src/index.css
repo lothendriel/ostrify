@@ -1009,6 +1009,18 @@
   mask-image: linear-gradient(to bottom, #000 0%, #000 35%, transparent 100%);
 }
 
+/* Cassette details: reel-style play button and cream tape-label card tops. */
+:root.palette-cassette .player-play-button {
+  background: radial-gradient(circle, #1b1410 0 26%, #f3e4c3 27% 46%, #d9c49a 47% 100%);
+  color: #1b1410;
+  box-shadow: inset 0 0 0 2px hsl(14 85% 60% / 0.6), 0 0 10px hsl(14 85% 60% / 0.25);
+}
+:root.palette-cassette .player-play-button:hover {
+  background: radial-gradient(circle, #1b1410 0 26%, #f3e4c3 27% 46%, #d9c49a 47% 100%);
+}
+:root.palette-cassette [data-slot="card"] {
+  border-top: 8px solid hsl(40 55% 84%);
+}
 @layer components {
   /* A focused creator workspace that follows Ostrify's light, dark and seasonal palettes. */
   .publish-studio {
