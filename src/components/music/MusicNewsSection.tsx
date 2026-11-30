@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { Link } from "react-router-dom";
 import { nip19 } from "nostr-tools";
-import { CalendarDays, ExternalLink, MapPin, Newspaper, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarDays, MapPin, Newspaper, RefreshCw } from "lucide-react";
 import { useAuthor } from "@/hooks/useAuthor";
 import { calendarIdentifier, calendarItem, calendarTagValue, isMusicNewsEvent, useMusicCalendar, useMusicNews, type CalendarItem } from "@/hooks/useMusicNews";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -26,20 +26,22 @@ function newsExcerpt(event: NostrEvent): string {
   return text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text;
 }
 
-function eventLink(event: NostrEvent): string | undefined {
+/** In-app path for a news post: /<naddr> for articles, /<nevent> for notes. */
+function newsPostPath(event: NostrEvent): string | undefined {
   if (event.kind === 30023) {
     const identifier = event.tags.find(([name]) => name === "d")?.[1];
     if (!identifier) return undefined;
-    return `https://njump.me/${nip19.naddrEncode({ identifier, pubkey: event.pubkey, kind: event.kind })}`;
+    return `/${nip19.naddrEncode({ identifier, pubkey: event.pubkey, kind: event.kind })}`;
   }
 
-  return `https://njump.me/${nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind })}`;
+  return `/${nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind })}`;
 }
 
 export function MusicNewsCard({ event }: { event: NostrEvent }) {
   const author = useAuthor(event.pubkey);
   const authorName = author.data?.metadata?.display_name || author.data?.metadata?.name || genUserName(event.pubkey);
-  const link = eventLink(event);
+  const returnState = useReturnState();
+  const link = newsPostPath(event);
   const published = new Date(event.created_at * 1000);
 
   return (
@@ -56,15 +58,14 @@ export function MusicNewsCard({ event }: { event: NostrEvent }) {
       <div className="mt-3 flex min-w-0 items-center justify-between gap-3 border-t pt-2 text-xs">
         <span className="truncate text-muted-foreground">{authorName}</span>
         {link && (
-          <a
-            href={link}
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            to={link}
+            state={returnState}
             className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-            aria-label={`Read ${newsTitle(event)} on njump.me`}
+            aria-label={`Read ${newsTitle(event)}`}
           >
-            Read <ExternalLink className="size-3" aria-hidden="true" />
-          </a>
+            Read <ArrowRight className="size-3" aria-hidden="true" />
+          </Link>
         )}
       </div>
     </article>

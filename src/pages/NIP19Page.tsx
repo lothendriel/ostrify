@@ -5,6 +5,7 @@ import FriendsPage from './FriendsPage';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import NotFound from './NotFound';
 import MusicEventDetailPage from './MusicEventDetailPage';
+import MusicNewsPostPage from './MusicNewsPostPage';
 
 export function NIP19Page() {
   const { nip19: identifier } = useParams<{ nip19: string }>();
@@ -29,16 +30,17 @@ export function NIP19Page() {
       return user?.pubkey === decoded.data.pubkey ? <ArtistPage pubkey={decoded.data.pubkey} /> : <FriendsPage profilePubkey={decoded.data.pubkey} />;
 
     case 'note':
-      // Could resolve a single track in the future.
-      return <div>Note placeholder</div>;
+      return <MusicNewsPostPage filter={{ ids: [decoded.data] }} />;
 
     case 'nevent':
-      return <div>Event placeholder</div>;
+      return <MusicNewsPostPage filter={{ ids: [decoded.data.id] }} />;
 
     case 'naddr':
       return [31922, 31923].includes(decoded.data.kind)
         ? <MusicEventDetailPage address={decoded.data} />
-        : <div>Addressable event placeholder</div>;
+        : decoded.data.kind === 30023
+          ? <MusicNewsPostPage filter={{ kinds: [30023], authors: [decoded.data.pubkey], '#d': [decoded.data.identifier] }} />
+          : <div>Addressable event placeholder</div>;
 
     default:
       return <NotFound />;
