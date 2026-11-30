@@ -12,6 +12,7 @@ import { fountainShowGuid, type Track } from '@/lib/music';
 import { audioDetailPath } from '@/lib/audioDetail';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
+import { activeVisualizerPalette } from '@/lib/colorThemes';
 import { TrackArtwork } from './TrackArtwork';
 import { ArtistLink } from './ArtistLink';
 import { LikeButton, PodcastEpisodeSaveButton } from './LikeButton';
@@ -114,14 +115,15 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           for (let j = start; j < end; j++) peak = Math.max(peak, values[j]);
           return peak / 255;
         };
+        const palette = activeVisualizerPalette();
         const gradient = ctx.createLinearGradient(0, height, width, 0);
-        gradient.addColorStop(0, '#65f4a3');
-        gradient.addColorStop(0.5, '#b9f6b6');
-        gradient.addColorStop(1, '#c5a4ff');
+        gradient.addColorStop(0, palette.stops[0]);
+        gradient.addColorStop(0.5, palette.stops[1]);
+        gradient.addColorStop(1, palette.stops[2]);
         ctx.strokeStyle = gradient;
         ctx.fillStyle = gradient;
         ctx.lineCap = 'round';
-        ctx.shadowColor = 'rgba(130, 234, 186, 0.65)';
+        ctx.shadowColor = `rgba(${palette.glow}, 0.65)`;
         ctx.shadowBlur = 12;
 
         if (mode === 'circle') {
@@ -172,7 +174,7 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
         } else if (mode === 'aurora') {
           const time = performance.now() / 1000;
           // Layer translucent ribbons across the room, each driven by a different band.
-          const colors = ['rgba(82, 246, 176,', 'rgba(153, 128, 255,', 'rgba(113, 204, 244,'];
+          const colors = palette.ribbons.map((rgb) => `rgba(${rgb},`);
           for (let layer = 0; layer < colors.length; layer++) {
             const level = frequency(layer * 5 + 1, 24);
             const ribbon = ctx.createLinearGradient(0, 0, 0, height);
@@ -204,9 +206,9 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           const bass = frequency(1, 24);
           const size = Math.min(width, height);
           const glow = ctx.createRadialGradient(cx, cy, size * 0.28, cx, cy, size * 0.5);
-          glow.addColorStop(0, 'rgba(184, 161, 255, 0)');
-          glow.addColorStop(0.65, `rgba(135, 175, 245, ${0.10 + bass * 0.14})`);
-          glow.addColorStop(1, 'rgba(34, 183, 145, 0)');
+          glow.addColorStop(0, `rgba(${palette.ribbons[1]}, 0)`);
+          glow.addColorStop(0.65, `rgba(${palette.ribbons[2]}, ${0.10 + bass * 0.14})`);
+          glow.addColorStop(1, `rgba(${palette.ribbons[0]}, 0)`);
           ctx.fillStyle = glow;
           ctx.fillRect(0, 0, width, height);
 
@@ -258,7 +260,7 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           disc.addColorStop(0.38, '#171621');
           disc.addColorStop(0.8, '#242332');
           disc.addColorStop(1, '#09090e');
-          ctx.shadowColor = `rgba(100, 245, 174, ${0.18 + bass * 0.35})`;
+          ctx.shadowColor = `rgba(${palette.glow}, ${0.18 + bass * 0.35})`;
           ctx.shadowBlur = 16 + bass * 20;
           ctx.fillStyle = disc;
           ctx.beginPath();

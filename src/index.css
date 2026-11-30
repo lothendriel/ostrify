@@ -870,14 +870,20 @@
   --sidebar-border: hsl(262 22% 20%);
   --sidebar-ring: hsl(43 90% 60%);
 }
+/* The window pattern shows as a fading band across the top of the page, so it reads clearly without covering content. */
 :root.palette-stained-glass body::before {
   content: "";
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 320px;
   z-index: -1;
   pointer-events: none;
-  background: var(--palette-art) center / 520px 520px repeat;
-  opacity: 0.16;
+  background: var(--palette-art) center top / 340px 340px repeat-x;
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 35%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 35%, transparent 100%);
 }
 :root.palette-stained-glass [data-slot="card"] {
   border: 3px solid hsl(20 30% 10%);
