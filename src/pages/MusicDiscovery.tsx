@@ -263,7 +263,7 @@ export default function MusicDiscovery() {
       <TabsList className="grid h-auto w-full max-w-4xl grid-cols-2 gap-1 sm:grid-cols-5">
         <TabsTrigger value="nostr">Nostr music</TabsTrigger>
         <TabsTrigger value="wavlake">Wavlake catalog</TabsTrigger>
-        <TabsTrigger value="podcast-index">Podcast Index</TabsTrigger>
+        <TabsTrigger value="podcast-index">Tuniverse</TabsTrigger>
         <TabsTrigger value="tunestr">TuneStr</TabsTrigger>
         <TabsTrigger value="odysee">Odysee</TabsTrigger>
       </TabsList>
