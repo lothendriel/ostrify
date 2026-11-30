@@ -56,6 +56,7 @@ function chatOstrifyLink(href: string): { path: string; short: boolean } | undef
     || /^\/(?:playlist|ostrify-playlist|podcasts\/show|podcasts\/fountain|audiobooks|friends)\/[^/]+\/?$/.test(path)
     || /^\/audiobooks\/gutenberg\/[^/]+\/?$/.test(path)
     || /^\/artist\/[^/]+(?:\/album)?\/?$/.test(path)
+    || /^\/tuniverse\/artist\/[1-9]\d{0,11}\/?$/.test(path)
     || /^\/wavlake\/[^/]+\/[^/]+\/?$/.test(path);
   let profile = false;
   if (/^\/(?:npub1|nprofile1)[a-z0-9]+$/i.test(path)) {

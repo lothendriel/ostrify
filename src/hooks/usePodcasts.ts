@@ -60,6 +60,8 @@ export interface PodcastIndexMusicRelease {
   genres?: string[];
   language?: string;
   feedUrl?: string;
+  guid?: string;
+  newestItemAt?: number;
 }
 
 function parseMusicRelease(value: unknown): PodcastIndexMusicRelease | null {
@@ -67,7 +69,7 @@ function parseMusicRelease(value: unknown): PodcastIndexMusicRelease | null {
   const title = text(value.title);
   if (!title) return null;
   const genres = isRecord(value.categories) ? Object.values(value.categories).flatMap(category => typeof category === 'string' && category.trim() ? [category.trim().slice(0, 100)] : []).slice(0, 12) : [];
-  return { feedId: value.id, title, artist: text(value.author) ?? text(value.ownerName), image: sanitizeUrl(text(value.artwork)) ?? sanitizeUrl(text(value.image)), trackCount: typeof value.episodeCount === 'number' && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined, description: text(value.description)?.slice(0, 4000), website: sanitizeUrl(text(value.link)), genres, language: text(value.language)?.slice(0, 40), feedUrl: sanitizeUrl(text(value.url)) };
+  return { feedId: value.id, title, artist: text(value.author) ?? text(value.ownerName), image: sanitizeUrl(text(value.artwork)) ?? sanitizeUrl(text(value.image)), trackCount: typeof value.episodeCount === 'number' && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined, description: text(value.description)?.slice(0, 4000), website: sanitizeUrl(text(value.link)), genres, language: text(value.language)?.slice(0, 40), feedUrl: sanitizeUrl(text(value.url)), guid: text(value.podcastGuid)?.slice(0, 128), newestItemAt: typeof value.newestItemPubdate === 'number' && Number.isFinite(value.newestItemPubdate) && value.newestItemPubdate > 0 ? value.newestItemPubdate : undefined };
 }
 
 /** A bounded sample of music feeds, or music-specific feed search results. */
@@ -99,6 +101,35 @@ export function usePodcastIndexMusicRelease(feedId: number | undefined) {
       const data: unknown = await response.json();
       if (!isRecord(data)) throw new Error('Invalid Podcast Index feed response');
       return parseMusicRelease(data.feed);
+    },
+  });
+}
+
+export function usePodcastIndexMusicTrackSearch(term: string, releases: PodcastIndexMusicRelease[]) {
+  const normalized = term.trim().toLocaleLowerCase();
+  const candidates = normalized.length >= 2 ? releases.slice(0, 12) : [];
+  return useQuery({
+    queryKey: ['podcast-index', 'music-track-search', normalized, candidates.map(release => `${release.feedId}:${release.title}:${release.artist ?? ''}:${release.image ?? ''}`).join('|')],
+    enabled: normalized.length >= 2 && candidates.length > 0,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }): Promise<{ tracks: Track[]; failed: number }> => {
+      const results = await Promise.allSettled(candidates.map(async release => {
+        const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${release.feedId}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
+        if (!response.ok) throw podcastIndexError(response, 'Searching tracks');
+        const data: unknown = await response.json();
+        if (!isRecord(data) || !Array.isArray(data.items)) throw new Error('Invalid Podcast Index tracks response');
+        return data.items.flatMap((item): Track[] => {
+          if (!isRecord(item) || typeof item.id !== 'number' || !Number.isSafeInteger(item.id) || item.id < 1 || item.id > 999999999999) return [];
+          const title = text(item.title);
+          const url = sanitizeUrl(text(item.enclosureUrl));
+          if (!title || !url || !title.toLocaleLowerCase().includes(normalized)) return [];
+          return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, source: 'podcast-index', url, title, artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music'], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) ? item.datePublished : 0 }];
+        });
+      }));
+      if (signal.aborted) throw signal.reason;
+      const tracks = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+      return { tracks: [...new Map(tracks.map(track => [track.url, track])).values()], failed: results.filter(result => result.status === 'rejected').length };
     },
   });
 }
