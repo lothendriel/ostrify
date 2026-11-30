@@ -758,9 +758,27 @@
   background: var(--palette-art) center / cover no-repeat;
   opacity: 0.35;
 }
-:root.palette-postcard [data-slot="card"] {
-  border: 3px double hsl(25 30% 55% / 0.7);
-  border-radius: 6px;
+/* Postage-stamp edge: small semicircular notches punched evenly around each card,
+   like a perforated stamp. Applied to Ui cards and the Home audio tiles. */
+:root.palette-postcard [data-slot="card"],
+:root.palette-postcard .ostrify-audio-card {
+  --stamp-hole: 4px;
+  --stamp-pitch: 14px;
+  --stamp-edge: 6px;
+  -webkit-mask:
+    linear-gradient(#000 0 0) center / calc(100% - var(--stamp-edge) * 2) calc(100% - var(--stamp-edge) * 2) no-repeat,
+    radial-gradient(circle var(--stamp-hole) at 50% 0, #0000 98%, #000) center top / var(--stamp-pitch) var(--stamp-edge) repeat-x,
+    radial-gradient(circle var(--stamp-hole) at 50% 100%, #0000 98%, #000) center bottom / var(--stamp-pitch) var(--stamp-edge) repeat-x,
+    radial-gradient(circle var(--stamp-hole) at 0 50%, #0000 98%, #000) left center / var(--stamp-edge) var(--stamp-pitch) repeat-y,
+    radial-gradient(circle var(--stamp-hole) at 100% 50%, #0000 98%, #000) right center / var(--stamp-edge) var(--stamp-pitch) repeat-y;
+  mask:
+    linear-gradient(#000 0 0) center / calc(100% - var(--stamp-edge) * 2) calc(100% - var(--stamp-edge) * 2) no-repeat,
+    radial-gradient(circle var(--stamp-hole) at 50% 0, #0000 98%, #000) center top / var(--stamp-pitch) var(--stamp-edge) repeat-x,
+    radial-gradient(circle var(--stamp-hole) at 50% 100%, #0000 98%, #000) center bottom / var(--stamp-pitch) var(--stamp-edge) repeat-x,
+    radial-gradient(circle var(--stamp-hole) at 0 50%, #0000 98%, #000) left center / var(--stamp-edge) var(--stamp-pitch) repeat-y,
+    radial-gradient(circle var(--stamp-hole) at 100% 50%, #0000 98%, #000) right center / var(--stamp-edge) var(--stamp-pitch) repeat-y;
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
 }
 
 :root.palette-blueprint {
