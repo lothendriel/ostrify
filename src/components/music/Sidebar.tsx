@@ -7,10 +7,7 @@ import { useGutenbergAudiobook } from "@/hooks/useGutenbergAudiobooks";
 import { useFountainRssEpisodes, useFountainShow, useNostrPodcastEpisodesForShow, usePodcastFavorites, usePodcastIndexEpisodes, usePodcastIndexFeed, type PodcastFavorite } from "@/hooks/usePodcasts";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { usePlayer } from "@/hooks/usePlayer";
-import { useDecember } from "@/hooks/useDecember";
-import { useOctober } from "@/hooks/useOctober";
-import { useCalendarMonth } from "@/hooks/useCalendarMonth";
-import { useValentines } from "@/hooks/useValentines";
+import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useRadioFavorites } from '@/hooks/useRadioFavorites';
 import { useToast } from "@/hooks/useToast";
 import type { Track } from "@/lib/music";
@@ -45,10 +42,12 @@ const libraryRowClass = (active: boolean) => cn(
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useCurrentUser();
-  const isDecember = useDecember();
-  const isOctober = useOctober();
-  const isNovember = useCalendarMonth(10);
-  const isValentines = useValentines();
+  // The logo follows the active seasonal look, including a purchased or previewed holiday theme.
+  const activeSeason = useActiveSeason();
+  const isDecember = activeSeason === 'december';
+  const isOctober = activeSeason === 'october';
+  const isNovember = activeSeason === 'november';
+  const isValentines = activeSeason === 'valentines';
   const { data: playlists, isLoading } = usePlaylists();
   const audiobookLibrary = useAudiobookLibrary();
   const podcastFavorites = usePodcastFavorites();

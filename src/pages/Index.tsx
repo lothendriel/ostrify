@@ -20,10 +20,7 @@ import { MusicNewsSection } from "@/components/music/MusicNewsSection";
 import { DeferredHomeSection } from "@/components/music/DeferredHomeSection";
 import { HomePodcastsSection } from "@/components/music/HomePodcastsSection";
 import { FeaturedAudiobooks } from "@/components/music/FeaturedAudiobooks";
-import { useOctober } from "@/hooks/useOctober";
-import { useCalendarMonth } from "@/hooks/useCalendarMonth";
-import { useDecember } from "@/hooks/useDecember";
-import { useValentines } from "@/hooks/useValentines";
+import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { CATEGORIES, categoriesForTrack, groupTracksByCategory } from "@/lib/categories";
 import { buildVariedHomeShelf } from "@/lib/homeRecommendations";
 import { readHomeShelfHistory, writeHomeShelfHistory } from "@/lib/homeShelfHistory";
@@ -114,10 +111,12 @@ const Index = () => {
   const { ref: discoveryTriggerRef, isNearViewport: discoveryEnabled } = useNearViewport<HTMLDivElement>("100px 0px");
   const { ref: featuredAudiobooksRef, isNearViewport: featuredAudiobooksEnabled } = useNearViewport<HTMLDivElement>("300px 0px");
   const { user } = useCurrentUser();
-  const isOctober = useOctober();
-  const isNovember = useCalendarMonth(10);
-  const isDecember = useDecember();
-  const isValentines = useValentines();
+  // Greeting artwork follows the active seasonal look, including a purchased or previewed holiday theme.
+  const activeSeason = useActiveSeason();
+  const isOctober = activeSeason === "october";
+  const isNovember = activeSeason === "november";
+  const isDecember = activeSeason === "december";
+  const isValentines = activeSeason === "valentines";
   const homeAccountScope = useHomeSessionScope();
   const shelfSessionScope = user?.pubkey ?? "public";
   const homeTracksQuery = useHomeTracks(discoveryEnabled, homeAccountScope);

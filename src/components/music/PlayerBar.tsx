@@ -22,7 +22,7 @@ import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePlayer } from "@/hooks/usePlayer";
-import { useOctober } from "@/hooks/useOctober";
+import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useValentines } from "@/hooks/useValentines";
 import { formatDuration, fountainShowGuid, type Track } from "@/lib/music";
 import { TrackArtwork } from "./TrackArtwork";
@@ -36,7 +36,8 @@ import { PlayerZapButton } from "./PlayerZapButton";
 import { RadioFavoriteButton } from "./NowPlaying";
 
 function SeasonalPlayIcon() {
-  const isOctober = useOctober();
+  // Follows the active seasonal look, so a purchased or previewed Halloween theme shows the pumpkin too.
+  const isOctober = useActiveSeason() === "october";
 
   if (isOctober) return <img src="/images/october-player-pumpkin.webp" alt="" aria-hidden="true" className="october-player-pumpkin pointer-events-none size-16 shrink-0 object-contain" />;
   return <Play className="size-5 fill-current ml-0.5" aria-hidden="true" />;
