@@ -150,7 +150,7 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope }:
       if (!home) return;
       const next: NewsEventsSnapshot = { ...snapshot };
       if (updatedNews.isSuccess) {
-        next.news = [...new Map((updatedNews.data?.pages.flat() ?? []).filter(isMusicNewsEvent).map(event => [event.id, event])).values()]
+        next.news = [...new Map((updatedNews.data?.pages.flatMap(page => page.events) ?? []).filter(isMusicNewsEvent).map(event => [event.id, event])).values()]
           .sort((a, b) => b.created_at - a.created_at).slice(0, 2);
       }
       if (updatedCalendar.hasResults) {

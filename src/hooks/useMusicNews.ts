@@ -35,38 +35,135 @@ export function isMusicNewsEvent(event: NostrEvent): boolean {
   return focusedTopic || (broadMusicTag && editorialCue);
 }
 
+const NEWS_RELAY_TIMEOUT_MS = 10000;
+
+/** Per-relay pagination cursors. `null` means "retry this relay from its newest events". */
+export type MusicNewsCursors = Record<string, number | null>;
+export type MusicNewsPage = {
+  events: NostrEvent[];
+  cursors: MusicNewsCursors;
+  /** Relays that errored or did not send EOSE before the deadline. */
+  incomplete: number;
+};
+
+/** Read relays used for music news, matching the calendar's relay selection. */
+export function readRelayUrls(config: { relayMetadata: { relays: { url: string; read: boolean }[] }; excludedUserRelayUrls: string[] }): string[] {
+  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+  return [...new Set(config.relayMetadata.relays
+    .filter((relay) => relay.read && !excluded.has(normalizeRelayAddress(relay.url)))
+    .map((relay) => relay.url))].sort();
+}
+
+/** Collect EVENT messages from one relay until EOSE or the deadline, keeping partial results. */
+async function readNewsRelay(nostr: NPool, relay: string, filter: NostrFilter, signal: AbortSignal): Promise<{ events: NostrEvent[]; complete: boolean }> {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), NEWS_RELAY_TIMEOUT_MS);
+  const events: NostrEvent[] = [];
+  let complete = false;
+  try {
+    for await (const message of nostr.relay(relay).req([filter], { signal: AbortSignal.any([signal, controller.signal]) })) {
+      if (message[0] === "EVENT") events.push(message[2]);
+      else if (message[0] === "EOSE") { complete = true; break; }
+    }
+  } catch {
+    // Timeouts, closes, and disconnects keep any events already received.
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+  }
+  if (signal.aborted) throw signal.reason;
+  return { events, complete };
+}
+
+/** Fetch one page from every targeted relay, merging whatever each relay returned. */
+async function fetchMusicNewsPage(
+  nostr: NPool,
+  relays: string[],
+  limit: number,
+  cursors: MusicNewsCursors | undefined,
+  signal: AbortSignal,
+): Promise<MusicNewsPage> {
+  const targets = cursors ? relays.filter((relay) => relay in cursors) : relays;
+  const results = await Promise.all(targets.map(async (relay) => {
+    const until = cursors?.[relay];
+    const filter: NostrFilter = {
+      kinds: [1, 30023],
+      "#t": MUSIC_NEWS_TAGS,
+      limit,
+      ...(until !== undefined && until !== null ? { until } : {}),
+    };
+    try {
+      return { relay, until, failed: false, ...(await readNewsRelay(nostr, relay, filter, signal)) };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return { relay, until, failed: true, events: [] as NostrEvent[], complete: false };
+    }
+  }));
+
+  if (results.length > 0 && results.every((result) => result.failed)) {
+    throw new Error("No music news relays responded");
+  }
+
+  const nextCursors: MusicNewsCursors = {};
+  for (const result of results) {
+    const oldest = result.events.length ? Math.min(...result.events.map((event) => event.created_at)) : undefined;
+    if (result.events.length >= limit || (oldest !== undefined && !result.complete)) {
+      // Full page, or a partial page from a slow relay: continue below the oldest event seen.
+      nextCursors[result.relay] = (oldest as number) - 1;
+    } else if (result.failed || !result.complete) {
+      // Nothing usable from this relay yet: retry the same window next time.
+      nextCursors[result.relay] = result.until ?? null;
+    }
+    // A complete, short page means this relay has no older events, so it drops out.
+  }
+
+  const events = [...new Map(results.flatMap((result) => result.events).map((event) => [event.id, event])).values()]
+    .sort((a, b) => b.created_at - a.created_at);
+
+  return {
+    events,
+    cursors: nextCursors,
+    incomplete: results.filter((result) => result.failed || !result.complete).length,
+  };
+}
+
 export function useMusicNews(enabled = true, home = false, sessionScope?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const relays = readRelayUrls(config);
   const scopedSession = sessionScope ? `${sessionScope}:${user?.pubkey ?? 'public'}` : undefined;
+  const limit = home ? HOME_PAGE_SIZE : PAGE_SIZE;
   const query = useInfiniteQuery({
-    queryKey: homeSessionQueryKey(scopedSession, ["music-news", MUSIC_NEWS_TAGS, home ? "home" : "full"]),
-    initialPageParam: undefined as number | undefined,
+    queryKey: homeSessionQueryKey(scopedSession, ["music-news-v2", MUSIC_NEWS_TAGS, home ? "home" : "full"]),
+    initialPageParam: undefined as MusicNewsCursors | undefined,
     staleTime: sessionScope ? Infinity : 5 * 60 * 1000,
-    enabled,
+    enabled: enabled && relays.length > 0,
     refetchOnMount: sessionScope ? false : true,
     refetchOnWindowFocus: sessionScope ? false : undefined,
-    queryFn: async ({ pageParam, signal }): Promise<NostrEvent[]> => {
-      const events = await nostr.query(
-        [{ kinds: [1, 30023], "#t": MUSIC_NEWS_TAGS, limit: home ? HOME_PAGE_SIZE : PAGE_SIZE, ...(pageParam !== undefined ? { until: pageParam } : {}) }],
-        { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) },
-      );
-      return [...new Map(events.map((event) => [event.id, event])).values()]
-        .sort((a, b) => b.created_at - a.created_at);
+    retry: 1,
+    queryFn: async ({ pageParam, signal }): Promise<MusicNewsPage> => {
+      return fetchMusicNewsPage(nostr, relays, limit, pageParam, signal);
     },
     getNextPageParam: (lastPage) => {
-      if (lastPage.length < (home ? HOME_PAGE_SIZE : PAGE_SIZE)) return undefined;
-      const oldest = Math.min(...lastPage.map((event) => event.created_at));
-      return oldest - 1;
+      // Stop when nothing came back; otherwise continue each relay from its own cursor.
+      if (lastPage.events.length === 0 || Object.keys(lastPage.cursors).length === 0) return undefined;
+      return lastPage.cursors;
     },
   });
 
-  const events = [...new Map((query.data?.pages.flat() ?? [])
+  const events = [...new Map((query.data?.pages.flatMap((page) => page.events) ?? [])
     .filter(isMusicNewsEvent)
     .map((event) => [event.id, event])).values()]
     .sort((a, b) => b.created_at - a.created_at);
 
-  return { ...query, events };
+  return {
+    ...query,
+    events,
+    /** Relays that did not finish on the most recent first page. */
+    incomplete: query.data?.pages[0]?.incomplete ?? 0,
+    relayCount: relays.length,
+  };
 }
 const MUSIC_EVENT_TAGS = ["music", "Music", "MUSIC", "livemusic", "liveMusic", "live-music", "concert", "Concert", "concerts", "gig", "gigs", "musicfestival", "music-festival", "musicevent", "music-event", "livemusicperformance", "musica", "música"];
 const MUSIC_EVENT_CUE = /\b(live music|live performance|concerts?|music festival|music show|album release show|open mic|dj set|live gig|music gig|musical performance)\b/i;

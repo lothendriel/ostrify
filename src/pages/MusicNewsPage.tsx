@@ -1,5 +1,5 @@
 import { useReturnState } from "@/lib/returnPath";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarPlus } from "lucide-react";
 import { useSeoMeta } from "@unhead/react";
@@ -14,6 +14,15 @@ export default function MusicNewsPage() {
   const calendar = useMusicCalendar();
   const [showAllEvents, setShowAllEvents] = useState(false);
   const visibleEvents = showAllEvents ? calendar.events : calendar.events.slice(0, 8);
+  const { events: newsEvents, hasNextPage: newsHasNextPage, isFetchingNextPage: newsFetchingNext, isFetchNextPageError: newsNextError, fetchNextPage: newsFetchNext, data: newsData, incomplete: newsIncomplete, relayCount: newsRelayCount, isFetching: newsFetching } = news;
+
+  // Filtering removes many raw posts, so keep loading older pages while the list is sparse.
+  useEffect(() => {
+    const pageCount = newsData?.pages.length ?? 0;
+    if (newsEvents.length < 12 && newsHasNextPage && !newsFetchingNext && !newsNextError && pageCount < 5) {
+      void newsFetchNext();
+    }
+  }, [newsEvents.length, newsHasNextPage, newsFetchingNext, newsNextError, newsData?.pages.length, newsFetchNext]);
 
   useSeoMeta({
     title: "Music news and events on Nostr — Ostrify",
@@ -82,7 +91,10 @@ export default function MusicNewsPage() {
           <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No recent music news found on your relays. Posts tagged with music topics will appear here.</div>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground" aria-live="polite">{news.events.length} news {news.events.length === 1 ? "item" : "items"} loaded</p>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {news.events.length} news {news.events.length === 1 ? "item" : "items"} loaded
+              {newsRelayCount > 0 && !newsFetching && newsIncomplete > 0 && <>. {newsIncomplete} {newsIncomplete === 1 ? "relay did" : "relays did"} not finish checking; results may be incomplete</>}
+            </p>
             <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {news.events.map((event) => <MusicNewsCard key={event.id} event={event} />)}
             </div>
