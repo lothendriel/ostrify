@@ -1,10 +1,10 @@
-import { useDecember } from '@/hooks/useDecember';
+import { useActiveSeason } from '@/hooks/useActiveSeason';
 
 const bulbs = Array.from({ length: 12 }, (_, index) => index);
 
 /** A decorative string with the wreath centered between the two halves. */
 export function ChristmasLights() {
-  const isDecember = useDecember();
+  const isDecember = useActiveSeason() === 'december';
   if (!isDecember) return null;
 
   return <div aria-hidden="true" className="christmas-garland mx-auto w-full max-w-5xl">

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Leaf, Pause, Play, RefreshCw, Sparkles } from "lucide-react";
-import { useCalendarMonth } from "@/hooks/useCalendarMonth";
+import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { usePlayer } from "@/hooks/usePlayer";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
@@ -94,7 +94,7 @@ function matchesArtists(track: Track, keys: Set<string>): boolean {
 
 export function MadeForYouSection({ candidates, isLoading, active = true, sessionScope }: { candidates: Track[]; isLoading: boolean; active?: boolean; sessionScope?: string }) {
   const player = usePlayer();
-  const isNovember = useCalendarMonth(10);
+  const isNovember = useActiveSeason() === "november";
   const { user } = useCurrentUser();
   const snapshotScope = user?.pubkey ?? "public";
   const storedSnapshot = useMemo(() => readMixSnapshot(snapshotScope), [snapshotScope]);

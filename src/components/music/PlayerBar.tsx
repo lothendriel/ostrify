@@ -23,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
-import { useValentines } from "@/hooks/useValentines";
 import { formatDuration, fountainShowGuid, type Track } from "@/lib/music";
 import { TrackArtwork } from "./TrackArtwork";
 import { LikeButton, PodcastEpisodeSaveButton } from "./LikeButton";
@@ -97,7 +96,8 @@ function AudiobookControls() {
 
 export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, onNowPlayingToggle, videoExpanded = false }: { onQueueToggle: () => void; queueOpen?: boolean; nowPlayingOpen: boolean; onNowPlayingToggle: () => void; videoExpanded?: boolean }) {
   const player = usePlayer();
-  const isValentines = useValentines();
+  // Follows the active seasonal look, so a purchased or previewed Valentine's theme shows the heart too.
+  const isValentines = useActiveSeason() === "valentines";
   const { current } = player;
   const isRadio = current?.source === 'radio-browser';
   const canGoNext = !isRadio && !!current && (player.index < player.queue.length - 1 || player.repeat === "all" || (player.shuffle && player.queue.length > 1));
