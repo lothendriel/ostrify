@@ -1,3 +1,4 @@
+import { usePageParam, useSearchResetPage } from '@/hooks/usePageParam';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
@@ -192,7 +193,7 @@ function FriendProfile({ pubkey }: { pubkey: string }) {
   const publisherMusic = publisherTracks.filter(track => track.kind === 'music');
   const publisherOtherAudio = publisherTracks.filter(track => track.kind !== 'music');
   const publisherAlbums = groupIntoAlbums(publisherMusic).albums;
-  const [publisherPage, setPublisherPage] = useState(1);
+  const [publisherPage, setPublisherPage] = usePageParam('ppage');
   const normalizedProfileNames = [metadata?.name, metadata?.display_name].filter((value): value is string => !!value).map(value => value.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
   const hasArtistCredit = publisherMusic.some(track => track.artistPubkey === pubkey || !!track.artist && normalizedProfileNames.includes(track.artist.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '')));
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase();

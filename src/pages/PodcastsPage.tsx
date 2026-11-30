@@ -1,3 +1,4 @@
+import { usePageParam, useSearchResetPage } from '@/hooks/usePageParam';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -347,8 +348,8 @@ const PodcastsPage = () => {
   const directoryEpisodes = usePodcastIndexEpisodes(activeShow?.feedId, activeShow?.feedUrl, activeShow?.title, source === "directory" && !!activeShow);
   const relayedNostrTracks = (nostrEpisodes.data?.pages.flatMap(batch => batch.tracks) ?? []).filter(track => track.kind === "podcast");
   const nostrTracks = relayedNostrTracks;
-  const [nostrPage, setNostrPage] = useState(1);
-  const nostrPageRef = useRef(1);
+  const [nostrPage, setNostrPage] = usePageParam('npage');
+  const nostrPageRef = useRef(nostrPage);
   const updateNostrPage = (nextPage: number) => { nostrPageRef.current = nextPage; setNostrPage(nextPage); };
   const loadNostrEpisodePage = async (requiredCount: number) => {
     if (nostrEpisodes.isFetchingNextPage) return false;

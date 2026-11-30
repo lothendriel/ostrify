@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useSeoMeta } from '@unhead/react';
 import { Heart, MapPin, Pause, Play, Radio, Search, Waves } from 'lucide-react';
 import { useRadioFavorites, type RadioStation as Station } from '@/hooks/useRadioFavorites';
@@ -19,7 +19,6 @@ export default function LocalRadioPage() {
   const { favorites, toggleFavorite } = useRadioFavorites();
   const [draft, setDraft] = useState<Filters>({ name: '', country: '', state: '' });
   const [filters, setFilters] = useState<Filters>(draft);
-  const [page, setPage] = useState(0);
   const countries = useQuery({
     queryKey: ['radio-browser', 'countries'], staleTime: 24 * 60 * 60 * 1000,
     queryFn: async ({ signal }) => {
@@ -32,19 +31,25 @@ export default function LocalRadioPage() {
       }).sort((a, b) => a.name.localeCompare(b.name));
     },
   });
-  const stations = useQuery({
-    queryKey: ['radio-browser', 'stations', filters, page], staleTime: 5 * 60 * 1000,
-    queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
+  // Next appends the following batch, so earlier results stay in place when you return from a station.
+  const stationsQuery = useInfiniteQuery({
+    queryKey: ['radio-browser', 'stations', filters], staleTime: 5 * 60 * 1000, initialPageParam: 0,
+    queryFn: async ({ signal, pageParam }) => {
+      const params = new URLSearchParams({ hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: String(PAGE_SIZE), offset: String(pageParam * PAGE_SIZE) });
       if (filters.name) params.set('name', filters.name);
       if (filters.country) params.set('countrycode', filters.country);
       if (filters.state) params.set('state', filters.state);
       return parseStations(await directoryRequest(`/json/stations/search?${params}`, signal));
     },
+    getNextPageParam: (lastPage, pages) => lastPage.length === PAGE_SIZE ? pages.length : undefined,
   });
+  const stations = {
+    data: stationsQuery.data ? [...new Map(stationsQuery.data.pages.flat().map(station => [station.id, station])).values()] : undefined,
+    isLoading: stationsQuery.isLoading, isError: stationsQuery.isError, isFetching: stationsQuery.isFetching,
+    hasNextPage: stationsQuery.hasNextPage, isFetchingNextPage: stationsQuery.isFetchingNextPage, fetchNextPage: stationsQuery.fetchNextPage,
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setPage(0);
     setFilters({ name: draft.name.trim(), country: draft.country, state: draft.state.trim() });
   };
   return <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-8 sm:py-10">
@@ -72,12 +77,12 @@ export default function LocalRadioPage() {
     </section>
 
     <section aria-labelledby="stations-heading" className="space-y-4">
-      <div className="flex items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-primary">Radio Browser directory</p><h2 id="stations-heading" className="mt-1 text-2xl font-bold">{filters.name || filters.country || filters.state ? 'Search results' : 'Popular stations'}</h2></div><span className="text-xs text-muted-foreground">Page {page + 1}</span></div>
+      <div className="flex items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-primary">Radio Browser directory</p><h2 id="stations-heading" className="mt-1 text-2xl font-bold">{filters.name || filters.country || filters.state ? 'Search results' : 'Popular stations'}</h2></div><span className="text-xs text-muted-foreground">{stations.data?.length ?? 0} loaded</span></div>
       {stations.isLoading && <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>}
-      {stations.isError && <div role="alert" className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">The station directory could not be reached. <button className="underline" onClick={() => void stations.refetch()}>Try again</button></div>}
+      {stations.isError && <div role="alert" className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">The station directory could not be reached. <button className="underline" onClick={() => void stationsQuery.refetch()}>Try again</button></div>}
       {!stations.isLoading && !stations.isError && !stations.data?.length && <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No stations found. Try a broader search or another region.</div>}
       {!!stations.data?.length && <div className="grid gap-3 sm:grid-cols-2">{stations.data.map(station => <StationCard key={station.id} station={station} favorite={favorites.some(item => item.id === station.id)} toggleFavorite={toggleFavorite} />)}</div>}
-      <div className="flex items-center justify-between gap-4"><Button variant="outline" disabled={page === 0 || stations.isFetching} onClick={() => setPage(p => p - 1)}>Previous</Button><Button variant="outline" disabled={(stations.data?.length ?? 0) < PAGE_SIZE || stations.isFetching} onClick={() => setPage(p => p + 1)}>Next</Button></div>
+      <div className="flex items-center justify-between gap-4"><p className="text-sm text-muted-foreground">{stations.data?.length ?? 0} stations loaded</p><Button variant="outline" disabled={!stations.hasNextPage || stations.isFetchingNextPage} onClick={() => void stations.fetchNextPage()}>{stations.isFetchingNextPage ? 'Loading…' : 'Next'}</Button></div>
     </section>
     <p className="flex gap-2 text-xs leading-relaxed text-muted-foreground"><Waves className="size-4 shrink-0" /> Stations are provided by <a className="underline" href="https://www.radio-browser.info/" target="_blank" rel="noreferrer">Radio Browser</a>. Availability and locations are community-maintained; some broadcasts may be offline, region-restricted, or incompatible with your browser. Only secure streams are shown.</p>
   </div>;

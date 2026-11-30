@@ -1,3 +1,4 @@
+import { usePageParam, useSearchResetPage } from '@/hooks/usePageParam';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
@@ -77,7 +78,7 @@ function LibriVoxCatalog() {
   const [term, setTerm] = useState('');
   const [query, setQuery] = useState('');
   const [searchBy, setSearchBy] = useState<'title' | 'author'>('title');
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePageParam('page');
   useEffect(() => { const timer = setTimeout(() => setQuery(term.trim()), 400); return () => clearTimeout(timer); }, [term]);
   const catalog = useLibriVoxCatalog(query, searchBy);
   const total = catalog.data?.pages[0]?.total ?? 0;
@@ -90,12 +91,12 @@ function LibriVoxCatalog() {
   }, [catalog.data?.pages]);
   const pageCount = Math.max(1, Math.ceil((catalog.hasNextPage ? total : allBooks.length) / RESULTS_PER_PAGE));
   const books = useMemo(() => allBooks.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE), [allBooks, page]);
-  useEffect(() => { setPage(1); }, [query, searchBy]);
+  useSearchResetPage(`${query}|${searchBy}`, setPage);
 
   const nextPage = async () => {
     const requiredCount = (page + 1) * RESULTS_PER_PAGE;
     if (allBooks.length >= requiredCount || !catalog.hasNextPage && allBooks.length > page * RESULTS_PER_PAGE) {
-      setPage(current => current + 1);
+      setPage(page + 1);
       return;
     }
     if (!catalog.hasNextPage || catalog.isFetchingNextPage) return;
@@ -108,10 +109,10 @@ function LibriVoxCatalog() {
       loadedBooks = [...new Map(batches.map(book => [book.catalogId, book])).values()];
       hasMore = Boolean(result.hasNextPage);
     }
-    if (loadedBooks.length >= requiredCount || !hasMore && loadedBooks.length > page * RESULTS_PER_PAGE) setPage(current => current + 1);
+    if (loadedBooks.length >= requiredCount || !hasMore && loadedBooks.length > page * RESULTS_PER_PAGE) setPage(page + 1);
   };
   const canGoNext = page < pageCount && (catalog.hasNextPage || allBooks.length > page * RESULTS_PER_PAGE);
-  const pagination = (position: 'top' | 'bottom') => <AudiobookCatalogPagination label="LibriVox audiobooks" page={page} pageCount={pageCount} total={total} isFetching={catalog.isFetchingNextPage} canGoNext={canGoNext} onPrevious={() => setPage(current => Math.max(1, current - 1))} onNext={() => void nextPage()} position={position} />;
+  const pagination = (position: 'top' | 'bottom') => <AudiobookCatalogPagination label="LibriVox audiobooks" page={page} pageCount={pageCount} total={total} isFetching={catalog.isFetchingNextPage} canGoNext={canGoNext} onPrevious={() => setPage(Math.max(1, page - 1))} onNext={() => void nextPage()} position={position} />;
   const isSearchPending = query !== term.trim();
 
   return <div className="space-y-5">
@@ -134,7 +135,7 @@ function GutenbergCatalog() {
   const [term, setTerm] = useState('');
   const [query, setQuery] = useState('');
   const [searchBy, setSearchBy] = useState<'title' | 'author'>('title');
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePageParam('page');
   useEffect(() => { const timer = setTimeout(() => setQuery(term.trim()), 400); return () => clearTimeout(timer); }, [term]);
   const catalog = useGutenbergAudiobookCatalog(query, searchBy);
   const total = catalog.data?.pages[0]?.total ?? 0;
@@ -147,12 +148,12 @@ function GutenbergCatalog() {
   }, [catalog.data?.pages]);
   const pageCount = Math.max(1, Math.ceil((catalog.hasNextPage ? total : allBooks.length) / RESULTS_PER_PAGE));
   const books = useMemo(() => allBooks.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE), [allBooks, page]);
-  useEffect(() => { setPage(1); }, [query, searchBy]);
+  useSearchResetPage(`${query}|${searchBy}`, setPage);
 
   const nextPage = async () => {
     const requiredCount = (page + 1) * RESULTS_PER_PAGE;
     if (allBooks.length >= requiredCount || !catalog.hasNextPage && allBooks.length > page * RESULTS_PER_PAGE) {
-      setPage(current => current + 1);
+      setPage(page + 1);
       return;
     }
     if (!catalog.hasNextPage || catalog.isFetchingNextPage) return;
@@ -165,10 +166,10 @@ function GutenbergCatalog() {
       loadedBooks = [...new Map(batches.map(book => [book.catalogId, book])).values()];
       hasMore = Boolean(result.hasNextPage);
     }
-    if (loadedBooks.length >= requiredCount || !hasMore && loadedBooks.length > page * RESULTS_PER_PAGE) setPage(current => current + 1);
+    if (loadedBooks.length >= requiredCount || !hasMore && loadedBooks.length > page * RESULTS_PER_PAGE) setPage(page + 1);
   };
   const canGoNext = page < pageCount && (catalog.hasNextPage || allBooks.length > page * RESULTS_PER_PAGE);
-  const pagination = (position: 'top' | 'bottom') => <AudiobookCatalogPagination label="Gutenberg audiobooks" page={page} pageCount={pageCount} total={total} isFetching={catalog.isFetchingNextPage} canGoNext={canGoNext} onPrevious={() => setPage(current => Math.max(1, current - 1))} onNext={() => void nextPage()} position={position} />;
+  const pagination = (position: 'top' | 'bottom') => <AudiobookCatalogPagination label="Gutenberg audiobooks" page={page} pageCount={pageCount} total={total} isFetching={catalog.isFetchingNextPage} canGoNext={canGoNext} onPrevious={() => setPage(Math.max(1, page - 1))} onNext={() => void nextPage()} position={position} />;
   const isSearchPending = query !== term.trim();
 
   return <div className="space-y-5">

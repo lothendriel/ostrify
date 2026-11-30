@@ -96,7 +96,7 @@ async function fetchOdyseeMusic(page: number, signal: AbortSignal) {
 
 function OdyseeDiscovery() {
   const { openOdysee } = useTunestrPlayer();
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePageParam('opage');
   const query = useInfiniteQuery({
     queryKey: ['odysee-music'], initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => fetchOdyseeMusic(pageParam, signal),
@@ -120,7 +120,7 @@ function OdyseeDiscovery() {
     if (count > currentPage * RESULTS_PER_PAGE) setPage(currentPage + 1);
   };
   const pagination = (position: 'top' | 'bottom') => videos.length > RESULTS_PER_PAGE || query.hasNextPage ? <nav aria-label={`Odysee video pagination (${position})`} className="flex flex-wrap items-center justify-between gap-3 border-y py-3">
-    <Button type="button" variant="outline" onClick={() => setPage(current => Math.max(1, current - 1))} disabled={currentPage <= 1 || query.isFetchingNextPage}><ChevronLeft className="size-4" /> Previous</Button>
+    <Button type="button" variant="outline" onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage <= 1 || query.isFetchingNextPage}><ChevronLeft className="size-4" /> Previous</Button>
     <p aria-live="polite" className="text-sm text-muted-foreground">Page {currentPage}{!query.hasNextPage && <span> of {pageCount}</span>} <span className="hidden sm:inline">· {videos.length} videos {query.hasNextPage ? 'loaded' : 'total'}</span></p>
     <Button type="button" variant="outline" onClick={() => void next()} disabled={query.isFetchingNextPage || (currentPage >= pageCount && !query.hasNextPage)}>{query.isFetchingNextPage ? 'Loading…' : 'Next'} <ChevronRight className="size-4" /></Button>
   </nav> : null;

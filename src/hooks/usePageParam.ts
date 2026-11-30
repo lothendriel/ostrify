@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 /**
@@ -21,4 +21,14 @@ export function usePageParam(name: string): [number, (page: number) => void] {
   }, [name, setParams]);
 
   return [page, setPage];
+}
+
+/** Reset to page 1 when a search changes, without resetting on the first render (which would drop a restored page). */
+export function useSearchResetPage(searchKey: string, setPage: (page: number) => void) {
+  const last = useRef(searchKey);
+  useEffect(() => {
+    if (last.current === searchKey) return;
+    last.current = searchKey;
+    setPage(1);
+  }, [searchKey, setPage]);
 }

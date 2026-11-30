@@ -1,3 +1,4 @@
+import { usePageParam, useSearchResetPage } from '@/hooks/usePageParam';
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
@@ -20,7 +21,7 @@ export default function FountainShowPage() {
   const favorites = usePodcastFavorites();
   const favoriteActions = usePodcastFavoriteActions();
   const player = usePlayer();
-  const [episodePage, setEpisodePage] = useState(1);
+  const [episodePage, setEpisodePage] = usePageParam('page');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const allTracks = episodes.data ?? [];
   const pageCount = Math.max(1, Math.ceil(allTracks.length / RESULTS_PER_PAGE));
@@ -28,7 +29,7 @@ export default function FountainShowPage() {
   const tracks = allTracks.slice((currentPage - 1) * RESULTS_PER_PAGE, currentPage * RESULTS_PER_PAGE);
   const selectedTracks = allTracks.filter(track => selectedIds.includes(track.id));
   const allSelected = allTracks.length > 0 && selectedTracks.length === allTracks.length;
-  const episodesPagination = (position: "top" | "bottom") => <nav aria-label={`Podcast episode pagination ${position}`} className={`flex flex-wrap items-center justify-between gap-3 ${position === "top" ? "border-y py-3" : "border-t pt-4"}`}><Button type="button" variant="outline" onClick={() => setEpisodePage(page => Math.max(1, page - 1))} disabled={currentPage <= 1}><ChevronLeft className="size-4" /> Previous</Button><p aria-live="polite" className="text-sm text-muted-foreground">Page {currentPage} of {pageCount} <span className="hidden sm:inline">· {allTracks.length} episodes</span></p><Button type="button" variant="outline" onClick={() => setEpisodePage(page => Math.min(pageCount, page + 1))} disabled={currentPage >= pageCount}>Next <ChevronRight className="size-4" /></Button></nav>;
+  const episodesPagination = (position: "top" | "bottom") => <nav aria-label={`Podcast episode pagination ${position}`} className={`flex flex-wrap items-center justify-between gap-3 ${position === "top" ? "border-y py-3" : "border-t pt-4"}`}><Button type="button" variant="outline" onClick={() => setEpisodePage(Math.max(1, currentPage - 1))} disabled={currentPage <= 1}><ChevronLeft className="size-4" /> Previous</Button><p aria-live="polite" className="text-sm text-muted-foreground">Page {currentPage} of {pageCount} <span className="hidden sm:inline">· {allTracks.length} episodes</span></p><Button type="button" variant="outline" onClick={() => setEpisodePage(Math.min(pageCount, currentPage + 1))} disabled={currentPage >= pageCount}>Next <ChevronRight className="size-4" /></Button></nav>;
   const image = sanitizeUrl(show.data?.image);
   const feedUrl = sanitizeUrl(show.data?.feedUrl);
   const favorite = show.data ? fountainShowFavorite(show.data) : undefined;
