@@ -7,7 +7,26 @@ import { useOctober } from '@/hooks/useOctober';
 import { useCalendarMonth } from '@/hooks/useCalendarMonth';
 import { useDecember } from '@/hooks/useDecember';
 import { useValentines } from '@/hooks/useValentines';
-import { COLOR_THEMES, COLOR_THEME_IDS, DEFAULT_COLOR_THEME, colorThemeClass, type ColorTheme } from '@/lib/colorThemes';
+import { COLOR_THEMES, COLOR_THEME_IDS, DEFAULT_COLOR_THEME, HOLIDAY_THEMES, colorThemeClass, isHolidayTheme, type ColorTheme, type Season } from '@/lib/colorThemes';
+
+/** Art variables each calendar look needs, applied while that look is active. */
+const SEASON_ART: Record<Season, Record<string, string>> = {
+  october: { '--october-art': 'url("/images/october-night.webp")' },
+  november: {
+    '--november-art': 'url("/images/november-harvest.webp")',
+    '--november-player': 'url("/images/november-player.webp")',
+    '--november-pie': 'url("/images/november-pumpkin-pie.webp")',
+  },
+  december: {
+    '--december-art': 'url("/images/december-night.webp")',
+    '--december-garland': 'url("/images/december-garland.webp")',
+    '--december-bow': 'url("/images/december-bow.webp")',
+  },
+  valentines: {
+    '--valentines-art': 'url("/images/valentines-sunset.webp")',
+    '--valentines-heart': 'url("/images/valentines-heart.webp")',
+  },
+};
 
 interface AppProviderProps {
   children: ReactNode;
@@ -42,6 +61,7 @@ const AppConfigSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']),
   colorTheme: z.enum(COLOR_THEME_IDS).optional(),
   overrideSeasonalTheme: z.boolean().optional(),
+  ownedHolidayThemes: z.array(z.string()).optional(),
   relayMetadata: RelayMetadataSchema,
   appRelayMetadata: RelayMetadataSchema,
   userRelayMetadata: RelayMetadataSchema,
@@ -176,80 +196,47 @@ export function AppProvider(props: AppProviderProps) {
     updateConfig,
   };
 
-  // Seasonal looks are temporary and never modify the saved preference. They
-  // apply automatically during their month unless the listener chooses to
-  // override them with their own color theme.
+  // Seasonal looks are temporary and never modify the saved preference. A calendar look applies to everyone
+  // during its month unless the listener overrides it. Otherwise a purchased holiday theme the listener chose can apply.
   const scheduledOctober = useOctober();
   const scheduledNovember = useCalendarMonth(10);
   const scheduledDecember = useDecember();
   const scheduledValentines = useValentines();
-  const seasonalActive = scheduledOctober || scheduledNovember || scheduledDecember || scheduledValentines;
-  const seasonalOn = seasonalActive && !config.overrideSeasonalTheme;
-  const isOctober = seasonalOn && scheduledOctober;
-  const isNovember = seasonalOn && scheduledNovember;
-  const isDecember = seasonalOn && scheduledDecember;
-  const isValentines = seasonalOn && scheduledValentines;
+  const calendarSeason: Season | null = scheduledOctober
+    ? 'october'
+    : scheduledNovember
+      ? 'november'
+      : scheduledDecember
+        ? 'december'
+        : scheduledValentines
+          ? 'valentines'
+          : null;
+  const seasonalOn = !!calendarSeason && !config.overrideSeasonalTheme;
 
-  // The chosen palette applies whenever no seasonal look is in effect.
-  const colorTheme: ColorTheme = seasonalOn ? DEFAULT_COLOR_THEME : (config.colorTheme ?? DEFAULT_COLOR_THEME);
+  // A holiday theme applies only once purchased; otherwise the default look is used.
+  const requested = COLOR_THEME_IDS.find((id) => id === config.colorTheme) ?? DEFAULT_COLOR_THEME;
+  const ownsRequested = !isHolidayTheme(requested) || (config.ownedHolidayThemes ?? []).includes(requested);
+  const colorTheme: ColorTheme = seasonalOn || !ownsRequested ? DEFAULT_COLOR_THEME : requested;
+  const activeSeason: Season | null = seasonalOn ? calendarSeason : (HOLIDAY_THEMES.find((theme) => theme.id === colorTheme)?.season ?? null);
   const paletteMode = COLOR_THEMES.find((palette) => palette.id === colorTheme)?.mode ?? 'system';
   useApplyTheme(colorTheme === DEFAULT_COLOR_THEME ? config.theme : paletteMode === 'system' ? config.theme : paletteMode);
   useApplyColorTheme(colorTheme);
+  // One seasonal look is applied at a time: the calendar look, or a purchased holiday theme the listener chose.
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('october', isOctober);
-    if (isOctober) root.style.setProperty('--october-art', 'url("/images/october-night.webp")');
-    else root.style.removeProperty('--october-art');
-    return () => {
-      root.classList.remove('october');
-      root.style.removeProperty('--october-art');
+    const seasons = Object.keys(SEASON_ART) as Season[];
+    const variables = Object.values(SEASON_ART).flatMap((art) => Object.keys(art));
+    const clear = () => {
+      root.classList.remove(...seasons);
+      for (const name of variables) root.style.removeProperty(name);
     };
-  }, [isOctober]);
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('november', isNovember);
-    if (isNovember) {
-      root.style.setProperty('--november-art', 'url("/images/november-harvest.webp")');
-      root.style.setProperty('--november-player', 'url("/images/november-player.webp")');
-      root.style.setProperty('--november-pie', 'url("/images/november-pumpkin-pie.webp")');
-    } else {
-      for (const name of ['--november-art', '--november-player', '--november-pie']) root.style.removeProperty(name);
+    clear();
+    if (activeSeason) {
+      root.classList.add(activeSeason);
+      for (const [name, value] of Object.entries(SEASON_ART[activeSeason])) root.style.setProperty(name, value);
     }
-    return () => {
-      root.classList.remove('november');
-      for (const name of ['--november-art', '--november-player', '--november-pie']) root.style.removeProperty(name);
-    };
-  }, [isNovember]);
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('december', isDecember);
-    if (isDecember) {
-      root.style.setProperty('--december-art', 'url("/images/december-night.webp")');
-      root.style.setProperty('--december-garland', 'url("/images/december-garland.webp")');
-      root.style.setProperty('--december-bow', 'url("/images/december-bow.webp")');
-    } else {
-      for (const name of ['--december-art', '--december-garland', '--december-bow']) root.style.removeProperty(name);
-    }
-    return () => {
-      root.classList.remove('december');
-      for (const name of ['--december-art', '--december-garland', '--december-bow']) root.style.removeProperty(name);
-    };
-  }, [isDecember]);
-  useEffect(() => {
-    const root = document.documentElement;
-    const art = ['--valentines-art', '--valentines-heart'];
-    root.classList.toggle('valentines', isValentines);
-    if (isValentines) {
-      root.style.setProperty(art[0], 'url("/images/valentines-sunset.webp")');
-      root.style.setProperty(art[1], 'url("/images/valentines-heart.webp")');
-    } else {
-      for (const name of art) root.style.removeProperty(name);
-    }
-    return () => {
-      root.classList.remove('valentines');
-      for (const name of art) root.style.removeProperty(name);
-    };
-  }, [isValentines]);
+    return clear;
+  }, [activeSeason]);
 
   return (
     <AppContext.Provider value={appContextValue}>

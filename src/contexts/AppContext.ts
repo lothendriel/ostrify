@@ -35,6 +35,8 @@ export interface AppConfig {
    * scheduled for the current month. Unchecked by default.
    */
   overrideSeasonalTheme?: boolean;
+  /** Holiday themes this account has purchased, cached locally and synced privately over Nostr. */
+  ownedHolidayThemes?: string[];
   /** Effective relay set used by Ostrify's relay pool and features. */
   relayMetadata: RelayMetadata;
   /** Relay choices managed in Ostrify settings, stored locally and never synced to NIP-65. */

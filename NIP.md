@@ -219,3 +219,16 @@ coordinate `30003:<pubkey>:<d>` and the latest event id.
 - **Artists.** An artist is simply a `pubkey`. The artist page queries all audio
   kinds filtered by that author and groups results into albums via the `album`/
   `release` tag, with the remainder shown as singles.
+
+## Holiday theme purchases (private)
+
+Holiday theme purchases are stored as an addressable NIP-78 application-data event owned by the buyer:
+
+| Field | Value |
+| --- | --- |
+| `kind` | `30078` |
+| `d` tag | `ostrify-holiday-themes-v1` |
+| `alt` tag | `Encrypted Ostrify holiday theme purchases` |
+| `content` | NIP-44 ciphertext, encrypted to the buyer's own pubkey, of `{"owned": ["halloween", ...], "updatedAt": <unix seconds>}` |
+
+The record is readable only by the buyer's signer. Relays store only the ciphertext. Purchases are paid over Lightning to the Ostrify recipient address, and a theme is recorded only after the payment provider's verification endpoint reports the invoice as settled. Payments are not zaps and are not published to Nostr.

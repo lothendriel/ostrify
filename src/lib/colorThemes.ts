@@ -1,14 +1,27 @@
-/** Color palettes a listener can choose in Settings. "ostrify" is the built-in default. */
+/** Calendar looks that holiday themes can apply. */
+export type Season = 'october' | 'november' | 'december' | 'valentines';
+
+/** Price of each holiday theme, in US dollars, paid in Bitcoin over Lightning. */
+export const HOLIDAY_PRICE_USD = 2;
+
+/**
+ * Color palettes a listener can choose in Settings. "ostrify" is the built-in default.
+ * Holiday themes (season set) appear in the chooser only after they are purchased.
+ */
 export const COLOR_THEMES = [
-  { id: 'ostrify', label: 'Ostrify', mode: 'system', description: 'The default violet and green look.' },
-  { id: 'vinyl', label: 'Vinyl', mode: 'dark', description: 'Near-black with warm amber and cream, like a record sleeve under a lamp.' },
-  { id: 'lofi-dusk', label: 'Lo-Fi Dusk', mode: 'dark', description: 'Deep indigo and slate with muted teal and soft peach.' },
-  { id: 'neon-synth', label: 'Neon Synth', mode: 'dark', description: 'Midnight blue-black with magenta and electric cyan.' },
-  { id: 'paper-press', label: 'Paper Press', mode: 'light', description: 'Warm cream paper with ink-black text and a deep red accent.' },
-  { id: 'cassette', label: 'Cassette Tape', mode: 'dark', description: 'Warm charcoal with cream and orange, a subtle grain, and square tape-label edges.' },
-  { id: 'postcard', label: 'Vintage Postcard', mode: 'light', description: 'Faded cream landscape backdrop with double-ruled card borders.' },
-  { id: 'blueprint', label: 'Blueprint', mode: 'dark', description: 'Deep blue with a fine drafting grid and corner-bracket cards.' },
-  { id: 'stained-glass', label: 'Stained Glass', mode: 'dark', description: 'Dark plum with a jewel-toned window pattern and leaded card borders.' },
+  { id: 'ostrify', label: 'Ostrify', mode: 'system', season: null, description: 'The default violet and green look.' },
+  { id: 'vinyl', label: 'Vinyl', mode: 'dark', season: null, description: 'Near-black with warm amber and cream, like a record sleeve under a lamp.' },
+  { id: 'lofi-dusk', label: 'Lo-Fi Dusk', mode: 'dark', season: null, description: 'Deep indigo and slate with muted teal and soft peach.' },
+  { id: 'neon-synth', label: 'Neon Synth', mode: 'dark', season: null, description: 'Midnight blue-black with magenta and electric cyan.' },
+  { id: 'paper-press', label: 'Paper Press', mode: 'light', season: null, description: 'Warm cream paper with ink-black text and a deep red accent.' },
+  { id: 'cassette', label: 'Cassette Tape', mode: 'dark', season: null, description: 'Warm charcoal with cream and orange, a subtle grain, and square tape-label edges.' },
+  { id: 'postcard', label: 'Vintage Postcard', mode: 'light', season: null, description: 'Faded cream landscape backdrop with double-ruled card borders.' },
+  { id: 'blueprint', label: 'Blueprint', mode: 'dark', season: null, description: 'Deep blue with a fine drafting grid and corner-bracket cards.' },
+  { id: 'stained-glass', label: 'Stained Glass', mode: 'dark', season: null, description: 'Dark plum with a jewel-toned window pattern and leaded card borders.' },
+  { id: 'halloween', label: 'Halloween', mode: 'dark', season: 'october', description: 'Midnight violet with pumpkin orange. Available any time of year.' },
+  { id: 'thanksgiving', label: 'Thanksgiving', mode: 'dark', season: 'november', description: 'Harvest browns and golds. Available any time of year.' },
+  { id: 'christmas', label: 'Christmas', mode: 'dark', season: 'december', description: 'Evergreen night with garland and bows. Available any time of year.' },
+  { id: 'valentines', label: "Valentine's", mode: 'dark', season: 'valentines', description: 'Rose and blush hearts. Available any time of year.' },
 ] as const;
 
 export type ColorTheme = (typeof COLOR_THEMES)[number]['id'];
@@ -17,9 +30,18 @@ export const COLOR_THEME_IDS = COLOR_THEMES.map((theme) => theme.id) as [ColorTh
 
 export const DEFAULT_COLOR_THEME: ColorTheme = 'ostrify';
 
-/** Returns the CSS class applied to the document root for a palette, or null for the default. */
+/** Holiday theme IDs that can be purchased. */
+export const HOLIDAY_THEMES = COLOR_THEMES.filter((theme) => theme.season !== null);
+
+export function isHolidayTheme(id: string): boolean {
+  return HOLIDAY_THEMES.some((theme) => theme.id === id);
+}
+
+/** Returns the CSS class applied to the document root for a palette, or null when a holiday or the default is used. */
 export function colorThemeClass(id: ColorTheme): string | null {
-  return id === DEFAULT_COLOR_THEME ? null : `palette-${id}`;
+  const theme = COLOR_THEMES.find((palette) => palette.id === id);
+  if (!theme || theme.season !== null || id === DEFAULT_COLOR_THEME) return null;
+  return `palette-${id}`;
 }
 
 /** Colors the listening-room visualizer uses for each palette. RGB values are comma-separated. */
@@ -42,11 +64,19 @@ export const VISUALIZER_PALETTES: Record<ColorTheme, VisualizerPalette> = {
   postcard: { stops: ['#8fc9e6', '#e9d9a9', '#c98f6b'], glow: '143, 201, 230', ribbons: ['143, 201, 230', '233, 217, 169', '201, 143, 107'] },
   blueprint: { stops: ['#5fd4ff', '#a8ecff', '#3a8fd9'], glow: '95, 212, 255', ribbons: ['95, 212, 255', '168, 236, 255', '58, 143, 217'] },
   'stained-glass': { stops: ['#ff4d6d', '#ffc83d', '#3ddc84'], glow: '255, 77, 109', ribbons: ['255, 77, 109', '255, 200, 61', '61, 220, 132'] },
+  halloween: { stops: ['#ff9d25', '#ffd27a', '#a94c0c'], glow: '255, 157, 37', ribbons: ['255, 157, 37', '255, 122, 40', '125, 28, 143'] },
+  thanksgiving: { stops: ['#d9822b', '#f2c078', '#8a4b1f'], glow: '217, 130, 43', ribbons: ['217, 130, 43', '242, 192, 120', '138, 75, 31'] },
+  christmas: { stops: ['#ff4d4d', '#3ddc84', '#ffd166'], glow: '255, 77, 77', ribbons: ['255, 77, 77', '61, 220, 132', '255, 209, 102'] },
+  valentines: { stops: ['#ff548d', '#ffe7f1', '#ff9bc7'], glow: '255, 84, 141', ribbons: ['255, 84, 141', '255, 231, 241', '255, 155, 199'] },
 };
 
-/** Visualizer colors for the palette currently applied to the document. */
+/** Visualizer colors for the palette currently applied to the document, including calendar looks. */
 export function activeVisualizerPalette(): VisualizerPalette {
   if (typeof document === 'undefined') return VISUALIZER_PALETTES[DEFAULT_COLOR_THEME];
-  const active = COLOR_THEME_IDS.find((id) => id !== DEFAULT_COLOR_THEME && document.documentElement.classList.contains(`palette-${id}`));
-  return VISUALIZER_PALETTES[active ?? DEFAULT_COLOR_THEME];
+  const classes = document.documentElement.classList;
+  const active = COLOR_THEMES.find((theme) => {
+    const name = theme.season ?? colorThemeClass(theme.id);
+    return name !== null && classes.contains(name);
+  });
+  return VISUALIZER_PALETTES[active?.id ?? DEFAULT_COLOR_THEME];
 }

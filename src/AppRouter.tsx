@@ -7,6 +7,7 @@ import { RadioProvider } from "./components/RadioProvider";
 import { AppLayout } from "./components/music/AppLayout";
 import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
 import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
+import { HolidayThemeSync } from "./hooks/useHolidayThemes";
 
 const Index = lazy(() => import("./pages/Index"));
 const MusicNewsPage = lazy(() => import("./pages/MusicNewsPage"));
@@ -20,6 +21,7 @@ const PublicMusicPlaylistPage = lazy(() => import("./pages/PublicMusicPlaylistPa
 const SavedMusicPage = lazy(() => import("./pages/LikedSongs"));
 const TunestrLibraryPage = lazy(() => import("./pages/TunestrLibraryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const HolidayThemesPage = lazy(() => import("./pages/HolidayThemesPage"));
 const PodcastsPage = lazy(() => import("./pages/PodcastsPage"));
 const CombinedPodcastEpisodesPage = lazy(() => import("./pages/PodcastsPage").then(module => ({ default: module.CombinedPodcastEpisodesPage })));
 const FountainBrowsePage = lazy(() => import("./pages/PodcastsPage").then(module => ({ default: module.FountainBrowsePage })));
@@ -57,6 +59,7 @@ export function AppRouter() {
         <RadioProvider>
           <TunestrPlayerProvider>
             <ListeningStatusSync />
+            <HolidayThemeSync />
             <NavigationHistoryProvider>
               <AppLayout>
                 <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading page…</div>}>
@@ -110,6 +113,7 @@ export function AppRouter() {
                     <Route path="/artist/:nip19" element={<ArtistPage />} />
                     <Route path="/friends/:nip19" element={<FriendsPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/holiday-themes" element={<HolidayThemesPage />} />
                     {/* NIP-19 route for npub1, note1, naddr1, nevent1, nprofile1 */}
                     <Route path="/:nip19" element={<NIP19Page />} />
                     {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

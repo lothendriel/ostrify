@@ -1,8 +1,8 @@
 import { useSeoMeta } from "@unhead/react";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useNostr } from "@nostrify/react";
-import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3 } from "lucide-react";
+import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { X, RotateCcw } from "lucide-react";
@@ -22,7 +22,7 @@ import { usePlayer } from "@/hooks/usePlayer";
 import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { COLOR_THEMES, DEFAULT_COLOR_THEME } from "@/lib/colorThemes";
+import { COLOR_THEMES, DEFAULT_COLOR_THEME, type ColorTheme } from "@/lib/colorThemes";
 
 interface UserRelayStatusListProps {
   relays: { url: string; read: boolean; write: boolean }[];
@@ -114,7 +114,10 @@ const SettingsPage = () => {
   const { nostr } = useNostr();
   const { config, updateConfig } = useAppContext();
   const seasonalActive = useSeasonalThemeActive();
-  const colorTheme = config.colorTheme ?? DEFAULT_COLOR_THEME;
+  // Holiday themes appear in the chooser only after they are purchased.
+  const ownedHolidays = config.ownedHolidayThemes ?? [];
+  const availableThemes = COLOR_THEMES.filter((palette) => palette.season === null || ownedHolidays.includes(palette.id));
+  const colorTheme: ColorTheme = availableThemes.find((palette) => palette.id === config.colorTheme)?.id ?? DEFAULT_COLOR_THEME;
   const selectedPalette = COLOR_THEMES.find((palette) => palette.id === colorTheme) ?? COLOR_THEMES[0];
   const seasonalShowing = seasonalActive && !config.overrideSeasonalTheme;
   const paletteApplied = !seasonalShowing && colorTheme !== DEFAULT_COLOR_THEME;
@@ -277,22 +280,27 @@ const SettingsPage = () => {
         <CardContent className="space-y-5">
           <div className="space-y-2">
             <label htmlFor="color-theme" className="text-sm font-medium">Color theme</label>
-            <Select
-              value={colorTheme}
-              onValueChange={(value) => {
-                const next = COLOR_THEMES.find((palette) => palette.id === value);
-                if (next) updateConfig((current) => ({ ...current, colorTheme: next.id }));
-              }}
-            >
-              <SelectTrigger id="color-theme" className="w-full max-w-xs" aria-describedby="color-theme-description">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {COLOR_THEMES.map((palette) => (
-                  <SelectItem key={palette.id} value={palette.id}>{palette.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                value={colorTheme}
+                onValueChange={(value) => {
+                  const next = availableThemes.find((palette) => palette.id === value);
+                  if (next) updateConfig((current) => ({ ...current, colorTheme: next.id }));
+                }}
+              >
+                <SelectTrigger id="color-theme" className="w-full max-w-xs" aria-describedby="color-theme-description">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableThemes.map((palette) => (
+                    <SelectItem key={palette.id} value={palette.id}>{palette.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button asChild variant="outline" className="gap-2">
+                <Link to="/holiday-themes"><Gift className="size-4" /> Buy Holiday Themes</Link>
+              </Button>
+            </div>
             <p id="color-theme-description" className="text-xs text-muted-foreground">{selectedPalette.description}</p>
           </div>
 
