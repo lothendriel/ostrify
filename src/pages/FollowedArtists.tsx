@@ -1,5 +1,5 @@
 import { useSeoMeta } from "@unhead/react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { nip19 } from "nostr-tools";
 import { Users } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -52,9 +52,10 @@ function WavlakeArtistTile({ artistId }: { artistId: string }) {
 }
 
 function TuniverseArtistTile({ feedId }: { feedId: string }) {
+  const location = useLocation();
   const { data, isLoading, isError } = usePodcastIndexMusicRelease(Number(feedId));
   const name = data?.artist ?? (isLoading ? 'Loading artist…' : 'Tuniverse artist unavailable');
-  return <Link to={`/tuniverse/artist/${feedId}`} className="ostrify-audio-card group relative flex min-w-0 flex-col items-center rounded-xl p-4 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+  return <Link to={`/tuniverse/artist/${feedId}`} state={{ from: `${location.pathname}${location.search}` }} className="ostrify-audio-card group relative flex min-w-0 flex-col items-center rounded-xl p-4 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
     <span className="ostrify-card-label">Artist</span><Avatar className="mb-3 size-28 max-w-full shadow-lg"><AvatarImage src={data?.image} alt="" /><AvatarFallback className="text-2xl">{name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
     <div className="w-full truncate font-semibold">{name}</div><div className="mt-0.5 text-xs text-muted-foreground">{isError ? 'Unavailable · Tuniverse' : 'Tuniverse artist'}</div>
   </Link>;
