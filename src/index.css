@@ -1403,7 +1403,7 @@
 }
 .december .ostrify-player {
   background:
-    linear-gradient(90deg, rgb(4 20 16 / 90%), rgb(12 22 22 / 80%) 50%, rgb(4 20 16 / 90%)),
+    linear-gradient(90deg, rgb(4 20 16 / 68%), rgb(12 22 22 / 58%) 50%, rgb(4 20 16 / 68%)),
     var(--december-player, none) center 35% / cover no-repeat,
     linear-gradient(90deg, #071a15, #251014 50%, #071a15);
   border-color: #f2fcff;
