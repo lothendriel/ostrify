@@ -48,6 +48,12 @@ export default function LocalRadioPage() {
     isLoading: stationsQuery.isLoading, isError: stationsQuery.isError, isFetching: stationsQuery.isFetching,
     hasNextPage: stationsQuery.hasNextPage, isFetchingNextPage: stationsQuery.isFetchingNextPage, fetchNextPage: stationsQuery.fetchNextPage,
   };
+  const stationsPagination = (
+    <div className="flex flex-wrap items-center justify-between gap-4 border-y py-3">
+      <p aria-live="polite" className="text-sm text-muted-foreground">{stations.data?.length ?? 0} stations loaded</p>
+      <Button variant="outline" disabled={!stations.hasNextPage || stations.isFetchingNextPage} onClick={() => void stations.fetchNextPage()}>{stations.isFetchingNextPage ? 'Loading…' : 'Next'}</Button>
+    </div>
+  );
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setFilters({ name: draft.name.trim(), country: draft.country, state: draft.state.trim() });
@@ -81,8 +87,7 @@ export default function LocalRadioPage() {
       {stations.isLoading && <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>}
       {stations.isError && <div role="alert" className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">The station directory could not be reached. <button className="underline" onClick={() => void stationsQuery.refetch()}>Try again</button></div>}
       {!stations.isLoading && !stations.isError && !stations.data?.length && <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No stations found. Try a broader search or another region.</div>}
-      {!!stations.data?.length && <div className="grid gap-3 sm:grid-cols-2">{stations.data.map(station => <StationCard key={station.id} station={station} favorite={favorites.some(item => item.id === station.id)} toggleFavorite={toggleFavorite} />)}</div>}
-      <div className="flex items-center justify-between gap-4"><p className="text-sm text-muted-foreground">{stations.data?.length ?? 0} stations loaded</p><Button variant="outline" disabled={!stations.hasNextPage || stations.isFetchingNextPage} onClick={() => void stations.fetchNextPage()}>{stations.isFetchingNextPage ? 'Loading…' : 'Next'}</Button></div>
+      {!!stations.data?.length && <>{stationsPagination}<div className="grid gap-3 sm:grid-cols-2">{stations.data.map(station => <StationCard key={station.id} station={station} favorite={favorites.some(item => item.id === station.id)} toggleFavorite={toggleFavorite} />)}</div>{stationsPagination}</>}
     </section>
     <p className="flex gap-2 text-xs leading-relaxed text-muted-foreground"><Waves className="size-4 shrink-0" /> Stations are provided by <a className="underline" href="https://www.radio-browser.info/" target="_blank" rel="noreferrer">Radio Browser</a>. Availability and locations are community-maintained; some broadcasts may be offline, region-restricted, or incompatible with your browser. Only secure streams are shown.</p>
   </div>;

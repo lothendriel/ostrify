@@ -143,19 +143,23 @@ export function RankedReleasesPage({ type }: { type: 'artist' | 'album' }) {
     if (allItems.length > page * RESULTS_PER_PAGE) setSearchParams({ page: String(page + 1) });
   };
 
+  const pagination = (
+    <nav aria-label="Catalog pagination" className="flex flex-wrap items-center justify-between gap-3 border-y py-3">
+      <Button type="button" variant="outline" onClick={() => setSearchParams(page === 2 ? {} : { page: String(page - 1) })} disabled={page <= 1}><ChevronLeft className="size-4" /> Previous</Button>
+      <p aria-live="polite" className="text-sm text-muted-foreground">Page {page} <span className="hidden sm:inline">· {items.length} {kindLabel} loaded</span></p>
+      <Button type="button" variant="outline" onClick={() => void goToNextPage()} disabled={page >= pageCount && (!catalog.hasNextPage || catalog.isFetchingNextPage)}>{catalog.isFetchingNextPage ? 'Loading…' : 'Next'} <ChevronRight className="size-4" /></Button>
+    </nav>
+  );
+
   return <div className="p-4 sm:p-6 space-y-6">
 
     <header><p className="text-sm font-semibold text-primary uppercase tracking-wider">Wavlake catalog</p><h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">{title}</h1><p className="mt-2 text-muted-foreground">Browse {kindLabel} found across Wavlake’s track catalog, with the most recently released tracks first. This is a catalog browse, not a top-tracks ranking.</p></header>
     {catalog.isLoading && !items.length && <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">{Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="aspect-square rounded-lg" />)}</div>}
     {catalog.isError && !items.length && <p role="alert" className="text-sm text-destructive">Wavlake catalog is unavailable right now. <button className="underline" onClick={() => void catalog.refetch()}>Try again</button></p>}
     {!catalog.isLoading && !catalog.isError && items.length === 0 && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">No {kindLabel} were found in the Wavlake catalog.</div>}
-    {visibleItems.length > 0 && <><ReleaseLinks items={visibleItems} />
+    {visibleItems.length > 0 && <>{pagination}<ReleaseLinks items={visibleItems} />
       {catalog.isFetchingNextPage && <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" aria-label={`Loading more ${kindLabel}`}>{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="aspect-square rounded-lg" />)}</div>}
-      <nav aria-label="Catalog pagination" className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <Button type="button" variant="outline" onClick={() => setSearchParams(page === 2 ? {} : { page: String(page - 1) })} disabled={page <= 1}><ChevronLeft className="size-4" /> Previous</Button>
-        <p aria-live="polite" className="text-sm text-muted-foreground">Page {page} <span className="hidden sm:inline">· {items.length} {kindLabel} loaded</span></p>
-        <Button type="button" variant="outline" onClick={() => void goToNextPage()} disabled={page >= pageCount && (!catalog.hasNextPage || catalog.isFetchingNextPage)}>{catalog.isFetchingNextPage ? 'Loading…' : 'Next'} <ChevronRight className="size-4" /></Button>
-      </nav>
+      {pagination}
     </>}
   </div>;
 }

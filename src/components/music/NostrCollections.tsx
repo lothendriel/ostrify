@@ -289,15 +289,23 @@ export function NostrCollectionsPage({ type }: { type: 'publishers' | 'albums' }
     if (nextCount > page * RESULTS_PER_PAGE) setSearchParams({ page: String(page + 1) });
   };
 
+  const collectionPagination = (
+    <nav aria-label="Collection pagination" className="flex flex-wrap items-center justify-between gap-3 border-y py-3">
+      <Button type="button" variant="outline" onClick={() => setSearchParams(page === 2 ? {} : { page: String(page - 1) })} disabled={page <= 1}><ChevronLeft className="size-4" /> Previous</Button>
+      <p aria-live="polite" className="text-sm text-muted-foreground">Page {page} of {pageCount} <span className="hidden sm:inline">· {items.length} {type}</span></p>
+      <Button type="button" variant="outline" onClick={() => void goToNextPage()} disabled={page >= pageCount && (!feed.hasNextPage || feed.isFetchingNextPage)}>{feed.isFetchingNextPage ? 'Loading…' : 'Next'} <ChevronRight className="size-4" /></Button>
+    </nav>
+  );
+
   if (isCollectionLoading) return <div className="p-4 sm:p-6 space-y-6"><h1 className="text-3xl font-bold">{title}</h1><div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">{Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="aspect-square rounded-lg" />)}</div></div>;
   return <div className="p-4 sm:p-6 space-y-6">
 
     <header><p className="text-sm font-semibold text-primary uppercase tracking-wider">Nostr music</p><h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">{title}</h1><p className="mt-2 text-muted-foreground">{type === 'publishers' ? 'Publishers with the most tracks in the music results currently loaded from your read relays—not a popularity chart.' : 'Albums grouped by title and publisher from music tracks currently loaded from your read relays—not a popularity chart.'}</p></header>
     {feed.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Some relays could not be queried. <button className="underline" onClick={() => void feed.refetch()}>Try again</button></div>}
     {!feed.isError && !hasVisibleItems && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">No {type} to show in the music results loaded so far.</div>}
-    {hasVisibleItems && <><div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">{type === 'publishers' ? visiblePublishers.map(([pubkey]) => <PublisherCard key={pubkey} pubkey={pubkey} podcast={false} />) : visibleAlbums.map(({ track, count }) => <AlbumCard key={`${track.pubkey}:${track.artist ?? ''}:${track.album}`} track={track} count={count} />)}</div>
+    {hasVisibleItems && <>{collectionPagination}<div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">{type === 'publishers' ? visiblePublishers.map(([pubkey]) => <PublisherCard key={pubkey} pubkey={pubkey} podcast={false} />) : visibleAlbums.map(({ track, count }) => <AlbumCard key={`${track.pubkey}:${track.artist ?? ''}:${track.album}`} track={track} count={count} />)}</div>
       {feed.hasNextPage && page >= pageCount && <p className="text-center text-sm text-muted-foreground">Load older music to discover more {type}.</p>}
-      <nav aria-label="Collection pagination" className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"><Button type="button" variant="outline" onClick={() => setSearchParams(page === 2 ? {} : { page: String(page - 1) })} disabled={page <= 1}><ChevronLeft className="size-4" /> Previous</Button><p aria-live="polite" className="text-sm text-muted-foreground">Page {page} of {pageCount} <span className="hidden sm:inline">· {items.length} {type}</span></p><Button type="button" variant="outline" onClick={() => void goToNextPage()} disabled={page >= pageCount && (!feed.hasNextPage || feed.isFetchingNextPage)}>{feed.isFetchingNextPage ? 'Loading…' : 'Next'} <ChevronRight className="size-4" /></Button></nav>
+      {collectionPagination}
     </>}
   </div>;
 }
