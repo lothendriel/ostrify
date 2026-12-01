@@ -22,6 +22,7 @@ const SEASON_ART: Record<Season, Record<string, string>> = {
     '--december-art': 'url("/images/december-night.webp")',
     '--december-garland': 'url("/images/december-garland.webp")',
     '--december-bow': 'url("/images/december-bow.webp")',
+    '--december-player': 'url("/images/december-player.png")',
   },
   valentines: {
     '--valentines-art': 'url("/images/valentines-sunset.webp")',
@@ -288,7 +289,6 @@ const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string;
   postcard: { art: '/palettes/postcard.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp' },
   dnd: { art: '/palettes/dnd-player-source.png', pageArt: '/palettes/dnd-main-bg.png', playerArt: '/palettes/dnd-player-bg.png' },
-  christmas: { playerArt: '/palettes/christmas-player-bg.png' },
 };
 
 /**
