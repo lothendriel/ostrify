@@ -251,7 +251,7 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             ctx.stroke();
           }
         } else if (mode === 'vinyl') {
-          const time = performance.now() / 1000;
+          // The disc turns with the platter, so its sheen and groove marker are fixed to the disc, not the clock.
           const bass = frequency(1, 24);
           const radius = Math.min(width, height) * (0.39 + bass * 0.012);
           const cx = width / 2;
@@ -275,14 +275,21 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             ctx.arc(cx, cy, radius * (0.38 + i * 0.05), 0, Math.PI * 2);
             ctx.stroke();
           }
-          // Moving reflections make the rotation visible while the album artwork stays legible.
+          // Fixed reflections and a groove marker: as the platter turns, they sweep around the disc.
           ctx.strokeStyle = 'rgba(200, 244, 232, 0.17)';
           ctx.lineWidth = radius * 0.16;
           for (let i = 0; i < 2; i++) {
+            const start = i * Math.PI;
             ctx.beginPath();
-            ctx.arc(cx, cy, radius * 0.7, time * 0.65 + i * Math.PI, time * 0.65 + i * Math.PI + 0.5);
+            ctx.arc(cx, cy, radius * 0.7, start, start + 0.5);
             ctx.stroke();
           }
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.lineWidth = Math.max(2, radius * 0.02);
+          ctx.beginPath();
+          ctx.moveTo(cx + radius * 0.86, cy);
+          ctx.lineTo(cx + radius * 0.97, cy);
+          ctx.stroke();
         } else {
           const time = performance.now() / 1000;
           const count = width < 500 ? 54 : 90;
@@ -486,13 +493,18 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
         <div className="relative mx-auto flex aspect-square w-full max-w-[340px] shrink-0 items-center justify-center sm:max-w-[430px] lg:w-[45%] lg:max-w-[500px]">
           <div aria-hidden="true" className="absolute inset-[14%] rounded-full bg-emerald-300/20 blur-3xl" />
           <div aria-hidden="true" className="absolute inset-[12%] rounded-full border border-white/10" />
-          {artworkVisualiser && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
-          {vinylActive ? (
-            <ScratchablePlatter enabled className="absolute inset-0">
-              <TrackArtwork track={current} priority rounded="rounded-full" className="aspect-square w-[26%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20" />
+          {mode === 'vinyl' ? (
+            // The disc and the cover share one platter so they turn and scratch together.
+            // Keeping this tree shape stable across play/pause avoids remounting the visualiser.
+            <ScratchablePlatter enabled={vinylActive} className="absolute inset-0">
+              <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>
+              <TrackArtwork track={current} priority rounded={vinylActive ? 'rounded-full' : 'rounded-2xl'} className={cn('aspect-square shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20', vinylActive ? 'w-[26%]' : 'w-[58%] sm:rounded-3xl')} />
             </ScratchablePlatter>
           ) : (
-            <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[58%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20 sm:rounded-3xl" />
+            <>
+              {artworkVisualiser && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
+              <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[58%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20 sm:rounded-3xl" />
+            </>
           )}
         </div>
         <div className="mx-auto flex w-full min-w-0 max-w-xl flex-col lg:mx-0">
