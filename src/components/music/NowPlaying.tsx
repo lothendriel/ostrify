@@ -14,6 +14,7 @@ import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
 import { activeVisualizerPalette } from '@/lib/colorThemes';
 import { TrackArtwork } from './TrackArtwork';
+import { ScratchablePlatter } from './ScratchablePlatter';
 import { ArtistLink } from './ArtistLink';
 import { LikeButton, PodcastEpisodeSaveButton } from './LikeButton';
 import { ShareTrackButton } from './ShareTrackButton';
@@ -486,7 +487,13 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
           <div aria-hidden="true" className="absolute inset-[14%] rounded-full bg-emerald-300/20 blur-3xl" />
           <div aria-hidden="true" className="absolute inset-[12%] rounded-full border border-white/10" />
           {artworkVisualiser && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
-          <TrackArtwork track={current} priority rounded={vinylActive ? 'rounded-full' : 'rounded-2xl'} className={cn('aspect-square shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20', vinylActive ? 'w-[26%]' : 'w-[58%] sm:rounded-3xl')} />
+          {vinylActive ? (
+            <ScratchablePlatter enabled className="absolute inset-0">
+              <TrackArtwork track={current} priority rounded="rounded-full" className="aspect-square w-[26%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20" />
+            </ScratchablePlatter>
+          ) : (
+            <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[58%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20 sm:rounded-3xl" />
+          )}
         </div>
         <div className="mx-auto flex w-full min-w-0 max-w-xl flex-col lg:mx-0">
           <div className="min-w-0 text-center lg:text-left" onClick={closeOnNavigation}>
