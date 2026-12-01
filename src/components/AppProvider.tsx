@@ -7,7 +7,8 @@ import { useOctober } from '@/hooks/useOctober';
 import { useCalendarMonth } from '@/hooks/useCalendarMonth';
 import { useDecember } from '@/hooks/useDecember';
 import { useValentines } from '@/hooks/useValentines';
-import { COLOR_THEMES, COLOR_THEME_IDS, DEFAULT_COLOR_THEME, HOLIDAY_THEMES, colorThemeClass, isHolidayTheme, type ColorTheme, type Season } from '@/lib/colorThemes';
+import { COLOR_THEMES, COLOR_THEME_IDS, DEFAULT_COLOR_THEME, HOLIDAY_THEMES, colorThemeClass, hasFreeHolidayThemes, isHolidayTheme, type ColorTheme, type Season } from '@/lib/colorThemes';
+import { useNostrLogin } from '@nostrify/react/login';
 
 /** Art variables each calendar look needs, applied while that look is active. */
 const SEASON_ART: Record<Season, Record<string, string>> = {
@@ -214,8 +215,11 @@ export function AppProvider(props: AppProviderProps) {
   const seasonalOn = !!calendarSeason && !config.overrideSeasonalTheme;
 
   // A holiday theme applies only once purchased; otherwise the default look is used.
+  // Certain accounts have free access to every holiday theme.
+  const freeHolidays = hasFreeHolidayThemes(useNostrLogin().logins[0]?.pubkey);
+  const owned = freeHolidays ? HOLIDAY_THEMES.map((theme) => theme.id) : (config.ownedHolidayThemes ?? []);
   const requested = COLOR_THEME_IDS.find((id) => id === config.colorTheme) ?? DEFAULT_COLOR_THEME;
-  const ownsRequested = !isHolidayTheme(requested) || (config.ownedHolidayThemes ?? []).includes(requested);
+  const ownsRequested = !isHolidayTheme(requested) || owned.includes(requested);
   const colorTheme: ColorTheme = seasonalOn || !ownsRequested ? DEFAULT_COLOR_THEME : requested;
   const activeSeason: Season | null = seasonalOn ? calendarSeason : (HOLIDAY_THEMES.find((theme) => theme.id === colorTheme)?.season ?? null);
   const paletteMode = COLOR_THEMES.find((palette) => palette.id === colorTheme)?.mode ?? 'system';

@@ -41,6 +41,16 @@ export function isHolidayTheme(id: string): boolean {
   return HOLIDAY_THEMES.some((theme) => theme.id === id);
 }
 
+/** Nostr accounts that can use every holiday theme without purchasing them. */
+export const HOLIDAY_THEME_FREE_PUBKEYS: readonly string[] = [
+  '0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed', // npub1q92nwwk8ndllkr6cdslxswt0n6pdgmm6lecpd4rwm89ydw37r0kslptxrw
+];
+
+/** True when the account has free access to all holiday themes. */
+export function hasFreeHolidayThemes(pubkey: string | undefined): boolean {
+  return !!pubkey && HOLIDAY_THEME_FREE_PUBKEYS.includes(pubkey);
+}
+
 /** Returns the CSS class applied to the document root for a palette, or null when a holiday or the default is used. */
 export function colorThemeClass(id: ColorTheme): string | null {
   const theme = COLOR_THEMES.find((palette) => palette.id === id);

@@ -15,6 +15,7 @@ import {
   HOLIDAY_PRICE_USD,
   HOLIDAY_THEMES,
   VISUALIZER_PALETTES,
+  hasFreeHolidayThemes,
   type ColorTheme,
 } from '@/lib/colorThemes';
 import {
@@ -54,7 +55,7 @@ export default function HolidayThemesPage() {
   const { config } = useAppContext();
   const { toast } = useToast();
   const grantTheme = useGrantHolidayTheme();
-  const owned = config.ownedHolidayThemes ?? [];
+  const owned = hasFreeHolidayThemes(user?.pubkey) ? HOLIDAY_THEMES.map((theme) => theme.id) : (config.ownedHolidayThemes ?? []);
 
   const [pending, setPending] = useState<PendingPurchase | null>(() => loadPendingPurchase());
   const [quote, setQuote] = useState<{ sats: number; usdPerBtc: number } | null>(null);

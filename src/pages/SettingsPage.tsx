@@ -22,7 +22,7 @@ import { usePlayer } from "@/hooks/usePlayer";
 import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { COLOR_THEMES, DEFAULT_COLOR_THEME, isHolidayTheme, type ColorTheme } from "@/lib/colorThemes";
+import { COLOR_THEMES, DEFAULT_COLOR_THEME, hasFreeHolidayThemes, isHolidayTheme, type ColorTheme } from "@/lib/colorThemes";
 
 interface UserRelayStatusListProps {
   relays: { url: string; read: boolean; write: boolean }[];
@@ -115,7 +115,7 @@ const SettingsPage = () => {
   const { config, updateConfig } = useAppContext();
   const seasonalActive = useSeasonalThemeActive();
   // Holiday themes appear in the chooser only after they are purchased.
-  const ownedHolidays = config.ownedHolidayThemes ?? [];
+  const ownedHolidays = hasFreeHolidayThemes(user?.pubkey) ? COLOR_THEMES.map((palette) => palette.id) : (config.ownedHolidayThemes ?? []);
   const availableThemes = COLOR_THEMES.filter((palette) => !isHolidayTheme(palette.id) || ownedHolidays.includes(palette.id));
   const colorTheme: ColorTheme = availableThemes.find((palette) => palette.id === config.colorTheme)?.id ?? DEFAULT_COLOR_THEME;
   const selectedPalette = COLOR_THEMES.find((palette) => palette.id === colorTheme) ?? COLOR_THEMES[0];
