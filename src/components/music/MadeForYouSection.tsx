@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Leaf, Pause, Play, RefreshCw, Sparkles } from "lucide-react";
+import { Leaf, Music2, Pause, Play, RefreshCw, Sparkles } from "lucide-react";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { usePlayer } from "@/hooks/usePlayer";
 import { usePlaylists } from "@/hooks/usePlaylists";
@@ -66,7 +66,7 @@ function MixArtwork({ tracks, title }: { tracks: Track[]; title: string }) {
           </div>;
         })}
       </div>
-      <img src="/ostrify-logo-512.webp?v=opt-1" alt="" aria-hidden="true" className="absolute left-1.5 top-1.5 size-4 rounded-full border border-black/40 bg-primary object-cover shadow-md" />
+      <span aria-hidden="true" className="absolute left-1.5 top-1.5 flex size-4 items-center justify-center rounded-full border border-black/40 bg-primary text-primary-foreground shadow-md"><Music2 className="size-2.5" /></span>
       <span className="sr-only">{title} artwork collage</span>
     </div>
   );

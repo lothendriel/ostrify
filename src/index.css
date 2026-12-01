@@ -1097,6 +1097,12 @@
 :root[class*="palette-"] .made-for-you-section img[src*="ostrify-logo"] {
   filter: sepia(1) saturate(4) hue-rotate(-15deg) brightness(1.05);
 }
+/* Greeting sun and Made for you badges follow the active theme's primary color. */
+.home-greeting-sun { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--primary) 50%, transparent)); }
+.made-for-you-section img[src*="ostrify-logo"] {
+  background-color: var(--primary);
+  filter: none;
+}
 /* Tape-label strip on the home page tiles and track cards. */
 :root.palette-cassette .ostrify-audio-card {
   border-top: 6px solid hsl(40 55% 84%);
