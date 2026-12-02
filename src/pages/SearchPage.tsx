@@ -17,6 +17,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { Track } from '@/lib/music';
 import { nip19 } from 'nostr-tools';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { useRadioSearch } from '@/hooks/useRadioSearch';
+import { useRadioFavorites, type RadioStation } from '@/hooks/useRadioFavorites';
+import { usePlayer } from '@/hooks/usePlayer';
+import { radioStationTrack } from '@/lib/radio';
+import { TrackArtwork } from '@/components/music/TrackArtwork';
+import { Button } from '@/components/ui/button';
+import { Heart, MapPin, Pause, Play } from 'lucide-react';
 
 const BROWSE_STYLES: Record<string, { icon: LucideIcon; caption: string; color: string; position: string }> = {
   audiobooks: { icon: BookOpen, caption: 'Stories & voices', color: '#643934', position: '15% 65%' },
@@ -112,6 +119,8 @@ const SearchPage = () => {
   const gutenbergTitleQuery = useGutenbergAudiobookCatalog(debouncedQuery, 'title', searchEnabled);
   const gutenbergAuthorQuery = useGutenbergAudiobookCatalog(debouncedQuery, 'author', searchEnabled);
   const directoryQuery = useOstrifyDirectory(searchEnabled);
+  const radioQuery = useRadioSearch(debouncedQuery);
+  const radioStations = radioQuery.data ?? [];
 
   const q = debouncedQuery.toLocaleLowerCase();
   const nostrAudio = useMemo(() => {
@@ -166,9 +175,9 @@ const SearchPage = () => {
   const anyLoading = debouncedQuery !== query || (query.length >= 2 && (
     (tracksQuery.isLoading && !tracksQuery.data) || (podcastsQuery.isLoading && !podcastsQuery.data) ||
     (wavlakeQuery.isLoading && !wavlakeQuery.data) || (podcastIndexQuery.isLoading && !podcastIndexQuery.data) || (podcastEpisodesQuery.isLoading && !podcastEpisodesQuery.data) || (librivoxTitleQuery.isLoading && !librivoxTitleQuery.data) || (librivoxAuthorQuery.isLoading && !librivoxAuthorQuery.data) ||
-    (gutenbergTitleQuery.isLoading && !gutenbergTitleQuery.data) || (gutenbergAuthorQuery.isLoading && !gutenbergAuthorQuery.data) || (directoryQuery.isLoading && !directoryQuery.data && directoryQuery.hasReadRelays)
+    (gutenbergTitleQuery.isLoading && !gutenbergTitleQuery.data) || (gutenbergAuthorQuery.isLoading && !gutenbergAuthorQuery.data) || (directoryQuery.isLoading && !directoryQuery.data && directoryQuery.hasReadRelays) || (radioQuery.isLoading && !radioQuery.data)
   ));
-  const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastEpisodeResults.length && !matchingAuthors.length;
+  const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastEpisodeResults.length && !matchingAuthors.length && !radioStations.length;
 
   return <div className="space-y-8 p-4 sm:p-6">
     {query.length < 2 ? <section className="space-y-5" aria-labelledby="browse-heading">
@@ -182,12 +191,13 @@ const SearchPage = () => {
       <header className="space-y-2">
         <p className="text-sm font-semibold uppercase tracking-wider text-primary">Search Ostrify</p>
         <h1 className="text-2xl font-bold">Results for “{query}”</h1>
-        <p className="text-sm text-muted-foreground">Searching Nostr audio, Wavlake, podcast directories, audiobook collections, and opted-in Ostrify profiles. Availability depends on each source.</p>
+        <p className="text-sm text-muted-foreground">Searching Nostr audio, live radio, Wavlake, podcast directories, audiobook collections, and opted-in Ostrify profiles. Availability depends on each source.</p>
       </header>
 
       {anyLoading && noResults && <div className="space-y-3" aria-label="Searching catalogs"><Skeleton className="h-5 w-40" /><SectionLoading /><SectionLoading /><SectionLoading /></div>}
       {!anyLoading && noResults && <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No matches were found in the sources available for this search. Try another keyword or check the source availability.</div>}
 
+      {!!radioStations.length && <section className="space-y-3" aria-labelledby="search-radio-heading"><h2 id="search-radio-heading" className="text-xl font-bold">Live radio <span className="text-sm font-normal text-muted-foreground">{radioStations.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{radioStations.map(station => <RadioStationResult key={station.id} station={station} />)}</div></section>}
       {!!nostrAudio.length && <section className="space-y-3"><h2 className="text-xl font-bold">Nostr songs & podcast episodes <span className="text-sm font-normal text-muted-foreground">{nostrAudio.length}</span></h2><TrackList tracks={nostrAudio} emptyMessage="No Nostr audio matches." /></section>}
       {!!wavlakeTrackResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake tracks <span className="text-sm font-normal text-muted-foreground">{wavlakeTrackResults.length}</span></h2><TrackList tracks={wavlakeTrackResults} emptyMessage="No Wavlake tracks found." /></section>}
       {!!catalogLinks.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake artists & albums</h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{displayedCatalogLinks.map(item => <CatalogResult key={`${item.type}:${item.id}`} item={item} />)}</div>{catalogLinks.length > displayedCatalogLinks.length && <p className="text-sm text-muted-foreground">Showing {displayedCatalogLinks.length} of {catalogLinks.length} catalog matches.</p>}</section>}
@@ -205,10 +215,31 @@ const SearchPage = () => {
         <SourceError label="LibriVox" error={librivoxTitleQuery.error ?? librivoxAuthorQuery.error} isError={librivoxTitleQuery.isError || librivoxAuthorQuery.isError} />
         <SourceError label="Gutenberg audiobooks" error={gutenbergTitleQuery.error ?? gutenbergAuthorQuery.error} isError={gutenbergTitleQuery.isError || gutenbergAuthorQuery.isError} />
         <SourceError label="Ostrify directory" error={directoryQuery.error} isError={directoryQuery.isError} />
+        <SourceError label="Live radio" error={radioQuery.error} isError={radioQuery.isError} />
       </div>
     </>}
   </div>;
 };
+
+function RadioStationResult({ station }: { station: RadioStation }) {
+  const player = usePlayer();
+  const { favorites, toggleFavorite } = useRadioFavorites();
+  const track = radioStationTrack(station);
+  const active = player.current?.id === track.id;
+  const playing = active && player.isPlaying;
+  const favorite = favorites.some(item => item.id === station.id);
+  const unavailable = !station.url;
+  return <article className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/60 p-3 transition-colors hover:bg-card">
+    <TrackArtwork track={track} className="size-12 shrink-0" />
+    <div className="min-w-0 flex-1">
+      <h3 className="truncate font-semibold" title={station.name}>{station.name}</h3>
+      <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground"><MapPin className="size-3 shrink-0" /><span className="truncate">{station.location || 'Live radio'}</span></p>
+      {active && player.playbackError && <p role="status" className="mt-1 text-xs text-destructive">{player.playbackError}</p>}
+    </div>
+    <Button size="icon" variant="ghost" className={`size-9 shrink-0 rounded-full ${favorite ? 'text-primary' : 'text-muted-foreground'}`} onClick={() => toggleFavorite(station)} aria-label={`${favorite ? 'Remove' : 'Add'} ${station.name} ${favorite ? 'from' : 'to'} favorites`} aria-pressed={favorite} title={favorite ? 'Remove from favorites' : 'Add to favorites'}><Heart className={`size-4 ${favorite ? 'fill-current' : ''}`} /></Button>
+    <Button size="icon" variant={playing ? 'default' : 'secondary'} className="size-9 shrink-0 rounded-full" disabled={unavailable} onClick={() => active ? player.togglePlay() : player.playStation(track)} aria-label={`${playing ? 'Pause' : 'Play'} ${station.name}`} title={unavailable ? 'This stream is not supported' : `Tune in to ${station.name}`}>{playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}</Button>
+  </article>;
+}
 
 function SourceError({ label, error, isError }: { label: string; error: Error | null; isError: boolean }) {
   if (!isError) return null;

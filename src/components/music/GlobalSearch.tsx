@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, Disc3, Mic, Music2, Search, UserRound, X } from 'lucide-react';
+import { BookOpen, Disc3, Mic, Music2, Radio, Search, UserRound, X } from 'lucide-react';
 import { nip19 } from 'nostr-tools';
 import type { Track } from '@/lib/music';
 import { audiobookPath, useAudiobookLibrary, type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
@@ -12,7 +12,11 @@ import { cn } from '@/lib/utils';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { isMockPodcastTitle } from '@/hooks/usePodcasts';
 
-type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Artist' | 'User' | 'Publisher';
+import { radioStationTrack } from '@/lib/radio';
+import type { RadioStation } from '@/hooks/useRadioFavorites';
+import { useRadioSearch } from '@/hooks/useRadioSearch';
+
+type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Artist' | 'User' | 'Publisher' | 'Live radio';
 interface Suggestion {
   id: string;
   title: string;
@@ -83,6 +87,7 @@ const ICONS = {
   Artist: Disc3,
   User: UserRound,
   Publisher: UserRound,
+  'Live radio': Radio,
 };
 
 export function GlobalSearch() {
@@ -96,6 +101,8 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Fetch live radio for the typed query; results land in the query cache read by the suggestions below.
+  useRadioSearch(debouncedQuery);
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>();
 
   useEffect(() => {
@@ -225,6 +232,19 @@ export function GlobalSearch() {
       }
     }
 
+    for (const entry of client.getQueryCache().getAll()) {
+      if (entry.queryKey[0] !== 'radio-browser' || entry.queryKey[1] !== 'search' || !Array.isArray(entry.state.data)) continue;
+      for (const station of entry.state.data) {
+        if (!isRecord(station) || typeof station.id !== 'string' || typeof station.name !== 'string') continue;
+        candidates.push({
+          id: `radio:${station.id}`, title: station.name, subtitle: typeof station.location === 'string' && station.location ? station.location : 'Live radio',
+          kind: 'Live radio', image: typeof station.image === 'string' ? station.image : undefined,
+          href: '/search?q=' + encodeURIComponent(station.name),
+          track: typeof station.url === 'string' && sanitizeUrl(station.url) ? radioStationTrack(station as unknown as RadioStation) : undefined,
+        });
+      }
+    }
+
     for (const book of audiobookLibrary.savedBooks) {
       candidates.push({ id: `book:${book.id}`, title: book.title, subtitle: book.author, kind: 'Audiobook', image: book.covers[0], href: audiobookPath(book) });
     }
@@ -243,7 +263,7 @@ export function GlobalSearch() {
     if (q.length < 2) return [];
     const unique = new Map<string, Suggestion>();
     for (const item of candidates) if (matches(item, q) && !unique.has(item.id)) unique.set(item.id, item);
-    const order: SuggestionKind[] = ['Song', 'Podcast episode', 'Audiobook', 'Artist', 'User', 'Publisher'];
+    const order: SuggestionKind[] = ['Song', 'Podcast episode', 'Audiobook', 'Live radio', 'Artist', 'User', 'Publisher'];
     const queryStart = q.split(/\s+/)[0];
     const ordered = [...unique.values()].sort((a, b) => {
       const aTitleStarts = a.title.toLocaleLowerCase().startsWith(queryStart) ? 0 : 1;
@@ -252,7 +272,7 @@ export function GlobalSearch() {
     });
     const selected = new Map<string, Suggestion>();
     for (const item of ordered) {
-      if ((item.kind === 'Song' || item.kind === 'Podcast episode' || item.kind === 'Audiobook') && [...selected.values()].filter(value => value.kind === item.kind).length >= 3) continue;
+      if ((item.kind === 'Song' || item.kind === 'Podcast episode' || item.kind === 'Audiobook' || item.kind === 'Live radio') && [...selected.values()].filter(value => value.kind === item.kind).length >= 3) continue;
       if (selected.size >= 8) break;
       selected.set(item.id, item);
     }
