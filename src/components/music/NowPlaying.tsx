@@ -513,7 +513,8 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
             <>
               <ScratchablePlatter enabled={vinylActive} className="absolute inset-0">
                 <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>
-                <TrackArtwork track={current} priority rounded={vinylActive ? 'rounded-full' : 'rounded-2xl'} className={cn('aspect-square shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20', vinylActive ? 'w-[26%]' : 'w-[58%] sm:rounded-3xl')} />
+                {/* The cover stays label-sized and round when paused, so it never spills past the record. */}
+              <TrackArtwork track={current} priority rounded="rounded-full" className="aspect-square w-[26%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20" />
               </ScratchablePlatter>
               {/* The spindle is fixed above the platter, so it stays still while the record turns. */}
               <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
