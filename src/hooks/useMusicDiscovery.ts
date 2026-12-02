@@ -84,6 +84,10 @@ export function useMusicDiscovery(enabled = true) {
       tracks.sort((a, b) => b.createdAt - a.createdAt);
       return { tracks, next, failed, succeeded: successfulRelayCount };
     },
-    getNextPageParam: (page) => relays.some(url => (url === DROPS_MUSIC_RELAY ? [36787] : url === OSTRIFY_RELAY_URL ? [...KINDS, 54] : KINDS).some(kind => page.next[cursorKey(url, kind)] !== null)) ? page.next : undefined,
+    getNextPageParam: (page) => {
+      const next = page?.next;
+      if (!next || typeof next !== 'object') return undefined;
+      return relays.some(url => (url === DROPS_MUSIC_RELAY ? [36787] : url === OSTRIFY_RELAY_URL ? [...KINDS, 54] : KINDS).some(kind => next[cursorKey(url, kind)] !== null)) ? next : undefined;
+    },
   });
 }

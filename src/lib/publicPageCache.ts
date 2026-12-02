@@ -233,10 +233,29 @@ async function writePersistedQueries(entries: PersistedQuery[]): Promise<void> {
   });
 }
 
+/**
+ * Infinite queries store `{ pages, pageParams }`. A restored value without that
+ * shape makes `getNextPageParam` read properties of undefined when the observer
+ * is created, so reject anything that doesn't match before it reaches the cache.
+ */
+function isInfiniteQueryData(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as { pages?: unknown; pageParams?: unknown };
+  return Array.isArray(record.pages) && Array.isArray(record.pageParams);
+}
+
+function isInfiniteQueryKey(queryKey: QueryKey): boolean {
+  const [scope, subtype] = queryKey;
+  void subtype;
+  return scope === "music-discovery" || scope === "music-news-v3" || scope === "tunestr-live-streams" || scope === "ostrify-public-playlists";
+}
+
 function boundedEntries(entries: PersistedQuery[], now: number): PersistedQuery[] {
   const valid = entries.flatMap((entry) => {
     if (now - entry.updatedAt > MAX_AGE_MS || !isPublicPageQueryKey(entry.queryKey)) return [];
+    if (isInfiniteQueryKey(entry.queryKey) && !isInfiniteQueryData(entry.data)) return [];
     const data = removeHiddenMusic(entry.data);
+    if (isInfiniteQueryKey(entry.queryKey) && !isInfiniteQueryData(data)) return [];
     return data === undefined ? [] : [{ ...entry, data }];
   }).sort((left, right) => right.updatedAt - left.updatedAt);
   const output: PersistedQuery[] = [];
