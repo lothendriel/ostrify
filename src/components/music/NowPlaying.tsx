@@ -276,13 +276,27 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             ctx.stroke();
           }
           // Fixed reflections and a groove marker: as the platter turns, they sweep around the disc.
-          ctx.strokeStyle = 'rgba(200, 244, 232, 0.17)';
-          ctx.lineWidth = radius * 0.16;
+          // Each sheen is built from short segments whose opacity swells and fades along the arc,
+          // and it is layered in several widths so the radial edges feather out instead of ending abruptly.
+          const drawSheen = (start: number, span: number, lineWidth: number, peakAlpha: number, ringRadius: number) => {
+            const segments = 24;
+            ctx.lineWidth = lineWidth;
+            ctx.lineCap = 'butt';
+            for (let s = 0; s < segments; s++) {
+              const t = (s + 0.5) / segments;
+              ctx.strokeStyle = `rgba(200, 244, 232, ${(peakAlpha * Math.sin(Math.PI * t) ** 1.5).toFixed(3)})`;
+              const a0 = start + (span * s) / segments;
+              const a1 = start + (span * (s + 1)) / segments + 0.002;
+              ctx.beginPath();
+              ctx.arc(cx, cy, ringRadius, a0, a1);
+              ctx.stroke();
+            }
+          };
           for (let i = 0; i < 2; i++) {
-            const start = i * Math.PI;
-            ctx.beginPath();
-            ctx.arc(cx, cy, radius * 0.7, start, start + 0.5);
-            ctx.stroke();
+            const start = i * Math.PI - 0.15;
+            drawSheen(start, 0.85, radius * 0.16, 0.07, radius * 0.7);
+            drawSheen(start + 0.06, 0.73, radius * 0.09, 0.07, radius * 0.7);
+            drawSheen(start + 0.12, 0.6, radius * 0.04, 0.09, radius * 0.7);
           }
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
           ctx.lineWidth = Math.max(2, radius * 0.02);
