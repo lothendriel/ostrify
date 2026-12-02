@@ -256,17 +256,17 @@ const SettingsPage = () => {
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="flex items-start gap-3">
-            <Switch id="normalize-loudness" checked={loudnessNormalization} onCheckedChange={setLoudnessNormalization} aria-describedby="normalize-loudness-description" />
+            <Switch id="normalize-loudness" className="mt-0.5" checked={loudnessNormalization} onCheckedChange={setLoudnessNormalization} aria-describedby="normalize-loudness-description" />
             <div className="space-y-1">
               <label htmlFor="normalize-loudness" className="text-sm font-medium">Keep music volume more consistent</label>
-              <p id="normalize-loudness-description" className="text-xs text-muted-foreground">Ostrify estimates the level of compatible music tracks and turns louder tracks down. Analysis may take a moment and downloads a separate copy. Some sources or browsers prevent analysis, so those tracks play unchanged. Radio, podcasts, audiobooks and videos are not adjusted.</p>
+              <p id="normalize-loudness-description" className="text-sm text-muted-foreground">Quieter and louder songs play at a more even level by turning down the loudest ones. The first play of each track may take a moment while Ostrify analyzes a separate copy. Tracks that can't be analyzed play unchanged. Radio, podcasts, audiobooks and videos are never adjusted.</p>
             </div>
           </div>
           <div className="flex items-start gap-3">
-            <Switch id="track-fades" checked={trackFades} onCheckedChange={setTrackFades} aria-describedby="track-fades-description" />
+            <Switch id="track-fades" className="mt-0.5" checked={trackFades} onCheckedChange={setTrackFades} aria-describedby="track-fades-description" />
             <div className="space-y-1">
               <label htmlFor="track-fades" className="text-sm font-medium">Fade between music tracks</label>
-              <p id="track-fades-description" className="text-xs text-muted-foreground">Fade music in over 5 seconds and out over the last 5 seconds when another music track follows. Tracks do not overlap; skips remain immediate. Radio, podcasts, audiobooks and videos are unaffected. Some devices may not support app-controlled volume.</p>
+              <p id="track-fades-description" className="text-sm text-muted-foreground">Fade music in over 5 seconds and out over the last 5 seconds when another music track follows. Tracks do not overlap; skips remain immediate. Radio, podcasts, audiobooks and videos are unaffected. Some devices may not support app-controlled volume.</p>
             </div>
           </div>
         </CardContent>
