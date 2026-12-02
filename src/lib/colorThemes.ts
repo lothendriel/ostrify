@@ -26,7 +26,7 @@ export const COLOR_THEMES = [
 ] as const;
 
 /** Purchasable palettes that are not tied to a calendar season. */
-const PURCHASABLE_WITHOUT_SEASON: readonly string[] = ['dnd'];
+const SPECIALTY_IDS: readonly string[] = ['dnd'];
 
 export type ColorTheme = (typeof COLOR_THEMES)[number]['id'];
 
@@ -34,8 +34,14 @@ export const COLOR_THEME_IDS = COLOR_THEMES.map((theme) => theme.id) as [ColorTh
 
 export const DEFAULT_COLOR_THEME: ColorTheme = 'ostrify';
 
-/** Holiday theme IDs that can be purchased. */
-export const HOLIDAY_THEMES = COLOR_THEMES.filter((theme) => theme.season !== null || PURCHASABLE_WITHOUT_SEASON.includes(theme.id));
+/** Calendar-tied holiday themes that can be purchased (Halloween, Thanksgiving, Christmas, Valentine's). */
+export const HOLIDAY_SEASON_THEMES = COLOR_THEMES.filter((theme) => theme.season !== null);
+
+/** Non-seasonal, purchasable specialty themes (e.g. Dungeons & Dragons). */
+export const SPECIALTY_THEMES = COLOR_THEMES.filter((theme) => SPECIALTY_IDS.includes(theme.id));
+
+/** All purchasable theme IDs: holiday themes followed by specialty themes. */
+export const HOLIDAY_THEMES = [...HOLIDAY_SEASON_THEMES, ...SPECIALTY_THEMES];
 
 export function isHolidayTheme(id: string): boolean {
   return HOLIDAY_THEMES.some((theme) => theme.id === id);

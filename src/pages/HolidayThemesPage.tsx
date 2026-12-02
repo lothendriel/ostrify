@@ -13,7 +13,9 @@ import { useGrantHolidayTheme } from '@/hooks/useHolidayThemes';
 import { useToast } from '@/hooks/useToast';
 import {
   HOLIDAY_PRICE_USD,
+  HOLIDAY_SEASON_THEMES,
   HOLIDAY_THEMES,
+  SPECIALTY_THEMES,
   VISUALIZER_PALETTES,
   hasFreeHolidayThemes,
   type ColorTheme,
@@ -157,6 +159,43 @@ export default function HolidayThemesPage() {
   const pendingTheme = pending ? HOLIDAY_THEMES.find((theme) => theme.id === pending.themeId) : undefined;
   const invoiceIsSafe = !!pending && INVOICE_PATTERN.test(pending.invoice);
 
+  const renderThemeCard = (theme: (typeof HOLIDAY_THEMES)[number]) => {
+    const isOwned = owned.includes(theme.id);
+    const stops = VISUALIZER_PALETTES[theme.id as ColorTheme].stops;
+    const isBusy = busy === theme.id;
+    const blocked = !!pending || !!busy;
+    return (
+      <Card key={theme.id}>
+        <CardHeader className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-lg">{theme.label}</CardTitle>
+            {isOwned ? <Badge>Owned</Badge> : <Badge variant="outline">${HOLIDAY_PRICE_USD.toFixed(2)}</Badge>}
+          </div>
+          <CardDescription>{theme.season ? <>Shows automatically in {SEASON_MONTHS[theme.season] ?? 'its season'}. </> : null}{theme.description}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {THUMBNAILS[theme.id] ? (
+            <img
+              src={THUMBNAILS[theme.id]}
+              alt={`${theme.label} theme preview`}
+              loading="lazy"
+              className="aspect-video w-full rounded-lg border border-border/60 object-cover"
+            />
+          ) : (
+            <div aria-hidden="true" className="h-3 rounded-full" style={{ background: `linear-gradient(90deg, ${stops[0]}, ${stops[1]}, ${stops[2]})` }} />
+          )}
+          {isOwned ? (
+            <p className="text-sm text-muted-foreground">Choose it any time from Settings &gt; Color theme.</p>
+          ) : (
+            <Button type="button" className="w-full" onClick={() => void buy(theme.id)} disabled={blocked || !user || isBusy}>
+              {isBusy ? 'Creating invoice…' : `Buy for $${HOLIDAY_PRICE_USD.toFixed(2)}`}
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+    );
+  };
+
   return (
     <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
       <Link to="/settings" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded-sm">
@@ -237,44 +276,25 @@ export default function HolidayThemesPage() {
         </Card>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {HOLIDAY_THEMES.map((theme) => {
-          const isOwned = owned.includes(theme.id);
-          const stops = VISUALIZER_PALETTES[theme.id as ColorTheme].stops;
-          const isBusy = busy === theme.id;
-          const blocked = !!pending || !!busy;
-          return (
-            <Card key={theme.id}>
-              <CardHeader className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-lg">{theme.label}</CardTitle>
-                  {isOwned ? <Badge>Owned</Badge> : <Badge variant="outline">${HOLIDAY_PRICE_USD.toFixed(2)}</Badge>}
-                </div>
-                <CardDescription>{theme.season ? <>Shows automatically in {SEASON_MONTHS[theme.season] ?? 'its season'}. </> : null}{theme.description}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {THUMBNAILS[theme.id] ? (
-                  <img
-                    src={THUMBNAILS[theme.id]}
-                    alt={`${theme.label} theme preview`}
-                    loading="lazy"
-                    className="aspect-video w-full rounded-lg border border-border/60 object-cover"
-                  />
-                ) : (
-                  <div aria-hidden="true" className="h-3 rounded-full" style={{ background: `linear-gradient(90deg, ${stops[0]}, ${stops[1]}, ${stops[2]})` }} />
-                )}
-                {isOwned ? (
-                  <p className="text-sm text-muted-foreground">Choose it any time from Settings &gt; Color theme.</p>
-                ) : (
-                  <Button type="button" className="w-full" onClick={() => void buy(theme.id)} disabled={blocked || !user || isBusy}>
-                    {isBusy ? 'Creating invoice…' : `Buy for $${HOLIDAY_PRICE_USD.toFixed(2)}`}
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+      <section aria-labelledby="holiday-section-heading" className="space-y-3">
+        <div className="space-y-1">
+          <h2 id="holiday-section-heading" className="text-xl font-semibold tracking-tight">Holiday</h2>
+          <p className="text-sm text-muted-foreground">Seasonal looks that match the calendar.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {HOLIDAY_SEASON_THEMES.map(renderThemeCard)}
+        </div>
+      </section>
+
+      <section aria-labelledby="specialty-section-heading" className="space-y-3">
+        <div className="space-y-1">
+          <h2 id="specialty-section-heading" className="text-xl font-semibold tracking-tight">Specialty</h2>
+          <p className="text-sm text-muted-foreground">Themed looks for any time of year.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {SPECIALTY_THEMES.map(renderThemeCard)}
+        </div>
+      </section>
     </div>
   );
 }
