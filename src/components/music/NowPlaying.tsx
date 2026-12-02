@@ -510,10 +510,16 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
           {mode === 'vinyl' ? (
             // The disc and the cover share one platter so they turn and scratch together.
             // Keeping this tree shape stable across play/pause avoids remounting the visualiser.
-            <ScratchablePlatter enabled={vinylActive} className="absolute inset-0">
-              <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>
-              <TrackArtwork track={current} priority rounded={vinylActive ? 'rounded-full' : 'rounded-2xl'} className={cn('aspect-square shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20', vinylActive ? 'w-[26%]' : 'w-[58%] sm:rounded-3xl')} />
-            </ScratchablePlatter>
+            <>
+              <ScratchablePlatter enabled={vinylActive} className="absolute inset-0">
+                <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>
+                <TrackArtwork track={current} priority rounded={vinylActive ? 'rounded-full' : 'rounded-2xl'} className={cn('aspect-square shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20', vinylActive ? 'w-[26%]' : 'w-[58%] sm:rounded-3xl')} />
+              </ScratchablePlatter>
+              {/* The spindle is fixed above the platter, so it stays still while the record turns. */}
+              <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
+                <div className="size-5 rounded-full bg-[radial-gradient(circle_at_35%_30%,#ffffff,#9ca3af_40%,#3f3f46_80%,#18181b)] shadow-[0_2px_6px_rgba(0,0,0,0.7)] ring-1 ring-black/60 sm:size-6" />
+              </div>
+            </>
           ) : (
             <>
               {artworkVisualiser && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
