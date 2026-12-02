@@ -259,7 +259,7 @@ const SettingsPage = () => {
             <Switch id="normalize-loudness" className="mt-0.5" checked={loudnessNormalization} onCheckedChange={setLoudnessNormalization} aria-describedby="normalize-loudness-description" />
             <div className="space-y-1">
               <label htmlFor="normalize-loudness" className="text-sm font-medium">Keep music volume more consistent</label>
-              <p id="normalize-loudness-description" className="text-sm text-muted-foreground">Quieter and louder songs play at a more even level by turning down the loudest ones. The first play of each track may take a moment while Ostrify analyzes a separate copy. Tracks that can't be analyzed play unchanged. Radio, podcasts, audiobooks and videos are never adjusted.</p>
+              <p id="normalize-loudness-description" className="text-sm text-muted-foreground">Loud songs are turned down to sit closer to the level of other music. Ostrify weights the measurement the way people hear it, and remembers results on this browser, so each track is analyzed once. The first play of a new track may take a moment while Ostrify analyzes a separate copy. Tracks that can't be analyzed play unchanged. Radio, podcasts, audiobooks and videos are never adjusted.</p>
             </div>
           </div>
           <div className="flex items-start gap-3">

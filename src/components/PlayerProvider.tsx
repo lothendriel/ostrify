@@ -21,9 +21,50 @@ const TRACK_FADE_SECONDS = 5;
 // Bounded downloads keep optional analysis from consuming excessive bandwidth or memory.
 const LOUDNESS_MAX_BYTES = 25 * 1024 * 1024;
 const LOUDNESS_TARGET_DB = -18;
+// Deepest reduction allowed (-20 dB). Heavily limited masters need more than a shallow cut.
+const LOUDNESS_MIN_GAIN = 0.1;
+const LOUDNESS_CACHE_STORAGE_KEY = "ostrify-loudness-cache";
+const LOUDNESS_CACHE_LIMIT = 300;
+
+/** Approximate perceived loudness weighting (ITU-R BS.1770 K-weighting): remove very low
+ * rumble and boost the high frequencies the ear is most sensitive to. */
+async function applyKWeighting(buffer: AudioBuffer): Promise<AudioBuffer> {
+  if (typeof OfflineAudioContext === "undefined") return buffer;
+  const offline = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+  const source = offline.createBufferSource();
+  source.buffer = buffer;
+  const highpass = offline.createBiquadFilter();
+  highpass.type = "highpass";
+  highpass.frequency.value = 38;
+  highpass.Q.value = 0.5;
+  const shelf = offline.createBiquadFilter();
+  shelf.type = "highshelf";
+  shelf.frequency.value = 1681;
+  shelf.gain.value = 4;
+  source.connect(highpass).connect(shelf).connect(offline.destination);
+  source.start();
+  return offline.startRendering();
+}
+
+function readLoudnessCache(): Map<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LOUDNESS_CACHE_STORAGE_KEY) ?? "{}");
+    if (parsed && typeof parsed === "object") {
+      return new Map(Object.entries(parsed).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])));
+    }
+  } catch { /* Ignore corrupt cache and re-analyze. */ }
+  return new Map();
+}
+
+function writeLoudnessCache(cache: Map<string, number>): void {
+  try {
+    const entries = [...cache.entries()].slice(-LOUDNESS_CACHE_LIMIT);
+    window.localStorage.setItem(LOUDNESS_CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch { /* Storage full or unavailable; the in-memory cache still applies. */ }
+}
 
 /** Estimate a track's typical level from short, gated windows across the decoded file.
- * This is not an EBU R128 measurement; it only reduces loud tracks, never boosts them. */
+ * This is an approximation of BS.1770 loudness, not an EBU R128 measurement; it only reduces loud tracks, never boosts them. */
 function estimateLoudnessGain(buffer: AudioBuffer): number | undefined {
   if (!buffer.length || !buffer.numberOfChannels || !buffer.sampleRate) return undefined;
   const windowSize = Math.max(1, Math.floor(buffer.sampleRate * 0.4));
@@ -49,7 +90,7 @@ function estimateLoudnessGain(buffer: AudioBuffer): number | undefined {
   const power = gated.reduce((sum, level) => sum + level, 0) / gated.length;
   const db = 10 * Math.log10(power);
   if (!Number.isFinite(db)) return undefined;
-  return Math.max(0.25, Math.min(1, Math.pow(10, (LOUDNESS_TARGET_DB - db) / 20)));
+  return Math.max(LOUDNESS_MIN_GAIN, Math.min(1, Math.pow(10, (LOUDNESS_TARGET_DB - db) / 20)));
 }
 
 async function analyzeTrackLoudness(url: string, signal: AbortSignal): Promise<number | undefined> {
@@ -80,7 +121,9 @@ async function analyzeTrackLoudness(url: string, signal: AbortSignal): Promise<n
   const context = new AudioContext();
   try {
     const decoded = await context.decodeAudioData(bytes.buffer);
-    return signal.aborted ? undefined : estimateLoudnessGain(decoded);
+    if (signal.aborted) return undefined;
+    const weighted = await applyKWeighting(decoded).catch(() => decoded);
+    return signal.aborted ? undefined : estimateLoudnessGain(weighted);
   } finally { void context.close().catch(() => {}); }
 }
 const DEFAULT_PLAYER_VOLUME = 0.8;
@@ -393,7 +436,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     try { return window.localStorage.getItem(accountStorageKey(window.localStorage, LOUDNESS_STORAGE_KEY, owner)) !== "false"; } catch { return true; }
   });
   const [loudnessResult, setLoudnessResult] = useState<{ url: string; gain: number }>();
-  const loudnessCacheRef = useRef(new Map<string, number>());
+  const [loudnessCache] = useState(readLoudnessCache);
+  const loudnessCacheRef = useRef(loudnessCache);
   const setLoudnessNormalization = useCallback((enabled: boolean) => {
     setLoudnessNormalizationState(enabled);
     try { window.localStorage.setItem(accountStorageKey(window.localStorage, LOUDNESS_STORAGE_KEY, owner), String(enabled)); } catch { /* Keep the session preference. */ }
@@ -619,8 +663,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const timeout = window.setTimeout(() => controller.abort(), 20_000);
     void analyzeTrackLoudness(url, controller.signal).then(gain => {
       if (controller.signal.aborted || gain === undefined) return;
-      if (loudnessCacheRef.current.size >= 100) loudnessCacheRef.current.delete(loudnessCacheRef.current.keys().next().value as string);
-      loudnessCacheRef.current.set(url, gain);
+      const cache = loudnessCacheRef.current;
+      cache.delete(url);
+      cache.set(url, gain);
+      if (cache.size > LOUDNESS_CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
+      writeLoudnessCache(cache);
       setLoudnessResult({ url, gain });
     }).catch(() => { /* CORS, unsupported codecs and network failures leave playback unchanged. */ })
       .finally(() => window.clearTimeout(timeout));
