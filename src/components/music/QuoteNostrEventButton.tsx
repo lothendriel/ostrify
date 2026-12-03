@@ -12,6 +12,13 @@ import { useToast } from '@/hooks/useToast';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 
+/** Keep the label short and readable: drop nostr: references and collapse whitespace. */
+function shortTitle(title: string, fallback: string): string {
+  const cleaned = title.replace(/nostr:\S+/g, '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return fallback;
+  return cleaned.length > 80 ? `${cleaned.slice(0, 77).trimEnd()}…` : cleaned;
+}
+
 /** Quote target: a regular event (kind 1) or an addressable event (e.g. 30023, 31922, 31923). */
 function quoteTarget(event: NostrEvent): { tags: string[][]; reference: string } | undefined {
   if (event.kind >= 30000 && event.kind < 40000) {
@@ -50,9 +57,10 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
   if (!target) return null;
 
   const pageUrl = new URL(location.pathname, PUBLIC_APP_ORIGIN).toString();
+  const label = shortTitle(title, `this ${pageType}`);
 
   const openShareDialog = () => {
-    setMessage(`Check out this ${pageType} on Ostrify: ${title}\n\n${pageUrl}`);
+    setMessage(`Check out this ${pageType} on Ostrify: ${label}\n\n${pageUrl}`);
     setOpen(true);
   };
 
@@ -86,10 +94,10 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
       Share to Nostr
     </Button>
     <Dialog open={open} onOpenChange={value => { if (!isPending) setOpen(value); }}>
-      <DialogContent className="min-w-0 overflow-x-hidden">
-        <DialogHeader>
+      <DialogContent className="min-w-0 max-w-[calc(100vw-2rem)] overflow-hidden break-words [overflow-wrap:anywhere]">
+        <DialogHeader className="min-w-0">
           <DialogTitle>Quote {pageType}</DialogTitle>
-          <DialogDescription>Your note will quote “{title}” and link back to Ostrify.</DialogDescription>
+          <DialogDescription className="min-w-0 break-words [overflow-wrap:anywhere]">Your note will quote “{label}” and link back to Ostrify.</DialogDescription>
         </DialogHeader>
         <form onSubmit={share} className="min-w-0 space-y-4">
           <Textarea
