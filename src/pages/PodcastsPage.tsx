@@ -249,6 +249,9 @@ function FountainShowsPage() {
     if (count > page * RESULTS_PER_PAGE) setSearchParams({ page: String(page + 1) });
   };
 
+  const canGoNext = showsQuery.hasNextPage || page < pageCount;
+  const pagination = (position: "top" | "bottom") => <nav aria-label={`Fountain RSS show pagination ${position}`} className={`flex flex-wrap items-center justify-between gap-3 ${position === "top" ? "border-y py-3" : "border-t py-3"}`}><Button type="button" variant="outline" onClick={() => setSearchParams(page === 2 ? {} : { page: String(page - 1) })} disabled={page <= 1 || showsQuery.isFetchingNextPage}><ChevronLeft className="size-4" /> Previous</Button><p aria-live="polite" className="text-sm text-muted-foreground">Page {page}{!showsQuery.hasNextPage && <span> of {pageCount}</span>} <span className="hidden sm:inline">· {shows.length} shows {showsQuery.hasNextPage ? "loaded" : "total"}</span></p><Button type="button" variant="outline" onClick={() => void nextPage()} disabled={!canGoNext || showsQuery.isFetchingNextPage}>{showsQuery.isFetchingNextPage ? "Loading…" : "Next →"}</Button></nav>;
+
   return <main className="space-y-6 p-4 sm:p-6">
 
     <header><p className="text-sm font-semibold uppercase tracking-wider text-primary">Fountain.fm</p><h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Fountain RSS shows</h1><p className="mt-2 text-muted-foreground">Shows found through Nostr references with a public Fountain RSS feed.</p></header>
@@ -257,7 +260,7 @@ function FountainShowsPage() {
     {showsQuery.isLoading && !shows.length && <ShowSkeletonGrid />}
     {showsQuery.isError && !shows.length && <p role="alert" className="text-sm text-destructive">Couldn’t load Fountain shows. <button type="button" className="underline" onClick={() => void showsQuery.refetch()}>Try again</button></p>}
     {!showsQuery.isLoading && !showsQuery.isError && !shows.length && !showsQuery.hasNextPage && !showsQuery.lookupFailures.length && <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No Fountain RSS shows were found on your read relays.</div>}
-    {shows.length > 0 && <><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{visibleShows.map(show => <ShowCard key={show.id} show={show} tracks={[]} favorites={favorites.data} onToggleFavorite={(favorite, saved) => favoriteActions.toggleFavorite.mutate({ favorite, saved })} userLoggedIn={favorites.isEnabled} />)}</div><nav aria-label="Fountain RSS show pagination" className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"><Button type="button" variant="outline" onClick={() => setSearchParams(page === 2 ? {} : { page: String(page - 1) })} disabled={page <= 1 || showsQuery.isFetchingNextPage}>← Previous</Button><p aria-live="polite" className="text-sm text-muted-foreground">Page {page}{!showsQuery.hasNextPage && <span> of {pageCount}</span>} <span className="hidden sm:inline">· {shows.length} shows loaded</span></p><Button type="button" variant="outline" onClick={() => void nextPage()} disabled={!showsQuery.hasNextPage && page >= pageCount || showsQuery.isFetchingNextPage}>{showsQuery.isFetchingNextPage ? "Searching…" : "Next →"}</Button></nav></>}
+    {shows.length > 0 && <>{pagination("top")}<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{visibleShows.map(show => <ShowCard key={show.id} show={show} tracks={[]} favorites={favorites.data} onToggleFavorite={(favorite, saved) => favoriteActions.toggleFavorite.mutate({ favorite, saved })} userLoggedIn={favorites.isEnabled} />)}</div>{pagination("bottom")}</>}
   </main>;
 }
 
