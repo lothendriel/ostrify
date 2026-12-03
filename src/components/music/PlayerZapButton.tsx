@@ -253,10 +253,10 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       const invoiceUrl = callback.toString();
       let response: Response;
       try {
-        response = await fetch(invoiceUrl, { signal: AbortSignal.timeout(15000) });
+        response = await fetch(invoiceUrl, { signal: AbortSignal.timeout(30000) });
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        response = await fetch(corsProxyUrl(invoiceUrl), { signal: AbortSignal.timeout(15000) });
+        response = await fetch(corsProxyUrl(invoiceUrl), { signal: AbortSignal.timeout(30000) });
       }
       // Services often answer errors (e.g. rate limits) with plain text, so parse defensively.
       const raw = await response.text();
