@@ -14,6 +14,7 @@ import { assertInvoiceAmount, invoiceCommitsTo } from "@/lib/bolt11";
 import { lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
 import type { Track } from "@/lib/music";
 import { useWavlakeLightningAddress } from "@/hooks/useWavlake";
+import { corsProxyUrl } from "@/lib/corsProxy";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -247,7 +248,16 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         callback.searchParams.set("comment", message);
         attachedNote = true;
       }
-      const response = await fetch(callback.toString(), { signal: AbortSignal.timeout(15000) });
+      // Some Lightning services don't send CORS headers, so the browser blocks the direct request.
+      // Retry once through Ostrify's proxy only for that network-level failure.
+      const invoiceUrl = callback.toString();
+      let response: Response;
+      try {
+        response = await fetch(invoiceUrl, { signal: AbortSignal.timeout(15000) });
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        response = await fetch(corsProxyUrl(invoiceUrl), { signal: AbortSignal.timeout(15000) });
+      }
       const body: { pr?: unknown; reason?: unknown } = await response.json();
       if (!response.ok || typeof body.pr !== "string") throw new Error(typeof body.reason === "string" ? body.reason : `Lightning service returned HTTP ${response.status}.`);
       const decoded = assertInvoiceAmount(body.pr, amountMsat);
