@@ -40,6 +40,41 @@ const CHAT_COORDINATE = `34550:${CHAT_OWNER}:0a9c42eb-50c8-4953-8de0-40c50019b57
 const CHAT_RELAYS = ['wss://nos.lol/', 'wss://relay.nostr.net/', 'wss://relay.primal.net/', 'wss://relay.snort.social/'];
 const CHAT_LIMIT = 100;
 const CHAT_RECIPIENT_RELAY_LIMIT = 5;
+// Client-side send limits. Relays and other clients are not bound by these.
+const CHAT_MIN_INTERVAL_MS = 3_000;
+const CHAT_WINDOW_MS = 60_000;
+const CHAT_WINDOW_MAX = 10;
+const CHAT_SENDS_KEEP = 50;
+
+function chatSendsKey(pubkey: string): string {
+  return `ostrify-chat-sends:${pubkey}`;
+}
+
+/** Timestamps (ms) of this account's recent chat messages, stored on this device. */
+function readChatSends(pubkey: string): number[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(chatSendsKey(pubkey)) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((time): time is number => typeof time === 'number' && Number.isFinite(time)).sort((a, b) => a - b) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordChatSend(pubkey: string, time: number): void {
+  try {
+    localStorage.setItem(chatSendsKey(pubkey), JSON.stringify([...readChatSends(pubkey), time].slice(-CHAT_SENDS_KEEP)));
+  } catch { /* Storage can be unavailable; the limit then applies only within this page. */ }
+}
+
+/** Milliseconds until another message may be sent; 0 means send now. */
+function chatSendWaitMs(sends: number[], now: number): number {
+  const recent = sends.filter(time => now - time < CHAT_WINDOW_MS);
+  const last = recent.at(-1);
+  const pauseWait = last === undefined ? 0 : CHAT_MIN_INTERVAL_MS - (now - last);
+  // Once the window is full, the oldest message in it must age out before the next send.
+  const windowWait = recent.length >= CHAT_WINDOW_MAX ? CHAT_WINDOW_MS - (now - recent[recent.length - CHAT_WINDOW_MAX]) : 0;
+  return Math.max(0, pauseWait, windowWait);
+}
 
 function chatSafeRelay(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -381,9 +416,21 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     return parent ? { name: chatAuthorName(parent.pubkey), text: truncateQuote(parent.content) } : null;
   };
 
+  // Re-render while cooling down so the countdown and send button stay current.
+  const [clock, setClock] = useState(() => Date.now());
+  const sendWaitMs = chatSendWaitMs(readChatSends(user.pubkey), clock);
+  const cooling = sendWaitMs > 0;
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [cooling]);
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
+    const waitMs = chatSendWaitMs(readChatSends(user.pubkey), Date.now());
+    if (waitMs > 0) { setClock(Date.now()); setNotice(`Slow down. You can send again in ${Math.ceil(waitMs / 1000)}s.`); return; }
     setSending(true); setNotice('');
     try {
       const parent = replyTo;
@@ -403,6 +450,8 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       const outcomes = await Promise.allSettled(targets.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
       const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
       if (!accepted) throw new Error('No relay confirmed the message. It may still have arrived; check before retrying.');
+      recordChatSend(user.pubkey, Date.now());
+      setClock(Date.now());
       setMessages(current => [...new Map([...current, event].map(item => [item.id, item])).values()].sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id)).slice(0, CHAT_LIMIT));
       setText('');
       setReplyTo(null);
@@ -436,7 +485,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
         <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X className="size-3" /></Button>
       </div>}
       <Textarea aria-label="Message Ostrify Chat" placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'} value={text} maxLength={4000} onChange={event => { setText(event.target.value); setNotice(''); }} disabled={sending} />
-      <Button className="w-full" disabled={!text.trim() || sending} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : 'Send message'}</Button>
+      <Button className="w-full" disabled={!text.trim() || sending || cooling} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : cooling ? `Wait ${Math.ceil(sendWaitMs / 1000)}s` : 'Send message'}</Button>
     </div>
   </section>;
 }
