@@ -39,6 +39,17 @@ function odyseeUrls(video: OdyseeVideo): { embed: string; external: string } | n
   return { embed: `https://odysee.com/$/embed/${name}/${id}`, external: `https://odysee.com/${name}:${id}` };
 }
 
+/** Show the publisher's host for a stream, falling back to a generic label. */
+function streamHostLabel(stream: TunestrStream): string {
+  const external = sanitizeUrl(stream.externalUrl);
+  if (!external) return 'Nostr';
+  try {
+    return new URL(external).hostname.replace(/^www\./, '');
+  } catch {
+    return 'Nostr';
+  }
+}
+
 const VIDEO_SESSION_KEY = 'ostrify:tunestr-player:v1';
 
 type SavedVideoPlayer = {
@@ -344,8 +355,8 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
 
   if (source.type === 'unsupported') return <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 bg-black px-6 text-center text-white">
     <ShieldAlert className="size-8 text-white/70" aria-hidden="true" />
-    <p className="font-semibold">This source can’t be embedded safely</p>
-    <p className="max-w-md text-sm text-white/75">{externalUrl ? 'Open the publisher’s site only if you trust it. External sites are not controlled by Ostrify.' : 'No valid HTTPS source is available for this stream.'}</p>
+    <p className="font-semibold">{stream.isLive ? 'This live stream can’t be played here' : 'This recording doesn’t link to a playable video'}</p>
+    <p className="max-w-md text-sm text-white/75">{externalUrl ? 'The publisher’s link isn’t a video file Ostrify can play. You can open it on the publisher’s site, which Ostrify doesn’t control.' : 'No valid HTTPS source is available for this stream.'}</p>
     {externalUrl && <><p className="max-w-full break-all text-xs text-white/75">Source: {new URL(externalUrl).hostname}</p><Button asChild variant="secondary" className="rounded-full"><a href={externalUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4 shrink-0" /> Open source in a new tab</a></Button></>}
   </div>;
 
@@ -428,7 +439,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
               {stream.format !== 'odysee' && stream.isLive && <span className="relative flex size-2 shrink-0"><span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-60 motion-reduce:animate-none" /><span className="relative inline-flex size-2 rounded-full bg-red-500" /></span>}
               <span className="min-w-0 truncate" title={stream.format === 'odysee' ? stream.creator : undefined}>{stream.format === 'odysee' ? stream.creator : stream.isLive ? 'LIVE' : 'Recording'}</span>
               <span className="shrink-0" aria-hidden="true">·</span>
-              <span className="shrink-0">{stream.format === 'odysee' ? 'Odysee' : 'TuneStr'}</span>
+              <span className="min-w-0 truncate">{stream.format === 'odysee' ? 'Odysee' : streamHostLabel(stream)}</span>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
