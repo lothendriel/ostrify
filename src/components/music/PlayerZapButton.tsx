@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/useToast";
 import { assertInvoiceAmount, invoiceCommitsTo } from "@/lib/bolt11";
 import { lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
 import type { Track } from "@/lib/music";
+import { useWavlakeLightningAddress } from "@/hooks/useWavlake";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -127,7 +128,18 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     source: { lud16: track.lightningAddress },
     params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
   } : undefined;
-  const recipient = lockedRecipient ?? availableRecipient ?? feedRecipient;
+  // Wavlake's own wallet for artists who have no payable Lightning address on Nostr.
+  const wavlakeArtistId = track?.source === "wavlake" ? track.artistId : undefined;
+  // Looked up only when Nostr and feed options are absent; cached per artist for an hour.
+  const wavlakeAddress = useWavlakeLightningAddress(wavlakeArtistId, !availableRecipient && !feedRecipient);
+  const wavlakeRecipient: Recipient | undefined = !availableRecipient && !feedRecipient && wavlakeAddress.data ? {
+    pubkey: "",
+    name: track?.artist || "Wavlake artist",
+    role: "Artist",
+    source: { lud16: wavlakeAddress.data },
+    params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
+  } : undefined;
+  const recipient = lockedRecipient ?? availableRecipient ?? feedRecipient ?? wavlakeRecipient;
   const hasBrowserWallet = walletStatus === "available" || walletStatus === "sidecar";
 
   useEffect(() => {

@@ -262,6 +262,26 @@ export function useWavlakeSearch(term: string) {
   });
 }
 
+/**
+ * Wavlake's own Lightning address for an artist (`<slug>@wavlake.com`), where the
+ * slug is the last segment of the artist's public Wavlake URL. Resolves to
+ * undefined when the artist has no Wavlake wallet or the lookup fails.
+ */
+export function useWavlakeLightningAddress(artistId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['wavlake', 'lightning-address', artistId ?? ''],
+    queryFn: async ({ signal }) => {
+      if (!artistId || !UUID.test(artistId)) return undefined;
+      const data = object(await fetchApi(`artist/${artistId}`, {}, signal));
+      const slug = text(data?.url)?.match(/^https:\/\/wavlake\.com\/([A-Za-z0-9_-]{1,64})\/?$/)?.[1];
+      return slug ? `${slug}@wavlake.com` : undefined;
+    },
+    enabled: enabled && !!artistId && UUID.test(artistId),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+}
+
 export function useWavlakeRelease(type: 'artist' | 'album', itemId: string | undefined) {
   return useQuery({
     queryKey: ['wavlake', type, itemId],
