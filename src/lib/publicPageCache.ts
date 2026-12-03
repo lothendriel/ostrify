@@ -233,29 +233,37 @@ async function writePersistedQueries(entries: PersistedQuery[]): Promise<void> {
   });
 }
 
-/**
- * Infinite queries store `{ pages, pageParams }`. A restored value without that
- * shape makes `getNextPageParam` read properties of undefined when the observer
- * is created, so reject anything that doesn't match before it reaches the cache.
- */
-function isInfiniteQueryData(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as { pages?: unknown; pageParams?: unknown };
-  return Array.isArray(record.pages) && Array.isArray(record.pageParams);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isInfiniteQueryKey(queryKey: QueryKey): boolean {
-  const [scope, subtype] = queryKey;
-  void subtype;
-  return scope === "music-discovery" || scope === "music-news-v3" || scope === "tunestr-live-streams" || scope === "ostrify-public-playlists";
+/**
+ * Each infinite query's `getNextPageParam` and page consumers read fields from
+ * its own page shape. A restored page missing those fields throws as soon as
+ * the observer is created, so every page is checked against its query's shape.
+ */
+const INFINITE_PAGE_VALIDATORS: Record<string, (page: unknown) => boolean> = {
+  "music-discovery": (page) => isRecord(page) && Array.isArray(page.tracks) && isRecord(page.next) && Array.isArray(page.failed),
+  "music-news-v3": (page) => isRecord(page) && Array.isArray(page.events) && isRecord(page.cursors),
+  "tunestr-live-streams": (page) => isRecord(page) && Array.isArray(page.streams) && typeof page.rawCount === "number",
+  "ostrify-public-playlists": (page) => isRecord(page) && Array.isArray(page.playlists) && Array.isArray(page.seen),
+};
+
+/** Returns true for non-infinite queries, and for infinite queries whose wrapper and every page match. */
+function isValidInfiniteQueryData(queryKey: QueryKey, value: unknown): boolean {
+  const scope = queryKey[0];
+  if (typeof scope !== "string" || !Object.hasOwn(INFINITE_PAGE_VALIDATORS, scope)) return true;
+  if (!isRecord(value) || !Array.isArray(value.pages) || !Array.isArray(value.pageParams)) return false;
+  const isValidPage = INFINITE_PAGE_VALIDATORS[scope];
+  return value.pages.every(isValidPage);
 }
 
 function boundedEntries(entries: PersistedQuery[], now: number): PersistedQuery[] {
   const valid = entries.flatMap((entry) => {
     if (now - entry.updatedAt > MAX_AGE_MS || !isPublicPageQueryKey(entry.queryKey)) return [];
-    if (isInfiniteQueryKey(entry.queryKey) && !isInfiniteQueryData(entry.data)) return [];
+    if (!isValidInfiniteQueryData(entry.queryKey, entry.data)) return [];
     const data = removeHiddenMusic(entry.data);
-    if (isInfiniteQueryKey(entry.queryKey) && !isInfiniteQueryData(data)) return [];
+    if (!isValidInfiniteQueryData(entry.queryKey, data)) return [];
     return data === undefined ? [] : [{ ...entry, data }];
   }).sort((left, right) => right.updatedAt - left.updatedAt);
   const output: PersistedQuery[] = [];
