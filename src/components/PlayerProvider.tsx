@@ -198,6 +198,7 @@ function restoreTrack(value: unknown): Track | undefined {
     visibility: value.visibility === "hidden" ? "hidden" : value.visibility === "public" ? "public" : undefined,
     artistId: optionalString(value.artistId),
     artistPubkey: optionalString(value.artistPubkey),
+    lightningAddress: source === 'fountain' ? optionalString(value.lightningAddress) : undefined,
     albumId: optionalString(value.albumId),
     showId: optionalString(value.showId),
     podcastIndexEpisodeId: typeof value.podcastIndexEpisodeId === "number" && Number.isFinite(value.podcastIndexEpisodeId)
@@ -245,6 +246,7 @@ function writeSavedHistory(owner: string, history: Track[]): void {
       visibility: track.visibility,
       artistId: track.artistId,
       artistPubkey: track.artistPubkey,
+      lightningAddress: track.lightningAddress,
       albumId: track.albumId,
       showId: track.showId,
       podcastIndexEpisodeId: track.podcastIndexEpisodeId,
@@ -328,6 +330,7 @@ function writeSavedPlayerState(owner: string, state: SavedPlayerState | undefine
         visibility: track.visibility,
         artistId: track.artistId,
         artistPubkey: track.artistPubkey,
+        lightningAddress: track.lightningAddress,
         albumId: track.albumId,
         showId: track.showId,
         podcastIndexEpisodeId: track.podcastIndexEpisodeId,

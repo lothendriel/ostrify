@@ -119,7 +119,15 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     role: chosen.role,
     ...method,
   } : undefined;
-  const recipient = lockedRecipient ?? availableRecipient;
+  // Feed value blocks give a Lightning address with no Nostr identity; use it only when no Nostr recipient was found.
+  const feedRecipient: Recipient | undefined = !availableRecipient && track?.lightningAddress && track.source === "fountain" ? {
+    pubkey: "",
+    name: track.artist || "Podcast host",
+    role: "Publisher",
+    source: { lud16: track.lightningAddress },
+    params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
+  } : undefined;
+  const recipient = lockedRecipient ?? availableRecipient ?? feedRecipient;
   const hasBrowserWallet = walletStatus === "available" || walletStatus === "sidecar";
 
   useEffect(() => {
@@ -195,7 +203,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       let commitment = params.metadata;
       let watch: Omit<ReceiptWatch, "invoice"> | undefined;
       let attachedNote = false;
-      if (params.allowsNostr && params.nostrPubkey && HEX_KEY.test(params.nostrPubkey) && user) {
+      // Nostr zap requests need a recipient identity; feed-only Lightning addresses have none.
+      if (params.allowsNostr && params.nostrPubkey && HEX_KEY.test(params.nostrPubkey) && user && HEX_KEY.test(recipient.pubkey)) {
         const lnurlUrl = lnurlToUrl(recipient.source);
         const { bech32 } = await import("@scure/base");
         const lnurl = lnurlUrl ? bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(lnurlUrl)), false) : undefined;

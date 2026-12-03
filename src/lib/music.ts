@@ -20,6 +20,8 @@ export interface Track {
   artistId?: string;
   /** Explicit Nostr identity for the artist, distinct from the event publisher. */
   artistPubkey?: string;
+  /** Main Lightning address declared by the feed's Podcasting 2.0 value block (lnaddress recipient). */
+  lightningAddress?: string;
   /** Stable catalog or Nostr coordinate of the parent podcast show. */
   showId?: string;
   /** Podcast Index episode identifier for restoring saved directory episodes. */

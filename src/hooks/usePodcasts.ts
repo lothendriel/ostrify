@@ -1226,12 +1226,32 @@ function rssElement(parent: Document | Element, localName: string): Element | nu
   return parent.getElementsByTagNameNS("*", localName).item(0);
 }
 
+const LIGHTNING_ADDRESS_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
+
+/**
+ * Podcasting 2.0 `<podcast:value>` (value4value). Only the main payee is used:
+ * the `lnaddress` recipient with the largest split. Node (keysend) recipients
+ * are intentionally ignored.
+ */
+export function mainLightningAddress(channel: Element): string | undefined {
+  // Match by local name: the podcast namespace URI differs across feeds in the wild.
+  const valueBlock = Array.from(channel.children).find(element => element.localName === "value" && element.getAttribute("type") === "lightning");
+  if (!valueBlock) return undefined;
+  const candidates = Array.from(valueBlock.children)
+    .filter(element => element.localName === "valueRecipient" && element.getAttribute("type") === "lnaddress")
+    .map(element => ({ address: element.getAttribute("address")?.trim() ?? "", split: Number(element.getAttribute("split") ?? "0") }))
+    .filter(({ address, split }) => LIGHTNING_ADDRESS_RE.test(address) && Number.isFinite(split) && split > 0)
+    .sort((a, b) => b.split - a.split);
+  return candidates[0]?.address;
+}
+
 export function parseFountainRss(xml: string, show: PodcastShow): Track[] {
   const document = new DOMParser().parseFromString(xml, "application/xml");
   if (document.querySelector("parsererror")) throw new Error("The Fountain RSS feed could not be parsed");
   const channel = document.querySelector("channel");
   if (!channel) throw new Error("The Fountain RSS feed is missing its channel");
   const channelImage = sanitizeUrl(rssElement(channel, "image")?.getAttribute("href") ?? channel.querySelector("image > url")?.textContent ?? show.image);
+  const lightningAddress = mainLightningAddress(channel);
   return Array.from(channel.querySelectorAll("item")).flatMap((item, index) => {
     const title = text(item.querySelector("title")?.textContent);
     const enclosure = sanitizeUrl(item.querySelector("enclosure")?.getAttribute("url"));
@@ -1247,6 +1267,7 @@ export function parseFountainRss(xml: string, show: PodcastShow): Track[] {
       id: fountainEpisodeId ? `fountain:episode:id:${fountainEpisodeId}` : `fountain-rss:${show.feedGuid ?? show.id}:${encodeURIComponent(guid)}`,
       source: "fountain" as const,
       showId: show.feedGuid ? `fountain:show:id:${show.feedGuid}` : undefined,
+      lightningAddress,
       url: enclosure,
       title,
       artist: show.title,
