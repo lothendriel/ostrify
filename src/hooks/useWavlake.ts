@@ -5,6 +5,7 @@ import { nip19 } from 'nostr-tools';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { corsProxyUrl } from '@/lib/corsProxy';
 import { isOriginalSoundTitle, type Track } from '@/lib/music';
+import { resolveLnurlPay } from '@/lib/lnurlPay';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -274,7 +275,16 @@ export function useWavlakeLightningAddress(artistId: string | undefined, enabled
       if (!artistId || !UUID.test(artistId)) return undefined;
       const data = object(await fetchApi(`artist/${artistId}`, {}, signal));
       const slug = text(data?.url)?.match(/^https:\/\/wavlake\.com\/([A-Za-z0-9_-]{1,64})\/?$/)?.[1];
-      return slug ? `${slug}@wavlake.com` : undefined;
+      if (!slug) return undefined;
+      const address = `${slug}@wavlake.com`;
+      // Only offer the address when Wavlake's Lightning service actually has a wallet for it.
+      try {
+        await resolveLnurlPay({ lud16: address }, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+        return address;
+      } catch {
+        if (signal.aborted) throw signal.reason;
+        return undefined;
+      }
     },
     enabled: enabled && !!artistId && UUID.test(artistId),
     staleTime: 60 * 60 * 1000,
