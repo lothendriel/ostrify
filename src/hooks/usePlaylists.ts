@@ -6,7 +6,7 @@ import { useAppContext } from "./useAppContext";
 import { useLibraryPublish } from "./useNostrPublish";
 import { wavlakeTrackId, wavlakeTrackUrl } from "./useWavlake";
 import { fountainTrackId, fountainTrackUrl, podcastIndexTrackId, podcastIndexTrackUrl } from "./usePodcasts";
-import { isOstrifyMusicPlaylist, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG } from '@/lib/musicPlaylists';
+import { isOstrifyMusicPlaylist, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG } from '@/lib/musicPlaylists';
 import { useToast } from './useToast';
 import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, newestLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, nextLibraryTimestamp, libraryWriteWarning } from '@/lib/libraryQuery';
 import { parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, rememberPlaylistVisibility, type PublicMusicPlaylistDiscovery } from '@/lib/publicMusicPlaylists';
@@ -55,6 +55,8 @@ export interface Playlist {
   event: NostrEvent;
   isLiked: boolean;
   isTunestrFavorites: boolean;
+  /** Saved NIP-53 streams from hosts other than TuneStr. */
+  isOtherStreamsFavorites: boolean;
   /** Whether this playlist appears in Ostrify's public playlist discovery. */
   isListed: boolean;
 }
@@ -78,7 +80,8 @@ function parsePlaylist(event: NostrEvent): Playlist | null {
     event,
     isLiked: d === LIKED_SONGS_ID,
     isTunestrFavorites: d === TUNESTR_FAVORITES_IDENTIFIER,
-    isListed: d !== LIKED_SONGS_ID && d !== TUNESTR_FAVORITES_IDENTIFIER && !event.tags.some(([name, value]) => name === PLAYLIST_VISIBILITY_TAG && value === 'private'),
+    isOtherStreamsFavorites: d === OTHER_STREAMS_FAVORITES_IDENTIFIER,
+    isListed: d !== LIKED_SONGS_ID && d !== TUNESTR_FAVORITES_IDENTIFIER && d !== OTHER_STREAMS_FAVORITES_IDENTIFIER && !event.tags.some(([name, value]) => name === PLAYLIST_VISIBILITY_TAG && value === 'private'),
   };
 }
 
@@ -188,6 +191,8 @@ export function usePlaylists(enabled = true, sessionScope?: string) {
         if (b.isLiked) return 1;
         if (a.isTunestrFavorites) return -1;
         if (b.isTunestrFavorites) return 1;
+        if (a.isOtherStreamsFavorites) return -1;
+        if (b.isOtherStreamsFavorites) return 1;
         return b.event.created_at - a.event.created_at;
       });
       return finalPlaylists;
@@ -451,7 +456,7 @@ export function usePlaylistActions() {
   const toggleLike = useMutation({
     mutationFn: async (input: { trackId: string; liked: boolean; playlistId?: string; title?: string }) => {
       const playlistId = input.playlistId ?? LIKED_SONGS_ID;
-      const title = input.title ?? (playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'TuneStr Recordings' : 'Liked Songs');
+      const title = input.title ?? (playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'TuneStr Recordings' : playlistId === OTHER_STREAMS_FAVORITES_IDENTIFIER ? 'Other Streams' : 'Liked Songs');
       return withPlaylistWrite(playlistId, async existing => {
         const trackIds = existing?.trackIds ?? [];
         const has = trackIds.includes(input.trackId);
@@ -465,7 +470,7 @@ export function usePlaylistActions() {
               event: existing?.event,
               id: playlistId,
               title,
-              description: existing?.description ?? (playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'Your saved TuneStr recordings' : 'Your favorite tracks on Nostr'),
+              description: existing?.description ?? (playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'Your saved TuneStr recordings' : playlistId === OTHER_STREAMS_FAVORITES_IDENTIFIER ? 'Your saved streams from other hosts' : 'Your favorite tracks on Nostr'),
               trackIds: next,
               isListed: false,
             });

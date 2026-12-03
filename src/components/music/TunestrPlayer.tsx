@@ -84,7 +84,7 @@ function restoreVideoPlayer(owner: string): SavedVideoPlayer | null {
       const createdAt = typeof value.createdAt === 'number' && Number.isFinite(value.createdAt) ? value.createdAt : 0;
       stream ??= {
         id: value.id, title: value.title, summary: typeof value.summary === 'string' ? value.summary : undefined,
-        url, externalUrl: externalUrl ?? url, createdAt, status: value.isLive ? 'live' : 'ended', isLive: value.isLive, format: 'nip53',
+        url, externalUrl: externalUrl ?? url, createdAt, status: value.isLive ? 'live' : 'ended', isLive: value.isLive, format: 'nip53', origin: 'tunestr',
         track: { id: value.id, title: value.title, url, pubkey: '', kind: 'music', source: 'tunestr', topics: [], createdAt },
       };
     }

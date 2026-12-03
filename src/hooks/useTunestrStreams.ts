@@ -23,6 +23,15 @@ export const TUNESTR_RELAYS = [
   'wss://relay.nostrplebs.com/',
   'wss://relay.divine.video/',
 ];
+// Default NIP-53 stream relays used by zap.stream. Merged into the same de-duplicated
+// relay list as the user's read relays, so a relay they already use is queried once.
+export const ZAP_STREAM_RELAYS = [
+  'wss://relay.snort.social/',
+  'wss://nos.lol/',
+  'wss://relay.damus.io/',
+  'wss://nostr.wine/',
+  'wss://relay.primal.net/',
+];
 const PAGE_SIZE = 200;
 const RECORDING_RECENT_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 
@@ -38,6 +47,8 @@ export interface TunestrStream {
   status: string;
   isLive: boolean;
   format: 'nip53' | 'n94';
+  /** TuneStr-published streams vs. other NIP-53 music streams. */
+  origin: 'tunestr' | 'other';
   event?: NostrEvent;
   variant?: string;
   track: Track;
@@ -121,10 +132,25 @@ export function parseN94Stream(event: NostrEvent): TunestrStream | null {
     status: 'live',
     isLive: true,
     format: 'n94',
+    origin: 'tunestr',
     event,
     variant,
     track,
   };
+}
+
+/** Streams published by TuneStr's own accounts or client, as opposed to other NIP-53 hosts. */
+export function isTuneStrStreamEvent(event: NostrEvent): boolean {
+  const client = event.tags.find(([name]) => name === 'client')?.[1]?.toLowerCase();
+  const mentionsTuneStr = event.tags.some(([name, value]) => name === 'p' && STREAM_PUBKEYS.includes(value));
+  return STREAM_PUBKEYS.includes(event.pubkey) || !!client?.includes('tunestr') || mentionsTuneStr;
+}
+
+/** Which saved-streams list a stream track belongs to. Non-stream tracks return undefined. */
+export function streamCollectionFor(track: Track): 'tunestr' | 'other-streams' | undefined {
+  if (track.source !== 'tunestr' || !track.event) return undefined;
+  if (track.event.kind !== 30311 && track.event.kind !== 1053) return undefined;
+  return isTuneStrStreamEvent(track.event) ? 'tunestr' : 'other-streams';
 }
 
 export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null {
@@ -168,7 +194,7 @@ export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null
     topics: event.tags.filter(([name]) => name === 't').map(([, value]) => value.toLowerCase()),
     createdAt: event.created_at,
   };
-  return { id: `tunestr:${event.pubkey}:${d}`, title, summary, image, thumbnailSourceUrl, url, externalUrl: sourceUrl, createdAt: event.created_at, status, isLive, format: 'nip53', event, track };
+  return { id: `tunestr:${event.pubkey}:${d}`, title, summary, image, thumbnailSourceUrl, url, externalUrl: sourceUrl, createdAt: event.created_at, status, isLive, format: 'nip53', origin: isTuneStrStreamEvent(event) ? 'tunestr' : 'other', event, track };
 }
 
 function useTunestrRelayUrls(): string[] {
@@ -178,6 +204,7 @@ function useTunestrRelayUrls(): string[] {
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
     ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
     ...TUNESTR_RELAYS,
+    ...ZAP_STREAM_RELAYS,
   ];
   const unique = new Map<string, string>();
   for (const url of urls) {

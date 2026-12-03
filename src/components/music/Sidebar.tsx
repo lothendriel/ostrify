@@ -17,7 +17,7 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { LIKED_SONGS_ID, usePlaylists, type Playlist } from "@/hooks/usePlaylists";
-import { TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
+import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
 import { useTunestrPlayer } from '@/components/music/TunestrPlayer';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { parseN94Stream, parseTunestrStreamEvent } from '@/hooks/useTunestrStreams';
@@ -64,7 +64,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const liked = playlists?.find((p) => p.isLiked);
   const likedPlaylist = liked ?? { id: LIKED_SONGS_ID, title: "Liked Songs", trackIds: [] };
   const tunestrFavorites = playlists?.find(playlist => playlist.isTunestrFavorites) ?? { id: TUNESTR_FAVORITES_IDENTIFIER, title: 'TuneStr Recordings', trackIds: [] };
-  const regular = (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites);
+  const otherStreamsFavorites = playlists?.find(playlist => playlist.isOtherStreamsFavorites) ?? { id: OTHER_STREAMS_FAVORITES_IDENTIFIER, title: 'Other Streams', trackIds: [] };
+  const regular = (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites && !p.isOtherStreamsFavorites);
 
   return (
     <nav className="flex h-full min-h-0 w-64 flex-col gap-2 overflow-hidden" aria-label="Primary">
@@ -130,7 +131,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 <div className="min-w-0"><div className="font-medium text-sm truncate">Followed Artists</div><div className="text-xs text-muted-foreground">Artists</div></div>
               </NavLink>
               <PlaylistLibraryItem playlist={likedPlaylist} liked albumCount={savedAlbums.albums.length} onNavigate={onNavigate} />
-              <TunestrLibraryItem playlist={tunestrFavorites} onNavigate={onNavigate} />
+              <StreamsLibraryItem tunestrPlaylist={tunestrFavorites} otherPlaylist={otherStreamsFavorites} onNavigate={onNavigate} />
               <AudiobookLibraryItem books={savedAudiobooks} favoriteCount={audiobookLibrary.favoriteBooks.length} collectionCount={audiobookLibrary.collections.length} onNavigate={onNavigate} />
               <PodcastLibraryItem favorites={podcastFavorites.data} onNavigate={onNavigate} />
               {isLoading && <p className="px-3 py-2 text-sm text-muted-foreground">Loading…</p>}
@@ -203,14 +204,15 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
   </div>;
 }
 
-function TunestrLibraryItem({ playlist, onNavigate }: { playlist: Pick<Playlist, 'trackIds'>; onNavigate?: () => void }) {
+function StreamsLibraryItem({ tunestrPlaylist, otherPlaylist, onNavigate }: { tunestrPlaylist: Pick<Playlist, 'trackIds'>; otherPlaylist: Pick<Playlist, 'trackIds'>; onNavigate?: () => void }) {
   const location = useLocation();
-  const isActive = !!useMatch('/tunestr-library');
+  const isActive = !!useMatch('/streams');
   const player = usePlayer();
   const { toast } = useToast();
   const { openStream } = useTunestrPlayer();
   const [shouldLoad, setShouldLoad] = useState(false);
-  const tracksQuery = useTracksByIds(playlist.trackIds, location.pathname === '/tunestr-library' || shouldLoad);
+  const savedIds = [...tunestrPlaylist.trackIds, ...otherPlaylist.trackIds];
+  const tracksQuery = useTracksByIds(savedIds, location.pathname === '/streams' || shouldLoad);
   const tracks = tracksQuery.data?.tracks ?? [];
   const streams = tracks.flatMap(track => {
     if (!track.event) return [];
@@ -224,22 +226,22 @@ function TunestrLibraryItem({ playlist, onNavigate }: { playlist: Pick<Playlist,
     setShouldLoad(false);
     const stream = streams[0];
     if (stream) openStream(stream);
-    else toast({ title: 'No saved TuneStr recordings', description: 'The recordings may be unavailable from your current relays.' });
+    else toast({ title: 'No saved streams', description: 'The streams may be unavailable from your current relays.' });
   }, [openStream, shouldLoad, streams, toast, tracksQuery.isLoading]);
 
   const handlePlay = () => {
     if (streams.length) openStream(streams[0]!);
-    else if (playlist.trackIds.length) setShouldLoad(true);
-    else toast({ title: 'No saved TuneStr recordings', description: 'Save a TuneStr recording first.' });
+    else if (savedIds.length) setShouldLoad(true);
+    else toast({ title: 'No saved streams', description: 'Save a stream first.' });
   };
 
   return <div className={libraryRowClass(isActive)}>
-    <Button type="button" variant="ghost" size="icon" className="group relative size-11 shrink-0 rounded-md bg-gradient-to-br from-rose-500 to-violet-700 text-white hover:text-white" onClick={handlePlay} disabled={shouldLoad && tracksQuery.isLoading} aria-label={isPlayingHere ? 'Pause TuneStr Recordings' : 'Play TuneStr Recordings'} title="Play TuneStr Recordings">
+    <Button type="button" variant="ghost" size="icon" className="group relative size-11 shrink-0 rounded-md bg-gradient-to-br from-rose-500 to-violet-700 text-white hover:text-white" onClick={handlePlay} disabled={shouldLoad && tracksQuery.isLoading} aria-label={isPlayingHere ? 'Pause Streams' : 'Play Streams'} title="Play Streams">
       {isPlayingHere ? <Pause className="size-5 fill-current" /> : <><Video className="size-5 group-hover:hidden" /><Play className="absolute hidden size-5 fill-current group-hover:block" /></>}
     </Button>
-    <NavLink to="/tunestr-library" onClick={onNavigate} className="min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <div className="truncate text-sm font-medium">TuneStr Recordings</div>
-      <div className="text-xs text-muted-foreground">{playlist.trackIds.length} saved</div>
+    <NavLink to="/streams" onClick={onNavigate} className="min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="truncate text-sm font-medium">Streams</div>
+      <div className="text-xs text-muted-foreground">{savedIds.length} saved</div>
     </NavLink>
   </div>;
 }

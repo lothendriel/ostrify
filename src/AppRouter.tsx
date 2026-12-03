@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { lazyWithRetry as lazy } from "./lib/lazyWithRetry";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { NavigationHistoryProvider } from "./components/NavigationHistory";
 import { PlayerProvider } from "./components/PlayerProvider";
@@ -20,7 +20,7 @@ const CategoryPage = lazy(() => import("./pages/CategoryPage"));
 const PlaylistPage = lazy(() => import("./pages/PlaylistPage"));
 const PublicMusicPlaylistPage = lazy(() => import("./pages/PublicMusicPlaylistPage"));
 const SavedMusicPage = lazy(() => import("./pages/LikedSongs"));
-const TunestrLibraryPage = lazy(() => import("./pages/TunestrLibraryPage"));
+const StreamsLibraryPage = lazy(() => import("./pages/StreamsLibraryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const HolidayThemesPage = lazy(() => import("./pages/HolidayThemesPage"));
 const PodcastsPage = lazy(() => import("./pages/PodcastsPage"));
@@ -79,7 +79,8 @@ export function AppRouter() {
                     <Route path="/playlist/:id" element={<PlaylistPage />} />
                     <Route path="/ostrify-playlist/:pubkey" element={<PublicMusicPlaylistPage />} />
                     <Route path="/liked" element={<SavedMusicPage section="songs" />} />
-                    <Route path="/tunestr-library" element={<TunestrLibraryPage />} />
+                    <Route path="/streams" element={<StreamsLibraryPage />} />
+                    <Route path="/tunestr-library" element={<Navigate to="/streams" replace />} />
                     <Route path="/podcasts" element={<PodcastsPage />} />
                     <Route path="/podcasts/episodes" element={<CombinedPodcastEpisodesPage />} />
                     <Route path="/podcasts/fountain/shows" element={<FountainBrowsePage type="shows" />} />

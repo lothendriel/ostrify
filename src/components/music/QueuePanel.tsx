@@ -29,7 +29,7 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
   const draggingIndexRef = useRef<number | null>(null);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [queueFilter, setQueueFilter] = useState<'all' | 'music' | 'spoken'>('all');
-  const regularPlaylists = (playlists ?? []).filter(playlist => !playlist.isLiked && !playlist.isTunestrFavorites);
+  const regularPlaylists = (playlists ?? []).filter(playlist => !playlist.isLiked && !playlist.isTunestrFavorites && !playlist.isOtherStreamsFavorites && !playlist.isOtherStreamsFavorites);
   const queueTrackIds = player.queue.map(track => track.id);
   const uniqueQueueTrackIds = [...new Set(queueTrackIds)];
   const supportedTrackIds = uniqueQueueTrackIds.filter(isSupportedPlaylistTrackId);

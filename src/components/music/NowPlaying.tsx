@@ -18,6 +18,7 @@ import { TrackArtwork } from './TrackArtwork';
 import { ScratchablePlatter } from './ScratchablePlatter';
 import { ArtistLink } from './ArtistLink';
 import { LikeButton, PodcastEpisodeSaveButton } from './LikeButton';
+import { streamCollectionFor } from '@/hooks/useTunestrStreams';
 import { ShareTrackButton } from './ShareTrackButton';
 import { PlayerZapButton } from './PlayerZapButton';
 
@@ -447,7 +448,7 @@ function ListeningRoomLike({ track }: { track: Track }) {
   if (track.kind === 'podcast') return <PodcastEpisodeSaveButton track={track} size={20} className={`${actionClass} aria-pressed:text-green-300`} />;
   const chapter = /^(librivox|gutenberg):([a-z0-9][a-z0-9_-]{0,159})(?::|$)/i.exec(track.id);
   if (track.kind === 'audiobook' && chapter && (chapter[1] === 'librivox' || chapter[1] === 'gutenberg')) return <AudiobookFavoriteButton track={track} source={chapter[1]} catalogId={chapter[2]} />;
-  return <LikeButton trackId={track.id} collection={track.source === 'tunestr' ? 'tunestr' : undefined} size={20} className={`${actionClass} aria-pressed:text-green-300`} />;
+  return <LikeButton trackId={track.id} collection={streamCollectionFor(track)} size={20} className={`${actionClass} aria-pressed:text-green-300`} />;
 }
 
 export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {

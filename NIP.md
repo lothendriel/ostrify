@@ -20,7 +20,7 @@ Replies are NIP-22 kind `1111` comments that keep the community root (`A`, `K`, 
 | `10054` | NIP-51 favorite podcasts                 | Saved shows and Ostrify episode extensions       |
 | `10154` | NIP-F4 podcast metadata                  | Podcast show info                                |
 | `30003` | NIP-51 bookmark set                      | User playlists, Liked Songs, TuneStr Recordings, and Saved Albums |
-| `30311` | NIP-53 Live Activities                   | TuneStr live streams and recordings             |
+| `30311` | NIP-53 Live Activities                   | TuneStr and other music live streams and recordings |
 | `1053`  | TuneStr N94 stream variant               | TuneStr N94 recording metadata                 |
 | `30440` | Wavlake NOM track                        | Artist-published music tracks (`stream_url`)    |
 | `31337` | zapstr.live / lightning.fm audio track   | Artist-published music tracks (`media`/`url`)   |
@@ -95,6 +95,15 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
   `ostrify-tunestr-recordings`. NIP-53 streams are referenced using their addressable
   `a` coordinate (`30311:<pubkey>:<d>`); NIP-94 recordings use their event id in an
   `e` tag. The collection is public NIP-51 data; it does not grant access control.
+- The **Other Streams** collection uses the reserved `d` tag `ostrify-other-streams`.
+  It holds NIP-53 streams from hosts other than TuneStr, referenced the same way
+  (`a` coordinate `30311:<pubkey>:<d>`). A stream belongs to TuneStr when its author
+  is a TuneStr pubkey, its `client` tag names TuneStr, or it `p`-tags a TuneStr pubkey;
+  otherwise it belongs here. Like TuneStr Recordings, it is public NIP-51 data and does
+  not grant access control.
+- Live stream discovery queries `kind 30311` events tagged `music` (or `t=Music`/`MUSIC`)
+  from the user's read relays together with the TuneStr and zap.stream default relays.
+  Relays are de-duplicated before querying, so a relay that appears in both is queried once.
 - Regular playlists use a random `d` tag (`playlist-xxxxxxxx`) and may carry
   optional `title`, `description`, and `image` tags. New and updated Ostrify
   music lists carry `t=ostrify-music-playlist`; older Ostrify identifiers remain

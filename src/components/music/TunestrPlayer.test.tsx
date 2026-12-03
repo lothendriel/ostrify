@@ -19,7 +19,7 @@ vi.mock('hls.js', () => ({
 }));
 
 function stream(url: string): TunestrStream {
-  return { id: url, title: 'Test stream', url, externalUrl: url, createdAt: 1, status: 'live', isLive: true, format: 'nip53',
+  return { id: url, title: 'Test stream', url, externalUrl: url, createdAt: 1, status: 'live', isLive: true, format: 'nip53', origin: 'tunestr',
     track: { id: url, title: 'Test stream', url, pubkey: '', kind: 'music', topics: [], createdAt: 1 } };
 }
 

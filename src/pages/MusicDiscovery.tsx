@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { TrackList } from '@/components/music/TrackList';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMusicDiscovery } from '@/hooks/useMusicDiscovery';
-import { mergeTunestrPages, useTunestrLiveStreams, useTunestrStreams, type TunestrStream } from '@/hooks/useTunestrStreams';
+import { mergeTunestrPages, streamCollectionFor, useTunestrLiveStreams, useTunestrStreams, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useTunestrPlayer, type OdyseeVideo } from '@/components/music/TunestrPlayer';
 import { Input } from '@/components/ui/input';
@@ -151,7 +151,7 @@ function TunestrStreamCard({ stream, onSelect }: { stream: TunestrStream; onSele
     <button type="button" className="group block w-full text-left focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onSelect(stream)} aria-label={`${stream.isLive ? 'Watch live stream' : 'Watch recording'}: ${stream.title}`}>
       <div className="relative aspect-video bg-black/80">{thumbnail && !imageFailed ? <img src={thumbnail} alt="" loading="lazy" onError={() => setImageFailed(true)} className="size-full object-cover transition group-hover:scale-[1.02]" /> : <div className="flex size-full items-center justify-center text-white/70"><Video className="size-10" /></div>}<span className="absolute right-3 top-3 rounded-full bg-black/70 px-2 py-1 text-xs font-bold text-white">{stream.isLive ? 'LIVE' : 'Recording'}{stream.format === 'n94' ? ' · N94' : ''}</span></div>
     </button>
-    <div className="flex items-start justify-between gap-2 p-4"><button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(stream)}><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}<span className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-primary"><Video className="size-4" /> Watch in Ostrify</span></button>{!stream.isLive && <LikeButton trackId={stream.track.id} collection="tunestr" />}</div>
+    <div className="flex items-start justify-between gap-2 p-4"><button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(stream)}><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}<span className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-primary"><Video className="size-4" /> Watch in Ostrify</span></button>{!stream.isLive && <LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />}</div>
   </article>;
 }
 
@@ -377,10 +377,10 @@ export default function MusicDiscovery() {
   const { openStream } = useTunestrPlayer();
   const [visibleRecordingCount, setVisibleRecordingCount] = useState(24);
   const source = searchParams.get('source');
-  const activeTab = source === 'wavlake' || source === 'tunestr' || source === 'odysee' || source === 'podcast-index' ? source : 'nostr';
+  const activeTab = source === 'wavlake' || source === 'tunestr' || source === 'other-streams' || source === 'odysee' || source === 'podcast-index' ? source : 'nostr';
   const feed = useMusicDiscovery(activeTab === 'nostr');
-  const tunestr = useTunestrStreams(activeTab === 'tunestr');
-  const live = useTunestrLiveStreams(activeTab === 'tunestr');
+  const tunestr = useTunestrStreams(activeTab === 'tunestr' || activeTab === 'other-streams');
+  const live = useTunestrLiveStreams(activeTab === 'tunestr' || activeTab === 'other-streams');
   const [hideClips, setHideClips] = useState(true);
   const [nostrSearch, setNostrSearch] = useState('');
   const { config } = useAppContext();
@@ -409,8 +409,8 @@ export default function MusicDiscovery() {
   const latest = feed.data?.pages.at(-1);
   const failed = latest?.failed ?? [];
   const tunedStreams = useMemo(() => mergeTunestrPages(tunestr.data?.pages ?? []), [tunestr.data]);
-  const liveStreams = live.streams;
-  const recordings = tunedStreams.filter(stream => !stream.isLive);
+  const liveStreams = live.streams.filter(stream => activeTab === 'other-streams' ? stream.origin === 'other' : stream.origin === 'tunestr');
+  const recordings = tunedStreams.filter(stream => !stream.isLive && (activeTab === 'other-streams' ? stream.origin === 'other' : stream.origin === 'tunestr'));
   const visibleRecordings = recordings.slice(0, visibleRecordingCount);
   const loadMusicTracks = async (requiredTrackCount: number) => {
     if (feed.isFetchingNextPage) return false;
@@ -458,6 +458,7 @@ export default function MusicDiscovery() {
           <div aria-hidden="true" className="flex items-center gap-2 px-1 text-base font-bold tracking-wide text-foreground"><span className="flex size-8 items-center justify-center rounded-lg bg-primary/15 text-primary"><Video className="size-5" /></span> Video</div>
           <div className="flex gap-1 rounded-lg bg-muted p-1">
             <TabsTrigger value="tunestr" className="min-h-9">TuneStr</TabsTrigger>
+            <TabsTrigger value="other-streams" className="min-h-9">Other streams</TabsTrigger>
             <TabsTrigger value="odysee" className="min-h-9">Odysee</TabsTrigger>
           </div>
         </div>
@@ -497,6 +498,30 @@ export default function MusicDiscovery() {
             <div><h2 id="tunestr-recordings-heading" className="text-2xl font-bold">Recordings</h2><p className="text-sm text-muted-foreground">Recent recordings appear first. Load older recordings to browse further back.</p></div>
             {tunestr.isLoading && recordings.length === 0 && <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 2 }, (_, index) => <Skeleton key={`recording-${index}`} className="aspect-video rounded-xl" />)}</div>}
             {!tunestr.isLoading && !recordings.length && !tunestr.isError && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">No TuneStr recordings were found in the recent results.</div>}
+            {recordings.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{visibleRecordings.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
+            {visibleRecordingCount < recordings.length && <Button variant="outline" onClick={() => setVisibleRecordingCount(count => count + 24)}>Show more recordings</Button>}
+            {tunestr.hasNextPage && <Button variant="outline" onClick={() => { setVisibleRecordingCount(count => count + 24); void tunestr.fetchNextPage(); }} disabled={tunestr.isFetchingNextPage}>{tunestr.isFetchingNextPage ? 'Loading older recordings…' : 'Load older recordings'}</Button>}
+          </section>
+        </div>
+      </TabsContent>
+      <TabsContent value="other-streams" className="mt-0">
+        <div className="space-y-8">
+          <div><p className="text-sm text-muted-foreground">NIP-53 music streams and recordings from hosts other than TuneStr. HLS streams and supported video files play in Ostrify when the publisher’s server and your browser allow it.</p></div>
+          <section aria-labelledby="other-live-heading" className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="other-live-heading" className="text-2xl font-bold">Live streams</h2><p className="text-sm text-muted-foreground">Music streams found on your read relays and other NIP-53 music hosts (zap.stream and others). Checks automatically every minute.</p></div><Button type="button" variant="outline" size="sm" disabled={live.isFetching} onClick={() => void live.refetch()}><RefreshCw className={`size-4 ${live.isFetching ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" /> {live.isFetching ? 'Checking…' : 'Refresh live streams'}</Button></div>
+            {live.isLoading && liveStreams.length === 0 && live.completed === 0 && <div className="grid gap-3 sm:grid-cols-2" aria-label="Checking for live streams">{Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
+            {(!live.isLoading || live.completed > 0) && !liveStreams.length && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{live.completed === 0 ? 'Live streams could not be checked right now. Try refreshing or checking your relay settings.' : live.isLoading ? 'No live streams found so far. Still checking other relays…' : live.incomplete ? 'No live streams found in the available relay results. Some relays did not finish, so results may be incomplete.' : 'No live music streams found in this relay sample right now.'}</div>}
+            {liveStreams.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{liveStreams.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
+            {!live.isLoading && (live.incomplete > 0 || live.completed === 0) && <p role="status" className="text-sm text-muted-foreground">Some relays or stream revisions could not be checked. Available results may be incomplete or out of date. <Link to="/settings" className="text-primary underline">Relay settings</Link></p>}
+            {liveStreams.some(stream => stream.format === 'nip53' && stream.createdAt < Date.now() / 1000 - 60 * 60) && <p className="text-xs text-muted-foreground">Some live announcements have not been updated in over an hour and may have ended.</p>}
+          </section>
+          {tunestr.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Stream recordings couldn’t be loaded. <button className="underline" onClick={() => void tunestr.refetch()}>Try again</button></div>}
+          {tunestr.data?.pages.some(page => page.failed.length > 0 || page.unconfirmed) ? <p role="status" className="text-sm text-muted-foreground">Some recording relays or revisions could not be checked. Results may be incomplete or out of date.</p> : null}
+
+          <section aria-labelledby="other-recordings-heading" className="space-y-4">
+            <div><h2 id="other-recordings-heading" className="text-2xl font-bold">Recordings</h2><p className="text-sm text-muted-foreground">Recent recordings appear first. Load older recordings to browse further back.</p></div>
+            {tunestr.isLoading && recordings.length === 0 && <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 2 }, (_, index) => <Skeleton key={`recording-${index}`} className="aspect-video rounded-xl" />)}</div>}
+            {!tunestr.isLoading && !recordings.length && !tunestr.isError && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">No recordings from other hosts were found in the recent results.</div>}
             {recordings.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{visibleRecordings.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
             {visibleRecordingCount < recordings.length && <Button variant="outline" onClick={() => setVisibleRecordingCount(count => count + 24)}>Show more recordings</Button>}
             {tunestr.hasNextPage && <Button variant="outline" onClick={() => { setVisibleRecordingCount(count => count + 24); void tunestr.fetchNextPage(); }} disabled={tunestr.isFetchingNextPage}>{tunestr.isFetchingNextPage ? 'Loading older recordings…' : 'Load older recordings'}</Button>}
