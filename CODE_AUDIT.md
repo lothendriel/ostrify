@@ -159,7 +159,7 @@ Browser checks with simulated relay responses exercised complete, delayed, and f
 
 ### Sharing metadata points to a different host — Review
 
-`index.html` hardcodes `og:url`, `og:image`, and `twitter:image` to the Shakespeare deployment at `0171xlfg6yo0wjs9yhveno8onk4d56evm4dkxm6qq323hyigvhostrify.shakespeare.to`; the README also identifies `ostrify.studio314.us`. Confirm which domain should be canonical and that its image is publicly reachable before changing these tags. Social crawlers often rely on the initial HTML rather than client-side metadata; validate actual share previews after any change.
+**Done:** `index.html` now sets `og:url`, `og:image`, and `twitter:image` to the canonical domain `https://ostrify.studio314.us`, matching the app's share links and README. The og:image file `ostrify-icon-512.png` is in `public/`. Social crawlers read the initial HTML, so share previews should still be checked after deployment.
 
 ### Chart helper uses injected CSS — Review
 
