@@ -431,6 +431,84 @@ async function audioShareRateLimited(request: Request, env: Env): Promise<boolea
   return false;
 }
 
+// General-purpose CORS proxy for browser requests that publishers and catalogs do not allow cross-origin.
+// Only public HTTPS targets are fetched (same validation as the RSS proxy), redirects are re-checked,
+// and response bodies are streamed rather than buffered so large audio files are not held in memory.
+const PROXY_PATH = "/api/proxy";
+const PROXY_TIMEOUT_MS = 25_000;
+const PROXY_MAX_REDIRECTS = 3;
+const PROXY_MAX_REQUEST_BYTES = 64 * 1024;
+const PROXY_FORWARDED_RESPONSE_HEADERS = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"];
+
+function proxyCorsHeaders(): Headers {
+  return new Headers({
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Range",
+    "Access-Control-Expose-Headers": PROXY_FORWARDED_RESPONSE_HEADERS.join(", "),
+    "Access-Control-Max-Age": "86400",
+  });
+}
+
+async function proxyUpstream(target: URL, method: string, body: string | undefined, requestHeaders: Headers): Promise<Response> {
+  let current = target;
+  for (let redirects = 0; ; redirects += 1) {
+    if (!isSafePublicRssUrl(current)) throw new Error("Proxy target is not allowed");
+    const headers = new Headers({ Accept: "*/*", "User-Agent": "Ostrify/1.0 (https://ostrify.studio314.us)" });
+    const contentType = requestHeaders.get("Content-Type");
+    if (body !== undefined && contentType) headers.set("Content-Type", contentType);
+    const range = requestHeaders.get("Range");
+    if (method === "GET" && range) headers.set("Range", range);
+    // The timeout covers connecting and receiving headers only; the body may stream for longer.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(current, { method, headers, body, redirect: "manual", signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+    const location = response.headers.get("Location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      if (redirects >= PROXY_MAX_REDIRECTS) throw new Error("Proxy exceeded the redirect limit");
+      current = new URL(location, current);
+      continue;
+    }
+    return response;
+  }
+}
+
+async function handleProxy(request: Request, url: URL): Promise<Response> {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: proxyCorsHeaders() });
+  if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
+  let target: URL;
+  try {
+    target = new URL(url.searchParams.get("url") ?? "");
+  } catch {
+    return jsonResponse({ error: "A valid url parameter is required" }, 400);
+  }
+  if (!isSafePublicRssUrl(target)) return jsonResponse({ error: "Only public HTTPS URLs can be proxied" }, 400);
+  let body: string | undefined;
+  if (request.method === "POST") {
+    body = await request.text();
+    if (body.length > PROXY_MAX_REQUEST_BYTES) return jsonResponse({ error: "Request too large" }, 413);
+  }
+  try {
+    const upstream = await proxyUpstream(target, request.method, body, request.headers);
+    const headers = proxyCorsHeaders();
+    for (const name of PROXY_FORWARDED_RESPONSE_HEADERS) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    headers.set("Cache-Control", upstream.ok ? "public, max-age=300" : "no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers });
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch {
+    return jsonResponse({ error: "The requested resource is unavailable" }, 502);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -711,6 +789,8 @@ export default {
         return jsonResponse({ error: "Fountain is temporarily unavailable" }, 502);
       }
     }
+
+    if (url.pathname === PROXY_PATH) return handleProxy(request, url);
 
     return env.ASSETS.fetch(request);
   },

@@ -13,6 +13,7 @@ import { audioDetailPath } from '@/lib/audioDetail';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
 import { activeVisualizerPalette } from '@/lib/colorThemes';
+import { corsProxyUrl } from '@/lib/corsProxy';
 import { TrackArtwork } from './TrackArtwork';
 import { ScratchablePlatter } from './ScratchablePlatter';
 import { ArtistLink } from './ArtistLink';
@@ -350,7 +351,9 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
         if (!nextUrl) { onStatus('unavailable'); return; }
         if (sourceUrl !== nextUrl) {
           sourceUrl = nextUrl;
-          audio.src = nextUrl;
+          // Podcast publishers rarely send CORS headers, so the analysis copy goes through Ostrify's proxy.
+          // The audible player keeps the publisher's URL.
+          audio.src = current.source === 'podcast-index' ? corsProxyUrl(nextUrl) : nextUrl;
           audio.load();
           onStatus('loading');
         }

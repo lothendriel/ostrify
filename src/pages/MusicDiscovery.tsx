@@ -28,6 +28,7 @@ import { SharePageButton } from '@/components/music/SharePageButton';
 import { SaveAlbumButton } from '@/components/music/SaveAlbumButton';
 import { usePlayer } from '@/hooks/usePlayer';
 import { usePageParam } from '@/hooks/usePageParam';
+import { corsProxyUrl } from '@/lib/corsProxy';
 import { useReturnPath, useReturnState } from '@/lib/returnPath';
 
 function cloudflareThumbnail(url: string): string | undefined {
@@ -72,7 +73,7 @@ async function fetchOdyseeMusic(page: number, signal: AbortSignal) {
     if (!categoryResponse.ok) throw new Error('Category unavailable');
   } catch (error) {
     if (signal.aborted) throw error;
-    categoryResponse = await fetch(`https://proxy.shakespeare.diy/?url=${encodeURIComponent(categoryUrl)}`, { signal, credentials: 'omit' });
+    categoryResponse = await fetch(corsProxyUrl(categoryUrl), { signal, credentials: 'omit' });
   }
   if (!categoryResponse.ok) throw new Error('Odysee music category is unavailable.');
   const categoryData = await categoryResponse.json() as { data?: { en?: { categories?: { name?: string; channelIds?: unknown }[] } } };
@@ -88,7 +89,7 @@ async function fetchOdyseeMusic(page: number, signal: AbortSignal) {
     if (!response.ok) throw new Error('Odysee videos are unavailable.');
   } catch (error) {
     if (signal.aborted) throw error;
-    response = await fetch(`https://proxy.shakespeare.diy/?url=${encodeURIComponent(apiUrl)}`, { method: 'POST', signal, credentials: 'omit', headers: { 'content-type': 'text/plain' }, body });
+    response = await fetch(corsProxyUrl(apiUrl), { method: 'POST', signal, credentials: 'omit', headers: { 'content-type': 'text/plain' }, body });
   }
   if (!response.ok) throw new Error('Odysee videos are unavailable.');
   const data = await response.json() as { error?: unknown; result?: { items?: OdyseeClaim[]; total_pages?: number } };

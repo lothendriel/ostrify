@@ -1,10 +1,10 @@
 import { HOLIDAY_PRICE_USD } from '@/lib/colorThemes';
+import { corsProxyUrl } from '@/lib/corsProxy';
 
 /** Lightning address that receives holiday theme payments. */
 export const HOLIDAY_RECIPIENT_ADDRESS = 'Gavriellecondor35-026d@blitzwalletapp.com';
 
 const PRICE_URL = 'https://mempool.space/api/v1/prices';
-const CORS_PROXY = 'https://proxy.shakespeare.diy/?url=';
 const PENDING_KEY = 'ostrify-holiday-pending-purchase';
 
 /** An invoice that has been created but not yet confirmed as paid. */
@@ -22,7 +22,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(url, init);
   } catch {
-    response = await fetch(`${CORS_PROXY}${encodeURIComponent(url)}`, init);
+    response = await fetch(corsProxyUrl(url), init);
   }
   if (!response.ok) throw new Error(`Request failed (${response.status}).`);
   return (await response.json()) as T;

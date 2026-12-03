@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { Track } from '@/lib/music';
 import type { SavedAudiobook } from '@/hooks/useAudiobookLibrary';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { corsProxyUrl } from '@/lib/corsProxy';
 import { AUDIOBOOK_CATALOG_PAGE_SIZE } from '@/lib/audiobookCatalog';
 
 const ARCHIVE_SEARCH = 'https://archive.org/advancedsearch.php';
@@ -54,7 +55,7 @@ async function fetchJson(url: URL, signal: AbortSignal): Promise<unknown> {
     response = await fetch(url, { signal });
   } catch (error) {
     if (signal.aborted) throw error;
-    response = await fetch(`https://proxy.shakespeare.diy/?url=${encodeURIComponent(url.href)}`, { signal });
+    response = await fetch(corsProxyUrl(url), { signal });
   }
   if (!response.ok) throw new Error(`Internet Archive returned ${response.status}.`);
   return response.json();

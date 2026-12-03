@@ -3,6 +3,7 @@ import { homeSessionQueryKey } from '@/lib/homeSession';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { nip19 } from 'nostr-tools';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { corsProxyUrl } from '@/lib/corsProxy';
 import { isOriginalSoundTitle, type Track } from '@/lib/music';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -85,7 +86,7 @@ async function fetchApi(path: string, params: Record<string, string>, signal: Ab
   if (!response?.ok) {
     try {
       // Some catalog endpoints do not expose CORS headers to browser clients.
-      response = await fetchAttempt(`https://proxy.shakespeare.diy/?url=${encodeURIComponent(url.href)}`, signal);
+      response = await fetchAttempt(corsProxyUrl(url), signal);
     } catch (error) {
       if (signal.aborted) throw error;
       throw directError instanceof Error ? directError : error;
