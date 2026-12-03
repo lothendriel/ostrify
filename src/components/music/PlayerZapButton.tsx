@@ -258,8 +258,19 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         if (!(error instanceof TypeError)) throw error;
         response = await fetch(corsProxyUrl(invoiceUrl), { signal: AbortSignal.timeout(15000) });
       }
-      const body: { pr?: unknown; reason?: unknown } = await response.json();
-      if (!response.ok || typeof body.pr !== "string") throw new Error(typeof body.reason === "string" ? body.reason : `Lightning service returned HTTP ${response.status}.`);
+      // Services often answer errors (e.g. rate limits) with plain text, so parse defensively.
+      const raw = await response.text();
+      let body: { pr?: unknown; reason?: unknown } = {};
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as { pr?: unknown; reason?: unknown };
+      } catch {
+        body = {};
+      }
+      if (!response.ok || typeof body.pr !== "string") {
+        const message = typeof body.reason === "string" ? body.reason : raw.trim().slice(0, 200);
+        throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : message || `Lightning service returned HTTP ${response.status}.`);
+      }
       const decoded = assertInvoiceAmount(body.pr, amountMsat);
       if (!commitment || !invoiceCommitsTo(decoded, [commitment])) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
       if (session === dialogSession.current) {
