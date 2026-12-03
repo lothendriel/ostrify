@@ -32,6 +32,8 @@ export const ZAP_STREAM_RELAYS = [
   'wss://nostr.wine/',
   'wss://relay.primal.net/',
 ];
+// Per-relay wait. Slow relays are skipped after this, so results from faster relays appear sooner.
+const RELAY_TIMEOUT_MS = 5000;
 const PAGE_SIZE = 200;
 const RECORDING_RECENT_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 
@@ -214,7 +216,7 @@ function useTunestrRelayUrls(): string[] {
   return [...unique.values()].sort();
 }
 
-const LIVE_READ_TIMEOUT_MS = 8000;
+const LIVE_READ_TIMEOUT_MS = RELAY_TIMEOUT_MS;
 const LIVE_WINDOW_SECONDS = 24 * 60 * 60;
 const LIVE_STALE_SECONDS = 60 * 60;
 
@@ -369,7 +371,7 @@ export function useTunestrStreams(enabled = true) {
             { kinds: [1053], '#t': MUSIC_TAGS, limit: PAGE_SIZE, ...timeFilter },
           ];
           if (relay === OSTRIFY_RELAY_URL) return { relay, events: [], ok: true };
-          const events = await nostr.relay(relay).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+          const events = await nostr.relay(relay).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]) });
           return { relay, events, ok: true };
         } catch (error) {
           if (signal.aborted) throw error;
@@ -399,7 +401,7 @@ export function useTunestrStreams(enabled = true) {
       if (filters.length) {
         await Promise.all(responses.filter(response => response.ok && response.relay !== OSTRIFY_RELAY_URL).map(async ({ relay }) => {
           try {
-            checkedEvents.push(...await nostr.relay(relay).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }));
+            checkedEvents.push(...await nostr.relay(relay).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]) }));
           } catch (error) {
             if (signal.aborted) throw error;
             unconfirmed = true;
