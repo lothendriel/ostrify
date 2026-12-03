@@ -105,8 +105,20 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const { config } = useAppContext();
   const { toast } = useToast();
 
-  const artistKey = track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
-  const publisherPubkey = chatEvent?.pubkey ?? track?.pubkey;
+  // Wavlake tracks: Wavlake's Nostr key can belong to an unrelated account, so pay the artist's
+  // Wavlake wallet and never the Nostr key. Other tracks keep the Nostr artist/publisher lookup.
+  const wavlakeArtistId = track?.source === "wavlake" && !chatEvent ? track.artistId : undefined;
+  const wavlakeAddress = useWavlakeLightningAddress(wavlakeArtistId, !!wavlakeArtistId);
+  const wavlakeRecipient: Recipient | undefined = wavlakeAddress.data ? {
+    pubkey: "",
+    name: track?.artist || "Wavlake artist",
+    role: "Artist",
+    source: { lud16: wavlakeAddress.data },
+    params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
+  } : undefined;
+  const wavlakeTrack = !!wavlakeArtistId;
+  const artistKey = !wavlakeTrack && track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
+  const publisherPubkey = chatEvent?.pubkey ?? (wavlakeTrack ? undefined : track?.pubkey);
   const publisherKey = publisherPubkey && HEX_KEY.test(publisherPubkey) ? publisherPubkey.toLowerCase() : undefined;
   const artist = usePaymentMethod(artistKey);
   const publisher = usePaymentMethod(publisherKey && publisherKey !== artistKey ? publisherKey : undefined);
@@ -129,18 +141,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     source: { lud16: track.lightningAddress },
     params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
   } : undefined;
-  // Wavlake's own wallet for artists who have no payable Lightning address on Nostr.
-  const wavlakeArtistId = track?.source === "wavlake" ? track.artistId : undefined;
-  // Looked up only when Nostr and feed options are absent; cached per artist for an hour.
-  const wavlakeAddress = useWavlakeLightningAddress(wavlakeArtistId, !availableRecipient && !feedRecipient);
-  const wavlakeRecipient: Recipient | undefined = !availableRecipient && !feedRecipient && wavlakeAddress.data ? {
-    pubkey: "",
-    name: track?.artist || "Wavlake artist",
-    role: "Artist",
-    source: { lud16: wavlakeAddress.data },
-    params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
-  } : undefined;
-  const recipient = lockedRecipient ?? availableRecipient ?? feedRecipient ?? wavlakeRecipient;
+  const recipient = lockedRecipient ?? wavlakeRecipient ?? availableRecipient ?? feedRecipient;
   const hasBrowserWallet = walletStatus === "available" || walletStatus === "sidecar";
 
   useEffect(() => {
