@@ -21,6 +21,7 @@ import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from
 import { useTunestrPlayer } from '@/components/music/TunestrPlayer';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { parseN94Stream, parseTunestrStreamEvent } from '@/hooks/useTunestrStreams';
+import { useSavedStreams } from '@/hooks/useSavedStreams';
 import { CreatePlaylistDialog } from "./CreatePlaylistDialog";
 import { useSavedAlbums } from '@/hooks/useSavedAlbums';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -212,22 +213,17 @@ function StreamsLibraryItem({ tunestrPlaylist, otherPlaylist, onNavigate }: { tu
   const { openStream } = useTunestrPlayer();
   const [shouldLoad, setShouldLoad] = useState(false);
   const savedIds = [...tunestrPlaylist.trackIds, ...otherPlaylist.trackIds];
-  const tracksQuery = useTracksByIds(savedIds, location.pathname === '/streams' || shouldLoad);
-  const tracks = tracksQuery.data?.tracks ?? [];
-  const streams = tracks.flatMap(track => {
-    if (!track.event) return [];
-    const stream = track.event.kind === 1053 ? parseN94Stream(track.event) : parseTunestrStreamEvent(track.event);
-    return stream ? [stream] : [];
-  });
+  const saved = useSavedStreams(savedIds, location.pathname === '/streams' || shouldLoad);
+  const streams = saved.streams;
   const isPlayingHere = !!streams.length && player.current?.id === streams[0]?.track.id && player.isPlaying;
 
   useEffect(() => {
-    if (!shouldLoad || tracksQuery.isLoading) return;
+    if (!shouldLoad || saved.isLoading) return;
     setShouldLoad(false);
     const stream = streams[0];
     if (stream) openStream(stream);
     else toast({ title: 'No saved streams', description: 'The streams may be unavailable from your current relays.' });
-  }, [openStream, shouldLoad, streams, toast, tracksQuery.isLoading]);
+  }, [openStream, shouldLoad, streams, toast, saved.isLoading]);
 
   const handlePlay = () => {
     if (streams.length) openStream(streams[0]!);
@@ -236,7 +232,7 @@ function StreamsLibraryItem({ tunestrPlaylist, otherPlaylist, onNavigate }: { tu
   };
 
   return <div className={libraryRowClass(isActive)}>
-    <Button type="button" variant="ghost" size="icon" className="group relative size-11 shrink-0 rounded-md bg-gradient-to-br from-rose-500 to-violet-700 text-white hover:text-white" onClick={handlePlay} disabled={shouldLoad && tracksQuery.isLoading} aria-label={isPlayingHere ? 'Pause Streams' : 'Play Streams'} title="Play Streams">
+    <Button type="button" variant="ghost" size="icon" className="group relative size-11 shrink-0 rounded-md bg-gradient-to-br from-rose-500 to-violet-700 text-white hover:text-white" onClick={handlePlay} disabled={shouldLoad && saved.isLoading} aria-label={isPlayingHere ? 'Pause Streams' : 'Play Streams'} title="Play Streams">
       {isPlayingHere ? <Pause className="size-5 fill-current" /> : <><Video className="size-5 group-hover:hidden" /><Play className="absolute hidden size-5 fill-current group-hover:block" /></>}
     </Button>
     <NavLink to="/streams" onClick={onNavigate} className="min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

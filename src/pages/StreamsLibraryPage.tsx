@@ -11,8 +11,8 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlaylist, usePlaylistActions } from '@/hooks/usePlaylists';
 import { useToast } from '@/hooks/useToast';
 import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
-import { isTuneStrStreamEvent, parseN94Stream, parseTunestrStreamEvent, streamCollectionFor, type TunestrStream } from '@/hooks/useTunestrStreams';
-import { useTracksByIds } from '@/hooks/useTracksByIds';
+import { isTuneStrStreamEvent, streamCollectionFor, type TunestrStream } from '@/hooks/useTunestrStreams';
+import { useSavedStreams } from '@/hooks/useSavedStreams';
 import { sanitizeUrl } from '@/lib/sanitize';
 
 /** Both saved-stream playlists are read together; each stream keeps its own save target. */
@@ -26,36 +26,34 @@ export default function StreamsLibraryPage() {
   const otherPlaylist = usePlaylist(SAVED_STREAM_PLAYLISTS[1]);
   const tunestrIds = useMemo(() => tunestrPlaylist.data?.trackIds ?? [], [tunestrPlaylist.data]);
   const savedIds = useMemo(() => [...new Set([...tunestrIds, ...(otherPlaylist.data?.trackIds ?? [])])], [tunestrIds, otherPlaylist.data]);
-  const tracksQuery = useTracksByIds(savedIds, !!user);
-  const streams = useMemo(() => (tracksQuery.data?.tracks ?? []).flatMap(track => {
-    if (!track.event) return [];
-    const stream = track.event.kind === 1053 ? parseN94Stream(track.event) : parseTunestrStreamEvent(track.event);
-    return stream ? [stream] : [];
-  }), [tracksQuery.data]);
+  const saved = useSavedStreams(savedIds, !!user);
+  const streams = saved.streams;
 
   // TuneStr entries that either don't resolve to a stream or belong to another host.
   // They can be moved to Other Streams or removed from here.
-  const resolvedIds = useMemo(() => new Set((tracksQuery.data?.tracks ?? []).map(track => track.id.toLowerCase())), [tracksQuery.data]);
-  const unresolvedTuneStrIds = useMemo(() => tunestrIds.filter(id => !resolvedIds.has(id.toLowerCase()) && !resolvedIds.has(id)), [tunestrIds, resolvedIds]);
+  const resolvedIds = useMemo(() => new Set(streams.map(stream => stream.track.id.toLowerCase())), [streams]);
+  const unresolvedTuneStrIds = useMemo(() => tunestrIds.filter(id => !resolvedIds.has(id.toLowerCase())), [tunestrIds, resolvedIds]);
   const otherHostTuneStrStreams = useMemo(() => streams.filter(stream => tunestrIds.includes(stream.track.id) && !isTuneStrStreamEvent(stream.track.event!)), [streams, tunestrIds]);
 
   if (!user) return <div className="flex flex-col items-center gap-4 px-6 py-24 text-center"><Heart className="size-12 text-primary" /><h1 className="text-2xl font-bold">Your streams</h1><p className="max-w-sm text-muted-foreground">Log in with Nostr to save streams to your library across devices.</p><LoginArea className="max-w-60" /></div>;
 
   const playlistsLoading = tunestrPlaylist.isLoading || otherPlaylist.isLoading;
   const hasRead = tunestrPlaylist.hasReadRelays;
-  const partial = tunestrPlaylist.isPartial || otherPlaylist.isPartial;
-  const fetching = tunestrPlaylist.isFetching || otherPlaylist.isFetching;
+  const partial = tunestrPlaylist.isPartial || otherPlaylist.isPartial || saved.isPartial;
+  const fetching = tunestrPlaylist.isFetching || otherPlaylist.isFetching || (saved.isLoading && savedIds.length > 0);
   const failed = tunestrPlaylist.isError || otherPlaylist.isError;
+  const resolving = saved.isLoading && savedIds.length > 0;
 
   return <div className="space-y-8 p-4 sm:p-6">
     <header className="rounded-xl bg-gradient-to-br from-violet-900/70 via-slate-950 to-card p-6 sm:p-8"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-200"><Heart className="size-4" /> Your library</p><h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Streams</h1><p className="mt-2 max-w-2xl text-muted-foreground">Live streams and recordings you’ve saved from any host, synced with your Nostr library.</p></header>
-    <LibrarySyncStatus name="Saved streams" hasReadRelays={hasRead} isFetching={fetching} isError={failed} isPartial={partial} onRetry={() => { void tunestrPlaylist.refetch(); void otherPlaylist.refetch(); }} />
-    {tracksQuery.isLoading && <div className="grid gap-4 sm:grid-cols-2">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
-    {tracksQuery.isError && <p role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Couldn’t load your saved streams. Check your read relays and try again. <button type="button" className="underline" onClick={() => void tracksQuery.refetch()}>Retry</button></p>}
-    {!playlistsLoading && !tracksQuery.isLoading && !tracksQuery.isError && streams.length === 0 && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{partial || fetching || failed || !hasRead ? 'Your saved streams may not be fully loaded from your relays yet.' : 'No saved streams yet. Use the heart on any live stream or recording to save it here.'}</div>}
+    <LibrarySyncStatus name="Saved streams" hasReadRelays={hasRead} isFetching={fetching} isError={failed || saved.isError} isPartial={partial} onRetry={() => { void tunestrPlaylist.refetch(); void otherPlaylist.refetch(); saved.refetch(); }} />
+    {resolving && streams.length === 0 && <div className="grid gap-4 sm:grid-cols-2">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
+    {saved.isError && streams.length === 0 && !resolving && <p role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Couldn’t load your saved streams. Check your read relays and try again. <button type="button" className="underline" onClick={() => saved.refetch()}>Retry</button></p>}
+    {!playlistsLoading && !resolving && streams.length === 0 && !saved.isError && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{partial || fetching || failed || !hasRead ? 'Your saved streams may not be fully loaded from your relays yet.' : 'No saved streams yet. Use the heart on any live stream or recording to save it here.'}</div>}
     {streams.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{streams.map(stream => <SavedStreamCard key={stream.id} stream={stream} onOpen={openStream} />)}</div>}
-    {!!tracksQuery.data?.unavailable && <p role="status" className="text-sm text-muted-foreground">{tracksQuery.data.unavailable} saved stream(s) are unavailable from the current relays.</p>}
-    {!tracksQuery.isLoading && unresolvedTuneStrIds.length > 0 && <UnresolvedEntries ids={unresolvedTuneStrIds} />}
+    {saved.missingCount > 0 && !resolving && <p role="status" className="text-sm text-muted-foreground">{saved.missingCount} saved stream(s) are unavailable from the current relays.</p>}
+    {/* Only offer removal once every read relay has answered; a slow relay must not make a saved stream look orphaned. */}
+    {!resolving && saved.coverage?.complete && unresolvedTuneStrIds.length > 0 && <UnresolvedEntries ids={unresolvedTuneStrIds} />}
     {otherHostTuneStrStreams.length > 0 && <OtherHostEntries streams={otherHostTuneStrStreams} />}
   </div>;
 }
