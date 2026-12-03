@@ -119,7 +119,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const wavlakeTrack = !!wavlakeArtistId;
   // On Wavlake tracks, the Nostr artist key is used only when its profile name matches the Wavlake artist.
   // Names can be copied, so this is a weaker check than a verified wallet; the Wavlake wallet still wins.
-  const wavlakeNostrCandidate = wavlakeTrack && track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
+  // Wavlake tracks carry the artist's npub-derived key in `pubkey` (artistPubkey is unset).
+  const wavlakeNostrCandidate = wavlakeTrack && track?.pubkey && HEX_KEY.test(track.pubkey) ? track.pubkey.toLowerCase() : undefined;
   const wavlakeNostrCandidateAuthor = useAuthor(wavlakeNostrCandidate);
   const normalizeName = (value: string | undefined) => value?.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() ?? "";
   const profileNames = [wavlakeNostrCandidateAuthor.data?.metadata?.name, wavlakeNostrCandidateAuthor.data?.metadata?.display_name].map(normalizeName).filter(Boolean);
