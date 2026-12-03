@@ -11,6 +11,7 @@ import { calendarIdentifier, calendarTagValue } from "@/hooks/useMusicNews";
 import { normalizeRelayAddress } from "@/lib/appRelays";
 import { genUserName, sanitizeUrl } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
+import { QuoteNostrEventButton } from "@/components/music/QuoteNostrEventButton";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type Address = { kind: number; pubkey: string; identifier: string; relays?: string[] };
@@ -115,7 +116,8 @@ export default function MusicEventDetailPage({ address }: { address: Address }) 
         {links.length > 0 && <section className="space-y-3"><h2 className="text-xl font-semibold">Event links</h2><ul className="space-y-2">{links.map(link => <li key={link}><a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 break-all text-primary hover:underline">{link}<ExternalLink className="size-4 shrink-0" aria-hidden="true" /></a></li>)}</ul></section>}
         {people.length > 0 && <section className="space-y-3"><h2 className="text-xl font-semibold">Participants</h2><ul className="space-y-2 text-sm">{people.map(({ pubkey, role }, index) => <Participant key={`${pubkey}:${index}`} pubkey={pubkey} role={role} />)}</ul></section>}
         {tags.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Event hashtags">{tags.map(tag => <span key={tag} className="rounded-full border bg-background/50 px-3 py-1 text-xs text-muted-foreground">#{tag}</span>)}</div>}
-        <p className="border-t pt-4 text-xs text-muted-foreground" aria-live="polite">{loading ? "Checking configured relays for updates…" : incomplete ? "Some relays did not finish checking; event details may be outdated." : queries.some(query => query.data?.events.length) ? "Event loaded from configured relays. Relay copies may differ." : "Showing previously available event details; relays did not return a copy."} {!loading && relays.length > 0 && <button className="font-medium text-primary hover:underline" type="button" onClick={() => queries.forEach(query => void query.refetch())}>Refresh</button>}</p>
+        <div className="flex flex-wrap gap-3 border-t pt-4"><QuoteNostrEventButton event={event} title={title} pageType="music event" /></div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">{loading ? "Checking configured relays for updates…" : incomplete ? "Some relays did not finish checking; event details may be outdated." : queries.some(query => query.data?.events.length) ? "Event loaded from configured relays. Relay copies may differ." : "Showing previously available event details; relays did not return a copy."} {!loading && relays.length > 0 && <button className="font-medium text-primary hover:underline" type="button" onClick={() => queries.forEach(query => void query.refetch())}>Refresh</button>}</p>
       </div>
     </article>}
   </main>;

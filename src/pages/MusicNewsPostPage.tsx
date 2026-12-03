@@ -8,6 +8,7 @@ import { useSeoMeta } from '@unhead/react';
 import { ArrowLeft, CalendarDays, Newspaper } from 'lucide-react';
 import { useAuthor } from '@/hooks/useAuthor';
 import { newsTitle } from '@/components/music/MusicNewsSection';
+import { QuoteNostrEventButton } from '@/components/music/QuoteNostrEventButton';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useReturnPath } from '@/lib/returnPath';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
@@ -132,6 +133,10 @@ export default function MusicNewsPostPage({ filter }: { filter: NostrFilter }) {
                 ))}
               </ul>
             )}
+
+            <div className="flex flex-wrap gap-3 border-t pt-6">
+              <QuoteNostrEventButton event={event} title={title} pageType="news post" />
+            </div>
           </div>
         </article>
       )}
