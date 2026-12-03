@@ -125,7 +125,11 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const normalizeName = (value: string | undefined) => value?.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() ?? "";
   const profileNames = [wavlakeNostrCandidateAuthor.data?.metadata?.name, wavlakeNostrCandidateAuthor.data?.metadata?.display_name].map(normalizeName).filter(Boolean);
   const wavlakeArtistName = normalizeName(track?.artist);
-  const wavlakeNameMatches = !!wavlakeArtistName && profileNames.includes(wavlakeArtistName);
+  // Whole-word match, at least 4 characters: "Dahzen" matches "Dahzen (打禅)", but "Dah" or "zen" never match.
+  const wavlakeNameMatches = wavlakeArtistName.length >= 4 && profileNames.some((name) => {
+    const escaped = wavlakeArtistName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(name);
+  });
   const artistKey = wavlakeTrack
     ? (wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
     : track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
