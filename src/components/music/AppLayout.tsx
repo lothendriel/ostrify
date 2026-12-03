@@ -226,6 +226,12 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   const [replyTo, setReplyTo] = useState<NostrEvent | null>(null);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
+  // Relay outcome notices apply to the action that produced them; clear them so they don't look like they describe a newer action.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const [linkStatus, setLinkStatus] = useState<{ text: string; href?: string } | null>(null);
   const linkRequest = useRef(0);
   useEffect(() => { ++linkRequest.current; }, [location.key, open]);
@@ -429,7 +435,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
         <p className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-foreground">Replying to {chatAuthorName(replyTo.pubkey)}</span> <span className="text-muted-foreground">{truncateQuote(replyTo.content)}</span></p>
         <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X className="size-3" /></Button>
       </div>}
-      <Textarea aria-label="Message Ostrify Chat" placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'} value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={sending} />
+      <Textarea aria-label="Message Ostrify Chat" placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'} value={text} maxLength={4000} onChange={event => { setText(event.target.value); setNotice(''); }} disabled={sending} />
       <Button className="w-full" disabled={!text.trim() || sending} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : 'Send message'}</Button>
     </div>
   </section>;
