@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -231,28 +231,49 @@ export function NostrCollectionsPage({ type }: { type: 'publishers' | 'albums' }
   const [searchParams, setSearchParams] = useSearchParams();
   const { nostr } = useNostr();
   const publisherKeys = type === 'publishers' ? collections.publishers.map(([pubkey]) => pubkey) : [];
+  // Profiles are accumulated across loads. Only publishers whose profile hasn't been
+  // looked up yet are queried, and a resolved result is never dropped, so the list
+  // doesn't shrink and grow as more music loads or as profile queries time out.
+  const [profileMap, setProfileMap] = useState<Map<string, PublisherMetadata>>(() => new Map());
+  const [resolvedKeys, setResolvedKeys] = useState<Set<string>>(() => new Set());
+  const missingKeys = publisherKeys.filter(pubkey => !resolvedKeys.has(pubkey));
   const profiles = useQuery({
-    queryKey: ['music-publisher-profiles', publisherKeys],
-    enabled: type === 'publishers' && publisherKeys.length > 0,
+    queryKey: ['music-publisher-profiles', missingKeys],
+    enabled: type === 'publishers' && missingKeys.length > 0,
     staleTime: 5 * 60 * 1000,
     queryFn: async ({ signal }) => {
-      const events = await nostr.query([{ kinds: [0], authors: publisherKeys, limit: publisherKeys.length * 3 }], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-      return parsePublisherMetadata(events, publisherKeys);
+      const events = await nostr.query([{ kinds: [0], authors: missingKeys, limit: missingKeys.length * 3 }], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      return { requested: missingKeys, metadata: parsePublisherMetadata(events, missingKeys) };
     },
   });
-  const publishers = useMemo(() => {
-    if (type !== 'publishers') return collections.publishers;
-    return collections.publishers.filter(([pubkey]) => {
-      const metadata = profiles.data?.get(pubkey);
-      const name = metadata?.displayName || metadata?.name || genUserName(pubkey);
-      return !isGeneratedPlaceholderName(name);
+  useEffect(() => {
+    if (!profiles.data) return;
+    const { requested, metadata } = profiles.data;
+    setProfileMap(previous => {
+      if (!metadata.size) return previous;
+      const next = new Map(previous);
+      for (const [pubkey, value] of metadata) next.set(pubkey, value);
+      return next;
     });
-  }, [collections.publishers, profiles.data, type]);
+    setResolvedKeys(previous => {
+      const next = new Set(previous);
+      for (const pubkey of requested) next.add(pubkey);
+      return next.size === previous.size ? previous : next;
+    });
+  }, [profiles.data]);
+  const isListedPublisher = (pubkey: string) => {
+    // Publishers whose profile is still loading stay visible; only resolved placeholder names are hidden.
+    if (!resolvedKeys.has(pubkey)) return true;
+    const metadata = profileMap.get(pubkey);
+    const name = metadata?.displayName || metadata?.name || genUserName(pubkey);
+    return !isGeneratedPlaceholderName(name);
+  };
+  const publishers = type !== 'publishers' ? collections.publishers : collections.publishers.filter(([pubkey]) => isListedPublisher(pubkey));
   const items = type === 'publishers' ? publishers : collections.albums;
   const pageCount = Math.max(1, Math.ceil(items.length / RESULTS_PER_PAGE));
   const requestedPage = Number(searchParams.get('page') ?? '1');
   const page = Number.isInteger(requestedPage) ? Math.min(Math.max(requestedPage, 1), pageCount) : 1;
-  const isCollectionLoading = (feed.isLoading && !feed.data) || (type === 'publishers' && publisherKeys.length > 0 && profiles.isLoading && !profiles.data);
+  const isCollectionLoading = (feed.isLoading && !feed.data) || (type === 'publishers' && publisherKeys.length > 0 && profiles.isPending && resolvedKeys.size === 0);
   const visiblePublishers = type === 'publishers' ? publishers.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE) : [];
   const visibleAlbums = type === 'albums' ? collections.albums.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE) : [];
   const hasVisibleItems = visiblePublishers.length > 0 || visibleAlbums.length > 0;
@@ -285,7 +306,10 @@ export function NostrCollectionsPage({ type }: { type: 'publishers' | 'albums' }
       return true;
     }).filter(track => track.duration === undefined || track.duration >= 30);
     const nextCollections = collectionItems(uniqueTracks);
-    const nextCount = type === 'publishers' ? nextCollections.publishers.length : nextCollections.albums.length;
+    // Count with the same filter the list uses, so "Next" only advances to a page that will have items.
+    const nextCount = type === 'publishers'
+      ? nextCollections.publishers.filter(([pubkey]) => isListedPublisher(pubkey)).length
+      : nextCollections.albums.length;
     if (nextCount > page * RESULTS_PER_PAGE) setSearchParams({ page: String(page + 1) });
   };
 
