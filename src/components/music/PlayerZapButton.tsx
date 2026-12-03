@@ -117,7 +117,17 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
   } : undefined;
   const wavlakeTrack = !!wavlakeArtistId;
-  const artistKey = !wavlakeTrack && track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
+  // On Wavlake tracks, the Nostr artist key is used only when its profile name matches the Wavlake artist.
+  // Names can be copied, so this is a weaker check than a verified wallet; the Wavlake wallet still wins.
+  const wavlakeNostrCandidate = wavlakeTrack && track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
+  const wavlakeNostrCandidateAuthor = useAuthor(wavlakeNostrCandidate);
+  const normalizeName = (value: string | undefined) => value?.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() ?? "";
+  const profileNames = [wavlakeNostrCandidateAuthor.data?.metadata?.name, wavlakeNostrCandidateAuthor.data?.metadata?.display_name].map(normalizeName).filter(Boolean);
+  const wavlakeArtistName = normalizeName(track?.artist);
+  const wavlakeNameMatches = !!wavlakeArtistName && profileNames.includes(wavlakeArtistName);
+  const artistKey = wavlakeTrack
+    ? (wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
+    : track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
   const publisherPubkey = chatEvent?.pubkey ?? (wavlakeTrack ? undefined : track?.pubkey);
   const publisherKey = publisherPubkey && HEX_KEY.test(publisherPubkey) ? publisherPubkey.toLowerCase() : undefined;
   const artist = usePaymentMethod(artistKey);
