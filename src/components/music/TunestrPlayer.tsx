@@ -361,7 +361,7 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
   </div>;
 
   return <div className="relative aspect-video w-full bg-black">
-    <video ref={videoRef} src={source.type === 'video' ? source.url : undefined} controls playsInline crossOrigin="anonymous" className="size-full" aria-label={stream.title} onVolumeChange={onVolumeChange}
+    <video ref={videoRef} src={source.type === 'video' ? source.url : undefined} controls playsInline className="size-full" aria-label={stream.title} onVolumeChange={onVolumeChange}
       onCanPlay={event => {
         if (!initialPlaying || autoplayAttempted.current) return;
         autoplayAttempted.current = true;
