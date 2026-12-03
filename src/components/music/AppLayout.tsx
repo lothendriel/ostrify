@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, RefreshCw, MessageCircle, Send, SmilePlus, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
 import { nip19, verifyEvent } from 'nostr-tools';
 import { useQuery } from '@tanstack/react-query';
 import { NSchema, type NostrEvent } from '@nostrify/nostrify';
 import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
 import { normalizeRelayAddress } from '@/lib/appRelays';
+import { newestEventForCoordinate } from '@/lib/libraryQuery';
 import { useAppContext } from '@/hooks/useAppContext';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -38,6 +39,37 @@ const CHAT_OWNER = '0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e
 const CHAT_COORDINATE = `34550:${CHAT_OWNER}:0a9c42eb-50c8-4953-8de0-40c50019b574`;
 const CHAT_RELAYS = ['wss://nos.lol/', 'wss://relay.nostr.net/', 'wss://relay.primal.net/', 'wss://relay.snort.social/'];
 const CHAT_LIMIT = 100;
+const CHAT_RECIPIENT_RELAY_LIMIT = 5;
+
+function chatSafeRelay(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const relay = new URL(value);
+    return relay.protocol === 'wss:' && !relay.username && !relay.password ? relay.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read a replied-to user's NIP-65 read relays, skipping chat relays and capping the extra fan-out. */
+async function chatRecipientReadRelays(nostr: ReturnType<typeof useNostr>['nostr'], pubkey: string, chatRelays: string[]): Promise<string[]> {
+  try {
+    const events = await nostr.query([{ kinds: [10002], authors: [pubkey], limit: 10 }], { signal: AbortSignal.timeout(5000) });
+    const newest = newestEventForCoordinate(events, pubkey, 10002);
+    const known = new Set(chatRelays.map(normalizeRelayAddress));
+    const urls: string[] = [];
+    for (const tag of newest?.tags ?? []) {
+      if (tag[0] !== 'r' || tag[2] === 'write') continue;
+      const relay = chatSafeRelay(tag[1]);
+      if (!relay || known.has(normalizeRelayAddress(relay)) || urls.includes(relay)) continue;
+      urls.push(relay);
+    }
+    return urls.slice(0, CHAT_RECIPIENT_RELAY_LIMIT);
+  } catch {
+    // Without a relay list, the reply goes only to the chat relays.
+    return [];
+  }
+}
 const PUBLIC_OSTRIFY_ORIGIN = 'https://ostrify.studio314.us';
 const OSTRIFY_LINK_ORIGINS = new Set([PUBLIC_OSTRIFY_ORIGIN, 'https://ostrify.shakespeare.wtf']);
 const SHORT_AUDIO_PATH = /^\/s\/(?:[A-Za-z0-9_-]{12}|[A-Za-z0-9_-]{22})$/;
@@ -119,7 +151,17 @@ function ChatText({ content, onOpenLink }: { content: string; onOpenLink: (link:
   return <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts}</p>;
 }
 
-function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, onOpenLink, pending, chatRelays }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; onOpenLink: (link: { path: string; short: boolean }, href: string) => void; pending: boolean; chatRelays: string[] }) {
+/** Quote shown above a reply. `null` means the parent is not loaded in this chat view. */
+type ChatQuote = { name: string; text: string } | null;
+const CHAT_QUOTE_LENGTH = 140;
+
+function truncateQuote(content: string): string {
+  const flat = content.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(flat);
+  return chars.length > CHAT_QUOTE_LENGTH ? `${chars.slice(0, CHAT_QUOTE_LENGTH).join('')}…` : flat;
+}
+
+function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, onReply, onOpenLink, pending, chatRelays, quote }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; onReply: (message: NostrEvent) => void; onOpenLink: (link: { path: string; short: boolean }, href: string) => void; pending: boolean; chatRelays: string[]; quote?: ChatQuote }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const date = new Date(message.created_at * 1000);
   const validDate = Number.isFinite(date.getTime());
@@ -135,6 +177,12 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
         {validDate && <time className="shrink-0 text-[11px] text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>}
       </div>
       <div className={`max-w-full rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${own ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm border border-border/70 bg-secondary text-secondary-foreground'}`}>
+        {quote !== undefined && <div className={`mb-2 min-w-0 rounded-md border-l-2 px-2 py-1 text-xs ${own ? 'border-primary-foreground/60 bg-primary-foreground/10' : 'border-primary/60 bg-background/60'}`}>
+          {quote ? <>
+            <p className="truncate font-semibold">Replying to {quote.name}</p>
+            <p className="whitespace-pre-wrap opacity-80 [overflow-wrap:anywhere]">{quote.text}</p>
+          </> : <p className="italic opacity-80">Original message unavailable</p>}
+        </div>}
         <ChatText content={message.content} onOpenLink={onOpenLink} />
       </div>
       <div className={`flex max-w-full flex-wrap items-center gap-1 ${own ? 'justify-end' : ''}`}>
@@ -144,6 +192,7 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
           const reacted = matching.some(reaction => reaction.pubkey === userPubkey);
           return count > 0 ? <button key={emoji} type="button" disabled={pending || reacted} aria-label={`${reactionName}: ${count} ${count === 1 ? 'reaction' : 'reactions'}${reacted ? ', you reacted' : ', react'}`} className={`rounded-full border px-1.5 py-0.5 text-[10px] leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${reacted ? 'border-primary bg-primary/10' : 'border-border bg-secondary hover:bg-accent'}`} onClick={() => onReact(message, emoji)}>{emoji} {count}</button> : null;
         })}
+        <Button type="button" variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground" aria-label={`Reply to ${own ? 'your' : displayName + "'s"} message`} onClick={() => onReply(message)}><Reply className="size-3" /></Button>
         <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
           <PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground" aria-label={`React to ${own ? 'your' : displayName + "'s"} message`}><SmilePlus className="size-3" /></Button></PopoverTrigger>
           <PopoverContent align={own ? 'end' : 'start'} className="w-auto p-1" aria-label="Choose a reaction"><div className="flex gap-1">{CHAT_REACTIONS.map(({ emoji, name: reactionName }) => {
@@ -174,6 +223,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   const reactionPendingRef = useRef(false);
   const [relayStatus, setRelayStatus] = useState<Record<string, 'connecting' | 'ready' | 'retrying'>>({});
   const [text, setText] = useState('');
+  const [replyTo, setReplyTo] = useState<NostrEvent | null>(null);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [linkStatus, setLinkStatus] = useState<{ text: string; href?: string } | null>(null);
@@ -317,22 +367,40 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     if (viewport) viewport.scrollTop = viewport.scrollHeight;
   }, [messages.length]);
 
+  const chatAuthorName = (pubkey: string) => pubkey === user.pubkey ? 'yourself' : authorProfiles.data?.[pubkey]?.name || genUserName(pubkey);
+  const quoteFor = (message: NostrEvent): ChatQuote | undefined => {
+    const parentId = message.tags.find(tag => tag[0] === 'e')?.[1];
+    if (!parentId) return undefined;
+    const parent = messages.find(item => item.id === parentId);
+    return parent ? { name: chatAuthorName(parent.pubkey), text: truncateQuote(parent.content) } : null;
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
     setSending(true); setNotice('');
     try {
-      const event = await user.signer.signEvent({
-        kind: 1111, content: body, created_at: Math.floor(Date.now() / 1000),
-        tags: [['A', CHAT_COORDINATE, chatRelays[0]], ['a', CHAT_COORDINATE, chatRelays[0]], ['P', CHAT_OWNER], ['p', CHAT_OWNER], ['K', '34550'], ['k', '34550']],
-      });
+      const parent = replyTo;
+      // Replies to your own message do not notify you; otherwise the replied-to author gets a p tag and their read relays.
+      const recipient = parent && parent.pubkey !== user.pubkey ? parent.pubkey : undefined;
+      const recipientRelays = recipient ? await chatRecipientReadRelays(nostr, recipient, chatRelays) : [];
+      const tags = parent
+        ? [
+          ['A', CHAT_COORDINATE, chatRelays[0]], ['P', CHAT_OWNER], ['K', '34550'],
+          ['e', parent.id, chatRelays[0], parent.pubkey], ['k', String(parent.kind)],
+          ...(recipient ? [['p', recipient, chatRelays[0]]] : []),
+        ]
+        : [['A', CHAT_COORDINATE, chatRelays[0]], ['a', CHAT_COORDINATE, chatRelays[0]], ['P', CHAT_OWNER], ['p', CHAT_OWNER], ['K', '34550'], ['k', '34550']];
+      const event = await user.signer.signEvent({ kind: 1111, content: body, created_at: Math.floor(Date.now() / 1000), tags });
       if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
-      const outcomes = await Promise.allSettled(chatRelays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
+      const targets = [...chatRelays, ...recipientRelays];
+      const outcomes = await Promise.allSettled(targets.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
       const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
       if (!accepted) throw new Error('No relay confirmed the message. It may still have arrived; check before retrying.');
       setMessages(current => [...new Map([...current, event].map(item => [item.id, item])).values()].sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id)).slice(0, CHAT_LIMIT));
       setText('');
-      if (accepted < chatRelays.length) setNotice(`Message accepted by ${accepted} of ${chatRelays.length} relays. It may not appear everywhere.`);
+      setReplyTo(null);
+      if (accepted < targets.length) setNotice(`Message accepted by ${accepted} of ${targets.length} relays. It may not appear everywhere.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not send the message.');
     } finally { setSending(false); }
@@ -351,13 +419,17 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     <div className="border-b border-border/50 px-4 py-2 text-xs text-muted-foreground" role="status">{waiting && !connected ? 'Connecting to chat relays…' : `${connected} of ${chatRelays.length} chat relays connected${connected < chatRelays.length ? ' · Messages may be incomplete' : ''}`}</div>
     {/* Radix's default display: table content wrapper can grow wider than the chat viewport. */}
     <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full"><div className="min-w-0 space-y-4">
-      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} />)}
+      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onReply={target => { setReplyTo(target); setNotice(''); }} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} quote={quoteFor(message)} />)}
       <div ref={messagesEndRef} />
     </div></ScrollArea>
     <div className="space-y-2 border-t border-border/70 p-4">
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {linkStatus && <p role="status" className="text-sm text-muted-foreground">{linkStatus.text}{linkStatus.href && <> <a href={linkStatus.href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">Open original link in a new tab</a></>}</p>}
-      <Textarea aria-label="Message Ostrify Chat" placeholder="Message Ostrify Chat" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={sending} />
+      {replyTo && <div className="flex items-start justify-between gap-2 rounded-md border-l-2 border-primary bg-secondary px-3 py-2 text-xs">
+        <p className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-foreground">Replying to {chatAuthorName(replyTo.pubkey)}</span> <span className="text-muted-foreground">{truncateQuote(replyTo.content)}</span></p>
+        <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X className="size-3" /></Button>
+      </div>}
+      <Textarea aria-label="Message Ostrify Chat" placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'} value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={sending} />
       <Button className="w-full" disabled={!text.trim() || sending} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : 'Send message'}</Button>
     </div>
   </section>;
