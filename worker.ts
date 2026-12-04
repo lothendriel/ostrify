@@ -232,7 +232,7 @@ async function podcastIndexHeaders(env: Env): Promise<Headers> {
   const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(`${key}${secret}${timestamp}`));
   const authorization = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return new Headers({
-    "User-Agent": "Ostrify/1.0 (https://ostrify.shakespeare.wtf)",
+    "User-Agent": "Ostrify/1.0 (https://ostrify.studio314.us)",
     "X-Auth-Date": timestamp,
     "X-Auth-Key": key,
     Authorization: authorization,

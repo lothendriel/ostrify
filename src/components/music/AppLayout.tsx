@@ -106,7 +106,7 @@ async function chatRecipientReadRelays(nostr: ReturnType<typeof useNostr>['nostr
   }
 }
 const PUBLIC_OSTRIFY_ORIGIN = 'https://ostrify.studio314.us';
-const OSTRIFY_LINK_ORIGINS = new Set([PUBLIC_OSTRIFY_ORIGIN, 'https://ostrify.shakespeare.wtf']);
+const OSTRIFY_LINK_ORIGINS = new Set([PUBLIC_OSTRIFY_ORIGIN]);
 const SHORT_AUDIO_PATH = /^\/s\/(?:[A-Za-z0-9_-]{12}|[A-Za-z0-9_-]{22})$/;
 
 /** Only route known, shareable pages from trusted Ostrify origins within the app. */
