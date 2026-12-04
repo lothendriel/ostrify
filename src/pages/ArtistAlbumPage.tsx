@@ -11,6 +11,7 @@ import { SharePageButton } from '@/components/music/SharePageButton';
 import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
 import { useAuthor } from '@/hooks/useAuthor';
 import { usePlayer } from '@/hooks/usePlayer';
+import { useAccentColor } from '@/hooks/useAccentColor';
 import { sanitizeUrl, genUserName } from '@/lib/sanitize';
 
 export default function ArtistAlbumPage() {
@@ -33,6 +34,7 @@ export default function ArtistAlbumPage() {
   const player = usePlayer();
   const album = useMemo(() => groupIntoAlbums(query.data ?? []).albums.find(item => albumId ? item.id === `id:${albumId}` : item.title?.toLocaleLowerCase() === title.toLocaleLowerCase()), [query.data, albumId, title]);
   const artist = author.data?.metadata?.display_name || author.data?.metadata?.name || (pubkey ? genUserName(pubkey) : 'Nostr artist');
+  const accent = useAccentColor(album?.image);
   useSeoMeta({ title: title ? `${title} — ${artist} — Ostrify` : 'Album — Ostrify' });
 
   if (!pubkey || !title) return <div className="p-6"><h1 className="text-2xl font-bold">Album not found</h1></div>;
@@ -45,7 +47,10 @@ export default function ArtistAlbumPage() {
 
   const image = sanitizeUrl(album.image);
   return <div className="space-y-6 p-4 sm:p-6">
-    <header className="flex flex-col items-start gap-5 ostrify-detail-hero rounded-2xl p-5 sm:flex-row sm:items-end sm:p-8">
+    <header
+      className="flex flex-col items-start gap-5 ostrify-detail-hero rounded-2xl p-5 sm:flex-row sm:items-end sm:p-8 transition-[background] duration-500"
+      style={accent ? { backgroundImage: `linear-gradient(to bottom, ${accent}, transparent 85%)` } : undefined}
+    >
       <div className="size-40 shrink-0 overflow-hidden rounded-lg bg-secondary shadow-xl sm:size-52">{image ? <img src={image} alt="" fetchPriority="high" decoding="async" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center"><Disc3 className="size-16 text-muted-foreground" /></div>}</div>
       <div className="min-w-0 flex-1"><p className="text-sm font-semibold uppercase tracking-wider text-brand-violet">Nostr album</p><h1 className="mt-2 break-words text-4xl font-extrabold tracking-tight sm:text-6xl">{album.title}</h1><Link to={artistPath} className="mt-3 inline-block text-sm text-muted-foreground hover:text-foreground hover:underline">{artist}</Link><p className="mt-2 text-sm text-muted-foreground">{album.tracks.length} {album.tracks.length === 1 ? 'track' : 'tracks'}</p></div>
     </header>

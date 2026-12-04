@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { Track } from "@/lib/music";
 import { usePlayer } from "@/hooks/usePlayer";
+import { useAccentColor } from "@/hooks/useAccentColor";
 import { sanitizeUrl } from "@/lib/sanitize";
 
 /** Relay-read status for public Nostr library lists. A successful read does not confirm relay retention or write delivery. */
@@ -54,6 +55,11 @@ export function CollectionHeader({
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const player = usePlayer();
   const safeImage = sanitizeUrl(image);
+  const accent = useAccentColor(safeImage);
+  // Prefer a color sampled from the cover; fall back to the page's fixed gradient.
+  const headerGradient = accent
+    ? `linear-gradient(to bottom, ${accent}, transparent)`
+    : gradient;
   const isThisPlaying =
     player.isPlaying && tracks.some((t) => t.id === player.current?.id);
 
@@ -73,7 +79,8 @@ export function CollectionHeader({
       <div
         className="flex flex-col sm:flex-row items-center sm:items-end gap-5 p-6 pt-10"
         style={{
-          background: gradient ?? "linear-gradient(to bottom, hsl(var(--muted)), transparent)",
+          background: headerGradient ?? "linear-gradient(to bottom, hsl(var(--muted)), transparent)",
+          transition: "background 400ms ease",
         }}
       >
         <div className="size-44 rounded-md shadow-2xl overflow-hidden shrink-0 bg-black/20 flex items-center justify-center">
