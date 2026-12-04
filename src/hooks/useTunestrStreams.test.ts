@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
-import { isMusicStreamLabel, parseTunestrStreamEvent } from './useTunestrStreams';
+import { isMusicStreamLabel, parseTunestrStreamEvent, relayHintsFromStreams } from './useTunestrStreams';
 
 const host = '26933229be6b45504c4d1ea674b0ab75ae698d6656d429b73e1f5f6de849cd79';
 
@@ -37,5 +37,16 @@ describe('independent music stream detection', () => {
 
   it('still drops non-music streams from unrelated hosts', () => {
     expect(parseTunestrStreamEvent(liveEvent([['t', 'gaming']]))).toBeNull();
+  });
+
+  it('collects new relay hints from live music streams only', () => {
+    const hinted = liveEvent([
+      ['relays', 'wss://relay.grunq.com', 'wss://relay.damus.io', 'wss://new.example.org/', 'http://insecure.example', 'wss://RELAY.GRUNQ.COM'],
+    ]);
+    const nonMusic = { ...liveEvent([['t', 'gaming'], ['relays', 'wss://other.example']]), id: 'other' };
+    expect(relayHintsFromStreams([hinted, nonMusic], ['wss://relay.damus.io'])).toEqual([
+      'wss://relay.grunq.com',
+      'wss://new.example.org/',
+    ]);
   });
 });

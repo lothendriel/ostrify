@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NPool, NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
@@ -256,40 +256,71 @@ async function readLiveRelay(nostr: NPool, relay: string, filters: NostrFilter[]
   return { events, complete };
 }
 
+/** Extra relays added from live stream `relays` hints. Bounded so one stream cannot fan out widely. */
+const MAX_HINTED_RELAYS = 8;
+
+/** Relay URLs a live stream advertises in its `relays` tag, filtered to new, valid wss endpoints. */
+export function relayHintsFromStreams(events: NostrEvent[], knownRelays: string[], excluded: string[] = []): string[] {
+  const known = new Set([...knownRelays, ...excluded].map(normalizeRelayAddress));
+  const hints = new Map<string, string>();
+  for (const event of events) {
+    if (event.kind !== 30311 || !parseTunestrStreamEvent(event)) continue;
+    for (const [name, ...values] of event.tags) {
+      if (name !== 'relays') continue;
+      for (const value of values) {
+        const url = value.trim();
+        if (!/^wss:\/\/[^\s/]+/i.test(url)) continue;
+        const normalized = normalizeRelayAddress(url);
+        if (known.has(normalized) || hints.has(normalized)) continue;
+        hints.set(normalized, url);
+      }
+    }
+  }
+  return [...hints.values()].slice(0, MAX_HINTED_RELAYS);
+}
+
+/** One relay's live-stream read, with partial results kept when it times out or disconnects. */
+function liveRelayQuery(nostr: NPool, client: QueryClient, relay: string, enabled: boolean) {
+  return {
+    queryKey: ['tunestr-live-relay', relay],
+    enabled,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    retry: false,
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<LiveRelayResult> => {
+      const since = Math.floor(Date.now() / 1000) - LIVE_WINDOW_SECONDS;
+      // Ask for live events separately from the much larger recording catalog.
+      // A status-only filter also finds music publishers that omit topic tags.
+      const filters: NostrFilter[] = [
+        { kinds: [30311], '#status': ['live'], since, limit: PAGE_SIZE },
+        { kinds: [30311], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
+        { kinds: [30311], authors: STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+        { kinds: [30311], '#p': STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+        { kinds: [1053], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
+        { kinds: [1053], authors: STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+        { kinds: [1053], '#p': STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+      ];
+      const found = await readLiveRelay(nostr, relay, filters, signal);
+      const prior = client.getQueryData<LiveRelayResult>(['tunestr-live-relay', relay]);
+      // Retain bounded results from an interrupted relay until it recovers.
+      const previous = !found.complete ? prior?.events ?? [] : [];
+      return { events: [...new Map([...previous, ...found.events].map(event => [event.id, event])).values()].filter(event => event.created_at >= since).slice(-2000), complete: found.complete };
+    },
+  };
+}
+
 /** Live discovery is independent of the paginated recording feed. */
 export function useTunestrLiveStreams(enabled = true) {
   const { nostr } = useNostr();
   const client = useQueryClient();
-  const relays = useTunestrRelayUrls();
-  const results = useQueries({
-    queries: relays.map(relay => ({
-      queryKey: ['tunestr-live-relay', relay],
-      enabled,
-      staleTime: 30_000,
-      refetchInterval: 60_000,
-      refetchIntervalInBackground: false,
-      retry: false,
-      queryFn: async ({ signal }: { signal: AbortSignal }): Promise<LiveRelayResult> => {
-        const since = Math.floor(Date.now() / 1000) - LIVE_WINDOW_SECONDS;
-        // Ask for live events separately from the much larger recording catalog.
-        // A status-only filter also finds music publishers that omit topic tags.
-        const filters: NostrFilter[] = [
-          { kinds: [30311], '#status': ['live'], since, limit: PAGE_SIZE },
-          { kinds: [30311], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
-          { kinds: [30311], authors: STREAM_PUBKEYS, since, limit: PAGE_SIZE },
-          { kinds: [30311], '#p': STREAM_PUBKEYS, since, limit: PAGE_SIZE },
-          { kinds: [1053], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
-          { kinds: [1053], authors: STREAM_PUBKEYS, since, limit: PAGE_SIZE },
-          { kinds: [1053], '#p': STREAM_PUBKEYS, since, limit: PAGE_SIZE },
-        ];
-        const found = await readLiveRelay(nostr, relay, filters, signal);
-        const prior = client.getQueryData<LiveRelayResult>(['tunestr-live-relay', relay]);
-        // Retain bounded results from an interrupted relay until it recovers.
-        const previous = !found.complete ? prior?.events ?? [] : [];
-        return { events: [...new Map([...previous, ...found.events].map(event => [event.id, event])).values()].filter(event => event.created_at >= since).slice(-2000), complete: found.complete };
-      },
-    })),
-  });
+  const baseRelays = useTunestrRelayUrls();
+  const baseResults = useQueries({ queries: baseRelays.map(relay => liveRelayQuery(nostr, client, relay, enabled)) });
+  // Stage 2: follow `relays` hints from live streams found on the base relays.
+  const hintedRelays = relayHintsFromStreams(baseResults.flatMap(result => result.data?.events ?? []), baseRelays, [OSTRIFY_RELAY_URL]);
+  const hintedResults = useQueries({ queries: hintedRelays.map(relay => liveRelayQuery(nostr, client, relay, enabled)) });
+  const relays = [...baseRelays, ...hintedRelays];
+  const results = [...baseResults, ...hintedResults];
   const coordinates = new Map<string, { pubkey: string; d: string }>();
   for (const result of results) for (const event of result.data?.events ?? []) {
     const key = streamCoordinate(event);

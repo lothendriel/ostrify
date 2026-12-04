@@ -104,8 +104,11 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
 - Live stream discovery queries `kind 30311` events tagged `music` (any case) or `musik`
   (German, any case) in a `t` tag, from the user's read relays. A `category` tag with either
   value also marks a stream as music, since publishers may use one or the other.
-  Discovery reads from the user's read relays together with the TuneStr and zap.stream default relays.
+  Discovery first reads from the user's read relays together with the TuneStr and zap.stream default relays.
   Relays are de-duplicated before querying, so a relay that appears in both is queried once.
+  Live music streams found in that first pass may advertise additional endpoints in their `relays`
+  tag; Ostrify queries up to eight new `wss://` relays from those hints in a second pass. Hints
+  are not trusted for anything beyond reading stream events.
 - Regular playlists use a random `d` tag (`playlist-xxxxxxxx`) and may carry
   optional `title`, `description`, and `image` tags. New and updated Ostrify
   music lists carry `t=ostrify-music-playlist`; older Ostrify identifiers remain
