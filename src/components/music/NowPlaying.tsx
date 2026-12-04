@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { AudioLines, ChevronDown, Heart, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { AudioLines, ChevronDown, Heart, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { usePlayer } from '@/hooks/usePlayer';
@@ -22,6 +22,7 @@ import { LikeButton, PodcastEpisodeSaveButton } from './LikeButton';
 import { streamCollectionFor } from '@/hooks/useTunestrStreams';
 import { ShareTrackButton } from './ShareTrackButton';
 import { PlayerZapButton } from './PlayerZapButton';
+import { AudiobookControls } from './AudiobookControls';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
 type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel';
@@ -452,7 +453,7 @@ function ListeningRoomLike({ track }: { track: Track }) {
   return <LikeButton trackId={track.id} collection={streamCollectionFor(track)} size={20} className={`${actionClass} aria-pressed:text-green-300`} />;
 }
 
-export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolean; onOpenChange: (open: boolean) => void; onQueueToggle?: () => void }) {
   const player = usePlayer();
   const { current } = player;
   // Opening the listening room is the listener's opt-in for this session.
@@ -546,7 +547,7 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
             </div>
           </div>
           {/* Phone-only transport. Desktop keeps the player bar as the single set of controls. */}
-          <div className="mt-6 sm:hidden" aria-label="Playback controls">
+          <div className="mt-6 md:hidden" aria-label="Playback controls">
             {isRadio ? <div className="flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-wider text-green-300"><span className="size-2 rounded-full bg-red-500" aria-hidden="true" /> Live radio</div> : <div className="flex items-center gap-2">
               <span className="w-11 text-right text-xs tabular-nums text-white/70">{formatDuration(player.progress)}</span>
               <Slider
@@ -560,12 +561,18 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
               />
               <span className="w-11 text-xs tabular-nums text-white/70">{formatDuration(player.duration)}</span>
             </div>}
-            <div className="mt-4 flex items-center justify-center gap-6">
+            <div className="mt-4 flex items-center justify-center gap-4">
+              {!isRadio && <button type="button" onClick={player.cycleShuffleAutoplay} disabled={player.videoActive} aria-label={player.shuffle ? 'Shuffle on' : player.autoplay ? 'Autoplay similar music on' : 'Shuffle and autoplay off'} aria-pressed={player.shuffle || player.autoplay} className={cn(control, 'size-11', (player.shuffle || player.autoplay) && 'text-green-300')}>{player.autoplay ? <Sparkles className="size-5" /> : <Shuffle className="size-5" />}</button>}
               <button type="button" onClick={player.previous} disabled={!current || isRadio || player.videoActive} aria-label="Previous" className={cn(control, 'size-12')}><SkipBack className="size-6 fill-current" /></button>
               <button type="button" onClick={player.togglePlay} disabled={!current || player.videoActive} aria-label={player.isPlaying ? 'Pause' : 'Play'} className="inline-flex size-16 items-center justify-center rounded-full bg-white text-[#100e1d] shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300 disabled:opacity-30">
                 {player.isPlaying ? <Pause className="size-7 fill-current" /> : <Play className="ml-1 size-7 fill-current" />}
               </button>
               <button type="button" onClick={player.next} disabled={!canGoNext || player.videoActive} aria-label="Next" className={cn(control, 'size-12')}><SkipForward className="size-6 fill-current" /></button>
+              {!isRadio && <button type="button" onClick={player.cycleRepeat} disabled={player.videoActive} aria-label={`Repeat: ${player.repeat}`} aria-pressed={player.repeat !== 'off'} className={cn(control, 'size-11', player.repeat !== 'off' && 'text-green-300')}>{player.repeat === 'one' ? <Repeat1 className="size-5" /> : <Repeat className="size-5" />}</button>}
+            </div>
+            <div className="mt-4 flex items-center justify-center gap-3">
+              {onQueueToggle && <button type="button" onClick={onQueueToggle} aria-label={`Open queue, ${Math.max(0, player.queue.length - player.index - 1)} up next`} className={cn(control, 'size-11')}><ListMusic className="size-5" /></button>}
+              {current?.kind === 'audiobook' && <AudiobookControls />}
             </div>
             {upNext.length > 0 && <div className="mt-5 rounded-2xl border border-white/10 bg-black/20 p-3">
               <p className="px-1 text-[10px] font-bold uppercase tracking-[0.2em] text-green-300">Up next</p>

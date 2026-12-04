@@ -522,6 +522,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     setListeningLocation(null);
   }
   const nowPlayingOpen = listeningLocation === locationKey && !expanded;
+  // Mobile sheets clear the player bar, except while the room is open on phones (the bar is hidden then).
+  // These sheets only render below md, where the bar is hidden while the room is open.
+  const sheetBottom = nowPlayingOpen ? 'bottom-0' : 'bottom-28';
   const friendsPageOpen = pathname === '/friends';
   const { user } = useCurrentUser();
   const accountScope = `${homeSessionScope}:${user?.pubkey ?? 'public'}`;
@@ -637,7 +640,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </div>
               </ScrollArea>
             </div>
-            {nowPlayingOpen && <NowPlaying open onOpenChange={open => setListeningLocation(open ? locationKey : null)} />}
+            {nowPlayingOpen && <NowPlaying open onOpenChange={open => setListeningLocation(open ? locationKey : null)} onQueueToggle={() => togglePanel('queue')} />}
           </div>
         </div>
         {!isMobile && <aside aria-hidden={!visiblePanel || visiblePanel === 'chat'} className={`h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-in-out ${visiblePanel === 'friends' ? 'w-72 opacity-100 lg:w-80' : visiblePanel === 'queue' ? 'w-80 opacity-100 xl:w-96' : visiblePanel === 'notifications' ? 'w-72 opacity-100 lg:w-80' : 'w-0 opacity-0'}`}>
@@ -646,8 +649,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
 
         </aside>}
-        {isMobile && visiblePanel && <button type="button" className="fixed inset-x-0 top-0 bottom-28 z-30 bg-black/45 backdrop-blur-[1px]" aria-label="Close open panel" onClick={() => setActivePanel(null)} />}
-        {isMobile && <div className={`fixed inset-x-0 bottom-28 z-40 transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
+        {isMobile && visiblePanel && <button type="button" className={`fixed inset-x-0 top-0 z-30 bg-black/45 backdrop-blur-[1px] ${sheetBottom}`} aria-label="Close open panel" onClick={() => setActivePanel(null)} />}
+        {isMobile && <div className={`fixed inset-x-0 z-40 ${sheetBottom} transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
           <div className="mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)]">
             {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'queue' && <QueuePanel open onClose={() => setActivePanel(null)} />}
@@ -659,7 +662,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           aria-hidden={visiblePanel !== 'chat'}
           inert={visiblePanel !== 'chat'}
           className={isMobile
-            ? `fixed inset-x-0 bottom-28 z-40 mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
+            ? `fixed inset-x-0 z-40 ${sheetBottom} mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
 : `h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ${visiblePanel === 'chat' ? 'w-72 opacity-100 xl:w-80' : 'w-0 opacity-0'}`} 
         >
           <CommunityChatPanel key={user.pubkey} user={user} open={visiblePanel === 'chat'} onClose={() => setActivePanel(null)} onNavigate={path => {
@@ -673,7 +676,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
       </div>
  
-      <PlayerBar onQueueToggle={() => togglePanel('queue')} queueOpen={activePanel === 'queue'} nowPlayingOpen={nowPlayingOpen} videoExpanded={expanded} onNowPlayingToggle={() => setListeningLocation(nowPlayingOpen ? null : locationKey)} />
+      {/* Stays mounted while the room is open so playback never stops; it is hidden on phones because the room carries those controls. */}
+      <div className={nowPlayingOpen ? 'max-md:hidden' : undefined}>
+        <PlayerBar onQueueToggle={() => togglePanel('queue')} queueOpen={activePanel === 'queue'} nowPlayingOpen={nowPlayingOpen} videoExpanded={expanded} onNowPlayingToggle={() => setListeningLocation(nowPlayingOpen ? null : locationKey)} />
+      </div>
     </div>
   );
 }
