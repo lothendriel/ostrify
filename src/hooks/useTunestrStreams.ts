@@ -28,6 +28,7 @@ export const TUNESTR_RELAYS = [
   'wss://nostr.land/',
   'wss://relay.nostrplebs.com/',
   'wss://relay.divine.video/',
+  'wss://relay.grunq.com/',
 ];
 // Default NIP-53 stream relays used by zap.stream. Merged into the same de-duplicated
 // relay list as the user's read relays, so a relay they already use is queried once.
