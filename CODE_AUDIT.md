@@ -1,6 +1,6 @@
 # Ostrify Code Audit
 
-**Last updated:** 2026-11-25 after the TuneStr in-app playback regression fix. The original re-audit reviewed commit `305d88a`; subsequent updates record library, event-selection, playback, and URL-safety changes.
+**Last updated:** 2026-12-04 after the canonical-domain fix and a read-only review of first-load performance, NIP-19 routes, and friend-invite sync (see "Session review: 2026-12-04"). Earlier updates (2026-11-25 and before) record library, event-selection, playback, and URL-safety changes; the original re-audit reviewed commit `305d88a`.
 
 **Scope:** A targeted review of previous audit findings and representative security, Nostr, playback, persistence, accessibility, and catalog code. This is not a complete security assessment or a comprehensive signer, cross-device, accessibility, or performance test. Statuses describe the reviewed implementation and its known limitations; completion of a relay query does not prove that a relay has all events.
 
@@ -164,6 +164,46 @@ Browser checks with simulated relay responses exercised complete, delayed, and f
 ### Chart helper uses injected CSS — Review
 
 `src/components/ui/chart.tsx` builds a `<style>` element with `dangerouslySetInnerHTML` from chart configuration. The search in this review found no current application use of `ChartContainer` outside the helper, so this is not an identified active event-data injection path. If used later, keep its IDs, color values, and configuration keys trusted or strictly validated; do not pass Nostr-sourced strings into CSS unchecked.
+
+## Session review: 2026-12-04
+
+This session was an audit with one code change. Other items were reviewed read-only; no code was changed for them.
+
+### Canonical domain for sharing metadata — Done
+
+`index.html` now sets `og:url`, `og:image`, and `twitter:image` to `https://ostrify.studio314.us`, the origin the app uses for share links (`AppLayout.tsx`, `ShareTrackButton.tsx`, `SharePageButton.tsx`, `QuoteNostrEventButton.tsx`, `useFriends.ts`) and the README. The `og:image` file `ostrify-icon-512.png` is in `public/`. Share previews still need checking on the deployed site, since crawlers read the initial HTML.
+
+### First-load performance — Measured; prior concern not confirmed on the live site
+
+- **Local build:** Shakespeare's build output is a single ~6.3 MB `main-*.js` with no chunks. A source-map breakdown showed most packages were resolved from esm.sh, and `hls.js` (~590 KB unminified) and `mpegts.js` (~300 KB) were inside that file. This build does not match what is deployed.
+- **Live site (checked with `curl`):** `https://ostrify.studio314.us` loads a ~457 KB entry chunk and ~110 JavaScript chunks. `hls.js` is its own ~580 KB chunk (`hls-*.js`), and `mpegts.js` is in the `TunestrPlayer` and radio chunks, so both load on demand. The entry chunk preloads about 40 shared chunks through `modulepreload` links.
+- **Conclusion:** the earlier recommendations to lazy-load HLS and to split pages are already in effect on the deployed site. The remaining opportunities are trimming the entry chunk and reducing the preload list. These have not been measured with compressed sizes or in a browser waterfall.
+
+### NIP-19 destinations — Partly stale; one placeholder remains
+
+`src/pages/NIP19Page.tsx` now routes `note` and `nevent` to `MusicNewsPostPage`, `naddr` kinds 31922/31923 to `MusicEventDetailPage`, and `naddr` kind 30023 to `MusicNewsPostPage`. The previous audit text about placeholders for `note`, `nevent`, and `naddr` is out of date.
+
+Remaining work:
+- **Other `naddr` kinds** still render the text "Addressable event placeholder". Replace it with a view or a clear unsupported state.
+- **`nevent` lookup** queries only by event ID and ignores the relay hints and author in the identifier. Events outside the app's read relays show "Post not found" even if they exist elsewhere.
+- **`note` and `nevent` of other kinds** are rendered by the music news post page, which is built for kinds 1 and 30023. A generic fallback view is needed.
+
+### Private friend invites (NIP-17) — Reviewed; cost depends on signer
+
+`src/hooks/useFriends.ts` validates wrap and seal signatures, kinds, recipient and app tags, timestamps, the rumor hash, and the seal-to-rumor author match. The wrapper/seal author distinction in the earlier audit is correct and was not changed.
+
+Observations:
+- Inbox polling is every 30 seconds, with up to 500 kind 1059 wraps per query and focus refresh.
+- Processed wrap IDs are cached in the query cache and, for non-Ostrify messages, in `localStorage`. Signer errors are retried on each poll, so a repeatedly failing wrap can prompt again each time.
+- Wraps beyond the newest 500 are never requested. This is a correctness gap for accounts with many messages, not only a performance one.
+- Decryption runs sequentially to limit overlapping signer prompts.
+
+Field test (sidecar signer, a user with an existing friends list): the Friends list loads, and the relay shows kind 1059 wraps addressed to the user, so inbox reads and decryption work end to end. No signer prompts appeared, which is consistent with a sidecar that auto-approves decryption for this site. First-load prompt counts therefore could not be measured. A second test with the sidecar set to prompt each time would provide that number.
+
+### Not yet tested
+
+- Playback, accessibility, and test-suite results are unchanged from earlier sections. `npm test`, ESLint, and Vitest could not run in this environment.
+- The earlier recommendation to replace or drop the `dangerouslySetInnerHTML` in `components/ui/chart.tsx` remains open.
 
 ## Validation and review history
 
