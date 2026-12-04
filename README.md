@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/ostrify-logo.png" alt="Ostrify logo" width="112" />
+  <img src="public/ostrify-logo-512.webp" alt="Ostrify logo" width="112" />
   <h1>Ostrify</h1>
   <p><strong>Version 2</strong></p>
   <p><strong>Open-protocol audio. One player. Your Nostr identity.</strong></p>
