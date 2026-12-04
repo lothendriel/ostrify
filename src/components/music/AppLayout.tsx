@@ -34,10 +34,15 @@ import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useQueryClient } from '@tanstack/react-query';
 import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
+import { CHAT_COORDINATE, CHAT_OWNER, chatRelayUrls } from '@/lib/chat';
+import { useChatUnread } from '@/hooks/useChatUnread';
 
-const CHAT_OWNER = '0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed';
-const CHAT_COORDINATE = `34550:${CHAT_OWNER}:0a9c42eb-50c8-4953-8de0-40c50019b574`;
-const CHAT_RELAYS = ['wss://nos.lol/', 'wss://relay.nostr.net/', 'wss://relay.primal.net/', 'wss://relay.snort.social/'];
+/** Unread chat count badge, shown on the chat button while the panel is closed. */
+function ChatUnreadBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground" aria-hidden="true">{count > 9 ? '9+' : count}</span>;
+}
+
 const CHAT_LIMIT = 100;
 const CHAT_RECIPIENT_RELAY_LIMIT = 5;
 // Client-side send limits. Relays and other clients are not bound by these.
@@ -248,10 +253,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   // NPool caches connections by exact URL, so reuse configured spellings of the
   // same relay (including trailing-slash differences) for chat subscriptions.
   const relayUrlsKey = config.relayMetadata.relays.map(relay => relay.url).join('|');
-  const chatRelays = useMemo(() => {
-    const configured = relayUrlsKey.split('|').filter(Boolean);
-    return CHAT_RELAYS.map(url => configured.find(candidate => normalizeRelayAddress(candidate) === normalizeRelayAddress(url)) ?? url);
-  }, [relayUrlsKey]);
+  const chatRelays = useMemo(() => chatRelayUrls(relayUrlsKey.split('|').filter(Boolean)), [relayUrlsKey]);
   const [messages, setMessages] = useState<NostrEvent[]>([]);
   const [reactions, setReactions] = useState<NostrEvent[]>([]);
   const [pendingReaction, setPendingReaction] = useState<string | null>(null);
@@ -553,6 +555,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
   const visiblePanel = activePanel === 'chat' && !user ? null : activePanel;
   const shouldMountChat = !!user && chatOpenedFor === user.pubkey;
+  const chatUnread = useChatUnread(user?.pubkey, visiblePanel === 'chat');
+  const chatLabel = `Ostrify Chat${chatUnread > 0 ? `, ${chatUnread > 9 ? '9+' : chatUnread} unread` : ''}`;
 
   return (
     <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground">
@@ -611,7 +615,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             <div className="hidden shrink-0 items-center gap-1 sm:flex">
-              {user && <Button type="button" variant="ghost" size="icon" className={`rounded-full ${visiblePanel === 'chat' ? 'bg-accent' : ''}`} aria-label="Ostrify Chat" aria-pressed={visiblePanel === 'chat'} onClick={() => togglePanel('chat')}><MessageCircle className="size-5" /></Button>}
+                {user && <Button type="button" variant="ghost" size="icon" className={`relative rounded-full ${visiblePanel === 'chat' ? 'bg-accent' : ''}`} aria-label={chatLabel} aria-pressed={visiblePanel === 'chat'} onClick={() => togglePanel('chat')}><MessageCircle className="size-5" /><ChatUnreadBadge count={chatUnread} /></Button>}
               <NotificationsBell open={activePanel === 'notifications'} onToggle={() => togglePanel('notifications')} />
               <FriendsActivitySheet open={activePanel === 'friends'} liveFriendCount={statuses.data?.length ?? 0} onToggle={() => togglePanel('friends')} />
             </div>
@@ -620,7 +624,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
             <div className="flex w-full items-center justify-between border-t border-border/40 pt-1 sm:hidden">
               <div className="flex items-center gap-2">
-                {user && <Button type="button" variant="ghost" size="icon" className={`rounded-full ${visiblePanel === 'chat' ? 'bg-accent' : ''}`} aria-label="Ostrify Chat" aria-pressed={visiblePanel === 'chat'} onClick={() => togglePanel('chat')}><MessageCircle className="size-5" /></Button>}
+              {user && <Button type="button" variant="ghost" size="icon" className={`relative rounded-full ${visiblePanel === 'chat' ? 'bg-accent' : ''}`} aria-label={chatLabel} aria-pressed={visiblePanel === 'chat'} onClick={() => togglePanel('chat')}><MessageCircle className="size-5" /><ChatUnreadBadge count={chatUnread} /></Button>}
                 <NotificationsBell open={activePanel === 'notifications'} onToggle={() => togglePanel('notifications')} />
                 <FriendsActivitySheet open={activePanel === 'friends'} liveFriendCount={statuses.data?.length ?? 0} onToggle={() => togglePanel('friends')} />
                 <Button type="button" variant="ghost" size="icon" className="rounded-full" aria-label="Refresh page" title="Refresh page" onClick={() => window.location.reload()}>
