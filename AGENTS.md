@@ -332,6 +332,11 @@ For font installation, color-scheme changes, light/dark theming, or the `isolate
 
 **Writing new test files — don't, unless the user asks.** If the user explicitly requests tests, describes a bug to diagnose with a test, or reports that a problem persists after a fix, load the **`testing`** skill for the project's Vitest + `TestApp` setup and policy.
 
+## Domains
+
+- **Live domain:** `https://ostrify.studio314.us/` is the only production origin. Use it for any canonical URL, link allowlist, User-Agent, or share link.
+- **Never reference** `https://ostrify.shakespeare.wtf/` anywhere in the code. It is a test site, not the live domain. Before finishing a change, check with `rg "shakespeare\.wtf"` (excluding `node_modules`).
+
 ## Validating Your Changes
 
 **Your task is not finished until the code type-checks and builds without errors.** In priority order:
