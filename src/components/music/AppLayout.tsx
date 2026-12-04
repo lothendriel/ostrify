@@ -526,11 +526,11 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     </div>
     <div className="border-b border-border/50 px-4 py-2 text-xs text-muted-foreground" role="status">{waiting && !connected ? 'Connecting to chat relays…' : `${connected} of ${chatRelays.length} chat relays connected${connected < chatRelays.length ? ' · Messages may be incomplete' : ''}`}</div>
     {/* Radix's default display: table content wrapper can grow wider than the chat viewport. */}
+    {canModerate && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-secondary/60 px-4 py-2 text-xs">
+      <Label htmlFor="chat-show-hidden" className="font-medium text-foreground">Show hidden messages <span className="font-normal text-muted-foreground">({hiddenMessages.size} hidden)</span></Label>
+      <Switch id="chat-show-hidden" checked={showHidden} onCheckedChange={setShowHidden} />
+    </div>}
     <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full"><div className="min-w-0 space-y-4">
-      {canModerate && <div className="mb-3 flex items-center justify-between gap-2 rounded-md border border-border/70 bg-secondary px-3 py-2 text-xs">
-        <Label htmlFor="chat-show-hidden" className="font-medium text-foreground">Show hidden messages <span className="font-normal text-muted-foreground">({hiddenMessages.size} hidden)</span></Label>
-        <Switch id="chat-show-hidden" checked={showHidden} onCheckedChange={setShowHidden} />
-      </div>}
       {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().filter(message => showHidden || !hiddenMessages.has(message.id)).map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onReply={target => { setReplyTo(target); setNotice(''); }} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} quote={quoteFor(message)} hidden={hiddenMessages.get(message.id)} moderator={canModerate ? { canModerate, moderating, onHide: target => { setHideTarget(target); setHideReason(''); }, onRestore: target => void restore(target) } : undefined} />)}
       <div ref={messagesEndRef} />
     </div></ScrollArea>
