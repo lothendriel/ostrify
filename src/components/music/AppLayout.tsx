@@ -34,8 +34,15 @@ import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useQueryClient } from '@tanstack/react-query';
 import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
-import { CHAT_COORDINATE, CHAT_OWNER, chatRelayUrls } from '@/lib/chat';
+import { CHAT_COORDINATE, CHAT_OWNER } from '@/lib/chat';
 import { useChatUnread } from '@/hooks/useChatUnread';
+import { useChatRelays } from '@/hooks/useChatRelays';
+import { useChatModeration } from '@/hooks/useChatModeration';
+import type { HiddenMessage } from '@/lib/chatModeration';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 
 /** Unread chat count badge, shown on the chat button while the panel is closed. */
 function ChatUnreadBadge({ count }: { count: number }) {
@@ -201,12 +208,13 @@ function truncateQuote(content: string): string {
   return chars.length > CHAT_QUOTE_LENGTH ? `${chars.slice(0, CHAT_QUOTE_LENGTH).join('')}…` : flat;
 }
 
-function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, onReply, onOpenLink, pending, chatRelays, quote }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; onReply: (message: NostrEvent) => void; onOpenLink: (link: { path: string; short: boolean }, href: string) => void; pending: boolean; chatRelays: string[]; quote?: ChatQuote }) {
+function ChatMessage({ message, name, picture, own, reactions, userPubkey, onReact, onReply, onOpenLink, pending, chatRelays, quote, hidden, moderator }: { message: NostrEvent; name?: string; picture?: string; own: boolean; reactions: NostrEvent[]; userPubkey: string; onReact: (message: NostrEvent, emoji: string) => void; onReply: (message: NostrEvent) => void; onOpenLink: (link: { path: string; short: boolean }, href: string) => void; pending: boolean; chatRelays: string[]; quote?: ChatQuote; hidden?: HiddenMessage; moderator?: { canModerate: boolean; moderating: boolean; onHide: (message: NostrEvent) => void; onRestore: (message: NostrEvent) => void } }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const date = new Date(message.created_at * 1000);
   const validDate = Number.isFinite(date.getTime());
   const displayName = name || genUserName(message.pubkey);
-  return <article className={`flex min-w-0 items-end gap-2 ${own ? 'flex-row-reverse' : ''}`}>
+  return <article className={`flex min-w-0 items-end gap-2 ${own ? 'flex-row-reverse' : ''} ${hidden ? 'opacity-70' : ''}`}>
+    {hidden && <span className="sr-only">Hidden by a moderator.</span>}
     <Avatar className="size-8 shrink-0 border border-border/70">
       <AvatarImage src={picture} alt="" />
       <AvatarFallback className="bg-brand-surface text-xs font-semibold text-foreground">{displayName.slice(0, 1).toUpperCase()}</AvatarFallback>
@@ -225,6 +233,9 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
         </div>}
         <ChatText content={message.content} onOpenLink={onOpenLink} />
       </div>
+      {hidden && moderator?.canModerate && <p className="max-w-full px-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+        Hidden by a moderator{hidden.reason ? `: ${hidden.reason}` : ''}
+      </p>}
       <div className={`flex max-w-full flex-wrap items-center gap-1 ${own ? 'justify-end' : ''}`}>
         {CHAT_REACTIONS.map(({ emoji, name: reactionName }) => {
           const matching = reactions.filter(reaction => reaction.content === emoji);
@@ -240,6 +251,9 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
             return <Button key={emoji} type="button" variant="ghost" size="icon" className="size-9 text-lg" aria-label={reacted ? `${reactionName}, already reacted` : `React with ${reactionName}`} disabled={pending || reacted} onClick={() => { setPickerOpen(false); onReact(message, emoji); }}>{emoji}</Button>;
           })}</div></PopoverContent>
         </Popover>
+        {moderator?.canModerate && (hidden
+          ? <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full px-2 text-xs" disabled={moderator.moderating} onClick={() => moderator.onRestore(message)}>Restore</Button>
+          : <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full px-2 text-xs text-destructive" disabled={moderator.moderating} onClick={() => moderator.onHide(message)}>Hide</Button>)}
         {!own && <PlayerZapButton chatEvent={message} chatRelays={chatRelays} iconClassName="size-3" />}
       </div>
     </div>
@@ -252,8 +266,11 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   const { config } = useAppContext();
   // NPool caches connections by exact URL, so reuse configured spellings of the
   // same relay (including trailing-slash differences) for chat subscriptions.
-  const relayUrlsKey = config.relayMetadata.relays.map(relay => relay.url).join('|');
-  const chatRelays = useMemo(() => chatRelayUrls(relayUrlsKey.split('|').filter(Boolean)), [relayUrlsKey]);
+  const chatRelays = useChatRelays();
+  const { canModerate, hidden: hiddenMessages, moderate, moderating } = useChatModeration({ polling: true });
+  const [showHidden, setShowHidden] = useState(false);
+  const [hideTarget, setHideTarget] = useState<NostrEvent | null>(null);
+  const [hideReason, setHideReason] = useState('');
   const [messages, setMessages] = useState<NostrEvent[]>([]);
   const [reactions, setReactions] = useState<NostrEvent[]>([]);
   const [pendingReaction, setPendingReaction] = useState<string | null>(null);
@@ -462,9 +479,43 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       setNotice(error instanceof Error ? error.message : 'Could not send the message.');
     } finally { setSending(false); }
   };
+  const hideMessage = async () => {
+    if (!hideTarget) return;
+    try {
+      const result = await moderate({ messageId: hideTarget.id, action: 'hide', reason: hideReason });
+      setHideTarget(null);
+      setNotice(result.accepted < result.total ? `Hidden. Accepted by ${result.accepted} of ${result.total} relays.` : 'Message hidden for everyone.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not hide the message.');
+    }
+  };
+  const restore = async (message: NostrEvent) => {
+    try {
+      await moderate({ messageId: message.id, action: 'show' });
+      setNotice('Message restored.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not restore the message.');
+    }
+  };
   const connected = chatRelays.filter(relay => relayStatus[relay] === 'ready').length;
   const waiting = chatRelays.some(relay => !relayStatus[relay] || relayStatus[relay] === 'connecting');
-  return <section aria-label="Ostrify Chat" className="flex h-full min-w-0 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border/70">
+  return <section aria-label="Ostrify Chat" className="relative flex h-full min-w-0 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border/70">
+    <Dialog open={!!hideTarget} onOpenChange={next => { if (!next && !moderating) setHideTarget(null); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Hide message for everyone?</DialogTitle>
+          <DialogDescription>The message disappears from Ostrify Chat for all users. Moderators can still see and restore it. The reason is shared only with the other moderator.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <Label htmlFor="chat-hide-reason">Reason (optional)</Label>
+          <Input id="chat-hide-reason" value={hideReason} maxLength={280} onChange={event => setHideReason(event.target.value)} placeholder="e.g. spam" />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={moderating} onClick={() => setHideTarget(null)}>Cancel</Button>
+          <Button type="button" variant="destructive" disabled={moderating} onClick={() => void hideMessage()}>{moderating ? 'Hiding…' : 'Hide message'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <div className="flex items-start justify-between gap-2 border-b border-border/70 px-4 py-4">
       <div>
         <h2 className="flex items-center gap-2 font-semibold"><MessageCircle className="size-5 text-primary" /> Ostrify Chat</h2>
@@ -476,7 +527,11 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     <div className="border-b border-border/50 px-4 py-2 text-xs text-muted-foreground" role="status">{waiting && !connected ? 'Connecting to chat relays…' : `${connected} of ${chatRelays.length} chat relays connected${connected < chatRelays.length ? ' · Messages may be incomplete' : ''}`}</div>
     {/* Radix's default display: table content wrapper can grow wider than the chat viewport. */}
     <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full"><div className="min-w-0 space-y-4">
-      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onReply={target => { setReplyTo(target); setNotice(''); }} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} quote={quoteFor(message)} />)}
+      {canModerate && <div className="mb-3 flex items-center justify-between gap-2 rounded-md border border-border/70 bg-secondary px-3 py-2 text-xs">
+        <Label htmlFor="chat-show-hidden" className="font-medium text-foreground">Show hidden messages <span className="font-normal text-muted-foreground">({hiddenMessages.size} hidden)</span></Label>
+        <Switch id="chat-show-hidden" checked={showHidden} onCheckedChange={setShowHidden} />
+      </div>}
+      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().filter(message => showHidden || !hiddenMessages.has(message.id)).map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onReply={target => { setReplyTo(target); setNotice(''); }} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} quote={quoteFor(message)} hidden={hiddenMessages.get(message.id)} moderator={canModerate ? { canModerate, moderating, onHide: target => { setHideTarget(target); setHideReason(''); }, onRestore: target => void restore(target) } : undefined} />)}
       <div ref={messagesEndRef} />
     </div></ScrollArea>
     <div className="space-y-2 border-t border-border/70 p-4">
@@ -555,7 +610,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
   const visiblePanel = activePanel === 'chat' && !user ? null : activePanel;
   const shouldMountChat = !!user && chatOpenedFor === user.pubkey;
-  const chatUnread = useChatUnread(user?.pubkey, visiblePanel === 'chat');
+  const { hidden: hiddenChatMessages } = useChatModeration();
+  const chatUnread = useChatUnread(user?.pubkey, visiblePanel === 'chat', hiddenChatMessages);
   const chatLabel = `Ostrify Chat${chatUnread > 0 ? `, ${chatUnread > 9 ? '9+' : chatUnread} unread` : ''}`;
 
   return (

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNostr } from '@nostrify/react';
-import { useAppContext } from '@/hooks/useAppContext';
-import { CHAT_COORDINATE, chatRelayUrls, isChatMessage, readChatReadPoint, writeChatReadPoint } from '@/lib/chat';
+import { useChatRelays } from '@/hooks/useChatRelays';
+import { CHAT_COORDINATE, isChatMessage, readChatReadPoint, writeChatReadPoint } from '@/lib/chat';
 
 /** Checks run on load and then at this interval, only while the tab is visible. */
 const CHECK_INTERVAL_MS = 3 * 60_000;
@@ -25,24 +25,23 @@ function useTabVisible(): boolean {
  * Counts chat messages from others that arrived after this account's read point.
  * The read point moves forward whenever the chat panel is open, and is kept per
  * account on this device so it survives reloads. The first visit starts at zero.
+ * Messages hidden by moderators are not counted.
  */
-export function useChatUnread(pubkey: string | undefined, active: boolean): number {
+export function useChatUnread(pubkey: string | undefined, active: boolean, hidden: ReadonlyMap<string, unknown>): number {
   const { nostr } = useNostr();
-  const { config } = useAppContext();
-  const relayUrlsKey = config.relayMetadata.relays.map(relay => relay.url).join('|');
-  const relays = useMemo(() => chatRelayUrls(relayUrlsKey.split('|').filter(Boolean)), [relayUrlsKey]);
+  const relays = useChatRelays();
   const visible = useTabVisible();
-  const [count, setCount] = useState(0);
+  const [unreadIds, setUnreadIds] = useState<ReadonlySet<string>>(() => new Set());
   const wasActive = useRef(false);
 
   useEffect(() => {
-    if (!pubkey) { setCount(0); return; }
+    if (!pubkey) { setUnreadIds(new Set()); return; }
 
     if (active) {
       // Everything shown while the panel is open counts as read.
       wasActive.current = true;
       if (visible) writeChatReadPoint(pubkey, nowSeconds());
-      setCount(0);
+      setUnreadIds(new Set());
       return;
     }
 
@@ -70,7 +69,7 @@ export function useChatUnread(pubkey: string | undefined, active: boolean): numb
           if (event.pubkey !== pubkey && event.created_at > since && isChatMessage(event)) unread.add(event.id);
         }
       }
-      setCount(unread.size);
+      setUnreadIds(unread);
     };
 
     void check();
@@ -81,5 +80,5 @@ export function useChatUnread(pubkey: string | undefined, active: boolean): numb
     };
   }, [pubkey, active, visible, nostr, relays]);
 
-  return active ? 0 : count;
+  return useMemo(() => active ? 0 : [...unreadIds].filter(id => !hidden.has(id)).length, [active, unreadIds, hidden]);
 }
