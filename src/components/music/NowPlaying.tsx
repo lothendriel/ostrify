@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { AudioLines, ChevronDown, Heart } from 'lucide-react';
+import { AudioLines, ChevronDown, Heart, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Slider } from '@/components/ui/slider';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useRadioFavorites, type RadioStation } from '@/hooks/useRadioFavorites';
 import { useAudiobookLibrary, type AudiobookSource, type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
 import { useAudiobookLibrarySync } from '@/hooks/useAudiobookLibrarySync';
 import { useLibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
-import { fountainShowGuid, type Track } from '@/lib/music';
+import { fountainShowGuid, formatDuration, type Track } from '@/lib/music';
 import { audioDetailPath } from '@/lib/audioDetail';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
@@ -482,6 +483,10 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
     if (!value) setStatus('loading');
     onOpenChange(value);
   };
+  // Phone-only transport: mirrors the player bar so the room is usable without it.
+  const canSeek = !isRadio && !!current && !player.videoActive && player.duration > 0;
+  const canGoNext = !isRadio && !!current && (player.index < player.queue.length - 1 || player.repeat === 'all' || (player.shuffle && player.queue.length > 1));
+  const upNext = player.index >= 0 ? player.queue.slice(player.index + 1, player.index + 4) : [];
   const closeOnNavigation = (event: MouseEvent<HTMLElement>) => {
     const target = event.target;
     if (target instanceof Element && target.closest('a') && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) changeOpen(false);
@@ -539,6 +544,43 @@ export function NowPlaying({ open, onOpenChange }: { open: boolean; onOpenChange
             <div className="mt-2 truncate text-base text-white/65 sm:text-lg" title={current.artist || undefined}>
               {isRadio ? <Link to="/radio" className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Live radio'}</Link> : current.kind === 'podcast' ? <Link to={podcastShowPath} className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Podcast show'}</Link> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} podcastIndexFeedId={current.source === 'podcast-index' && current.kind === 'music' ? current.podcastIndexFeedId : undefined} podcastIndexEpisodeId={current.source === 'podcast-index' && current.kind === 'music' && !current.podcastIndexFeedId ? current.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(current.id)?.[1]) : undefined} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} stopPropagation={false} className="hover:!text-white focus-visible:outline-2 focus-visible:outline-green-300" />}
             </div>
+          </div>
+          {/* Phone-only transport. Desktop keeps the player bar as the single set of controls. */}
+          <div className="mt-6 sm:hidden" aria-label="Playback controls">
+            {isRadio ? <div className="flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-wider text-green-300"><span className="size-2 rounded-full bg-red-500" aria-hidden="true" /> Live radio</div> : <div className="flex items-center gap-2">
+              <span className="w-11 text-right text-xs tabular-nums text-white/70">{formatDuration(player.progress)}</span>
+              <Slider
+                value={[player.duration ? (player.progress / player.duration) * 100 : 0]}
+                max={100}
+                step={0.1}
+                onValueChange={([v]) => { if (player.duration) player.seek((v / 100) * player.duration); }}
+                aria-label="Seek"
+                disabled={!canSeek}
+                className="flex-1"
+              />
+              <span className="w-11 text-xs tabular-nums text-white/70">{formatDuration(player.duration)}</span>
+            </div>}
+            <div className="mt-4 flex items-center justify-center gap-6">
+              <button type="button" onClick={player.previous} disabled={!current || isRadio || player.videoActive} aria-label="Previous" className={cn(control, 'size-12')}><SkipBack className="size-6 fill-current" /></button>
+              <button type="button" onClick={player.togglePlay} disabled={!current || player.videoActive} aria-label={player.isPlaying ? 'Pause' : 'Play'} className="inline-flex size-16 items-center justify-center rounded-full bg-white text-[#100e1d] shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300 disabled:opacity-30">
+                {player.isPlaying ? <Pause className="size-7 fill-current" /> : <Play className="ml-1 size-7 fill-current" />}
+              </button>
+              <button type="button" onClick={player.next} disabled={!canGoNext || player.videoActive} aria-label="Next" className={cn(control, 'size-12')}><SkipForward className="size-6 fill-current" /></button>
+            </div>
+            {upNext.length > 0 && <div className="mt-5 rounded-2xl border border-white/10 bg-black/20 p-3">
+              <p className="px-1 text-[10px] font-bold uppercase tracking-[0.2em] text-green-300">Up next</p>
+              <ol className="mt-2 space-y-1">
+                {upNext.map((track, offset) => <li key={`${track.id}-${offset}`}>
+                  <button type="button" onClick={() => player.playQueue(player.queue, player.index + 1 + offset)} className="flex w-full min-w-0 items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-green-300">
+                    <TrackArtwork track={track} className="size-10 shrink-0" rounded="rounded-md" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-white">{track.title}</span>
+                      <span className="block truncate text-xs text-white/60">{track.artist || 'Unknown artist'}</span>
+                    </span>
+                  </button>
+                </li>)}
+              </ol>
+            </div>}
           </div>
           <div className="mt-6 flex items-center justify-between gap-4 sm:mt-8">
             <div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-green-300">The visualizer</p><p className="mt-1 text-xs text-white/60">Make it your own</p></div>
