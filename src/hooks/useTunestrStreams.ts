@@ -13,7 +13,13 @@ import { isNewerReplaceableEvent, reconcileLibraryEvent } from '@/lib/libraryQue
 
 const STREAM_PUBKEYS = [TUNESTR_PUBKEY, TUNESTR_STREAM_HOST_PUBKEY];
 // Match TuneStr's stream page topic filters (tags are case-sensitive at relays).
-const MUSIC_TAGS = ['music', 'Music', 'MUSIC'];
+// English and German music labels ("Musik") used by some stream publishers.
+const MUSIC_TAGS = ['music', 'Music', 'MUSIC', 'musik', 'Musik', 'MUSIK'];
+const MUSIC_LABELS = new Set(['music', 'musik']);
+
+function isMusicLabel(value: string | undefined): boolean {
+  return !!value && MUSIC_LABELS.has(value.trim().toLowerCase());
+}
 // TuneStr's own profile advertises Lightning Relay and nostr.land; Fountain is
 // also a default stream relay in TuneStr's upstream client.
 export const TUNESTR_RELAYS = [
@@ -155,10 +161,15 @@ export function streamCollectionFor(track: Track): 'tunestr' | 'other-streams' |
   return isTuneStrStreamEvent(track.event) ? 'tunestr' : 'other-streams';
 }
 
+/** Exported for tests: whether a stream tag or category marks it as music. */
+export function isMusicStreamLabel(value: string | undefined): boolean {
+  return isMusicLabel(value);
+}
+
 export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null {
   if (event.kind !== 30311) return null;
   const client = event.tags.find(([name]) => name === 'client')?.[1]?.toLowerCase();
-  const taggedMusic = event.tags.some(([name, value]) => name === 't' && value?.toLowerCase() === 'music');
+  const taggedMusic = event.tags.some(([name, value]) => (name === 't' || name === 'category') && isMusicLabel(value));
   const mentionsTuneStr = event.tags.some(([name, value]) => name === 'p' && STREAM_PUBKEYS.includes(value));
   const isTuneStr = STREAM_PUBKEYS.includes(event.pubkey) || client?.includes('tunestr') || taggedMusic || mentionsTuneStr;
   if (!isTuneStr) return null;

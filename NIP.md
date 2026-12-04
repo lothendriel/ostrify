@@ -101,8 +101,10 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
   is a TuneStr pubkey, its `client` tag names TuneStr, or it `p`-tags a TuneStr pubkey;
   otherwise it belongs here. Like TuneStr Recordings, it is public NIP-51 data and does
   not grant access control.
-- Live stream discovery queries `kind 30311` events tagged `music` (or `t=Music`/`MUSIC`)
-  from the user's read relays together with the TuneStr and zap.stream default relays.
+- Live stream discovery queries `kind 30311` events tagged `music` (any case) or `musik`
+  (German, any case) in a `t` tag, from the user's read relays. A `category` tag with either
+  value also marks a stream as music, since publishers may use one or the other.
+  Discovery reads from the user's read relays together with the TuneStr and zap.stream default relays.
   Relays are de-duplicated before querying, so a relay that appears in both is queried once.
 - Regular playlists use a random `d` tag (`playlist-xxxxxxxx`) and may carry
   optional `title`, `description`, and `image` tags. New and updated Ostrify
