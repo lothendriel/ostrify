@@ -325,6 +325,9 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
       let beatPulse = 0;
       // When the most recent kick started the Christmas light ripple (ms).
       let christmasRippleStart = -Infinity;
+      // Seconds of the most recent kick for the tunnel and ripple emitters.
+      let tunnelKickTime = -Infinity;
+      let ripplesKickTime = -Infinity;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const draw = () => {
@@ -376,8 +379,10 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           const radius = Math.min(width, height) * 0.42;
           const maxLength = Math.min(width, height) * 0.07;
           ctx.lineWidth = Math.max(2, Math.min(width, height) * 0.007);
+          // Each kick lifts every spoke, so the ring pulses with the beat as well as the spectrum.
+          beatPulse = Math.max(beatStrength, beatPulse * 0.88);
           for (let i = 0; i < count; i++) {
-            const level = frequency(i < count / 2 ? i : count - 1 - i, count / 2);
+            const level = Math.min(1, frequency(i < count / 2 ? i : count - 1 - i, count / 2) + beatPulse * 0.35);
             const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
             const length = 3 + level * maxLength;
             ctx.globalAlpha = 0.35 + level * 0.65;
@@ -390,8 +395,9 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           const count = width < 500 ? 32 : 56;
           const gap = width < 500 ? 4 : 5;
           const barWidth = Math.max(1, (width - gap * (count - 1)) / count);
+          beatPulse = Math.max(beatStrength, beatPulse * 0.88);
           for (let i = 0; i < count; i++) {
-            const level = frequency(i, count);
+            const level = Math.min(1, frequency(i, count) + beatPulse * 0.3);
             const barHeight = Math.max(3, level * (height - 16));
             peaks[i] = Math.max(barHeight, peaks[i] - 1.5);
             ctx.globalAlpha = 0.5 + 0.5 * level;
@@ -402,6 +408,9 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           }
         } else if (mode === 'wave') {
           analyser.getByteTimeDomainData(waveform);
+          // Each kick swells the waveform's amplitude, then it settles back to the signal.
+          beatPulse = Math.max(beatStrength, beatPulse * 0.88);
+          const swell = 1 + beatPulse * 0.5;
           for (let layer = 0; layer < 3; layer++) {
             ctx.globalAlpha = 0.9 - layer * 0.25;
             ctx.lineWidth = 3 - layer * 0.5;
@@ -409,7 +418,7 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             for (let i = 0; i < waveform.length; i += 4) {
               const x = (i / (waveform.length - 1)) * width;
               const envelope = Math.sin(Math.PI * x / width);
-              const y = height / 2 + ((waveform[i] - 128) / 128) * height * (0.34 - layer * 0.06) * envelope + (layer - 1) * 8;
+              const y = height / 2 + ((waveform[i] - 128) / 128) * swell * height * (0.34 - layer * 0.06) * envelope + (layer - 1) * 8;
               if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
             }
             ctx.stroke();
@@ -428,12 +437,15 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           ctx.fillRect(0, 0, width, height);
 
           // Rings emerge from behind the artwork and expand toward the edge of the circle.
+          // Each kick starts a new ring at the center, so ring emission follows the beat.
+          if (beatStrength > 0) tunnelKickTime = time;
           const ringCount = 6;
           const segments = 64;
-          for (let ring = 0; ring < ringCount; ring++) {
-            const depth = (time * 0.16 + ring / ringCount) % 1;
+          // A kick ring is emitted from the center on each beat, then expands with the others.
+          const kickDepth = Math.min(1, (time - tunnelKickTime) / 1.4);
+          const drawRing = (depth: number, alpha: number) => {
             const radius = size * (0.39 + Math.pow(depth, 1.4) * 0.09);
-            ctx.globalAlpha = Math.sin(depth * Math.PI) * (0.55 + bass * 0.4);
+            ctx.globalAlpha = alpha;
             ctx.lineWidth = 0.8 + depth * 1.8;
             ctx.shadowBlur = 4 + depth * 8;
             ctx.beginPath();
@@ -448,13 +460,30 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             }
             ctx.closePath();
             ctx.stroke();
+          };
+          for (let ring = 0; ring < ringCount; ring++) {
+            const depth = (time * 0.16 + ring / ringCount) % 1;
+            drawRing(depth, Math.sin(depth * Math.PI) * (0.55 + bass * 0.4));
           }
+          if (kickDepth < 1) drawRing(kickDepth, Math.sin(kickDepth * Math.PI) * 0.9);
         } else if (mode === 'ripples') {
           const time = performance.now() / 1000;
           const size = Math.min(width, height);
           const bass = frequency(1, 24);
           const cx = width / 2;
           const cy = height / 2;
+          // Each kick emits a fresh ring from the center, so ripples travel out on the beat.
+          if (beatStrength > 0) ripplesKickTime = time;
+          const kickAge = time - ripplesKickTime;
+          const kickPhase = Math.min(1, kickAge / 1.2);
+          const kickFade = Math.max(0, 1 - kickPhase);
+          if (kickFade > 0.01) {
+            ctx.globalAlpha = kickFade * 0.7;
+            ctx.lineWidth = 2 + kickFade * 3;
+            ctx.beginPath();
+            ctx.arc(cx, cy, size * (0.22 + kickPhase * 0.3), 0, Math.PI * 2);
+            ctx.stroke();
+          }
           for (let i = 0; i < 5; i++) {
             const phase = (time * 0.16 + i / 5) % 1;
             const radius = size * (0.3 + phase * 0.19 + bass * 0.015);
