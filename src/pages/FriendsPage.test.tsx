@@ -8,7 +8,7 @@ const matt = '2'.repeat(64);
 
 vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({ user: { pubkey: '1'.repeat(64) } }) }));
 vi.mock('@/hooks/useFriends', () => ({
-  useFriends: () => ({ data: { friends: [], incoming: [], outgoing: [] }, isLoading: false, isError: false }),
+  useFriends: () => ({ data: { friends: [], incoming: [], outgoing: [] }, isLoading: false, isError: false, send: { mutate: vi.fn(), isPending: false } }),
   useNostrFollows: () => ({ data: [], isLoading: false }),
 }));
 vi.mock('@/hooks/useFollowedPeople', () => ({ useFollowedPeople: () => ({ data: { tags: [['ostrify-migration', 'nip17-friends-v1']] }, hasReadRelays: true, people: [], isLoading: false, isError: false, toggle: { mutate: vi.fn(), isPending: false }, mergePeople: { mutateAsync: vi.fn().mockResolvedValue(null) } }) }));
