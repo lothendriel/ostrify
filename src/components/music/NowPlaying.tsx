@@ -636,8 +636,8 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   const availableModes = visualiserModes.filter(option => !option.season || option.season === activeSeason);
   const effectiveMode: VisualiserMode = availableModes.some(option => option.value === mode) ? mode : 'circle';
   const artworkVisualiser = effectiveMode === 'circle' || effectiveMode === 'ripples' || effectiveMode === 'vinyl' || effectiveMode === 'tunnel';
-  // The storm fills the whole room behind the content, so its canvas lives in the background layer.
-  const backgroundVisualiser = effectiveMode === 'lightning';
+  // Full-room visualizers (storm and snow) draw behind the content, so their canvas lives in the background layer.
+  const backgroundVisualiser = effectiveMode === 'lightning' || effectiveMode === 'christmas';
   const bottomVisualiser = !artworkVisualiser && !backgroundVisualiser;
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
@@ -673,7 +673,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
       <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
         {backgroundVisualiser ? <>
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]" />
+          <div className={cn('absolute inset-0', effectiveMode === 'christmas' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#1d4a33,#0c2118_55%,#050e0a)]' : 'bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]')} />
           <div className="absolute inset-0"><Spectrum enabled={open} mode={effectiveMode} onStatus={setStatus} ambientRef={ambientRef} /></div>
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,7,18,0.15),rgba(8,7,18,0.35)_60%,rgba(8,7,18,0.7))]" />
         </> : <>
