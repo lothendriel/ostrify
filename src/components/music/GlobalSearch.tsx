@@ -15,6 +15,8 @@ import { isMockPodcastTitle } from '@/hooks/usePodcasts';
 import { radioStationTrack } from '@/lib/radio';
 import type { RadioStation } from '@/hooks/useRadioFavorites';
 import { useRadioSearch } from '@/hooks/useRadioSearch';
+import { useNostrAudioSearch } from '@/hooks/useNostrAudioSearch';
+import { useQueryCacheVersion } from '@/hooks/useQueryCacheVersion';
 
 type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Artist' | 'User' | 'Publisher' | 'Live radio';
 interface Suggestion {
@@ -101,8 +103,10 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Fetch live radio for the typed query; results land in the query cache read by the suggestions below.
+  // Fetch live radio and relay audio for the typed query; results land in the query cache read by the suggestions below.
   useRadioSearch(debouncedQuery);
+  useNostrAudioSearch(debouncedQuery);
+  const cacheVersion = useQueryCacheVersion(client);
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>();
 
   useEffect(() => {
@@ -278,7 +282,7 @@ export function GlobalSearch() {
     }
     return [...selected.values()];
   // cacheVersion intentionally causes a fresh read of already-cached queries when they update.
-  }, [client, debouncedQuery, audiobookLibrary.savedBooks]);
+  }, [client, debouncedQuery, audiobookLibrary.savedBooks, cacheVersion]);
 
   const showDropdown = open && query.trim().length >= 2;
   const activeOptionId = activeIndex < 0 ? undefined : activeIndex < suggestions.length ? `global-search-option-${activeIndex}` : 'global-search-all-results';

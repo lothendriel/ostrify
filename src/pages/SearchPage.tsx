@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, AudioLines, Bitcoin, BookOpen, Disc3, ExternalLink, Guitar, Headphones, Leaf, Mic, Music2, Piano, Radio, Sparkles, UserRound, Waves } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTracks } from '@/hooks/useTracks';
+import { useNostrAudioSearch } from '@/hooks/useNostrAudioSearch';
 import { usePodcastEpisodes, usePodcastIndexEpisodeSearch, usePodcastIndexSearch, type PodcastShow } from '@/hooks/usePodcasts';
 import { useWavlakeSearch, type CatalogItem } from '@/hooks/useWavlake';
 import { useLibriVoxCatalog, type LibriVoxBook } from '@/hooks/useLibriVox';
@@ -121,18 +122,20 @@ const SearchPage = () => {
   const directoryQuery = useOstrifyDirectory(searchEnabled);
   const radioQuery = useRadioSearch(debouncedQuery);
   const radioStations = radioQuery.data ?? [];
+  const nostrSearchQuery = useNostrAudioSearch(debouncedQuery);
 
   const q = debouncedQuery.toLocaleLowerCase();
   const nostrAudio = useMemo(() => {
     if (q.length < 2) return [] as Track[];
-    const all = [...(tracksQuery.data ?? []), ...(podcastsQuery.data ?? [])];
+    // Relay search results come first; the loaded pool fills in anything else already on screen.
+    const all = [...(nostrSearchQuery.data ?? []), ...(tracksQuery.data ?? []), ...(podcastsQuery.data ?? [])];
     const seen = new Set<string>();
     return all.filter(track => {
       if (seen.has(track.id)) return false;
       seen.add(track.id);
       return q.split(/\s+/).every(term => `${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`.toLocaleLowerCase().includes(term));
     });
-  }, [q, tracksQuery.data, podcastsQuery.data]);
+  }, [q, nostrSearchQuery.data, tracksQuery.data, podcastsQuery.data]);
 
   const wavlakeItems = wavlakeQuery.data ?? [];
   const wavlakeTracks = wavlakeItems.flatMap(item => item.type === 'track' && item.track ? [item.track] : []);
@@ -173,7 +176,7 @@ const SearchPage = () => {
   }, [q, people, queryClient]);
 
   const anyLoading = debouncedQuery !== query || (query.length >= 2 && (
-    (tracksQuery.isLoading && !tracksQuery.data) || (podcastsQuery.isLoading && !podcastsQuery.data) ||
+    (tracksQuery.isLoading && !tracksQuery.data) || (podcastsQuery.isLoading && !podcastsQuery.data) || (nostrSearchQuery.isLoading && !nostrSearchQuery.data) ||
     (wavlakeQuery.isLoading && !wavlakeQuery.data) || (podcastIndexQuery.isLoading && !podcastIndexQuery.data) || (podcastEpisodesQuery.isLoading && !podcastEpisodesQuery.data) || (librivoxTitleQuery.isLoading && !librivoxTitleQuery.data) || (librivoxAuthorQuery.isLoading && !librivoxAuthorQuery.data) ||
     (gutenbergTitleQuery.isLoading && !gutenbergTitleQuery.data) || (gutenbergAuthorQuery.isLoading && !gutenbergAuthorQuery.data) || (directoryQuery.isLoading && !directoryQuery.data && directoryQuery.hasReadRelays) || (radioQuery.isLoading && !radioQuery.data)
   ));
@@ -208,7 +211,7 @@ const SearchPage = () => {
       {!!people.length && !directoryQuery.hasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
 
       <div className="grid gap-3 border-t border-border/60 pt-5 sm:grid-cols-2">
-        <SourceError label="Nostr audio" error={tracksQuery.error ?? podcastsQuery.error ?? null} isError={tracksQuery.isError || podcastsQuery.isError} />
+        <SourceError label="Nostr audio" error={nostrSearchQuery.error ?? tracksQuery.error ?? podcastsQuery.error ?? null} isError={nostrSearchQuery.isError || tracksQuery.isError || podcastsQuery.isError} />
         <SourceError label="Wavlake" error={wavlakeQuery.error} isError={wavlakeQuery.isError} />
         <SourceError label="Podcast Index shows" error={podcastIndexQuery.error} isError={podcastIndexQuery.isError} />
         <SourceError label="Podcast Index episodes" error={podcastEpisodesQuery.error} isError={podcastEpisodesQuery.isError} />
