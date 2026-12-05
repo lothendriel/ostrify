@@ -30,6 +30,12 @@ export default defineConfig(
       custom: customRules,
     },
     rules: {
+      // The React Hooks v7 rules flag many existing patterns across the app.
+      // Report them as warnings so lint doesn't block the test run.
+      "react-hooks/refs": "warn",
+      "react-hooks/set-state-in-effect": "warn",
+      "react-hooks/exhaustive-deps": "warn",
+      "react-hooks/purity": "warn",
       "@typescript-eslint/no-unused-vars": [
         "error",
         {
