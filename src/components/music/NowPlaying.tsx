@@ -323,6 +323,8 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
       const beats = createBeatDetector();
       // Decaying beat level: jumps on each kick and fades between them.
       let beatPulse = 0;
+      // When the most recent kick started the Christmas light ripple (ms).
+      let christmasRippleStart = -Infinity;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const draw = () => {
@@ -650,18 +652,25 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
           }
           ctx.stroke();
+          // Each kick starts a flash that travels left to right along the garland. Bulbs sit fully dark between flashes.
+          if (beatStrength > 0) christmasRippleStart = performance.now();
+          const rippleAge = (performance.now() - christmasRippleStart) / 1000;
+          const rippleSpeed = 1.6; // garland widths per second
           const bulbColors = ['#ff4d4d', '#3ddc84', '#ffd166', '#5ab8ff'];
           const bulbs = width < 500 ? 14 : 22;
           for (let i = 0; i < bulbs; i++) {
             const t = (i + 0.5) / bulbs;
-            const level = frequency(i, bulbs);
+            // Brightness is 1 when the ripple front reaches this bulb, then falls to 0 over a short tail.
+            const distance = rippleAge * rippleSpeed - t;
+            const flash = distance >= 0 && distance < 0.35 ? 1 - distance / 0.35 : 0;
             const color = bulbColors[i % bulbColors.length];
+            if (flash <= 0.01) continue;
             ctx.fillStyle = color;
             ctx.shadowColor = color;
-            ctx.shadowBlur = 8 + level * 14;
-            ctx.globalAlpha = 0.4 + level * 0.6;
+            ctx.shadowBlur = 6 + flash * 18;
+            ctx.globalAlpha = flash;
             ctx.beginPath();
-            ctx.arc(t * width, wireY(t) + 6, 3 + level * 4, 0, Math.PI * 2);
+            ctx.arc(t * width, wireY(t) + 6, 3 + flash * 4, 0, Math.PI * 2);
             ctx.fill();
           }
         }
