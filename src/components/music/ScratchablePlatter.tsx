@@ -118,6 +118,8 @@ export function ScratchablePlatter({ enabled, className, children }: { enabled: 
     setScratching(false);
   };
 
+  // The platter is clipped here. A rotated box's corners otherwise count as scrollable overflow for the
+  // enclosing scroll container (the listening room), so its scrollbar flickers in and out as the record turns.
   return (
     <div
       onPointerDown={handleDown}
@@ -126,7 +128,7 @@ export function ScratchablePlatter({ enabled, className, children }: { enabled: 
       onPointerCancel={handleUp}
       title={enabled ? 'Press and drag the record to scratch' : undefined}
       className={cn(
-        'flex items-center justify-center',
+        'flex items-center justify-center overflow-hidden',
         enabled ? 'touch-none select-none' : 'pointer-events-none',
         enabled && (scratching ? 'cursor-grabbing' : 'cursor-grab'),
         className,
