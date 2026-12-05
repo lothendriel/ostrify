@@ -95,7 +95,7 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
                 <div className="flex items-center justify-between gap-3 px-1">
                   <h2 id="queue-up-next" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Up next</h2>
                   <div className="flex items-center gap-1">
-                    {player.current?.kind === 'music' && player.current.source !== 'radio-browser' && <Button type="button" variant="ghost" size="icon" onClick={() => player.setAutoplay(!player.autoplay)} aria-label="Autoplay similar music" aria-pressed={player.autoplay} title="Autoplay similar music when the queue ends" className={player.autoplay ? 'size-8 text-primary' : 'size-8 text-muted-foreground'}><Sparkles className="size-4" /></Button>}
+                    {player.current?.kind === 'music' && player.current.source !== 'radio-browser' && <Button type="button" variant="ghost" size="icon" onClick={() => player.setAutoplay(!player.autoplay)} aria-label="Autoplay similar music" aria-pressed={player.autoplay} title="Autoplay similar music from Nostr, Wavlake, and Tuniverse when the queue ends" className={player.autoplay ? 'size-8 text-primary' : 'size-8 text-muted-foreground'}><Sparkles className="size-4" /></Button>}
                     <Button type="button" variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground hover:text-destructive" onClick={() => { player.clearUpcomingQueue(); toast({ title: 'Queue cleared', description: current ? 'Now playing was kept.' : undefined }); }} disabled={upcoming.length === 0} aria-label="Clear upcoming queue">
                       <Trash2 className="size-3.5" /> Clear queue
                     </Button>

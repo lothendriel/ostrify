@@ -153,7 +153,7 @@ export function usePodcastIndexHomeMusic(enabled: boolean, sessionScope?: string
 }
 
 /** Recent playable episodes from one music feed, shaped as Ostrify tracks. */
-async function fetchMusicFeedTracks(release: PodcastIndexMusicRelease, signal: AbortSignal, limit: number): Promise<Track[]> {
+export async function fetchMusicFeedTracks(release: PodcastIndexMusicRelease, signal: AbortSignal, limit: number): Promise<Track[]> {
   const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${release.feedId}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) });
   if (!response.ok) throw podcastIndexError(response, 'Loading music feed');
   const data: unknown = await response.json();

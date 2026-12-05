@@ -6,6 +6,7 @@ import { recordListeningSeconds, recordListeningStart } from "@/lib/listeningAna
 import { sanitizeUrl } from "@/lib/sanitize";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
+import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
 import { buildRadioStation } from "@/lib/radio";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
@@ -650,6 +651,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, [setSleepTimer]);
   const nostrTracks = useTracks({ limit: 150, enabled: false });
   const wavlake = useWavlakeCatalog(undefined, false);
+  const tuniverseCatalog = usePodcastIndexMusic("", false);
   const recordPlayedTrack = useCallback((track: Track | undefined) => {
     if (!track) return;
     setHistory(items => items[0]?.id === track.id ? items : [track, ...items].slice(0, PLAYER_HISTORY_LIMIT));
@@ -978,6 +980,22 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     if (position > 0) selectQueueIndex(queueRef.current, position - 1);
   }, [selectQueueIndex]);
 
+  // Bounded Tuniverse sample for autoplay; failures leave the other sources in place.
+  const loadTuniverseAutoplayTracks = useCallback(async (): Promise<Track[]> => {
+    const catalog = await tuniverseCatalog.refetch({ throwOnError: true });
+    const releases = (catalog.data ?? [])
+      .filter(release => !/\b(podcast|interview|talk show)\b/i.test(release.title))
+      .slice(0, 12);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 7000);
+    try {
+      const results = await Promise.allSettled(releases.map(release => fetchMusicFeedTracks(release, controller.signal, 5)));
+      return results.flatMap(result => result.status === "fulfilled" ? result.value : []);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, [tuniverseCatalog.refetch]);
+
   const continueWithAutoplay = useCallback(async () => {
     const startingQueue = queueRef.current;
     const startingIndex = indexRef.current;
@@ -990,14 +1008,16 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     autoplayQueueKeyRef.current = queueKey;
     autoplayBusyRef.current = startingEpoch;
     try {
-      const [nostrResult, wavlakeResult] = await Promise.allSettled([
+      const [nostrResult, wavlakeResult, tuniverseResult] = await Promise.allSettled([
         nostrTracks.refetch({ throwOnError: true }),
         wavlake.refetch({ throwOnError: true }),
+        loadTuniverseAutoplayTracks(),
       ]);
       if (!autoplayRef.current || autoplayEpochRef.current !== startingEpoch || queueRef.current.map(track => track.id).join("|") !== queueKey || indexRef.current !== startingIndex) return;
       const candidates = [
         ...(nostrResult.status === "fulfilled" ? nostrResult.value.data ?? [] : []),
         ...(wavlakeResult.status === "fulfilled" ? wavlakeResult.value.data?.pages.flatMap(page => page.tracks) ?? [] : []),
+        ...(tuniverseResult.status === "fulfilled" ? tuniverseResult.value : []),
         ...history.filter(track => track.kind === "music"),
       ].filter(track => track.title.trim().toLocaleLowerCase() !== "original sound");
       const excluded = new Set([...startingQueue, ...history].map(track => track.id));
@@ -1013,7 +1033,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     } finally {
       if (autoplayBusyRef.current === startingEpoch) autoplayBusyRef.current = null;
     }
-  }, [history, nostrTracks.refetch, wavlake.refetch, selectQueueIndex]);
+  }, [history, nostrTracks.refetch, wavlake.refetch, loadTuniverseAutoplayTracks, selectQueueIndex]);
 
   const next = useCallback(() => {
     if (videoActiveRef.current) return;
