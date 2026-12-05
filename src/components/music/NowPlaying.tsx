@@ -26,15 +26,13 @@ import { PlayerZapButton } from './PlayerZapButton';
 import { AudiobookControls } from './AudiobookControls';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
-type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas' | 'halloween';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas' | 'halloween';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
 /** Holiday visualizers are offered only while their seasonal look is active. Others are available all year. */
 const visualiserModes: { value: VisualiserMode; label: string; season?: Season }[] = [
   { value: 'circle', label: 'Circular spectrum' },
   { value: 'bars', label: 'Glowing bars' },
   { value: 'wave', label: 'Flowing waveform' },
-  { value: 'particles', label: 'Reactive particles' },
-  { value: 'aurora', label: 'Aurora' },
   { value: 'ripples', label: 'Ripple rings' },
   { value: 'vinyl', label: 'Vinyl record' },
   { value: 'tunnel', label: 'Spectrum tunnel' },
@@ -331,34 +329,6 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             }
             ctx.stroke();
           }
-        } else if (mode === 'aurora') {
-          const time = performance.now() / 1000;
-          // Layer translucent ribbons across the room, each driven by a different band.
-          const colors = palette.ribbons.map((rgb) => `rgba(${rgb},`);
-          for (let layer = 0; layer < colors.length; layer++) {
-            const level = frequency(layer * 5 + 1, 24);
-            const ribbon = ctx.createLinearGradient(0, 0, 0, height);
-            ribbon.addColorStop(0, `${colors[layer]} 0)`);
-            ribbon.addColorStop(0.5, `${colors[layer]} ${0.22 + level * 0.25})`);
-            ribbon.addColorStop(1, `${colors[layer]} 0)`);
-            ctx.fillStyle = ribbon;
-            ctx.shadowBlur = 16;
-            ctx.beginPath();
-            const center = height * (0.3 + layer * 0.17);
-            const amplitude = height * (0.08 + level * 0.16);
-            for (let x = 0; x <= width; x += 4) {
-              const y = center + Math.sin(x / width * Math.PI * 2 + time * 0.45 + layer * 1.8) * amplitude
-                + Math.sin(x / width * Math.PI * 4 - time * 0.25 + layer) * height * 0.035;
-              if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-            }
-            for (let x = width; x >= 0; x -= 4) {
-              const y = center + Math.sin(x / width * Math.PI * 2 + time * 0.45 + layer * 1.8) * amplitude
-                + Math.sin(x / width * Math.PI * 4 - time * 0.25 + layer) * height * 0.035 + height * (0.22 + level * 0.12);
-              ctx.lineTo(x, y);
-            }
-            ctx.closePath();
-            ctx.fill();
-          }
         } else if (mode === 'tunnel') {
           const time = performance.now() / 1000;
           const cx = width / 2;
@@ -588,18 +558,6 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             ctx.globalAlpha = 0.4 + level * 0.6;
             ctx.beginPath();
             ctx.arc(t * width, wireY(t) + 6, 3 + level * 4, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else {
-          const time = performance.now() / 1000;
-          const count = width < 500 ? 54 : 90;
-          for (let i = 0; i < count; i++) {
-            const level = frequency(i % 32, 32);
-            const x = ((i * 73.73 % 100) / 100 * width + Math.sin(time * 0.4 + i) * 8 + width) % width;
-            const y = ((i * 37.17 % 100) / 100 * height + Math.cos(time * 0.35 + i * 2) * 8 + height) % height;
-            ctx.globalAlpha = 0.25 + level * 0.75;
-            ctx.beginPath();
-            ctx.arc(x, y, 1.2 + level * 4, 0, Math.PI * 2);
             ctx.fill();
           }
         }
