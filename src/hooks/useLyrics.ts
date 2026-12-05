@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNostr } from "@nostrify/react";
 import { corsProxyUrl } from "@/lib/corsProxy";
 import { MAX_LYRICS_LENGTH, parseLyrics, type ParsedLyrics } from "@/lib/lyrics";
 import { sanitizeUrl } from "@/lib/sanitize";
@@ -50,14 +51,39 @@ export async function resolveLyrics(track: Track, signal: AbortSignal): Promise<
   return undefined;
 }
 
-/** Resolve lyrics for a track. Resolves to null when none are available. */
+/**
+ * Lyrics for a track. Shared links carry only URL metadata, not the event's tags, so Nostr tracks
+ * re-read their event to find the `lyrics` tag. This works however the page was reached.
+ */
 export function useLyrics(track: Track | undefined) {
-  const hasSource = !!track && (!!track.lyrics || !!track.transcriptUrl);
+  const { nostr } = useNostr();
+  const eventId = track && /^[0-9a-f]{64}$/i.test(track.id) ? track.id.toLowerCase() : undefined;
+  // Addressable track IDs look like `36787:<pubkey>:<d>`.
+  const address = track ? /^(\d+):([0-9a-f]{64}):(.+)$/i.exec(track.id) : null;
+  const isNostr = !!track && (!!track.event || !!eventId || !!address);
   return useQuery({
-    queryKey: ["lyrics", track?.id ?? "", track?.lyrics ?? "", track?.transcriptUrl ?? ""],
-    enabled: hasSource,
+    queryKey: ["lyrics", track?.id ?? "", track?.lyrics ?? "", track?.transcriptUrl ?? "", track?.event?.id ?? ""],
+    enabled: !!track && (isNostr || !!track.lyrics || !!track.transcriptUrl),
     staleTime: 30 * 60 * 1000,
     retry: false,
-    queryFn: async ({ signal }) => (track ? (await resolveLyrics(track, signal)) ?? null : null),
+    queryFn: async ({ signal }) => {
+      if (!track) return null;
+      let lyricsTag = track.lyrics;
+      // Shared links lack the event's tags, so read the event itself when the tag is unknown.
+      if (!lyricsTag && isNostr) {
+        const timeout = AbortSignal.timeout(8000);
+        const queryFilter = track.event
+          ? undefined
+          : eventId
+            ? { ids: [eventId], limit: 1 }
+            : address
+              ? { kinds: [Number(address[1])], authors: [address[2].toLowerCase()], "#d": [address[3]], limit: 1 }
+              : undefined;
+        const event = track.event ?? (queryFilter ? (await nostr.query([queryFilter], { signal: AbortSignal.any([signal, timeout]) }))[0] : undefined);
+        lyricsTag = event?.tags.find(([name, value]) => name === "lyrics" && !!value)?.[1]?.trim() || undefined;
+      }
+      const resolved = await resolveLyrics({ ...track, lyrics: lyricsTag }, signal);
+      return resolved ?? null;
+    },
   });
 }
