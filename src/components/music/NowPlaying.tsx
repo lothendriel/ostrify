@@ -176,12 +176,46 @@ interface StormState {
   bolts: LightningPath[];
   flash: number;
   flashColor: string;
-  lastStrike: number;
-  /** Bass energy from the previous frame, used to measure its rise. */
+  colorIndex: number;
+}
+
+/**
+ * Shared beat detector used by the lightning storm and the holiday visualizers.
+ * Beats come from the attack (per-frame rise) of low-frequency energy, not its level, so sustained bass still
+ * produces a hit on every kick. The threshold follows the track's own average rise. A fallback beat keeps the
+ * scene alive when the beat is too soft to cross the threshold.
+ */
+interface BeatDetector {
+  /** Bass energy from the previous frame. */
   previousBass: number;
   /** Slow average of bass rises, so the trigger adapts to how loud the track is. */
   riseAverage: number;
-  colorIndex: number;
+  /** Time of the last beat, in ms. */
+  lastBeat: number;
+  /** Current bass energy, 0–1, for continuous motion. */
+  bass: number;
+}
+
+function createBeatDetector(): BeatDetector {
+  return { previousBass: 0, riseAverage: 0, lastBeat: 0, bass: 0 };
+}
+
+/** Advances the detector by one frame. Returns the beat strength (0–1), or 0 when there is no beat. */
+function detectBeat(detector: BeatDetector, values: Uint8Array, now: number): number {
+  let bass = 0;
+  for (let i = 1; i < 8; i++) bass += values[i];
+  bass /= 7 * 255;
+  detector.bass = bass;
+  const rise = Math.max(0, bass - detector.previousBass);
+  detector.previousBass = bass;
+  detector.riseAverage += (rise - detector.riseAverage) * 0.03;
+  const threshold = Math.max(0.02, detector.riseAverage * 1.6);
+  const sinceBeat = now - detector.lastBeat;
+  const beat = rise > threshold && sinceBeat > 120;
+  const stalled = sinceBeat > 1800 && bass > 0.12;
+  if (!beat && !stalled) return 0;
+  detector.lastBeat = now;
+  return beat ? Math.min(1, 0.45 + (rise - threshold) * 6) : 0.3;
 }
 
 /** Midpoint displacement: a jagged path between two points. */
@@ -268,9 +302,11 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
       const peaks = new Float32Array(64);
       let ambientLevel = 0;
       let lastAmbientUpdate = 0;
-      const storm: StormState = { bolts: [], flash: 0, flashColor: STORM_COLORS[0], lastStrike: 0, previousBass: 0, riseAverage: 0, colorIndex: 0 };
-      // Decaying bass level that gives the Halloween dancers a bounce on each beat.
-      let halloweenPulse = 0;
+      const storm: StormState = { bolts: [], flash: 0, flashColor: STORM_COLORS[0], colorIndex: 0 };
+      // One beat detector drives every beat-synced visualizer, so they all follow the same kicks as the storm.
+      const beats = createBeatDetector();
+      // Decaying beat level: jumps on each kick and fades between them.
+      let beatPulse = 0;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const draw = () => {
@@ -302,6 +338,8 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           for (let j = start; j < end; j++) peak = Math.max(peak, values[j]);
           return peak / 255;
         };
+        // Runs every frame so each beat-synced mode sees the same kicks, not just the mode that owns the detector.
+        const beatStrength = detectBeat(beats, values, performance.now());
         const palette = activeVisualizerPalette();
         const gradient = ctx.createLinearGradient(0, height, width, 0);
         gradient.addColorStop(0, palette.stops[0]);
@@ -467,22 +505,7 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           // heavy bass keep the level high, so a level threshold would stop firing. A rise per frame still
           // spikes on every kick. The threshold follows the track's own average rise, so loud and quiet mixes both work.
           const now = performance.now();
-          let bass = 0;
-          for (let i = 1; i < 8; i++) bass += values[i];
-          bass /= 7 * 255;
-          const rise = Math.max(0, bass - storm.previousBass);
-          storm.previousBass = bass;
-          storm.riseAverage += (rise - storm.riseAverage) * 0.03;
-          const threshold = Math.max(0.02, storm.riseAverage * 1.6);
-          const sinceStrike = now - storm.lastStrike;
-          // A quiet fallback keeps the storm alive when the beat is too soft to cross the threshold.
-          const beat = rise > threshold && sinceStrike > 120;
-          const stalled = sinceStrike > 1800 && bass > 0.12;
-          if (beat || stalled) {
-            storm.lastStrike = now;
-            const strength = beat ? Math.min(1, 0.45 + (rise - threshold) * 6) : 0.3;
-            strikeStorm(storm, width, height, strength, now);
-          }
+          if (beatStrength > 0) strikeStorm(storm, width, height, beatStrength, now);
           storm.bolts = storm.bolts.filter(bolt => now - bolt.born < bolt.life);
           if (storm.flash > 0.01) {
             ctx.globalAlpha = Math.min(0.6, storm.flash);
@@ -520,9 +543,9 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           }
         } else if (mode === 'halloween') {
           const time = performance.now() / 1000;
-          const bass = frequency(1, 24);
-          halloweenPulse = Math.max(bass, halloweenPulse * 0.88);
-          const pulse = halloweenPulse;
+          // Each detected kick jumps the pulse, which then decays until the next beat.
+          beatPulse = Math.max(beatStrength, beatPulse * 0.88);
+          const pulse = beatPulse;
           // Ghosts drift in the upper room and bob on the beat.
           const ghostCount = width < 500 ? 5 : 8;
           const ghostTints = ['230, 225, 255', '255, 190, 120'];
@@ -545,7 +568,8 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           }
         } else if (mode === 'thanksgiving') {
           const time = performance.now() / 1000;
-          const bass = frequency(1, 24);
+          beatPulse = Math.max(beatStrength, beatPulse * 0.88);
+          const bass = beatPulse;
           const mid = frequency(10, 24);
           // Leaves fall at varied speeds, sway side to side, and spin faster on bass hits.
           const leaves = width < 500 ? 26 : 42;
@@ -562,7 +586,8 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           }
         } else if (mode === 'christmas') {
           const time = performance.now() / 1000;
-          const bass = frequency(1, 24);
+          beatPulse = Math.max(beatStrength, beatPulse * 0.88);
+          const bass = beatPulse;
           // Snowfall drifts behind the garland and quickens its sparkle on bass hits.
           const flakes = width < 500 ? 40 : 70;
           ctx.shadowColor = 'rgba(255, 255, 255, 0.8)';
