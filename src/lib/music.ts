@@ -334,7 +334,6 @@ export function parseAudioTrackEvent(event: NostrEvent): Track | null {
   const candidates: { url?: string; mime?: string }[] = event.tags
     .filter(([name]) => ['url', 'stream_url', 'enclosure', 'media', 'fallback'].includes(name))
     .map((tag) => ({ url: tag[1], mime: tag[2]?.startsWith('audio/') ? tag[2] : mime }));
-  let url: string | undefined;
   let image = tagValue(event, "image") || tagValue(event, "cover") || tagValue(event, "thumb");
   let title = tagValue(event, "title") || tagValue(event, "subject") || tagValue(event, "name");
   let artist = tagValue(event, "artist") || tagValue(event, "creator") || tagValue(event, "author");
@@ -352,7 +351,7 @@ export function parseAudioTrackEvent(event: NostrEvent): Track | null {
   }
 
   // 3. Some kinds (e.g. legacy 32123, Wavlake NOM) put JSON metadata in content.
-  if ((!url || !title) && event.content.trim().startsWith("{")) {
+  if (!title && event.content.trim().startsWith("{")) {
     try {
       const json = JSON.parse(event.content) as Record<string, unknown>;
       const pick = (...keys: string[]): string | undefined => {
@@ -381,7 +380,7 @@ export function parseAudioTrackEvent(event: NostrEvent): Track | null {
     const safe = sanitizeUrl(item.url);
     return !!safe && isAudio(safe, item.mime || mime);
   });
-  url = candidate?.url;
+  const url = candidate?.url;
   mime = candidate?.mime || mime;
   const safeUrl = sanitizeUrl(url);
   // Shared kinds can contain non-audio data, so require audio evidence.
