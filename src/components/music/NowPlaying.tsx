@@ -26,7 +26,7 @@ import { PlayerZapButton } from './PlayerZapButton';
 import { AudiobookControls } from './AudiobookControls';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
-type VisualiserMode = 'circle' | 'bars' | 'wave' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas' | 'halloween';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas' | 'halloween' | 'thanksgiving';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
 /** Holiday visualizers are offered only while their seasonal look is active. Others are available all year. */
 const visualiserModes: { value: VisualiserMode; label: string; season?: Season }[] = [
@@ -39,7 +39,36 @@ const visualiserModes: { value: VisualiserMode; label: string; season?: Season }
   { value: 'lightning', label: 'Lightning storm' },
   { value: 'christmas', label: 'Christmas lights & snow', season: 'december' },
   { value: 'halloween', label: 'Ghosts & skeletons', season: 'october' },
+  { value: 'thanksgiving', label: 'Falling autumn leaves', season: 'november' },
 ];
+
+/** A single autumn leaf: a teardrop with a midrib and stem, rotated by `angle`. `s` is its length. */
+function drawLeaf(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, angle: number, alpha: number, rgb: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = `rgba(${rgb}, 0.9)`;
+  ctx.shadowColor = `rgba(${rgb}, 0.6)`;
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.5);
+  ctx.quadraticCurveTo(s * 0.5, -s * 0.2, 0, s * 0.5);
+  ctx.quadraticCurveTo(-s * 0.5, -s * 0.2, 0, -s * 0.5);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(60, 30, 10, 0.55)';
+  ctx.lineWidth = Math.max(0.8, s * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.5);
+  ctx.lineTo(0, s * 0.5);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(s * 0.25, -s * 0.2);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-s * 0.25, -s * 0.2);
+  ctx.stroke();
+  ctx.restore();
+}
 
 /** A translucent ghost with a wavy hem and hollow eyes. `s` is its radius. */
 function drawGhost(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, alpha: number, rgb: string, time: number) {
@@ -514,6 +543,23 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             const size = Math.min(width, height) * 0.09;
             drawSkeleton(ctx, x, height * 0.9 - lift, size, 0.55 + pulse * 0.35, swing);
           }
+        } else if (mode === 'thanksgiving') {
+          const time = performance.now() / 1000;
+          const bass = frequency(1, 24);
+          const mid = frequency(10, 24);
+          // Leaves fall at varied speeds, sway side to side, and spin faster on bass hits.
+          const leaves = width < 500 ? 26 : 42;
+          const leafColors = ['217, 130, 43', '242, 192, 120', '190, 70, 30', '138, 75, 31'];
+          for (let i = 0; i < leaves; i++) {
+            const seedX = ((i * 73.73) % 100) / 100;
+            const seedY = ((i * 37.17) % 100) / 100;
+            const fall = 14 + ((i * 29) % 7) * 4;
+            const y = ((seedY * height + time * fall) % (height + 40)) - 20;
+            const x = seedX * width + Math.sin(time * 0.9 + i * 1.3) * (14 + mid * 18);
+            const size = Math.min(width, height) * (0.025 + ((i * 13) % 5) * 0.006);
+            const angle = time * (0.6 + ((i * 7) % 4) * 0.2) * (i % 2 ? 1 : -1) + bass * 2 * (i % 3 ? 1 : -1);
+            drawLeaf(ctx, x, y, size * (1 + bass * 0.25), angle, 0.45 + frequency(i % 24, 24) * 0.4, leafColors[i % leafColors.length]);
+          }
         } else if (mode === 'christmas') {
           const time = performance.now() / 1000;
           const bass = frequency(1, 24);
@@ -714,7 +760,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   const effectiveMode: VisualiserMode = availableModes.some(option => option.value === mode) ? mode : 'circle';
   const artworkVisualiser = effectiveMode === 'circle' || effectiveMode === 'ripples' || effectiveMode === 'vinyl' || effectiveMode === 'tunnel';
   // Full-room visualizers (storm and snow) draw behind the content, so their canvas lives in the background layer.
-  const backgroundVisualiser = effectiveMode === 'lightning' || effectiveMode === 'christmas' || effectiveMode === 'halloween';
+  const backgroundVisualiser = effectiveMode === 'lightning' || effectiveMode === 'christmas' || effectiveMode === 'halloween' || effectiveMode === 'thanksgiving';
   const bottomVisualiser = !artworkVisualiser && !backgroundVisualiser;
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
@@ -750,7 +796,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
       <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
         {backgroundVisualiser ? <>
-          <div className={cn('absolute inset-0', effectiveMode === 'christmas' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#1d4a33,#0c2118_55%,#050e0a)]' : effectiveMode === 'halloween' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#4a1a2e,#1a0a1c_55%,#080409)]' : 'bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]')} />
+          <div className={cn('absolute inset-0', effectiveMode === 'christmas' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#1d4a33,#0c2118_55%,#050e0a)]' : effectiveMode === 'halloween' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#4a1a2e,#1a0a1c_55%,#080409)]' : effectiveMode === 'thanksgiving' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#5a3217,#2a170b_55%,#120a05)]' : 'bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]')} />
           <div className="absolute inset-0"><Spectrum enabled={open} mode={effectiveMode} onStatus={setStatus} ambientRef={ambientRef} /></div>
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,7,18,0.15),rgba(8,7,18,0.35)_60%,rgba(8,7,18,0.7))]" />
         </> : <>
