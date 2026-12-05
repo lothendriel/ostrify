@@ -60,6 +60,15 @@ Ostrify publishes one addressable kind `36787` event per track with `d`, `title`
 
 Podcast episodes (kind `54`) use the NIP-F4 `audio` tag: `["audio", <url>, <mime?>]`.
 
+### Lyrics on tracks (`lyrics` tag)
+
+Music events may carry a `lyrics` tag. Its value is either:
+
+- **Inline text**: plain lyrics, or **LRC** lines such as `[01:23.45] line text`. Lines with timestamps are highlighted as the track plays and can be used to seek. Optional `[offset:+500]` headers (milliseconds) are applied to the whole file. Metadata headers such as `[ar:Artist]` are ignored.
+- **An `https:` URL** to a lyrics file in LRC, SRT, WebVTT, or Podcasting 2.0 JSON transcript format.
+
+Ostrify reads this tag from kind `36787` and other audio-track events. The Ostrify upload form writes the tag as inline text. Lyrics are public with the rest of the event. Tracks from Podcast Index (Tuniverse) feeds use the episode's `transcriptUrl` when no `lyrics` tag is present.
+
 ### Podcast publishing and manual RSS import
 
 Ostrify publishes NIP-F4 kind `10154` show metadata and kind `54` episodes from the show account to its configured write relays. One replaceable show is associated with each pubkey. Existing unrelated show tags and content are preserved when updating. Ostrify discovery currently requires at least one playable episode to show a Nostr show; RSS and Nostr listings are not automatically merged.

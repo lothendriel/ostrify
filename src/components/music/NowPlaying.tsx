@@ -24,6 +24,9 @@ import { streamCollectionFor } from '@/hooks/useTunestrStreams';
 import { ShareTrackButton } from './ShareTrackButton';
 import { PlayerZapButton } from './PlayerZapButton';
 import { AudiobookControls } from './AudiobookControls';
+import { SyncedLyrics } from './SyncedLyrics';
+import { useLyrics } from '@/hooks/useLyrics';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
 type VisualiserMode = 'circle' | 'bars' | 'wave' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas' | 'halloween' | 'thanksgiving' | 'valentines';
@@ -864,6 +867,9 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   const bottomVisualiser = !artworkVisualiser && !backgroundVisualiser;
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
+  const lyricsSource = current && current.kind !== 'audiobook' && current.source !== 'radio-browser' ? current : undefined;
+  const lyrics = useLyrics(lyricsSource);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
   const changeMode = (value: string) => {
     const next = availableModes.find(option => option.value === value)?.value;
     if (!next) return;
@@ -1006,6 +1012,15 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
             </div>}
             {status === 'loading' && player.isPlaying && !reducedMotion && <div className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-white/70" role="status"><AudioLines aria-hidden="true" className="size-4 text-green-300" /> Connecting visualiser…</div>}
           </div>
+          {lyrics.data && <Collapsible open={lyricsOpen} onOpenChange={setLyricsOpen} className="mt-4 rounded-2xl border border-white/10 bg-black/20">
+            <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left text-sm font-semibold text-white/85 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300">
+              <span>Lyrics{lyrics.data.synced ? ' · synced' : ''}</span>
+              <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', lyricsOpen && 'rotate-180')} />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="max-h-72 overflow-y-auto px-4 pb-4">
+              <SyncedLyrics lyrics={lyrics.data} position={player.progress} onSeek={player.seek} canSeek={!player.videoActive && player.duration > 0} tone="dark" />
+            </CollapsibleContent>
+          </Collapsible>}
           <div className="mt-3 flex items-center justify-center gap-2" aria-label="Listening actions">
             <ListeningRoomLike track={current} />
             <ShareTrackButton track={current} className={actionClass} iconClassName="size-5" />

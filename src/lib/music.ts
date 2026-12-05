@@ -60,6 +60,10 @@ export interface Track {
   kind: "music" | "podcast" | "audiobook";
   /** Topic tags (from `t` tags). */
   topics: string[];
+  /** Lyrics from a Nostr `lyrics` tag: inline LRC/plain text, or an https URL to a lyrics file. */
+  lyrics?: string;
+  /** Synced transcript or caption file (SRT, WebVTT, or JSON) for the episode/track. */
+  transcriptUrl?: string;
   /** created_at timestamp. */
   createdAt: number;
 }
@@ -415,6 +419,7 @@ export function parseAudioTrackEvent(event: NostrEvent): Track | null {
     duration,
     kind: "music",
     // Genre can live in `t` tags or a `c` (category) tag (zapstr) or `genre`.
+    lyrics: tagValue(event, "lyrics")?.trim() || undefined,
     topics: [
       ...allTagValues(event, "t"),
       ...allTagValues(event, "c"),

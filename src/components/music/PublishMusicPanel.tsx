@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, AudioLines, CheckCircle2, Disc3, FolderOpen, LoaderCircle, Mic2, Music2, Plus, Radio, ShieldCheck, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { MAX_LYRICS_LENGTH, parseLyrics } from "@/lib/lyrics";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePublishMusicEvent, type MusicVisibility } from "@/hooks/usePublishMusicEvent";
 import { useRepublishMusicToDrops } from "@/hooks/useRepublishMusicToDrops";
@@ -116,6 +118,7 @@ function MusicPublishing({ artist, artistPubkey }: { artist: string; artistPubke
   const [trackFile, setTrackFile] = useState<File | undefined>();
   const [trackImage, setTrackImage] = useState<File | undefined>();
   const [trackGenre, setTrackGenre] = useState("");
+  const [trackLyrics, setTrackLyrics] = useState("");
   const [trackVisibility, setTrackVisibility] = useState<MusicVisibility>("public");
   const [albumTitle, setAlbumTitle] = useState("");
   const [albumId, setAlbumId] = useState(() => newId());
@@ -192,6 +195,12 @@ function MusicPublishing({ artist, artistPubkey }: { artist: string; artistPubke
       const tags: string[][] = [["d", newId()], ["title", trackTitle.trim()], ["url", url], ["artist", artist], ["artist_pubkey", artistPubkey], ["alt", "Music track"], ...mediaTags.filter(([name]) => name !== "url")];
       if (trackImage && imageUrl) tags.push(["image", imageUrl]);
       addGenreTags(tags, trackGenre);
+      const lyricsValue = trackLyrics.trim();
+      if (lyricsValue) {
+        if (lyricsValue.length > MAX_LYRICS_LENGTH) throw new Error("Lyrics are too long.");
+        if (!/^https:\/\//i.test(lyricsValue) && !parseLyrics(lyricsValue).lines.length) throw new Error("Lyrics could not be read. Check the timestamps or paste plain text.");
+        tags.push(["lyrics", lyricsValue]);
+      }
       const mime = trackFile?.type;
       if (mime?.startsWith("audio/") && !tags.some(([name]) => name === "m")) tags.push(["m", mime]);
       const result = await publish.mutateAsync({ kind: 36787, content: "", tags, visibility: trackVisibility });
@@ -202,7 +211,7 @@ function MusicPublishing({ artist, artistPubkey }: { artist: string; artistPubke
         queryClient.invalidateQueries({ queryKey: ["fresh-nostr-tracks"] }),
         queryClient.invalidateQueries({ queryKey: ["category-tracks"] }),
       ]);
-      setTrackTitle(""); setTrackUrl(""); setTrackFile(undefined); setTrackImage(undefined); setTrackGenre(""); setTrackVisibility("public");
+      setTrackTitle(""); setTrackUrl(""); setTrackFile(undefined); setTrackImage(undefined); setTrackGenre(""); setTrackLyrics(""); setTrackVisibility("public");
       setMessage({ text: trackVisibility === "hidden" ? "Track published to your configured write relays and hidden in Ostrify." : result.dropsError ? `Track published to your configured write relays, but DROPS could not confirm the shared copy: ${result.dropsError}` : "Track published to your configured write relays and shared to DROPS.", error: false });
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "Could not publish this track.", error: true });
@@ -303,6 +312,11 @@ function MusicPublishing({ artist, artistPubkey }: { artist: string; artistPubke
             <label className="space-y-2 text-sm font-medium sm:col-span-2">Audio file (Blossom upload)<Input type="file" accept="audio/*,.mp3,.m4a,.flac,.ogg,.opus,.wav" onChange={event => chooseTrack(event.target.files?.[0])} /></label>
             <label className="space-y-2 text-sm font-medium sm:col-span-2">Or existing HTTPS audio URL<Input type="url" value={trackUrl} onChange={event => { setTrackUrl(event.target.value); if (event.target.value) setTrackFile(undefined); }} placeholder="https://…/track.mp3" /></label>
             <label className="space-y-2 text-sm font-medium sm:col-span-2">Track image (optional)<Input type="file" accept="image/*" onChange={event => { const file = event.target.files?.[0]; if (file && !file.type.startsWith("image/")) { setMessage({ text: "Please choose an image file.", error: true }); return; } setMessage(undefined); setTrackImage(file); }} /></label>
+            <div className="space-y-2 sm:col-span-2">
+              <label htmlFor="track-lyrics" className="text-sm font-medium">Lyrics (optional)</label>
+              <Textarea id="track-lyrics" value={trackLyrics} onChange={event => setTrackLyrics(event.target.value)} maxLength={MAX_LYRICS_LENGTH} rows={6} aria-describedby="track-lyrics-help" placeholder={"Plain lyrics, or synced LRC lines:\n[00:12.00] First line\n[00:16.50] Second line\n\nOr paste a link to an LRC, SRT, or VTT file."} />
+              <p id="track-lyrics-help" className="text-xs text-muted-foreground">Synced lines use LRC timestamps like [01:23.45] and light up as the song plays. Lyrics you add here are public, like the rest of the track.</p>
+            </div>
             <VisibilityOptions name="track-visibility" value={trackVisibility} onChange={setTrackVisibility} />
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2"><Button type="submit" disabled={busy || !trackTitle.trim()}><Upload className="size-4" />{busy ? "Publishing…" : "Publish track"}</Button>{trackFile && <span className="text-sm text-muted-foreground">{trackFile.name}</span>}</div>
           </form>

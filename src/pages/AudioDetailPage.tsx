@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrackRow } from "@/components/music/TrackRow";
 import { TrackArtwork } from "@/components/music/TrackArtwork";
+import { SyncedLyrics } from "@/components/music/SyncedLyrics";
+import { useLyrics } from "@/hooks/useLyrics";
 import { ArtistLink } from "@/components/music/ArtistLink";
 import { LikeButton, PodcastEpisodeSaveButton } from "@/components/music/LikeButton";
 import { AddToPlaylistMenu } from "@/components/music/AddToPlaylistMenu";
@@ -253,6 +255,9 @@ export default function AudioDetailPage() {
   );
 
   useSeoMeta({ title: trackWithPodcastShow ? `${trackWithPodcastShow.title} — Ostrify` : "Audio — Ostrify" });
+  // Hooks must run before the early returns below. Lyrics are fetched only for the loaded track.
+  const lyricsTrack = trackWithPodcastShow?.id === trackId && trackWithPodcastShow.url ? trackWithPodcastShow : undefined;
+  const lyrics = useLyrics(lyricsTrack && (lyricsTrack.kind === "music" || lyricsTrack.kind === "podcast") ? lyricsTrack : undefined);
 
   if (!trackId) return <div className="p-6"><h1 className="text-2xl font-bold">Audio item not found</h1><p className="mt-2 text-muted-foreground">This link is missing its track identifier.</p></div>;
 
@@ -329,6 +334,10 @@ export default function AudioDetailPage() {
       {!!radioStation.data?.genres.length && <div><h3 className="text-xs font-medium text-muted-foreground">Genres &amp; tags</h3><div className="mt-2 flex flex-wrap gap-2">{radioStation.data.genres.map((genre, index) => <span key={`${genre}-${index}`} className="rounded-full bg-secondary px-3 py-1 text-xs text-secondary-foreground">{genre}</span>)}</div></div>}
       {radioStation.isError && <p role="status" className="text-sm text-muted-foreground">More station details are temporarily unavailable. <button type="button" className="font-medium text-primary underline" onClick={() => void radioStation.refetch()}>Try again</button></p>}
       <p className="text-xs leading-relaxed text-muted-foreground">Streams may be offline, region-restricted, or incompatible with your browser.</p>
+    </section>}
+    {lyrics.data && <section aria-labelledby="lyrics-heading" className="max-w-2xl space-y-3 rounded-2xl border border-border/60 bg-card/60 p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="lyrics-heading" className="text-xl font-bold">Lyrics</h2>{lyrics.data.synced && <p className="text-xs text-muted-foreground">{isCurrent ? "Follows playback. Select a line to jump to it." : "Synced lyrics. Play the track to follow along."}</p>}</div>
+      <SyncedLyrics lyrics={lyrics.data} position={isCurrent ? player.progress : 0} onSeek={player.seek} canSeek={isCurrent && !player.videoActive} />
     </section>}
     {track.topics.length > 0 && <section aria-label="Audio tags" className="flex flex-wrap gap-2">{track.topics.slice(0, 12).map(topic => <span key={topic} className="rounded-full bg-secondary px-3 py-1 text-xs text-muted-foreground">{topic.startsWith("#") ? topic : `#${topic}`}</span>)}</section>}
     {track.kind === "podcast" && <section className="rounded-xl border border-border/60 p-4"><h2 className="font-semibold">Podcast episode</h2><p className="mt-1 text-sm text-muted-foreground">Explore the show for more episodes.</p>{fountainGuid && <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">View podcast show</Link>}{podcastIndexShowId && <Link to={`/podcasts?source=directory&show=${encodeURIComponent(podcastIndexShowId)}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">View podcast show</Link>}{!fountainGuid && !podcastIndexShowId && (/^[0-9a-f]{64}$/i.test(track.pubkey) ? <Link to={`/podcasts/show/${track.pubkey.toLowerCase()}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">View podcast show</Link> : <Link to="/podcasts" className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">Browse podcasts</Link>)}</section>}

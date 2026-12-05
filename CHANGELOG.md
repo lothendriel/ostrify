@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-05
+
+- Added lyrics for tracks. Lyrics appear on the track page and in a collapsible panel in the listening room. Synced LRC lines highlight as the track plays and can be tapped to seek. Lyrics come from a Nostr `lyrics` tag (inline text or a link to an LRC, SRT, VTT, or JSON file) and from Podcast Index transcripts for Tuniverse feeds.
+- The single-track upload form has an optional lyrics field for plain text or synced LRC lines.
+
 ## Updates — 2026-11-29
 
 - Replaced unavailable Flockstr event links with an Ostrify event details page, including event descriptions, dates, locations, and links when available.
