@@ -1,10 +1,20 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import type { NostrEvent } from '@nostrify/nostrify';
 import type { Track } from '@/lib/music';
-import { TestApp } from '@/test/TestApp';
 
 const EVENT_ID = '47d6876ee7ee10b0ab0c228488847549c1e3f89f206f0cd56bd68b6f44f1ca4c';
+
+const { query } = vi.hoisted(() => ({ query: vi.fn() }));
+
+// Only useNostr is needed here. Mocking just this export keeps the login providers intact.
+vi.mock('@nostrify/react', () => ({
+  useNostr: () => ({ nostr: { query } }),
+}));
+
+import { useLyrics } from '@/hooks/useLyrics';
 
 const testEvent = {
   id: EVENT_ID,
@@ -20,14 +30,6 @@ const testEvent = {
   ],
 } as NostrEvent;
 
-const query = vi.fn(async () => [testEvent]);
-vi.mock('@nostrify/react', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@nostrify/react')>();
-  return { ...actual, useNostr: () => ({ nostr: { query } }) };
-});
-
-import { useLyrics } from '@/hooks/useLyrics';
-
 // The shape a shared link produces: URL metadata only, no event or lyrics tag.
 const sharedLinkTrack: Track = {
   id: EVENT_ID,
@@ -40,10 +42,19 @@ const sharedLinkTrack: Track = {
   createdAt: 0,
 } as Track;
 
+function wrapper({ children }: { children: ReactNode }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
 describe('useLyrics on a shared link', () => {
+  beforeEach(() => {
+    query.mockReset();
+    query.mockResolvedValue([testEvent]);
+  });
+
   it('reads the lyrics tag from the Nostr event and parses it', async () => {
-    query.mockClear();
-    const { result } = renderHook(() => useLyrics(sharedLinkTrack), { wrapper: TestApp });
+    const { result } = renderHook(() => useLyrics(sharedLinkTrack), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(query).toHaveBeenCalledWith(
       [expect.objectContaining({ ids: [EVENT_ID] })],
