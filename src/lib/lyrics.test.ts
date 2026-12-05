@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLyrics, activeLyricIndex, formatLyricTime } from '@/lib/lyrics';
+import { parseLyrics, lyricsFromContent, activeLyricIndex, formatLyricTime } from '@/lib/lyrics';
 
 describe('parseLyrics', () => {
   it('parses the synced LRC used by the Synced Lyrics Test track', () => {
@@ -31,6 +31,32 @@ describe('parseLyrics', () => {
   it('keeps plain text as unsynced lines and never interprets HTML', () => {
     expect(parseLyrics('Line 1\n\n\n\nLine 2').lines.map((l) => l.text)).toEqual(['Line 1', '', 'Line 2']);
     expect(parseLyrics('<script>alert(1)</script>').lines).toEqual([]);
+  });
+});
+
+describe('lyricsFromContent', () => {
+  it('accepts content with two or more section labels as plain lyrics', () => {
+    const r = lyricsFromContent('[Chorus]\nFudge frick freak\n\n[Verse 1]\nSome words here');
+    expect(r?.synced).toBe(false);
+    expect(r?.lines.map((l) => l.text)).toEqual(['[Chorus]', 'Fudge frick freak', '', '[Verse 1]', 'Some words here']);
+  });
+
+  it('rejects descriptions and credits without section labels', () => {
+    expect(lyricsFromContent('A new single about things. Out now on all platforms.')).toBeUndefined();
+    expect(lyricsFromContent('Produced by Someone. Mixed at Somewhere.')).toBeUndefined();
+  });
+
+  it('rejects content with only one section label', () => {
+    expect(lyricsFromContent('[Chorus]\nJust one label, then a description of the track.')).toBeUndefined();
+  });
+
+  it('ignores bracketed text that is not a section label', () => {
+    expect(lyricsFromContent('[Remix by DJ X]\nSee [note] in the sleeve\n[Link]')).toBeUndefined();
+  });
+
+  it('returns nothing for empty content', () => {
+    expect(lyricsFromContent('')).toBeUndefined();
+    expect(lyricsFromContent('   \n  ')).toBeUndefined();
   });
 });
 

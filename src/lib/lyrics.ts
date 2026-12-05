@@ -130,6 +130,22 @@ export function parseLyrics(input: string): ParsedLyrics {
   return { synced: false, lines: plainLines(raw) };
 }
 
+// Section labels common in lyric sheets, e.g. "[Chorus]", "[Verse 1]", "[Final Chorus]".
+const SECTION_LABEL = /^\s*\[(?:intro|verse|chorus|pre-?chorus|bridge|outro|hook|refrain|interlude|break|building|drop|final chorus|instrumental|spoken)(?:\s+\d+)?\]\s*$/i;
+
+/**
+ * Lyrics found in a Nostr event's `content`. Only accepted when the text has at least two
+ * section labels, so descriptions, credits, and show notes are never shown as lyrics.
+ */
+export function lyricsFromContent(content: string): ParsedLyrics | undefined {
+  const raw = content.replace(/\r\n?/g, "\n").slice(0, MAX_LYRICS_LENGTH).trim();
+  if (!raw) return undefined;
+  const labels = raw.split("\n").filter((line) => SECTION_LABEL.test(line)).length;
+  if (labels < 2) return undefined;
+  const lines = plainLines(raw);
+  return lines.length ? { synced: false, lines } : undefined;
+}
+
 /** Index of the line that should be highlighted at `position` seconds, or -1 before the first line. */
 export function activeLyricIndex(lines: LyricLine[], position: number): number {
   let low = 0;

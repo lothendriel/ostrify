@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNostr } from "@nostrify/react";
 import { corsProxyUrl } from "@/lib/corsProxy";
-import { MAX_LYRICS_LENGTH, parseLyrics, type ParsedLyrics } from "@/lib/lyrics";
+import { MAX_LYRICS_LENGTH, lyricsFromContent, parseLyrics, type ParsedLyrics } from "@/lib/lyrics";
 import { sanitizeUrl } from "@/lib/sanitize";
 import type { Track } from "@/lib/music";
 
@@ -69,6 +69,7 @@ export function useLyrics(track: Track | undefined) {
     queryFn: async ({ signal }) => {
       if (!track) return null;
       let lyricsTag = track.lyrics;
+      let content: string | undefined;
       // Shared links lack the event's tags, so read the event itself when the tag is unknown.
       if (!lyricsTag && isNostr) {
         const timeout = AbortSignal.timeout(8000);
@@ -81,9 +82,14 @@ export function useLyrics(track: Track | undefined) {
               : undefined;
         const event = track.event ?? (queryFilter ? (await nostr.query([queryFilter], { signal: AbortSignal.any([signal, timeout]) }))[0] : undefined);
         lyricsTag = event?.tags.find(([name, value]) => name === "lyrics" && !!value)?.[1]?.trim() || undefined;
+        content = event?.content;
+      } else if (isNostr) {
+        content = track.event?.content;
       }
       const resolved = await resolveLyrics({ ...track, lyrics: lyricsTag }, signal);
-      return resolved ?? null;
+      if (resolved) return resolved;
+      // Plain-text lyrics in `content`, accepted only with section labels (see lyricsFromContent).
+      return (content ? lyricsFromContent(content) : undefined) ?? null;
     },
   });
 }
