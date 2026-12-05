@@ -13,7 +13,8 @@ import { fountainShowGuid, formatDuration, type Track } from '@/lib/music';
 import { audioDetailPath } from '@/lib/audioDetail';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
-import { activeVisualizerPalette } from '@/lib/colorThemes';
+import { activeVisualizerPalette, type Season } from '@/lib/colorThemes';
+import { useActiveSeason } from '@/hooks/useActiveSeason';
 import { corsProxyUrl } from '@/lib/corsProxy';
 import { TrackArtwork } from './TrackArtwork';
 import { ScratchablePlatter } from './ScratchablePlatter';
@@ -25,9 +26,10 @@ import { PlayerZapButton } from './PlayerZapButton';
 import { AudiobookControls } from './AudiobookControls';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
-type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
-const visualiserModes: { value: VisualiserMode; label: string }[] = [
+/** Holiday visualizers are offered only while their seasonal look is active. Others are available all year. */
+const visualiserModes: { value: VisualiserMode; label: string; season?: Season }[] = [
   { value: 'circle', label: 'Circular spectrum' },
   { value: 'bars', label: 'Glowing bars' },
   { value: 'wave', label: 'Flowing waveform' },
@@ -37,6 +39,7 @@ const visualiserModes: { value: VisualiserMode; label: string }[] = [
   { value: 'vinyl', label: 'Vinyl record' },
   { value: 'tunnel', label: 'Spectrum tunnel' },
   { value: 'lightning', label: 'Lightning storm' },
+  { value: 'christmas', label: 'Christmas lights & snow', season: 'december' },
 ];
 
 /** Colors cycled through by each lightning strike. */
@@ -422,6 +425,52 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             ctx.shadowBlur = 0;
             ctx.stroke();
           }
+        } else if (mode === 'christmas') {
+          const time = performance.now() / 1000;
+          const bass = frequency(1, 24);
+          // Snowfall drifts behind the garland and quickens its sparkle on bass hits.
+          const flakes = width < 500 ? 40 : 70;
+          ctx.shadowColor = 'rgba(255, 255, 255, 0.8)';
+          ctx.fillStyle = '#ffffff';
+          for (let i = 0; i < flakes; i++) {
+            const seedX = ((i * 73.73) % 100) / 100;
+            const seedY = ((i * 37.17) % 100) / 100;
+            const speed = 12 + ((i * 29) % 7) * 4;
+            const x = seedX * width + Math.sin(time * 0.7 + i) * 10;
+            const y = (seedY * height + time * speed) % height;
+            const radius = 0.8 + ((i * 13) % 5) / 5 * 1.6 + bass * 1.5;
+            ctx.globalAlpha = 0.3 + ((i * 7) % 5) / 10 + bass * 0.2;
+            ctx.shadowBlur = 6;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // The garland is a sagging wire with bulbs that brighten with each band of the spectrum.
+          const wireY = (t: number) => height * 0.08 + 4 * height * 0.14 * t * (1 - t);
+          ctx.globalAlpha = 0.8;
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = 'rgba(20, 70, 45, 0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let x = 0; x <= width; x += 4) {
+            const y = wireY(x / width);
+            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          const bulbColors = ['#ff4d4d', '#3ddc84', '#ffd166', '#5ab8ff'];
+          const bulbs = width < 500 ? 14 : 22;
+          for (let i = 0; i < bulbs; i++) {
+            const t = (i + 0.5) / bulbs;
+            const level = frequency(i, bulbs);
+            const color = bulbColors[i % bulbColors.length];
+            ctx.fillStyle = color;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 8 + level * 14;
+            ctx.globalAlpha = 0.4 + level * 0.6;
+            ctx.beginPath();
+            ctx.arc(t * width, wireY(t) + 6, 3 + level * 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
         } else {
           const time = performance.now() / 1000;
           const count = width < 500 ? 54 : 90;
@@ -582,14 +631,18 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
     return () => preference.removeEventListener('change', update);
   }, []);
   const isRadio = current?.source === 'radio-browser';
-  const artworkVisualiser = mode === 'circle' || mode === 'ripples' || mode === 'vinyl' || mode === 'tunnel';
+  const activeSeason = useActiveSeason();
+  // Holiday visualizers are listed only while their seasonal look is applied to the page.
+  const availableModes = visualiserModes.filter(option => !option.season || option.season === activeSeason);
+  const effectiveMode: VisualiserMode = availableModes.some(option => option.value === mode) ? mode : 'circle';
+  const artworkVisualiser = effectiveMode === 'circle' || effectiveMode === 'ripples' || effectiveMode === 'vinyl' || effectiveMode === 'tunnel';
   // The storm fills the whole room behind the content, so its canvas lives in the background layer.
-  const backgroundVisualiser = mode === 'lightning';
+  const backgroundVisualiser = effectiveMode === 'lightning';
   const bottomVisualiser = !artworkVisualiser && !backgroundVisualiser;
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
   const changeMode = (value: string) => {
-    const next = visualiserModes.find(option => option.value === value)?.value;
+    const next = availableModes.find(option => option.value === value)?.value;
     if (!next) return;
     setStatus('loading');
     setMode(next);
@@ -621,7 +674,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
       <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
         {backgroundVisualiser ? <>
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]" />
-          <div className="absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>
+          <div className="absolute inset-0"><Spectrum enabled={open} mode={effectiveMode} onStatus={setStatus} ambientRef={ambientRef} /></div>
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,7,18,0.15),rgba(8,7,18,0.35)_60%,rgba(8,7,18,0.7))]" />
         </> : <>
           {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-110 object-cover opacity-85 blur-[28px] saturate-125" />}
@@ -640,12 +693,12 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
         <div className="relative mx-auto flex aspect-square w-full max-w-[340px] shrink-0 items-center justify-center sm:max-w-[430px] lg:w-[45%] lg:max-w-[500px]">
           <div aria-hidden="true" className="absolute inset-[14%] rounded-full bg-emerald-300/20 blur-3xl" />
           <div aria-hidden="true" className="absolute inset-[12%] rounded-full border border-white/10" />
-          {mode === 'vinyl' ? (
+          {effectiveMode === 'vinyl' ? (
             // The disc and the cover share one platter so they turn and scratch together.
             // Keeping this tree shape stable across play/pause avoids remounting the visualiser.
             <>
               <ScratchablePlatter enabled={vinylActive} className="absolute inset-0">
-                <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>
+                <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={effectiveMode} onStatus={setStatus} ambientRef={ambientRef} /></div>
                 {/* The cover stays label-sized and round when paused, so it never spills past the record. */}
               <TrackArtwork track={current} priority rounded="rounded-full" className="aspect-square w-[26%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20" />
               </ScratchablePlatter>
@@ -656,7 +709,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
             </>
           ) : (
             <>
-              {artworkVisualiser && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
+              {artworkVisualiser && <div className="pointer-events-none absolute inset-0"><Spectrum enabled={open} mode={effectiveMode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
               <TrackArtwork track={current} priority rounded="rounded-2xl" className="aspect-square w-[58%] shadow-[0_25px_80px_rgba(0,0,0,0.55)] ring-1 ring-white/20 sm:rounded-3xl" />
             </>
           )}
@@ -716,14 +769,14 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
             <div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-green-300">The visualizer</p><p className="mt-1 text-xs text-white/60">Make it your own</p></div>
             <label className="relative shrink-0">
               <span className="sr-only">Visualizer style</span>
-              <select value={mode} onChange={event => changeMode(event.target.value)} className="h-10 max-w-[190px] appearance-none rounded-full border border-white/20 bg-[#171629] py-2 pl-4 pr-9 text-sm text-white outline-none transition-colors hover:border-white/40 focus-visible:ring-2 focus-visible:ring-green-300">
-                {visualiserModes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              <select value={effectiveMode} onChange={event => changeMode(event.target.value)} className="h-10 max-w-[190px] appearance-none rounded-full border border-white/20 bg-[#171629] py-2 pl-4 pr-9 text-sm text-white outline-none transition-colors hover:border-white/40 focus-visible:ring-2 focus-visible:ring-green-300">
+                {availableModes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
               <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-3 size-4 text-white/70" />
             </label>
           </div>
             <div className={cn('relative mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/20', artworkVisualiser || backgroundVisualiser ? 'min-h-14' : 'h-32 sm:h-44')}>
-            {bottomVisualiser && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
+            {bottomVisualiser && <div className="absolute inset-4"><Spectrum enabled={open} mode={effectiveMode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
             {(artworkVisualiser || backgroundVisualiser) && status === 'active' && player.isPlaying && !reducedMotion && <div className="flex min-h-14 items-center justify-center gap-2 px-4 text-xs text-white/70"><span className="size-1.5 rounded-full bg-green-300" /> Audio reactive</div>}
             {(status === 'unavailable' || reducedMotion || !player.isPlaying) && <div className="absolute inset-0 flex items-center justify-center px-4 text-center">
               <div className="max-w-sm"><p className="text-xs leading-relaxed text-white/75">{reducedMotion ? 'Visualiser paused to respect your reduced motion preference.' : status === 'unavailable' ? isRadio ? 'Visualisation unavailable for this station or device. Playback is unaffected.' : 'Visualisation unavailable for this source or device. Playback is unaffected.' : 'Visualiser is ready when playback starts.'}</p></div>
