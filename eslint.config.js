@@ -36,6 +36,8 @@ export default defineConfig(
       "react-hooks/set-state-in-effect": "warn",
       "react-hooks/exhaustive-deps": "warn",
       "react-hooks/purity": "warn",
+      "react-hooks/immutability": "warn",
+      "react-hooks/error-boundaries": "warn",
       "@typescript-eslint/no-unused-vars": [
         "error",
         {
