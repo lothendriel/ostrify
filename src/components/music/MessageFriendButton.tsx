@@ -91,7 +91,7 @@ async function makeGiftWrap(
     seal = await user.signer.signEvent({ kind: 13, content: encryptedRumor, created_at: randomTime(), tags: [] });
   } catch (error) {
     const detail = error instanceof Error ? ` ${error.message}` : '';
-    throw new Error(`Your signer could not sign a NIP-17 seal.${detail}`);
+    throw new Error(`Your signer could not sign a NIP-17 seal.${detail}`, { cause: error });
   }
   if (seal.kind !== 13 || seal.pubkey !== user.pubkey || seal.tags.length !== 0 || !verifyEvent(seal)) {
     throw new Error('Your signer returned an invalid NIP-17 message seal.');

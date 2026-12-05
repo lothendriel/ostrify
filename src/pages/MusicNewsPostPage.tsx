@@ -7,7 +7,7 @@ import { nip19 } from 'nostr-tools';
 import { useSeoMeta } from '@unhead/react';
 import { ArrowLeft, CalendarDays, Newspaper } from 'lucide-react';
 import { useAuthor } from '@/hooks/useAuthor';
-import { newsTitle } from '@/components/music/MusicNewsSection';
+import { newsTitle } from '@/lib/newsTitle';
 import { QuoteNostrEventButton } from '@/components/music/QuoteNostrEventButton';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useReturnPath } from '@/lib/returnPath';

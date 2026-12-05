@@ -10,15 +10,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readHomeSessionSnapshot, writeHomeSessionSnapshot } from "@/lib/homeSession";
 import { genUserName } from "@/lib/sanitize";
 import { Skeleton } from "@/components/ui/skeleton";
-
-export function newsTitle(event: NostrEvent): string {
-  const title = event.tags.find(([name]) => name === "title")?.[1]?.trim();
-  if (title) return title;
-
-  const firstLine = event.content.split(/\r?\n/).find((line) => line.trim())?.trim();
-  if (!firstLine) return "Music update";
-  return firstLine.length > 120 ? `${firstLine.slice(0, 117).trimEnd()}…` : firstLine;
-}
+import { newsTitle } from "@/lib/newsTitle";
 
 function newsExcerpt(event: NostrEvent): string {
   const summary = event.tags.find(([name]) => name === "summary")?.[1]?.trim();
