@@ -323,8 +323,9 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
       const beats = createBeatDetector();
       // Decaying beat level: jumps on each kick and fades between them.
       let beatPulse = 0;
-      // When the most recent kick started the Christmas light ripple (ms).
-      let christmasRippleStart = -Infinity;
+      // When the most recent kick happened (ms), and each bulb's random flash delay (seconds) for that kick.
+      let christmasKickTime = -Infinity;
+      let christmasDelays: number[] = [];
       // Seconds of the most recent kick for the tunnel and ripple emitters.
       let tunnelKickTime = -Infinity;
       let ripplesKickTime = -Infinity;
@@ -681,17 +682,20 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
           }
           ctx.stroke();
-          // Each kick starts a flash that travels left to right along the garland. Bulbs sit fully dark between flashes.
-          if (beatStrength > 0) christmasRippleStart = performance.now();
-          const rippleAge = (performance.now() - christmasRippleStart) / 1000;
-          const rippleSpeed = 1.6; // garland widths per second
+          // Each kick gives every bulb a random delay, so the flashes scatter across the garland in no fixed direction.
+          // Bulbs sit fully dark between flashes; each one flashes once, then fades back to dark.
           const bulbColors = ['#ff4d4d', '#3ddc84', '#ffd166', '#5ab8ff'];
           const bulbs = width < 500 ? 14 : 22;
+          if (beatStrength > 0) {
+            christmasKickTime = performance.now();
+            christmasDelays = Array.from({ length: bulbs }, () => Math.random() * 0.4);
+          }
+          const sinceKick = (performance.now() - christmasKickTime) / 1000;
+          const flashLength = 0.35;
           for (let i = 0; i < bulbs; i++) {
             const t = (i + 0.5) / bulbs;
-            // Brightness is 1 when the ripple front reaches this bulb, then falls to 0 over a short tail.
-            const distance = rippleAge * rippleSpeed - t;
-            const flash = distance >= 0 && distance < 0.35 ? 1 - distance / 0.35 : 0;
+            const age = sinceKick - (christmasDelays[i] ?? 0);
+            const flash = age >= 0 && age < flashLength ? 1 - age / flashLength : 0;
             const color = bulbColors[i % bulbColors.length];
             if (flash <= 0.01) continue;
             ctx.fillStyle = color;
