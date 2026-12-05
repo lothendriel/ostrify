@@ -26,7 +26,6 @@ export function HorizontalCarousel({ label, children, className, rows = 1, cente
     const element = scrollRef.current;
     if (!element) return;
     // Initialize arrow availability and update it when scrolling or resizing.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     updateScrollState();
     element.addEventListener("scroll", updateScrollState, { passive: true });
     const observer = new ResizeObserver(updateScrollState);

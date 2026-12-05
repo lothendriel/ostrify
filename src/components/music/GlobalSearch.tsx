@@ -278,7 +278,6 @@ export function GlobalSearch() {
     }
     return [...selected.values()];
   // cacheVersion intentionally causes a fresh read of already-cached queries when they update.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, debouncedQuery, audiobookLibrary.savedBooks]);
 
   const showDropdown = open && query.trim().length >= 2;

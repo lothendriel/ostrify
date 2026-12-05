@@ -1,11 +1,9 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
+import { NavigationHistoryContext } from '@/lib/navigationHistoryContext';
 
 type HistoryEntry = { key: string; to: string };
 type HistorySnapshot = { entries: HistoryEntry[]; index: number };
-type NavigationHistoryValue = { previousTo?: string; historyLength: number };
-
-const NavigationHistoryContext = createContext<NavigationHistoryValue>({ historyLength: 1 });
 
 function sameHistory(left: HistorySnapshot, right: HistorySnapshot): boolean {
   return left.index === right.index && left.entries.length === right.entries.length && left.entries.every((entry, index) => {
@@ -56,6 +54,3 @@ export function NavigationHistoryProvider({ children }: { children: ReactNode })
   return <NavigationHistoryContext.Provider value={{ previousTo, historyLength: activeHistory.index + 1 }}>{children}</NavigationHistoryContext.Provider>;
 }
 
-export function usePreviousLocation() {
-  return useContext(NavigationHistoryContext);
-}

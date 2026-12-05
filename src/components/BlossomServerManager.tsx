@@ -60,7 +60,6 @@ export function BlossomServerManager() {
 
   const saveServers = (nextServers: string[]) => {
     setServers(nextServers);
-    // eslint-disable-next-line react-hooks/purity
     const now = Math.floor(Date.now() / 1000);
     updateConfig(current => ({
       ...current,
