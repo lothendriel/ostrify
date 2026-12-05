@@ -69,6 +69,8 @@ Music events may carry a `lyrics` tag. Its value is either:
 
 Ostrify reads this tag from kind `36787` and other audio-track events. The Ostrify upload form writes the tag as inline text. Lyrics are public with the rest of the event. Tracks from Podcast Index (Tuniverse) feeds use the episode's `transcriptUrl` when no `lyrics` tag is present.
 
+When a track has no `lyrics` tag, Ostrify also reads plain-text lyrics from the event's `content`. The content is shown as lyrics only when it has at least two section labels on their own lines, such as `[Intro]`, `[Verse 1]`, `[Chorus]`, `[Bridge]`, or `[Outro]`. Content without section labels, such as descriptions or credits, is not shown as lyrics. Content lyrics are unsynced: they show as text with no line highlighting.
+
 ### Podcast publishing and manual RSS import
 
 Ostrify publishes NIP-F4 kind `10154` show metadata and kind `54` episodes from the show account to its configured write relays. One replaceable show is associated with each pubkey. Existing unrelated show tags and content are preserved when updating. Ostrify discovery currently requires at least one playable episode to show a Nostr show; RSS and Nostr listings are not automatically merged.
