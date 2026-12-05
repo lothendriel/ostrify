@@ -57,6 +57,8 @@ type OdyseeClaim = {
 };
 
 function parseOdyseeVideo(claim: OdyseeClaim): OdyseeVideo | null {
+  // Control characters are rejected on purpose to block unsafe filenames.
+  // eslint-disable-next-line no-control-regex
   if (typeof claim.name !== 'string' || !claim.name || claim.name.length > 255 || claim.name === '.' || claim.name === '..' || /[\u0000-\u001f/\\]/.test(claim.name) || typeof claim.claim_id !== 'string' || !/^[a-f0-9]{40}$/i.test(claim.claim_id)) return null;
   const title = typeof claim.value?.title === 'string' ? claim.value.title.trim() : '';
   const creator = typeof claim.signing_channel?.value?.title === 'string' ? claim.signing_channel.value.title : typeof claim.signing_channel?.name === 'string' ? claim.signing_channel.name : 'Odysee creator';
