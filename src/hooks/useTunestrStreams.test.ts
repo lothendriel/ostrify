@@ -41,6 +41,7 @@ describe('independent music stream detection', () => {
 
   it('collects new relay hints from live music streams only', () => {
     const hinted = liveEvent([
+      ['t', 'Musik'],
       ['relays', 'wss://relay.grunq.com', 'wss://relay.damus.io', 'wss://new.example.org/', 'http://insecure.example', 'wss://RELAY.GRUNQ.COM'],
     ]);
     const nonMusic = { ...liveEvent([['t', 'gaming'], ['relays', 'wss://other.example']]), id: 'other' };

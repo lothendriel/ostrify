@@ -24,9 +24,10 @@ describe('radio sharing', () => {
   });
 
   it('rejects invalid identifiers, mismatched directory results, and unsafe streams', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([
+    // Each call needs a fresh Response: a Response body can only be read once.
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify([
       { stationuuid: id, name: 'Station', url_resolved: 'http://radio.example.org/live' },
-    ]), { status: 200 }));
+    ]), { status: 200 })));
     vi.stubGlobal('fetch', fetchMock);
     expect(await fetchRadioStation('../invalid', new AbortController().signal)).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
