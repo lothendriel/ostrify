@@ -17,6 +17,7 @@ import { eventToTrack, type Track } from "@/lib/music";
 import { isTrackVisibleInOstrify } from "@/lib/musicVisibility";
 import { captureDiscoveredAudioEvents } from "@/lib/audioCatalogCapture";
 import { genUserName, sanitizeUrl } from "@/lib/sanitize";
+import { deriveArtistProfileDetails, formatActiveYears } from "@/lib/artistProfile";
 import { TrackList } from "@/components/music/TrackList";
 import { FollowButton } from "@/components/music/FollowButton";
 import { SharePageButton } from "@/components/music/SharePageButton";
@@ -106,6 +107,8 @@ function ArtistProfile({ pubkey }: { pubkey: string }) {
   const radioTracks = playableTracks.filter(track => track.kind === 'music');
   const featuredTracks = playableTracks;
   const visiblePublishedMusicTracks = publishedMusicTracks.filter(track => isTrackVisibleInOstrify(track, user?.pubkey, pubkey));
+  const profileDetails = useMemo(() => deriveArtistProfileDetails(visiblePublishedMusicTracks), [visiblePublishedMusicTracks]);
+  const activeYears = formatActiveYears(profileDetails);
   const { albums, singles } = useMemo(() => groupIntoAlbums(visiblePublishedMusicTracks), [visiblePublishedMusicTracks]);
   const player = usePlayer();
   const radio = useRadio();
@@ -193,7 +196,11 @@ function ArtistProfile({ pubkey }: { pubkey: string }) {
         </Button>
       </div>
 
-      {metadata?.about && <p className="mb-5 max-w-4xl whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground">{metadata.about.trim().replace(/\n[ \t]*\n+/g, '\n')}</p>}
+      {metadata?.about && <p className="mb-3 max-w-4xl whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground">{metadata.about.trim().replace(/\n[ \t]*\n+/g, '\n')}</p>}
+      {(profileDetails.genres.length > 0 || activeYears) && <dl className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+        {activeYears && <div className="flex items-baseline gap-2"><dt className="text-muted-foreground">Active</dt><dd className="font-medium tabular-nums">{activeYears}</dd></div>}
+        {profileDetails.genres.length > 0 && <div className="flex flex-wrap items-baseline gap-2"><dt className="text-muted-foreground">Genres</dt><dd className="flex flex-wrap gap-2">{profileDetails.genres.map(genre => <span key={genre} className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium capitalize">{genre}</span>)}</dd></div>}
+      </dl>}
         {isLoading && tracks.length === 0 ? <div className="space-y-2 pb-6">{Array.from({ length: 6 }, (_, index) => <div key={index} className="flex items-center gap-3 px-3 py-2"><Skeleton className="size-10 rounded-md" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-3 w-1/4" /></div></div>)}</div> : isError ? <div role="alert" className="rounded-lg border border-dashed border-white/15 px-6 py-12 text-center"><p className="mx-auto max-w-sm text-sm text-muted-foreground">Couldn’t load this publisher’s audio from your configured read relays. Check relay settings and try again.</p><Button type="button" variant="outline" className="mt-4" onClick={() => { void publisherTrackQuery.refetch(); void artistTracks.refetch(); }}>Try again</Button></div> : tracks.length === 0 && publishedMusicTracks.length === 0 ? <div className="rounded-lg border border-dashed border-white/15 px-6 py-12 text-center"><p className="mx-auto max-w-sm text-sm text-muted-foreground">No music found for this artist yet. The publisher may use event kinds or relays that Ostrify isn’t currently reading.</p></div> : <>
         {featuredTracks.length > 0 && <div className="space-y-6 pb-5"><TrackSections tracks={featuredTracks} heading="Popular" popular /></div>}
         {albums.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Discography</h2><span className="text-xs text-muted-foreground">{albums.length} releases</span></div><div className="mb-3 flex flex-wrap gap-2 text-xs">{['Popular releases', 'Albums', 'Singles and EPs', 'Compilations'].map((label, index) => <span key={label} className={index === 0 ? 'rounded-full bg-white px-3 py-2 font-medium text-black' : 'rounded-full bg-white/10 px-3 py-2 text-muted-foreground'}>{label}</span>)}</div><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{albums.map(album => <Link key={album.id} to={`/artist/${nip19.npubEncode(pubkey)}/album?title=${encodeURIComponent(album.title ?? '')}${album.id.startsWith('id:') ? `&albumId=${encodeURIComponent(album.id.slice(3))}` : ''}`} className="group min-w-0 rounded-lg bg-white/[0.04] p-3 transition-colors hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-primary"><div className="aspect-square overflow-hidden rounded-md bg-secondary">{sanitizeUrl(album.image) ? <img src={sanitizeUrl(album.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover transition-transform group-hover:scale-[1.02]" /> : <div className="flex size-full items-center justify-center bg-gradient-to-br from-emerald-900 to-slate-800"><Music2 className="size-10 text-white/70" /></div>}</div><h3 className="mt-3 truncate text-sm font-semibold group-hover:underline">{album.title}</h3><p className="mt-1 truncate text-xs text-muted-foreground">{Math.max(...album.tracks.map(track => track.createdAt)) > 0 ? new Date(Math.max(...album.tracks.map(track => track.createdAt)) * 1000).getFullYear() : 'Nostr'} · {album.tracks.length} {album.tracks.length === 1 ? 'track' : 'tracks'}</p></Link>)}</div></section>}
