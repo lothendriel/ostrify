@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlayer } from '@/hooks/usePlayer';
-import { useTunestrPlayer } from '@/components/music/TunestrPlayer';
+import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { classifyStreamPlayback } from '@/lib/sanitize';
 import { CLEAR_LISTENING_STATUS_EVENT, LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
 

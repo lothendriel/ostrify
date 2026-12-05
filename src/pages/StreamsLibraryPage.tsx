@@ -6,7 +6,7 @@ import { LikeButton } from '@/components/music/LikeButton';
 import { LibrarySyncStatus } from '@/components/music/CollectionHeader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
-import { useTunestrPlayer } from '@/components/music/TunestrPlayer';
+import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlaylist, usePlaylistActions } from '@/hooks/usePlaylists';
 import { useToast } from '@/hooks/useToast';

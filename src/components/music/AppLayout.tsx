@@ -25,7 +25,7 @@ import { QueuePanel } from "./QueuePanel";
 import { FriendsActivityPanel, FriendsActivitySheet } from "./FriendsActivitySheet";
 import { NotificationsBell, NotificationsPanel } from "./NotificationsBell";
 import { GlobalSearch } from "./GlobalSearch";
-import { useTunestrPlayer } from "./TunestrPlayer";
+import { useTunestrPlayer } from "@/lib/tunestrPlayerContext";
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useToast } from '@/hooks/useToast';
 import { useCurrentUser } from '@/hooks/useCurrentUser';

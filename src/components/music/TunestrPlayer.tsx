@@ -1,4 +1,5 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { TunestrPlayerContext } from '@/lib/tunestrPlayerContext';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { ExternalLink, Maximize2, Minus, PictureInPicture2, ShieldAlert, X } from 'lucide-react';
@@ -137,17 +138,6 @@ function saveVideoPlayer(owner: string, value: SavedVideoPlayer | null) {
   }
 }
 
-interface TunestrPlayerContextValue {
-  openStream: (stream: TunestrStream) => void;
-  openOdysee: (video: OdyseeVideo) => void;
-  setContentPane: (element: HTMLDivElement | null) => void;
-  expanded: boolean;
-  stream: VideoStream | null;
-  playback: 'playing' | 'paused' | 'unknown';
-}
-
-const TunestrPlayerContext = createContext<TunestrPlayerContextValue | null>(null);
-
 export function TunestrPlayerProvider({ children }: { children: ReactNode }) {
   const { user } = useCurrentUser();
   const owner = user?.pubkey ?? 'anonymous';
@@ -275,12 +265,6 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
     {children}
     {contentPane ? createPortal(player, contentPane) : player}
   </TunestrPlayerContext.Provider>;
-}
-
-export function useTunestrPlayer() {
-  const context = useContext(TunestrPlayerContext);
-  if (!context) throw new Error('useTunestrPlayer must be used within TunestrPlayerProvider');
-  return context;
 }
 
 function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState }: { stream: TunestrStream; initialPosition: number; initialPlaying: boolean; onPlaybackChange: (position: number, playing: boolean) => void; onAnalyticsState: (playing: boolean) => void }) {

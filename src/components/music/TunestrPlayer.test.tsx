@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TestApp } from '@/test/TestApp';
 import { classifyStreamPlayback } from '@/lib/sanitize';
-import { TunestrPlayerProvider, useTunestrPlayer } from './TunestrPlayer';
+import { TunestrPlayerProvider } from './TunestrPlayer';
+import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import type { TunestrStream } from '@/hooks/useTunestrStreams';
 
 const hls = vi.hoisted(() => ({ loadSource: vi.fn(), attachMedia: vi.fn(), destroy: vi.fn(), on: vi.fn(), configs: [] as unknown[], supported: true }));
