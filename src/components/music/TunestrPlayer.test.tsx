@@ -56,8 +56,8 @@ describe('TuneStr playback safety and HLS regression', () => {
     renderPlayer(url);
     fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
     await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(url));
-    expect(screen.getByLabelText('Test stream').tagName).toBe('VIDEO');
-    expect(screen.queryByText('This source can’t be embedded safely')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Test stream', { selector: 'video' }).tagName).toBe('VIDEO');
+    expect(screen.queryByText('This live stream can’t be played here')).not.toBeInTheDocument();
     const config = hls.configs[0] as { xhrSetup: (xhr: XMLHttpRequest, url: string) => void };
     const xhr = { abort: vi.fn(), open: vi.fn(), withCredentials: true };
     config.xhrSetup(xhr as unknown as XMLHttpRequest, 'http://unsafe.example/segment.ts');
@@ -78,7 +78,7 @@ describe('TuneStr playback safety and HLS regression', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     renderPlayer(url);
     fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
-    await waitFor(() => expect(screen.getByLabelText('Test stream')).toHaveAttribute('src', url));
+    await waitFor(() => expect(screen.getByLabelText('Test stream', { selector: 'video' })).toHaveAttribute('src', url));
     expect(hls.loadSource).not.toHaveBeenCalled();
   });
 
@@ -96,14 +96,14 @@ describe('TuneStr playback safety and HLS regression', () => {
     const url = 'https://media.example/recording.mp4?token=abc';
     renderPlayer(url);
     fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
-    expect(screen.getByLabelText('Test stream')).toHaveAttribute('src', url);
+    expect(screen.getByLabelText('Test stream', { selector: 'video' })).toHaveAttribute('src', url);
     expect(hls.loadSource).not.toHaveBeenCalled();
   });
 
   it('keeps unrelated web pages out of iframes', async () => {
     renderPlayer('https://example.com/stream');
     fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
-    expect(screen.getByText('This source can’t be embedded safely')).toBeInTheDocument();
+    expect(screen.getByText('This live stream can’t be played here')).toBeInTheDocument();
     expect(screen.queryByTitle('Test stream')).not.toBeInTheDocument();
   });
 });

@@ -18,9 +18,10 @@ vi.mock('@/hooks/useOstrifyDirectory', () => ({ useOstrifyDirectory: () => ({ ha
 describe('Ostrify people search', () => {
   beforeEach(() => { window.history.replaceState({}, '', '/friends'); });
 
-  it('only shows matches while searching and clears them when the input is cleared', () => {
+  it('only shows matches while searching and clears them when the input is cleared', async () => {
     render(<TestApp><FriendsPage /></TestApp>);
-    const search = screen.getByRole('textbox', { name: 'Search Ostrify directory by name' });
+    // NostrLoginProvider renders after reading stored logins, so wait for the page.
+    const search = await screen.findByRole('textbox', { name: 'Search Ostrify directory by name' });
     expect(screen.queryByRole('link', { name: "View Matt's Ostrify profile" })).not.toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'matt' } });
     const link = screen.getByRole('link', { name: "View Matt's Ostrify profile" });
