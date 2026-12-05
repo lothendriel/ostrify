@@ -26,7 +26,7 @@ import { PlayerZapButton } from './PlayerZapButton';
 import { AudiobookControls } from './AudiobookControls';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
-type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas' | 'halloween';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
 /** Holiday visualizers are offered only while their seasonal look is active. Others are available all year. */
 const visualiserModes: { value: VisualiserMode; label: string; season?: Season }[] = [
@@ -40,7 +40,99 @@ const visualiserModes: { value: VisualiserMode; label: string; season?: Season }
   { value: 'tunnel', label: 'Spectrum tunnel' },
   { value: 'lightning', label: 'Lightning storm' },
   { value: 'christmas', label: 'Christmas lights & snow', season: 'december' },
+  { value: 'halloween', label: 'Ghosts & skeletons', season: 'october' },
 ];
+
+/** A translucent ghost with a wavy hem and hollow eyes. `s` is its radius. */
+function drawGhost(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, alpha: number, rgb: string, time: number) {
+  const hem = y + s * 1.2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = `rgba(${rgb}, 0.8)`;
+  ctx.shadowColor = `rgba(${rgb}, 0.9)`;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.arc(x, y, s, Math.PI, 0);
+  ctx.lineTo(x + s, hem);
+  const scallops = 4;
+  for (let k = 0; k < scallops; k++) {
+    const xa = x + s - (k * 2 * s) / scallops;
+    const xb = x + s - ((k + 1) * 2 * s) / scallops;
+    const wobble = Math.sin(time * 3 + k) * s * 0.08;
+    ctx.quadraticCurveTo((xa + xb) / 2, hem - s * 0.42 + wobble, xb, hem);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(20, 10, 35, 0.9)';
+  ctx.beginPath();
+  ctx.ellipse(x - s * 0.36, y - s * 0.1, s * 0.14, s * 0.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + s * 0.36, y - s * 0.1, s * 0.14, s * 0.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x, y + s * 0.4, s * 0.18, s * 0.13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A dancing skeleton standing on (x, footY). `s` scales it; `swing` moves the limbs with the beat. */
+function drawSkeleton(ctx: CanvasRenderingContext2D, x: number, footY: number, s: number, alpha: number, swing: number) {
+  const hipY = footY - s * 0.9;
+  const shoulderY = footY - s * 1.6;
+  const headY = footY - s * 1.95;
+  const limb = (x0: number, y0: number, len: number, angle: number): [number, number] => [x0 + Math.sin(angle) * len, y0 + Math.cos(angle) * len];
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = 'rgba(245, 240, 225, 0.95)';
+  ctx.fillStyle = 'rgba(245, 240, 225, 0.95)';
+  ctx.shadowColor = 'rgba(255, 150, 60, 0.8)';
+  ctx.shadowBlur = 12;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(2, s * 0.09);
+  const bone = (points: [number, number][]) => {
+    ctx.beginPath();
+    points.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+    ctx.stroke();
+  };
+  // Spine, pelvis, and ribs.
+  bone([[x, shoulderY], [x, hipY]]);
+  bone([[x - s * 0.25, hipY], [x + s * 0.25, hipY]]);
+  for (let r = 0; r < 3; r++) {
+    const ry = shoulderY + (r + 1) * s * 0.17;
+    bone([[x - s * 0.24, ry], [x + s * 0.24, ry]]);
+  }
+  // Arms: each segment swings opposite the other side.
+  const armAngle = 2.1 + swing * 0.7;
+  for (const side of [-1, 1]) {
+    const [ex, ey] = limb(x, shoulderY, s * 0.45, side * (armAngle - 0.2));
+    const [hx, hy] = limb(ex, ey, s * 0.4, side * (armAngle + 0.5 * swing));
+    bone([[x, shoulderY], [ex, ey], [hx, hy]]);
+  }
+  // Legs bend in time with the beat.
+  for (const side of [-1, 1]) {
+    const legSwing = swing * 0.35 * side;
+    const [kx, ky] = limb(x, hipY, s * 0.5, side * 0.2 + legSwing);
+    const [fx, fy] = limb(kx, ky, s * 0.5, side * (0.15 - legSwing * 0.6));
+    bone([[x, hipY], [kx, ky], [fx, fy]]);
+  }
+  // Skull with dark eye sockets and a toothy grin.
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.arc(x, headY, s * 0.22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(15, 8, 20, 0.95)';
+  ctx.beginPath();
+  ctx.arc(x - s * 0.09, headY - s * 0.02, s * 0.05, 0, Math.PI * 2);
+  ctx.arc(x + s * 0.09, headY - s * 0.02, s * 0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x - s * 0.1, headY + s * 0.1);
+  ctx.lineTo(x + s * 0.1, headY + s * 0.1);
+  ctx.strokeStyle = 'rgba(15, 8, 20, 0.95)';
+  ctx.lineWidth = Math.max(1, s * 0.02);
+  ctx.stroke();
+  ctx.restore();
+}
 
 /** Colors cycled through by each lightning strike. */
 const STORM_COLORS = ['#7df9ff', '#ff4fd8', '#b388ff', '#ffe066', '#6dffb0', '#ff8a5c'];
@@ -150,6 +242,8 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
       let ambientLevel = 0;
       let lastAmbientUpdate = 0;
       const storm: StormState = { bolts: [], flash: 0, flashColor: STORM_COLORS[0], lastStrike: 0, previousBass: 0, riseAverage: 0, colorIndex: 0 };
+      // Decaying bass level that gives the Halloween dancers a bounce on each beat.
+      let halloweenPulse = 0;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const draw = () => {
@@ -425,6 +519,31 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
             ctx.shadowBlur = 0;
             ctx.stroke();
           }
+        } else if (mode === 'halloween') {
+          const time = performance.now() / 1000;
+          const bass = frequency(1, 24);
+          halloweenPulse = Math.max(bass, halloweenPulse * 0.88);
+          const pulse = halloweenPulse;
+          // Ghosts drift in the upper room and bob on the beat.
+          const ghostCount = width < 500 ? 5 : 8;
+          const ghostTints = ['230, 225, 255', '255, 190, 120'];
+          for (let i = 0; i < ghostCount; i++) {
+            const level = frequency(2 + i * 2, 24);
+            const x = ((i + 0.5) / ghostCount) * width + Math.sin(time * 0.6 + i * 1.7) * width * 0.03;
+            const y = height * (0.12 + ((i * 0.37) % 0.3)) - pulse * height * 0.04 + Math.sin(time * 1.4 + i) * 8;
+            const size = Math.min(width, height) * (0.05 + ((i * 7) % 3) * 0.01);
+            drawGhost(ctx, x, y, size, 0.3 + level * 0.45, ghostTints[i % 2], time + i);
+          }
+          // Skeletons dance along the floor, alternating which side bounces on the beat.
+          const skeletonCount = width < 500 ? 3 : 5;
+          for (let i = 0; i < skeletonCount; i++) {
+            const phase = i % 2 === 0 ? 0 : Math.PI;
+            const swing = Math.sin(time * 6 + phase) * 0.6 + pulse * 0.6 * (i % 2 ? -1 : 1);
+            const lift = pulse * height * 0.04 * (i % 2 ? 0.6 : 1);
+            const x = ((i + 0.5) / skeletonCount) * width;
+            const size = Math.min(width, height) * 0.09;
+            drawSkeleton(ctx, x, height * 0.9 - lift, size, 0.55 + pulse * 0.35, swing);
+          }
         } else if (mode === 'christmas') {
           const time = performance.now() / 1000;
           const bass = frequency(1, 24);
@@ -637,7 +756,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   const effectiveMode: VisualiserMode = availableModes.some(option => option.value === mode) ? mode : 'circle';
   const artworkVisualiser = effectiveMode === 'circle' || effectiveMode === 'ripples' || effectiveMode === 'vinyl' || effectiveMode === 'tunnel';
   // Full-room visualizers (storm and snow) draw behind the content, so their canvas lives in the background layer.
-  const backgroundVisualiser = effectiveMode === 'lightning' || effectiveMode === 'christmas';
+  const backgroundVisualiser = effectiveMode === 'lightning' || effectiveMode === 'christmas' || effectiveMode === 'halloween';
   const bottomVisualiser = !artworkVisualiser && !backgroundVisualiser;
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
@@ -673,7 +792,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
       <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
         {backgroundVisualiser ? <>
-          <div className={cn('absolute inset-0', effectiveMode === 'christmas' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#1d4a33,#0c2118_55%,#050e0a)]' : 'bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]')} />
+          <div className={cn('absolute inset-0', effectiveMode === 'christmas' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#1d4a33,#0c2118_55%,#050e0a)]' : effectiveMode === 'halloween' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#4a1a2e,#1a0a1c_55%,#080409)]' : 'bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]')} />
           <div className="absolute inset-0"><Spectrum enabled={open} mode={effectiveMode} onStatus={setStatus} ambientRef={ambientRef} /></div>
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,7,18,0.15),rgba(8,7,18,0.35)_60%,rgba(8,7,18,0.7))]" />
         </> : <>
