@@ -1,4 +1,4 @@
-import { usePageParam, useSearchResetPage } from '@/hooks/usePageParam';
+import { usePageParam } from '@/hooks/usePageParam';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -145,7 +145,6 @@ export function PodcastBrowsePage({ type }: { type: "shows" | "episodes" }) {
   const pageCount = Math.max(1, Math.ceil(itemsCount / pageSize));
   const effectivePage = Math.min(page, pageCount + (hasMorePages ? 1 : 0));
   const visibleShows = type === "shows" ? shows.slice((effectivePage - 1) * pageSize, effectivePage * pageSize) : [];
-  const visibleTracks = type === "episodes" ? tracks.slice((effectivePage - 1) * pageSize, effectivePage * pageSize) : [];
   const isLoading = type === "shows" ? showsQuery.isLoading : episodesQuery.isLoading;
   const isError = type === "shows" ? showsQuery.isError : episodesQuery.isError;
   const hasNextPage = type === "shows" ? showsQuery.hasNextPage : episodesQuery.hasNextPage;

@@ -41,7 +41,7 @@ function TrackSections({ tracks, heading, popular = false }: { tracks: Track[]; 
   const popularTracks = tracks.slice(0, showAll ? tracks.length : 5);
   return <section className="space-y-5">
     {heading && <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">{heading}</h2>{popular && tracks.length > 5 && <button type="button" onClick={() => setShowAll(value => !value)} className="text-xs font-semibold text-muted-foreground hover:text-foreground">{showAll ? 'Show less' : 'See more'}</button>}</div>}
-    {popular && <div className="space-y-1">{popularTracks.map((track, index) => <PopularTrackRow key={track.id} track={track} index={tracks.indexOf(track)} />)}</div>}
+    {popular && <div className="space-y-1">{popularTracks.map((track) => <PopularTrackRow key={track.id} track={track} index={tracks.indexOf(track)} />)}</div>}
     {!popular && <>
       {albums.map((album) => <section key={album.id} id={`album-${album.id}`} className="space-y-3 scroll-mt-4 border-t border-border/80 pt-5">
         <h3 className="text-xl font-semibold tracking-tight">{album.title}</h3>

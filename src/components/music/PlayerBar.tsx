@@ -12,15 +12,13 @@ import {
   VolumeX,
   AudioLines,
   Heart,
-  Moon,
   MoreHorizontal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useDndTheme } from "@/hooks/useDndTheme";

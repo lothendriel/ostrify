@@ -1,4 +1,4 @@
-import { usePageParam, useSearchResetPage } from '@/hooks/usePageParam';
+import { usePageParam } from '@/hooks/usePageParam';
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";

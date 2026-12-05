@@ -6,7 +6,6 @@ import { isTrackVisibleInOstrify } from "@/lib/musicVisibility";
 import { parseN94Stream, parseTunestrStreamEvent } from "@/hooks/useTunestrStreams";
 import { fetchWavlakeTrack, wavlakeTrackUrl } from "./useWavlake";
 import { fetchFountainTrack, fetchPodcastIndexEpisodes, podcastIndexTrackUrl } from "./usePodcasts";
-import { useAppContext } from '@/hooks/useAppContext';
 import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
@@ -15,7 +14,6 @@ import { homeSessionQueryKey } from '@/lib/homeSession';
 export function useTracksByIds(ids: string[] | undefined, enabled = true, additionalRelays: string[] = [], sessionScope?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { config } = useAppContext();
   const key = (ids ?? []).join(",");
   const relayKey = [...new Set(additionalRelays)].sort().join("|");
 

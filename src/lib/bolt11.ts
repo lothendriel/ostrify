@@ -218,6 +218,7 @@ export function assertInvoiceAmount(
       `Lightning service returned an unreadable invoice: ${
         error instanceof Error ? error.message : 'unknown error'
       }`,
+      { cause: error },
     );
   }
 

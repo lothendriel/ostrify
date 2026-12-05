@@ -30,7 +30,7 @@ export default function SavedPodcastsPage() {
   const episodes = useTracksByIds(episodeIds);
   const shows = favorites.data.filter(item => !item.episode);
   const savedEpisodes = favorites.data.filter(item => item.episode);
-  const rssShow = usePodcastIndexFeed(shows[0]?.source === 'podcast-index' && !shows[0].feedId ? shows[0].feedUrl : undefined);
+  usePodcastIndexFeed(shows[0]?.source === 'podcast-index' && !shows[0].feedId ? shows[0].feedUrl : undefined);
   const tracksById = new Map((episodes.data?.tracks ?? []).map(track => [track.id, track]));
   const getPlayableTrack = (item: PodcastFavorite) => {
     const track = tracksById.get(item.id) ?? podcastFavoriteTrack(item);

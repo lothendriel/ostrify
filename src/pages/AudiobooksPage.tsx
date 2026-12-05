@@ -13,7 +13,7 @@ import { AudiobookCover } from '@/components/music/AudiobookCover';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useLibriVoxBook, useLibriVoxCatalog, type LibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobook, useGutenbergAudiobookCatalog, type GutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
-import { useAudiobookLibrary, type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
+import { type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
 import { formatDuration } from '@/lib/music';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
 import { sanitizeUrl } from '@/lib/sanitize';

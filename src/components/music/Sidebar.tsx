@@ -20,7 +20,6 @@ import { LIKED_SONGS_ID, usePlaylists, type Playlist } from "@/hooks/usePlaylist
 import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
 import { useTunestrPlayer } from '@/components/music/TunestrPlayer';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { parseN94Stream, parseTunestrStreamEvent } from '@/hooks/useTunestrStreams';
 import { useSavedStreams } from '@/hooks/useSavedStreams';
 import { CreatePlaylistDialog } from "./CreatePlaylistDialog";
 import { useSavedAlbums } from '@/hooks/useSavedAlbums';
@@ -317,12 +316,10 @@ function PodcastLibraryItem({ favorites, onNavigate }: { favorites: PodcastFavor
   const [loading, setLoading] = useState(false);
   const callbacks = useRef({ onNavigate, toast, player });
   callbacks.current = { onNavigate, toast, player };
-  const location = useLocation();
   const shows = favorites.filter(favorite => !favorite.episode);
   const currentShow = player.current?.showId;
   const isSavedShowQueue = !!currentShow && !!player.current && shows.some(show => show.identity === currentShow || show.id === currentShow || (show.source === "nostr" && `nostr:${show.pubkey}` === currentShow) || (show.source === "fountain" && `fountain:show:id:${show.feedGuid}` === currentShow) || (show.source === "podcast-index" && `podcast-index:${show.feedId}` === currentShow)) && player.queue.every(track => track.showId === currentShow);
   const isSavedShowPlaying = isSavedShowQueue && player.isPlaying;
-  const isPlayingHere = location.pathname === "/podcast-library" && isSavedShowPlaying;
   const handlePlay = () => {
     if (isSavedShowQueue) {
       player.togglePlay();

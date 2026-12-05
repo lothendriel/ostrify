@@ -1328,7 +1328,7 @@ async function fetchPodcastIndexEpisodesForFeed(show: PodcastShow, signal: Abort
     } catch (error) {
       if (signal.aborted) throw error;
       const feedUrlError = error instanceof Error ? error.message : "Podcast Index feed URL lookup failed";
-      if (guidLookupError) throw new Error(`${guidLookupError.message}; ${feedUrlError}`);
+      if (guidLookupError) throw new Error(`${guidLookupError.message}; ${feedUrlError}`, { cause: error });
       throw error;
     }
   }
@@ -1599,7 +1599,6 @@ export function useFountainPodcastShows(enabled = true) {
           retryProgressFailures.push(failure);
         }
       });
-      const remainingFailures = [...failuresByPage.values()].flat();
       queryClient.setQueryData<FountainShowProgress>(progressKey, data => {
         const showsById = new Map((data?.shows ?? []).map(show => [show.id, show]));
         for (const show of recoveredProgressShows) showsById.set(show.id, show);

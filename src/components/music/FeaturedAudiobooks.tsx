@@ -8,7 +8,6 @@ import { useGutenbergAudiobook, useGutenbergAudiobookCatalog, type GutenbergAudi
 import { audiobookPath } from "@/hooks/useAudiobookLibrary";
 import { useLibriVoxBook, useLibriVoxCatalog, type LibriVoxBook } from "@/hooks/useLibriVox";
 import { usePlayer } from "@/hooks/usePlayer";
-import type { Track } from "@/lib/music";
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { accountStorageKey } from '@/lib/utils';
 

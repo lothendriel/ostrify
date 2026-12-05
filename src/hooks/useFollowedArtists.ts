@@ -120,7 +120,7 @@ export function useFollowArtistActions() {
         const existing = result.event;
         const current = artistRefs(existing);
         const has = current.includes(input.pubkey);
-        let next = current;
+        let next: string[];
         if (input.follow && !has) next = [...current, input.pubkey];
         else if (!input.follow && has) next = current.filter((pk) => pk !== input.pubkey);
         else return;

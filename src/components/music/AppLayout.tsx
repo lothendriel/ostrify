@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
@@ -8,7 +8,6 @@ import { NSchema, type NostrEvent } from '@nostrify/nostrify';
 import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
 import { normalizeRelayAddress } from '@/lib/appRelays';
 import { newestEventForCoordinate } from '@/lib/libraryQuery';
-import { useAppContext } from '@/hooks/useAppContext';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
@@ -263,7 +262,6 @@ function ChatMessage({ message, name, picture, own, reactions, userPubkey, onRea
 function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUser; onClose: () => void; onNavigate: (path: string) => void; open: boolean }) {
   const location = useLocation();
   const { nostr } = useNostr();
-  const { config } = useAppContext();
   // NPool caches connections by exact URL, so reuse configured spellings of the
   // same relay (including trailing-slash differences) for chat subscriptions.
   const chatRelays = useChatRelays();
