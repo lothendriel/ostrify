@@ -25,7 +25,7 @@ import { PlayerZapButton } from './PlayerZapButton';
 import { AudiobookControls } from './AudiobookControls';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
-type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel';
+type VisualiserMode = 'circle' | 'bars' | 'wave' | 'particles' | 'aurora' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
 const visualiserModes: { value: VisualiserMode; label: string }[] = [
   { value: 'circle', label: 'Circular spectrum' },
@@ -36,7 +36,61 @@ const visualiserModes: { value: VisualiserMode; label: string }[] = [
   { value: 'ripples', label: 'Ripple rings' },
   { value: 'vinyl', label: 'Vinyl record' },
   { value: 'tunnel', label: 'Spectrum tunnel' },
+  { value: 'lightning', label: 'Lightning storm' },
 ];
+
+/** Colors cycled through by each lightning strike. */
+const STORM_COLORS = ['#7df9ff', '#ff4fd8', '#b388ff', '#ffe066', '#6dffb0', '#ff8a5c'];
+
+interface LightningPath {
+  points: [number, number][];
+  color: string;
+  width: number;
+  born: number;
+  life: number;
+}
+
+interface StormState {
+  bolts: LightningPath[];
+  flash: number;
+  flashColor: string;
+  lastStrike: number;
+  bassAverage: number;
+  colorIndex: number;
+}
+
+/** Midpoint displacement: a jagged path between two points. */
+function jaggedPath(x1: number, y1: number, x2: number, y2: number, spread: number, depth: number): [number, number][] {
+  if (depth === 0) return [[x1, y1], [x2, y2]];
+  const mx = (x1 + x2) / 2 + (Math.random() - 0.5) * spread;
+  const my = (y1 + y2) / 2;
+  const left = jaggedPath(x1, y1, mx, my, spread / 1.7, depth - 1);
+  const right = jaggedPath(mx, my, x2, y2, spread / 1.7, depth - 1);
+  return left.concat(right.slice(1));
+}
+
+/** Adds a main bolt with a few branches. Each strike is driven by a detected beat. */
+function strikeStorm(storm: StormState, width: number, height: number, strength: number, now: number) {
+  const nextColor = () => STORM_COLORS[storm.colorIndex++ % STORM_COLORS.length];
+  const color = nextColor();
+  const x0 = width * (0.12 + Math.random() * 0.76);
+  const yEnd = height * (0.6 + Math.random() * 0.35);
+  const main = jaggedPath(x0, -10, x0 + (Math.random() - 0.5) * width * 0.08, yEnd, width * 0.12, 6);
+  const life = 260 + strength * 240;
+  storm.bolts.push({ points: main, color, width: 2 + strength * 2, born: now, life });
+  const branches = 2 + Math.floor(Math.random() * 3);
+  for (let b = 0; b < branches; b++) {
+    const [sx, sy] = main[Math.floor((0.2 + Math.random() * 0.6) * main.length)];
+    const direction = Math.random() < 0.5 ? -1 : 1;
+    const length = height * (0.12 + Math.random() * 0.2);
+    const ex = sx + direction * length * (0.3 + Math.random() * 0.5);
+    storm.bolts.push({ points: jaggedPath(sx, sy, ex, sy + length, width * 0.04, 4), color: nextColor(), width: 1.2, born: now, life: life * 0.8 });
+  }
+  // Keep the sky from filling with stale bolts during very busy passages.
+  storm.bolts = storm.bolts.slice(-16);
+  storm.flashColor = color;
+  storm.flash = Math.max(storm.flash, 0.12 + strength * 0.18);
+}
 
 function readVisualiserMode(): VisualiserMode {
   try {
@@ -89,6 +143,7 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
       const peaks = new Float32Array(64);
       let ambientLevel = 0;
       let lastAmbientUpdate = 0;
+      const storm: StormState = { bolts: [], flash: 0, flashColor: STORM_COLORS[0], lastStrike: 0, bassAverage: 0, colorIndex: 0 };
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
       const draw = () => {
@@ -308,6 +363,53 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
           ctx.moveTo(cx + radius * 0.86, cy);
           ctx.lineTo(cx + radius * 0.97, cy);
           ctx.stroke();
+        } else if (mode === 'lightning') {
+          // Kick and bass energy triggers strikes. A slow average keeps quiet passages from over-firing.
+          const now = performance.now();
+          let bass = 0;
+          for (let i = 1; i < 8; i++) bass += values[i];
+          bass /= 7 * 255;
+          const previousAverage = storm.bassAverage;
+          storm.bassAverage += (bass - storm.bassAverage) * 0.05;
+          if (bass > 0.3 && bass > previousAverage * 1.15 + 0.02 && now - storm.lastStrike > 200) {
+            storm.lastStrike = now;
+            strikeStorm(storm, width, height, Math.min(1, (bass - previousAverage) * 3 + 0.4), now);
+          }
+          storm.bolts = storm.bolts.filter(bolt => now - bolt.born < bolt.life);
+          if (storm.flash > 0.01) {
+            ctx.globalAlpha = Math.min(0.6, storm.flash);
+            ctx.fillStyle = storm.flashColor;
+            ctx.fillRect(0, 0, width, height);
+          }
+          storm.flash *= 0.86;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (const bolt of storm.bolts) {
+            const age = (now - bolt.born) / bolt.life;
+            // Strikes appear instantly, then flicker out.
+            const fade = age < 0.1 ? 1 : (1 - age) / 0.9;
+            const trace = () => {
+              ctx.beginPath();
+              bolt.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+            };
+            trace();
+            ctx.globalAlpha = fade * 0.5;
+            ctx.strokeStyle = bolt.color;
+            ctx.lineWidth = bolt.width * 5;
+            ctx.shadowColor = bolt.color;
+            ctx.shadowBlur = 30;
+            ctx.stroke();
+            trace();
+            ctx.globalAlpha = fade;
+            ctx.lineWidth = bolt.width * 1.6;
+            ctx.shadowBlur = 14;
+            ctx.stroke();
+            trace();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(1, bolt.width * 0.5);
+            ctx.shadowBlur = 0;
+            ctx.stroke();
+          }
         } else {
           const time = performance.now() / 1000;
           const count = width < 500 ? 54 : 90;
@@ -469,6 +571,9 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   }, []);
   const isRadio = current?.source === 'radio-browser';
   const artworkVisualiser = mode === 'circle' || mode === 'ripples' || mode === 'vinyl' || mode === 'tunnel';
+  // The storm fills the whole room behind the content, so its canvas lives in the background layer.
+  const backgroundVisualiser = mode === 'lightning';
+  const bottomVisualiser = !artworkVisualiser && !backgroundVisualiser;
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
   const artwork = sanitizeUrl(current?.image);
   const changeMode = (value: string) => {
@@ -502,12 +607,18 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
 
   return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
       <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
-        {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-110 object-cover opacity-85 blur-[28px] saturate-125" />}
-        <div className="absolute inset-0 bg-[linear-gradient(110deg,rgba(12,8,28,0.55),rgba(15,11,29,0.54)_55%,rgba(6,18,25,0.75))]" />
-        <div className="listening-bloom listening-bloom-violet" />
-        <div className="listening-bloom listening-bloom-green" />
-        <div className="listening-reactive-glow" />
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(8,7,18,0.12),rgba(8,7,18,0.25)_48%,rgba(8,7,18,0.65))]" />
+        {backgroundVisualiser ? <>
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]" />
+          <div className="absolute inset-0"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>
+          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,7,18,0.15),rgba(8,7,18,0.35)_60%,rgba(8,7,18,0.7))]" />
+        </> : <>
+          {artwork && <img src={artwork} alt="" className="absolute inset-0 size-full scale-110 object-cover opacity-85 blur-[28px] saturate-125" />}
+          <div className="absolute inset-0 bg-[linear-gradient(110deg,rgba(12,8,28,0.55),rgba(15,11,29,0.54)_55%,rgba(6,18,25,0.75))]" />
+          <div className="listening-bloom listening-bloom-violet" />
+          <div className="listening-bloom listening-bloom-green" />
+          <div className="listening-reactive-glow" />
+          <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(8,7,18,0.12),rgba(8,7,18,0.25)_48%,rgba(8,7,18,0.65))]" />
+        </>}
       </div>
       <header className="relative flex shrink-0 items-center justify-between px-5 py-4 sm:px-10 sm:py-6">
         <div><p className="text-[10px] font-bold uppercase tracking-[0.24em] text-green-300">Ostrify / listening room</p><p className="mt-1 text-sm text-white/65">A little space for sound</p></div>
@@ -599,9 +710,9 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
               <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-3 size-4 text-white/70" />
             </label>
           </div>
-          <div className={cn('relative mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/20', artworkVisualiser ? 'min-h-14' : 'h-32 sm:h-44')}>
-            {!artworkVisualiser && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
-            {artworkVisualiser && status === 'active' && player.isPlaying && !reducedMotion && <div className="flex min-h-14 items-center justify-center gap-2 px-4 text-xs text-white/70"><span className="size-1.5 rounded-full bg-green-300" /> Audio reactive</div>}
+            <div className={cn('relative mt-4 overflow-hidden rounded-2xl border border-white/10 bg-black/20', artworkVisualiser || backgroundVisualiser ? 'min-h-14' : 'h-32 sm:h-44')}>
+            {bottomVisualiser && <div className="absolute inset-4"><Spectrum enabled={open} mode={mode} onStatus={setStatus} ambientRef={ambientRef} /></div>}
+            {(artworkVisualiser || backgroundVisualiser) && status === 'active' && player.isPlaying && !reducedMotion && <div className="flex min-h-14 items-center justify-center gap-2 px-4 text-xs text-white/70"><span className="size-1.5 rounded-full bg-green-300" /> Audio reactive</div>}
             {(status === 'unavailable' || reducedMotion || !player.isPlaying) && <div className="absolute inset-0 flex items-center justify-center px-4 text-center">
               <div className="max-w-sm"><p className="text-xs leading-relaxed text-white/75">{reducedMotion ? 'Visualiser paused to respect your reduced motion preference.' : status === 'unavailable' ? isRadio ? 'Visualisation unavailable for this station or device. Playback is unaffected.' : 'Visualisation unavailable for this source or device. Playback is unaffected.' : 'Visualiser is ready when playback starts.'}</p></div>
             </div>}
