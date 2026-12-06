@@ -6,6 +6,8 @@ import { recordListeningSeconds, recordListeningStart } from "@/lib/listeningAna
 import { sanitizeUrl } from "@/lib/sanitize";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
+import { useFollowedArtists } from "@/hooks/useFollowedArtists";
+import { followedArtistKeys } from "@/lib/smartShuffleScore";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
 import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/lib/smartShuffle";
 import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismissed, markSmartSaved, recordSmartPlay } from "@/lib/smartShuffleFeedback";
@@ -709,6 +711,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   clearRecommendationsRef.current = clearUnplayedRecommendations;
   const nostrTracks = useTracks({ limit: 150, enabled: false });
   const wavlake = useWavlakeCatalog(undefined, false);
+  // Followed artists feed the artist-relationship signal. Fetched only when a plan runs.
+  const followedArtists = useFollowedArtists(false);
   const tuniverseCatalog = usePodcastIndexMusic("", false);
   const recordPlayedTrack = useCallback((track: Track | undefined) => {
     if (!track) return;
@@ -1068,11 +1072,14 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     if (startingIndex < 0 || !startingQueue[startingIndex]) return;
     smartBusyRef.current = true;
     try {
-      const [nostrResult, wavlakeResult, tuniverseResult] = await Promise.allSettled([
+      const [nostrResult, wavlakeResult, tuniverseResult, followedResult] = await Promise.allSettled([
         nostrTracks.refetch({ throwOnError: true }),
         wavlake.refetch({ throwOnError: true }),
         loadTuniverseAutoplayTracks(),
+        followedArtists.refetch({ throwOnError: true }),
       ]);
+      // A failed follow lookup only removes the artist-relationship signal; the plan still runs.
+      const followedRefs = followedResult.status === "fulfilled" ? followedResult.value.data ?? [] : [];
       // Play and pause do not change the queue, so they must not cancel a top-up. A change of track does.
       if (!smartShuffleRef.current || indexRef.current !== startingIndex) return;
       const candidates = [
@@ -1095,7 +1102,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         history: history.filter(track => track.kind === "music"),
         feedback: readSmartShuffleFeedback(owner),
         blockedArtists: smartShuffleBlockedArtists(owner),
-        favoriteArtists: new Set(),
+        favoriteArtists: followedArtistKeys(followedRefs),
         // Activation plans the full mix. Later triggers only refill when the queue runs low.
         refill: !planFullRef.current,
       });

@@ -59,6 +59,17 @@ export function buildPlaylistProfile(tracks: Track[]): PlaylistProfile {
   return { artistCounts, topicCounts, categoryCounts, trackKeys, size: tracks.length };
 }
 
+/**
+ * Convert followed-artist references (from useFollowedArtists) into the artist keys that
+ * discoveryArtistKeys produces for tracks, so a followed artist matches a candidate.
+ * Uses the same mapping as Daily Discovery.
+ */
+export function followedArtistKeys(references: string[]): Set<string> {
+  return new Set(references.flatMap(value => value.startsWith("wavlake:")
+    ? [value.toLowerCase(), `wavlake:${value.slice(8).toLowerCase()}`]
+    : [`pubkey:${value.toLowerCase()}`, value.toLowerCase()]));
+}
+
 export interface ScoreInputs {
   track: Track;
   profile: PlaylistProfile;
