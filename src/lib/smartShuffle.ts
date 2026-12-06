@@ -40,8 +40,10 @@ export interface SmartShuffleInput {
   feedback: SmartShuffleFeedback;
   /** Artist keys that are blocked (shared with Daily Discovery). */
   blockedArtists: ReadonlySet<string>;
-  /** Artist keys the listener follows or likes. */
+  /** Artist keys the listener follows (strong relationship). */
   favoriteArtists: ReadonlySet<string>;
+  /** Artist keys of tracks the listener has liked (weaker relationship). */
+  likedArtists?: ReadonlySet<string>;
   /** Normalized community engagement (0..1) per candidate track id. Missing ids are neutral. */
   engagement?: ReadonlyMap<string, number>;
   /** Refill only when upcoming falls below the low-water mark. */
@@ -94,6 +96,7 @@ export function pickRecommendations(input: SmartShuffleInput, count: number, exc
       profile,
       feedback: input.feedback,
       favoriteArtists: new Set(input.favoriteArtists),
+      likedArtists: new Set(input.likedArtists ?? []),
       engagement: input.engagement ? new Map(input.engagement) : undefined,
     }))
     .sort((left, right) => right.score - left.score || left.track.id.localeCompare(right.track.id));

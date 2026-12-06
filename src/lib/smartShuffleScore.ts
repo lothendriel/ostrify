@@ -38,6 +38,8 @@ const topicsOf = (track: Track): string[] => {
 };
 
 const NEUTRAL = 0.5;
+/** Relationship score for an artist the listener has liked a track by (a followed artist scores 1). */
+export const LIKED_ARTIST_RELATIONSHIP = 0.7;
 
 function share(count: number, total: number): number {
   return total > 0 ? Math.min(1, count / total) : 0;
@@ -74,8 +76,10 @@ export interface ScoreInputs {
   track: Track;
   profile: PlaylistProfile;
   feedback: SmartShuffleFeedback;
-  /** Artist keys the listener follows or likes, used for artist relationships. */
+  /** Artist keys the listener follows (strong relationship). */
   favoriteArtists: Set<string>;
+  /** Artist keys of tracks the listener has liked (weaker relationship). */
+  likedArtists?: Set<string>;
   /** Track ids from community or engagement signals, when available. */
   engagement?: Map<string, number>;
   weights?: SmartShuffleWeights;
@@ -88,7 +92,7 @@ export interface ScoredTrack {
 }
 
 /** Weighted score in 0..1 with a short human explanation. */
-export function scoreCandidate({ track, profile, feedback, favoriteArtists, engagement, weights = SMART_SHUFFLE_WEIGHTS }: ScoreInputs): ScoredTrack {
+export function scoreCandidate({ track, profile, feedback, favoriteArtists, likedArtists = new Set(), engagement, weights = SMART_SHUFFLE_WEIGHTS }: ScoreInputs): ScoredTrack {
   const artists = discoveryArtistKeys(track);
   const topics = topicsOf(track);
   const key = feedbackKey(track);
@@ -109,9 +113,12 @@ export function scoreCandidate({ track, profile, feedback, favoriteArtists, enga
   const dominantCategory = [...profile.categoryCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   const genre = profile.categoryCounts.size === 0 ? NEUTRAL : category && dominantCategory === `category:${category}` ? 1 : 0.2;
 
-  // Artist relationships: artists the listener already follows or likes.
-  const related = artists.some(artist => favoriteArtists.has(artist));
-  const relationships = related ? 1 : NEUTRAL;
+  // Artist relationships, in two tiers: a followed artist is the strongest link; an artist the
+  // listener has liked a track by is a weaker one. Other candidates stay neutral.
+  const followed = artists.some(artist => favoriteArtists.has(artist));
+  const liked = !followed && artists.some(artist => likedArtists.has(artist));
+  const relationships = followed ? 1 : liked ? LIKED_ARTIST_RELATIONSHIP : NEUTRAL;
+  const related = followed || liked;
 
   // Community engagement: optional, neutral when unavailable.
   const engagementScore = engagement?.get(track.id);
@@ -128,7 +135,8 @@ export function scoreCandidate({ track, profile, feedback, favoriteArtists, enga
     + weights.communityEngagement * community
     + weights.discoveryPotential * discovery;
 
-  const reason = related ? "From an artist you follow"
+  const reason = followed ? "From an artist you follow"
+    : liked ? "From an artist you like"
     : playlistSimilarity > 0.5 ? "Similar artists to this playlist"
     : genre === 1 ? "Matches this playlist’s style"
     : "Picked to round out this playlist";

@@ -9,6 +9,7 @@ import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { useFollowedArtists } from "@/hooks/useFollowedArtists";
 import { followedArtistKeys } from "@/lib/smartShuffleScore";
 import { fetchEngagementCounts, normalizeEngagement } from "@/lib/smartShuffleEngagement";
+import { fetchLikedArtistKeys } from "@/lib/smartShuffleLiked";
 import { useNostr } from "@nostrify/react";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
 import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/lib/smartShuffle";
@@ -1122,6 +1123,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         feedback: readSmartShuffleFeedback(owner),
         blockedArtists: smartShuffleBlockedArtists(owner),
         favoriteArtists: followedArtistKeys(followedRefs),
+        likedArtists: await fetchLikedArtistKeys(nostr, owner === "anonymous" ? undefined : owner),
         engagement: normalizeEngagement(await fetchEngagementCounts(nostr, candidates)),
         // Activation plans the full mix. Later triggers only refill when the queue runs low.
         refill: !planFullRef.current,
