@@ -201,6 +201,15 @@ function ChatText({ content, onOpenLink }: { content: string; onOpenLink: (link:
 type ChatQuote = { name: string; text: string } | null;
 const CHAT_QUOTE_LENGTH = 140;
 
+/** Curated set for the chat composer. Plain Unicode, so no emoji library or external assets are needed. */
+const CHAT_EMOJI = [
+  '😀', '😂', '🥹', '😍', '😎', '🤔', '😮', '😢',
+  '😡', '🙏', '👍', '👎', '👏', '🙌', '🤝', '🔥',
+  '❤️', '💜', '🎵', '🎶', '🎧', '🎤', '🎸', '🥁',
+  '🎉', '✨', '💯', '⚡', '🚀', '🌙', '☕', '🍕',
+  '₿', '🤙', '👀', '🤣', '😅', '🥳', '🤯', '🫡',
+] as const;
+
 function truncateQuote(content: string): string {
   const flat = content.replace(/\s+/g, ' ').trim();
   const chars = Array.from(flat);
@@ -275,6 +284,24 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   const reactionPendingRef = useRef(false);
   const [relayStatus, setRelayStatus] = useState<Record<string, 'connecting' | 'ready' | 'retrying'>>({});
   const [text, setText] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  // Insert at the caret (or replace the selection), then put the caret after the emoji.
+  const insertEmoji = (emoji: string) => {
+    const field = composerRef.current;
+    const start = field?.selectionStart ?? text.length;
+    const end = field?.selectionEnd ?? text.length;
+    const next = `${text.slice(0, start)}${emoji}${text.slice(end)}`;
+    if (next.length > 4000) { setNotice('That emoji would exceed the 4000-character limit.'); return; }
+    setText(next);
+    setNotice('');
+    setEmojiOpen(false);
+    const caret = start + emoji.length;
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(caret, caret);
+    });
+  };
   const [replyTo, setReplyTo] = useState<NostrEvent | null>(null);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
@@ -539,7 +566,21 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
         <p className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold text-foreground">Replying to {chatAuthorName(replyTo.pubkey)}</span> <span className="text-muted-foreground">{truncateQuote(replyTo.content)}</span></p>
         <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X className="size-3" /></Button>
       </div>}
-      <Textarea aria-label="Message Ostrify Chat" placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'} value={text} maxLength={4000} onChange={event => { setText(event.target.value); setNotice(''); }} disabled={sending} />
+      <div className="relative">
+        <Textarea ref={composerRef} aria-label="Message Ostrify Chat" placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'} value={text} maxLength={4000} onChange={event => { setText(event.target.value); setNotice(''); }} disabled={sending} className="pr-11" />
+        <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="ghost" size="icon" className="absolute bottom-2 right-2 size-8 text-muted-foreground hover:text-foreground" aria-label="Insert emoji" title="Insert emoji" disabled={sending}>
+              <SmilePlus className="size-4" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" side="top" className="w-auto p-2" aria-label="Emoji picker">
+            <div role="grid" aria-label="Emoji" className="grid grid-cols-8 gap-1">
+              {CHAT_EMOJI.map(emoji => <Button key={emoji} type="button" variant="ghost" size="icon" className="size-8 text-lg" aria-label={`Insert ${emoji}`} onClick={() => insertEmoji(emoji)}>{emoji}</Button>)}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
       <Button className="w-full" disabled={!text.trim() || sending || cooling} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : cooling ? `Wait ${Math.ceil(sendWaitMs / 1000)}s` : 'Send message'}</Button>
     </div>
   </section>;
