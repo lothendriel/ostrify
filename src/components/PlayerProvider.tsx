@@ -546,6 +546,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, [owner]);
   const smartBusyRef = useRef(false);
   const smartPendingRef = useRef(false);
+  const smartPendingFullRef = useRef(false);
   // Counts tracks that finished on their own while Smart Shuffle was on; reset when it is turned on.
   const smartFinishedRef = useRef(0);
   // The source playlist: the tracks the listener started playback from. Mixing and similarity use it,
@@ -1086,7 +1087,12 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const refreshSmartShuffle = useCallback(async () => {
     if (!smartShuffleRef.current) return;
     // A request during an in-flight pass is queued, so rapid skips or removals each get a top-up.
-    if (smartBusyRef.current) { smartPendingRef.current = true; return; }
+    // A full plan requested during a pass is kept as full, so a later refill cannot consume it.
+    if (smartBusyRef.current) {
+      if (planFullRef.current) smartPendingFullRef.current = true;
+      smartPendingRef.current = true;
+      return;
+    }
     const startingQueue = queueRef.current;
     const startingIndex = indexRef.current;
     if (startingIndex < 0 || !startingQueue[startingIndex]) return;
@@ -1148,6 +1154,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       smartBusyRef.current = false;
       if (smartPendingRef.current) {
         smartPendingRef.current = false;
+        planFullRef.current = smartPendingFullRef.current;
+        smartPendingFullRef.current = false;
         void refreshSmartShuffle();
       }
     }
@@ -1274,6 +1282,9 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const playQueue = useCallback((tracks: Track[], startIndex = 0) => {
     if (videoActiveRef.current || tracks.length === 0) return;
     autoplayEpochRef.current++;
+    // Starting a list plays it in its normal order. Smart Shuffle is never switched on by playing a
+    // playlist; the listener turns it on at any time, as in Spotify.
+    if (smartShuffleRef.current) setSmartShuffle(false);
     // Starting a new list makes it the source playlist for Smart Shuffle.
     sourceTracksRef.current = tracks.filter(track => track.kind === "music");
     const target = Math.max(0, Math.min(Number.isFinite(startIndex) ? Math.floor(startIndex) : 0, tracks.length - 1));
