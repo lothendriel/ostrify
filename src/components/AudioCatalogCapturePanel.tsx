@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { countAudioCatalogEvents, type AudioCatalogProgress } from '@/lib/audioCatalogStats';
+import { runCatalogDiagnostic } from '@/lib/audioCatalogDiagnostic';
 import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import {
   AUDIO_CATALOG_CAPTURE_ENABLED_EVENT,
@@ -124,6 +125,8 @@ export function AudioCatalogCapturePanel() {
           <h3 id="audio-catalog-capture-heading" className="text-xl font-bold">Ostrify relay catalog</h3>
           <p className="text-sm text-muted-foreground">Current queryable audio events on the shared relay. When you browse, playable public Nostr audio events may be forwarded unchanged to this relay only. Events remain public and retain their original author; acceptance does not guarantee retention. External-catalog-only items and tracks explicitly hidden in Ostrify are not forwarded.</p>
         </div>
+        {/* TEMPORARY diagnostic button; remove after the investigation */}
+        <Button type="button" variant="ghost" size="sm" onClick={() => { void runCatalogDiagnostic(nostr); }}>Run diagnostic</Button>
         <Button type="button" variant="outline" size="sm" onClick={() => { setProgress(null); if (catalogScanRequested) void catalog.refetch(); else setCatalogScanRequested(true); }} disabled={catalog.isFetching}>
           <RefreshCw className={`mr-2 size-4 ${catalog.isFetching ? 'animate-spin' : ''}`} />{catalog.data ? 'Refresh count' : 'Count relay data'}
         </Button>
