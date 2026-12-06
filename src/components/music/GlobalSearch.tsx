@@ -161,7 +161,7 @@ export function GlobalSearch() {
             href: feedGuid ? `/podcasts/fountain/${encodeURIComponent(feedGuid)}` : npub ? `/artist/${npub}` : '/podcasts',
           });
           if (typeof show.publisher === 'string' && show.publisher.trim()) {
-            candidates.push({ id: `podcast-publisher:${show.id}`, title: show.publisher, subtitle: `Publisher of ${show.title}`, kind: 'Publisher', searchText: show.title, href: '/podcasts' });
+            candidates.push({ id: `podcast-publisher:${show.id}`, title: show.publisher, subtitle: `Publisher of ${show.title}`, kind: 'Publisher', searchText: show.title, href: publisherHref(show.publisher, npub) });
           }
         }
       }
@@ -179,7 +179,7 @@ export function GlobalSearch() {
             candidates.push({
               id: `podcast-publisher-name:${show.id}`, title: show.publisher, subtitle: `Publisher of ${show.title}`,
               kind: 'Publisher', image: typeof show.image === 'string' ? show.image : undefined,
-              searchText: show.title, href: '/podcasts?source=directory',
+              searchText: show.title, href: publisherHref(show.publisher),
             });
           }
         }
@@ -410,6 +410,11 @@ export function GlobalSearch() {
       </div>, document.body)}
     </div>
   );
+}
+
+/** Publisher suggestions open the publisher's artist page when a Nostr identity is known, otherwise a name search. */
+function publisherHref(name: string, npub?: string): string {
+  return npub ? `/artist/${npub}` : `/search?q=${encodeURIComponent(name)}`;
 }
 
 function cachedShowResults(value: unknown): Record<string, unknown>[] {
