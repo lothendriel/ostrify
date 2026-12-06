@@ -1,4 +1,4 @@
-import { Play, Pause } from "lucide-react";
+import { Play, Pause, Shuffle, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -116,6 +116,19 @@ export function CollectionHeader({
           ) : (
             <Play className="size-7 fill-current ml-0.5" />
           )}
+        </Button>
+        {/* Same control as the player bar and queue: off -> shuffle -> Smart Shuffle -> off. */}
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={player.cycleShuffleSmart}
+          disabled={tracks.length === 0 || player.videoActive}
+          aria-label={player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}
+          aria-pressed={player.shuffle || player.smartShuffle}
+          title={player.shuffle ? "Shuffle on — click for Smart Shuffle" : player.smartShuffle ? "Smart Shuffle on — click to turn off" : "Shuffle and Smart Shuffle off — click to shuffle"}
+          className={cn("size-11 rounded-full", player.shuffle || player.smartShuffle ? "text-primary" : "text-muted-foreground")}
+        >
+          {player.smartShuffle ? <Sparkles className="size-5" /> : <Shuffle className="size-5" />}
         </Button>
         {actions}
       </div>
