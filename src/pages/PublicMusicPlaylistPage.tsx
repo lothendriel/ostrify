@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
-import { Music } from 'lucide-react';
+import { Check, Music, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useSavedPlaylists, useSavedPlaylistActions } from '@/hooks/useSavedPlaylists';
+import { savedPlaylistId } from '@/lib/savedPlaylists';
 import { usePublicMusicPlaylist } from '@/hooks/usePublicMusicPlaylist';
 import { useTracksByIds } from '@/hooks/useTracksByIds';
 import { useAuthor } from '@/hooks/useAuthor';
@@ -34,6 +38,17 @@ export default function PublicMusicPlaylistPage() {
     }
   };
   const isRetryPending = isRetrying || tracksQuery.isFetching;
+  const { user } = useCurrentUser();
+  const savedPlaylists = useSavedPlaylists(!!user);
+  const savedActions = useSavedPlaylistActions();
+  const ownerDTag = playlist ? (id ?? '') : '';
+  const isOwnPlaylist = !!playlist && user?.pubkey === playlist.pubkey;
+  const isSaved = !!playlist && savedActions.isSaved(savedPlaylists.data, playlist.pubkey, ownerDTag);
+  const toggleSaved = () => {
+    if (!playlist || !ownerDTag) return;
+    if (isSaved) savedActions.remove.mutate({ id: savedPlaylistId(playlist.pubkey, ownerDTag) });
+    else savedActions.save.mutate({ ownerPubkey: playlist.pubkey, ownerDTag });
+  };
   useSeoMeta({ title: `${playlist?.title ?? 'Ostrify playlist'} — Ostrify`, description: playlist?.description ?? 'An Ostrify playlist shared on Nostr.' });
 
   if (playlistQuery.isLoading && !playlistQuery.data) return <div className="space-y-6 p-6"><Skeleton className="h-56 w-full rounded-xl" /><Skeleton className="h-80 w-full rounded-xl" /></div>;
@@ -49,6 +64,20 @@ export default function PublicMusicPlaylistPage() {
       icon={<Music className="size-16 text-white/70" />}
       gradient="linear-gradient(to bottom, hsl(160 45% 24%), transparent)"
       tracks={tracks}
+      actions={user && !isOwnPlaylist && ownerDTag ? (
+        <Button
+          variant="outline"
+          size="icon"
+          className="size-11 rounded-full"
+          onClick={toggleSaved}
+          disabled={savedActions.save.isPending || savedActions.remove.isPending}
+          aria-label={isSaved ? 'Remove playlist from your library' : 'Add playlist to your library'}
+          aria-pressed={isSaved}
+          title={isSaved ? 'Remove from your library' : 'Add to your library'}
+        >
+          {isSaved ? <Check className="size-5" /> : <Plus className="size-5" />}
+        </Button>
+      ) : undefined}
     />
     <div className="space-y-4 px-3 sm:px-6">
       {tracksQuery.isError && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm"><p>Couldn’t load the tracks in this Ostrify playlist. They may be unavailable on your relays or their catalog may be temporarily unreachable.</p><button type="button" className="mt-2 font-medium text-primary underline disabled:cursor-not-allowed disabled:opacity-60" disabled={isRetryPending} onClick={() => void retryTracks()}>{isRetryPending ? 'Retrying…' : 'Retry loading tracks'}</button>{isRetryPending && <p role="status" className="mt-2 text-muted-foreground">Retrying track lookup on your read relays and supported catalogs…</p>}</div>}

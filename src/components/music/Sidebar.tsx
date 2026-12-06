@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useMatch } from "react-router-dom";
-import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, Play, Pause, LoaderCircle, ChevronDown, Video, Radio } from "lucide-react";
+import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X } from "lucide-react";
+import { nip19 } from "nostr-tools";
+import { useSavedPlaylists, useSavedPlaylistActions, type SavedPlaylist } from "@/hooks/useSavedPlaylists";
 import { useAudiobookLibrary, type SavedAudiobook } from "@/hooks/useAudiobookLibrary";
 import { useLibriVoxBook } from "@/hooks/useLibriVox";
 import { useGutenbergAudiobook } from "@/hooks/useGutenbergAudiobooks";
@@ -51,6 +53,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const isValentines = activeSeason === 'valentines';
   const isDnd = useDndTheme();
   const { data: playlists, isLoading } = usePlaylists();
+  const savedPlaylists = useSavedPlaylists();
+  const savedPlaylistActions = useSavedPlaylistActions();
   const audiobookLibrary = useAudiobookLibrary();
   const podcastFavorites = usePodcastFavorites();
   const savedAlbums = useSavedAlbums();
@@ -136,6 +140,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <PodcastLibraryItem favorites={podcastFavorites.data} onNavigate={onNavigate} />
               {isLoading && <p className="px-3 py-2 text-sm text-muted-foreground">Loading…</p>}
               {regular.map(playlist => <PlaylistLibraryItem key={playlist.id} playlist={playlist} onNavigate={onNavigate} />)}
+              {(savedPlaylists.data ?? []).map(saved => <SavedPlaylistLibraryItem key={saved.id} saved={saved} onNavigate={onNavigate} />)}
             </>}
           </div>
         </ScrollArea>
@@ -153,6 +158,34 @@ function RadioFavoritesLibraryItem({ onNavigate }: { onNavigate?: () => void }) 
     <div className="flex size-11 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-500 to-indigo-800 text-white"><Radio className="size-5" /></div>
     <div className="min-w-0"><div className="truncate text-sm font-medium">Favorite Radio</div><div className="text-xs text-muted-foreground">{favorites.length} {favorites.length === 1 ? 'station' : 'stations'}</div></div>
   </NavLink>;
+}
+
+/** A playlist owned by someone else, saved to the listener's library. Titled by the owner's playlist. */
+function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist; onNavigate?: () => void }) {
+  const location = useLocation();
+  const { remove } = useSavedPlaylistActions();
+  const href = `/ostrify-playlist/${nip19.npubEncode(saved.ownerPubkey)}?d=${encodeURIComponent(saved.ownerDTag)}`;
+  const isActive = location.pathname === `/ostrify-playlist/${nip19.npubEncode(saved.ownerPubkey)}` && new URLSearchParams(location.search).get("d") === saved.ownerDTag;
+  if (!saved.available) {
+    return <div className={libraryRowClass(false)}>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium text-muted-foreground">Unavailable playlist</div>
+        <div className="text-xs text-muted-foreground">The owner removed this playlist</div>
+      </div>
+      <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Remove unavailable playlist from your library" title="Remove from your library" disabled={remove.isPending} onClick={() => remove.mutate({ id: saved.id })}><X className="size-4" /></Button>
+    </div>;
+  }
+  return <div className={libraryRowClass(isActive)}>
+    <NavLink to={href} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary">
+        {sanitizeUrl(saved.image) ? <img src={sanitizeUrl(saved.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <Music className="size-5" />}
+      </div>
+      <div className="min-w-0">
+        <div className="truncate text-sm font-medium">{saved.title}</div>
+        <div className="text-xs text-muted-foreground">{saved.trackIds.length} {saved.trackIds.length === 1 ? 'song' : 'songs'}</div>
+      </div>
+    </NavLink>
+  </div>;
 }
 
 function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNavigate }: { playlist: Pick<Playlist, "id" | "title" | "trackIds" | "image">; liked?: boolean; albumCount?: number; onNavigate?: () => void }) {
