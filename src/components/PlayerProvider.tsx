@@ -8,6 +8,8 @@ import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { useFollowedArtists } from "@/hooks/useFollowedArtists";
 import { followedArtistKeys } from "@/lib/smartShuffleScore";
+import { fetchEngagementCounts, normalizeEngagement } from "@/lib/smartShuffleEngagement";
+import { useNostr } from "@nostrify/react";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
 import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/lib/smartShuffle";
 import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismissed, markSmartSaved, recordSmartPlay } from "@/lib/smartShuffleFeedback";
@@ -729,6 +731,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const wavlake = useWavlakeCatalog(undefined, false);
   // Followed artists feed the artist-relationship signal. Fetched only when a plan runs.
   const followedArtists = useFollowedArtists(false);
+  const { nostr } = useNostr();
   const tuniverseCatalog = usePodcastIndexMusic("", false);
   const recordPlayedTrack = useCallback((track: Track | undefined) => {
     if (!track) return;
@@ -1119,6 +1122,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         feedback: readSmartShuffleFeedback(owner),
         blockedArtists: smartShuffleBlockedArtists(owner),
         favoriteArtists: followedArtistKeys(followedRefs),
+        engagement: normalizeEngagement(await fetchEngagementCounts(nostr, candidates)),
         // Activation plans the full mix. Later triggers only refill when the queue runs low.
         refill: !planFullRef.current,
       });

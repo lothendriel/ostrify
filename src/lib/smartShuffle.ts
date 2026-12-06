@@ -42,6 +42,8 @@ export interface SmartShuffleInput {
   blockedArtists: ReadonlySet<string>;
   /** Artist keys the listener follows or likes. */
   favoriteArtists: ReadonlySet<string>;
+  /** Normalized community engagement (0..1) per candidate track id. Missing ids are neutral. */
+  engagement?: ReadonlyMap<string, number>;
   /** Refill only when upcoming falls below the low-water mark. */
   refill?: boolean;
 }
@@ -87,7 +89,13 @@ export function pickRecommendations(input: SmartShuffleInput, count: number, exc
     .slice(0, CANDIDATE_LIMIT);
 
   const ranked = pool
-    .map(track => scoreCandidate({ track, profile, feedback: input.feedback, favoriteArtists: new Set(input.favoriteArtists) }))
+    .map(track => scoreCandidate({
+      track,
+      profile,
+      feedback: input.feedback,
+      favoriteArtists: new Set(input.favoriteArtists),
+      engagement: input.engagement ? new Map(input.engagement) : undefined,
+    }))
     .sort((left, right) => right.score - left.score || left.track.id.localeCompare(right.track.id));
 
   const artistCounts = new Map<string, number>();
