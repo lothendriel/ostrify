@@ -4,7 +4,7 @@ import type { Track } from "@/lib/music";
 /** While Smart Shuffle is on, top up after this many naturally finished tracks. */
 export const SMART_SHUFFLE_TOPUP_EVERY = 3;
 /** Recommendations are interleaved while the upcoming queue has this many tracks or more. */
-export const SMART_SHUFFLE_MIN_TRACKS = 10;
+export const SMART_SHUFFLE_MIN_TRACKS = 15;
 /** One recommendation follows every this many of the listener's own tracks. */
 export const SMART_SHUFFLE_INTERVAL = 3;
 /** When the listener's own tracks run out, keep this many recommendations queued ahead. */
@@ -82,7 +82,7 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
   };
 
   const result: Track[] = [];
-  // Mix at 10 or more upcoming tracks. Once recommendations exist, keep mixing as the count changes,
+  // Mix at 15 or more upcoming tracks. Once recommendations exist, keep mixing as the count changes,
   // so the queue does not suddenly change shape.
   const mixing = originals.length >= SMART_SHUFFLE_MIN_TRACKS || existing.length > 0;
   if (mixing) {
