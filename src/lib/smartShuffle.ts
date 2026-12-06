@@ -1,8 +1,8 @@
 import { buildRadioStation } from "@/lib/radio";
 import type { Track } from "@/lib/music";
 
-/** Interleaving only applies when the listener's own upcoming tracks exceed this count. */
-export const SMART_SHUFFLE_MIN_TRACKS = 15;
+/** Recommendations are interleaved while the upcoming queue has this many tracks or fewer. */
+export const SMART_SHUFFLE_MAX_PLAIN_TRACKS = 15;
 /** One recommendation follows every this many of the listener's own tracks. */
 export const SMART_SHUFFLE_INTERVAL = 3;
 /** When the listener's own tracks run out, keep this many recommendations queued ahead. */
@@ -37,11 +37,11 @@ export interface SmartShuffleResult {
 }
 
 /**
- * Re-plan the upcoming queue. For long queues (more than SMART_SHUFFLE_MIN_TRACKS
- * of the listener's own tracks) one recommendation follows every SMART_SHUFFLE_INTERVAL
- * originals. Once the listener's own tracks run out, a short run of recommendations
- * is kept ahead so playback continues. Existing recommendations are reused in order,
- * so repeated passes over an already-planned queue are stable.
+ * Re-plan the upcoming queue. While the queue has SMART_SHUFFLE_MAX_PLAIN_TRACKS or
+ * fewer upcoming tracks (or already contains recommendations), one recommendation
+ * follows every SMART_SHUFFLE_INTERVAL originals. Once the listener's own tracks run out,
+ * a short run of recommendations is kept ahead so playback continues. Existing
+ * recommendations are reused in order, so repeated passes over a planned queue are stable.
  */
 export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
   const { played, upcoming, isRecommended, history, candidates, skipped } = input;
@@ -80,9 +80,9 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
   };
 
   const result: Track[] = [];
-  // Once recommendations are in the queue, keep mixing even if the listener's own tracks drop to
-  // SMART_SHUFFLE_MIN_TRACKS or fewer, so the queue does not suddenly change shape.
-  const mixing = originals.length > SMART_SHUFFLE_MIN_TRACKS || existing.length > 0;
+  // Mix at 15 or fewer upcoming tracks. Once recommendations exist, keep mixing as the count changes,
+  // so the queue does not suddenly change shape.
+  const mixing = originals.length <= SMART_SHUFFLE_MAX_PLAIN_TRACKS || existing.length > 0;
   if (mixing) {
     originals.forEach((track, offset) => {
       result.push(track);

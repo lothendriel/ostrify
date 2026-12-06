@@ -7,7 +7,7 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
-import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_MIN_TRACKS } from "@/lib/smartShuffle";
+import { planSmartShuffle, smartShuffleKey } from "@/lib/smartShuffle";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 
