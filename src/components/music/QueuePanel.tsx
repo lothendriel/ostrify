@@ -10,6 +10,7 @@ import { SheetHeader } from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { markSmartSaved } from '@/lib/smartShuffleFeedback';
 import { isSupportedPlaylistTrackId, usePlaylists, usePlaylistActions } from '@/hooks/usePlaylists';
 import { useToast } from '@/hooks/useToast';
 import { CreatePlaylistDialog } from './CreatePlaylistDialog';
@@ -247,6 +248,7 @@ function QueueTrack({ track, active = false, recommended = false, onPlay, onRemo
   onDrop?: React.DragEventHandler<HTMLDivElement>;
   isDragging?: boolean;
 }) {
+  const { user: rowUser } = useCurrentUser();
   return <div
     draggable={draggable}
     onDragStart={onDragStart}
@@ -277,7 +279,7 @@ function QueueTrack({ track, active = false, recommended = false, onPlay, onRemo
       {active && <span className="mr-1 text-xs font-medium text-primary">Playing</span>}
       {onMoveUp && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} earlier`} onClick={onMoveUp} className="size-8 shrink-0"><ChevronUp className="size-4" /></Button>}
       {onMoveDown && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} later`} onClick={onMoveDown} className="size-8 shrink-0"><ChevronDown className="size-4" /></Button>}
-      {recommended && <LikeButton trackId={track.id} size={16} className="size-8 shrink-0" />}
+      {recommended && <span onClickCapture={() => markSmartSaved(track, rowUser?.pubkey ?? 'anonymous')} className="contents"><LikeButton trackId={track.id} size={16} className="size-8 shrink-0" /></span>}
       {onRemove && (recommended
         ? <Button type="button" variant="ghost" size="icon" aria-label={`Not for me: skip ${track.title}`} title="Not for me — skip this recommendation" onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><ThumbsDown className="size-4" /></Button>
         : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${track.title} from queue`} title="Remove from queue" onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><X className="size-4" /></Button>)}

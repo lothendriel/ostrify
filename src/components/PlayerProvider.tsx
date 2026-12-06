@@ -8,6 +8,7 @@ import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
 import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/lib/smartShuffle";
+import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismissed, markSmartSaved, recordSmartPlay } from "@/lib/smartShuffleFeedback";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 
@@ -527,6 +528,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const smartPendingRef = useRef(false);
   // Counts tracks that finished on their own while Smart Shuffle was on; reset when it is turned on.
   const smartFinishedRef = useRef(0);
+  // The source playlist: the tracks the listener started playback from. Mixing and similarity use it,
+  // so they do not change as the queue shrinks.
+  const sourceTracksRef = useRef<Track[]>([]);
+  // Set when Smart Shuffle is turned on, so that first plan fills the whole mix.
+  const planFullRef = useRef(false);
   // Set once clearUnplayedRecommendations exists (below); lets the toggle above call it.
   const clearRecommendationsRef = useRef<() => void>(() => {});
   const queueRef = useRef(queue);
@@ -1076,14 +1082,22 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       const played = latest.slice(0, startingIndex + 1);
       const upcoming = latest.slice(startingIndex + 1);
       const keys = recommendedKeysRef.current;
+      const source = sourceTracksRef.current;
       const { upcoming: planned, added } = planSmartShuffle({
         played,
         upcoming,
         isRecommended: track => keys.has(smartShuffleKey(track)),
-        history: history.filter(track => track.kind === "music"),
+        sourceSize: source.length || upcoming.length,
+        sourceTracks: source.length ? source : upcoming,
         candidates,
-        skipped: skippedRef.current,
+        history: history.filter(track => track.kind === "music"),
+        feedback: readSmartShuffleFeedback(owner),
+        blockedArtists: smartShuffleBlockedArtists(owner),
+        favoriteArtists: new Set(),
+        // Activation plans the full mix. Later triggers only refill when the queue runs low.
+        refill: !planFullRef.current,
       });
+      planFullRef.current = false;
       const changed = planned.length !== upcoming.length || planned.some((track, offset) => track !== upcoming[offset]);
       if (!changed) return;
       const nextKeys = new Set(keys);
@@ -1119,7 +1133,13 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     let lastAnalyticsTime = audio.currentTime;
     let pendingAnalyticsSeconds = 0;
     const flushAnalytics = () => {
-      if (current && pendingAnalyticsSeconds > 0) recordListeningSeconds(current, pendingAnalyticsSeconds, owner);
+      if (current && pendingAnalyticsSeconds > 0) {
+        recordListeningSeconds(current, pendingAnalyticsSeconds, owner);
+        // Smart Shuffle learns from how far recommended tracks played; ordinary tracks are not recorded here.
+        if (smartShuffleRef.current && recommendedKeysRef.current.has(smartShuffleKey(current))) {
+          recordSmartPlay(current, pendingAnalyticsSeconds, current.duration, owner);
+        }
+      }
       pendingAnalyticsSeconds = 0;
     };
     const onTime = () => {
@@ -1217,6 +1237,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const playQueue = useCallback((tracks: Track[], startIndex = 0) => {
     if (videoActiveRef.current || tracks.length === 0) return;
     autoplayEpochRef.current++;
+    // Starting a new list makes it the source playlist for Smart Shuffle.
+    sourceTracksRef.current = tracks.filter(track => track.kind === "music");
     const target = Math.max(0, Math.min(Number.isFinite(startIndex) ? Math.floor(startIndex) : 0, tracks.length - 1));
     const currentTrack = queueRef.current[indexRef.current];
     const sameTrack = currentTrack?.id === tracks[target].id && currentTrack.url === tracks[target].url;
@@ -1454,6 +1476,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const currentQueue = queueRef.current;
     const track = currentQueue[queueIndex];
     if (!track || !recommendedKeysRef.current.has(smartShuffleKey(track))) return;
+    // "Not for me" is explicit feedback: the track is removed and never recommended again.
+    markSmartDismissed(track, owner);
     // "Not for me" skips this one track: it is not planned again in this queue.
     const key = smartShuffleKey(track);
     const nextSkipped = new Set(skippedRef.current);
@@ -1471,7 +1495,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, [commitQueue, refreshSmartShuffle]);
   const setSmartShuffleAndRefresh = useCallback((enabled: boolean) => {
     setSmartShuffle(enabled);
-    if (enabled) void refreshSmartShuffle();
+    if (enabled) {
+      planFullRef.current = true;
+      void refreshSmartShuffle();
+    }
   }, [setSmartShuffle, refreshSmartShuffle]);
   const cycleShuffleSmartAndRefresh = useCallback(() => {
     cycleShuffleSmart();
