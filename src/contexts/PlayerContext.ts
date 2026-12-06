@@ -39,6 +39,8 @@ export interface PlayerState {
   smartShuffle: boolean;
   /** Queue positions holding a Smart Shuffle recommendation (not chosen by the listener). */
   recommendedQueueIndexes: ReadonlySet<number>;
+  /** Why each recommendation was chosen, keyed by queue key (track id and url). Session only. */
+  recommendationReasons: ReadonlyMap<string, string>;
   /** Save a recommended track to Liked Songs. */
   setSmartShuffle: (enabled: boolean) => void;
   /** "Not for me": skip one Smart Shuffle recommendation. Other tracks are unaffected. */

@@ -478,6 +478,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   // Keys of queue entries that Smart Shuffle inserted, and artists the listener dismissed.
   const [recommendedKeys, setRecommendedKeys] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.recommended ?? []));
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.skipped ?? []));
+  // Session-only explanations for recommendations, keyed by queue key. Not saved with the queue.
+  const [recommendationReasons, setRecommendationReasons] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [audiobookSpeed, setAudiobookSpeedState] = useState(() => {
     try {
       const stored = Number(window.localStorage.getItem(AUDIOBOOK_SPEED_STORAGE_KEY));
@@ -1083,7 +1085,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       const upcoming = latest.slice(startingIndex + 1);
       const keys = recommendedKeysRef.current;
       const source = sourceTracksRef.current;
-      const { upcoming: planned, added } = planSmartShuffle({
+      const { upcoming: planned, added, reasons } = planSmartShuffle({
         played,
         upcoming,
         isRecommended: track => keys.has(smartShuffleKey(track)),
@@ -1104,6 +1106,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       for (const track of added) nextKeys.add(smartShuffleKey(track));
       recommendedKeysRef.current = nextKeys;
       setRecommendedKeys(nextKeys);
+      setRecommendationReasons(previous => {
+        const next = new Map(previous);
+        for (const [key, reason] of reasons) next.set(key, reason);
+        return next;
+      });
       commitQueue([...played, ...planned], startingIndex);
     } catch {
       // A failed recommendation lookup must leave the queue unchanged.
@@ -1542,6 +1549,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       repeat,
       smartShuffle,
       recommendedQueueIndexes,
+      recommendationReasons,
       setSmartShuffleAndRefresh,
       dismissRecommendation,
       audiobookSpeed,
@@ -1590,6 +1598,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       repeat,
       smartShuffle,
       recommendedQueueIndexes,
+      recommendationReasons,
       setSmartShuffleAndRefresh,
       dismissRecommendation,
       audiobookSpeed,
@@ -1617,6 +1626,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       dismissRecommendation,
       smartShuffle,
       recommendedQueueIndexes,
+      recommendationReasons,
       setSmartShuffleAndRefresh,
       cycleShuffleSmartAndRefresh,
       cycleRepeat,

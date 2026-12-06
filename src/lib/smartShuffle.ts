@@ -51,6 +51,8 @@ export interface SmartShuffleResult {
   upcoming: Track[];
   /** Recommendations newly chosen by this pass. */
   added: Track[];
+  /** Short explanation for each newly chosen recommendation, keyed by queue key. */
+  reasons: Map<string, string>;
 }
 
 function albumKey(track: Track): string | undefined {
@@ -120,20 +122,23 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
   const existing = upcoming.filter(track => isRecommended(track));
   const mixing = input.sourceSize >= SMART_SHUFFLE_MIN_TRACKS || existing.length > 0;
   const added: Track[] = [];
+  const reasons = new Map<string, string>();
   const keys = new Set([...upcoming, ...played].map(feedbackKey));
 
-  if (input.refill && upcoming.length >= SMART_SHUFFLE_LOW_WATER) return { upcoming, added };
+  if (input.refill && upcoming.length >= SMART_SHUFFLE_LOW_WATER) return { upcoming, added, reasons };
 
   // Slots: recommendations already planned are kept, and only missing slots are filled.
   const target = input.refill
     ? SMART_SHUFFLE_REFILL_TARGET
     : mixing ? Math.ceil(originals.length / SMART_SHUFFLE_INTERVAL) : SMART_SHUFFLE_LOW_WATER;
   const needed = Math.max(0, target - existing.length);
-  const pickQueue = pickRecommendations(input, needed, keys).map(item => item.track);
+  const picks = pickRecommendations(input, needed, keys);
+  for (const item of picks) reasons.set(feedbackKey(item.track), item.reason);
+  const pickQueue = picks.map(item => item.track);
   added.push(...pickQueue);
 
-  if (input.refill) return { upcoming: [...upcoming, ...pickQueue], added };
-  if (!mixing) return { upcoming: [...originals, ...existing, ...pickQueue], added };
+  if (input.refill) return { upcoming: [...upcoming, ...pickQueue], added, reasons };
+  if (!mixing) return { upcoming: [...originals, ...existing, ...pickQueue], added, reasons };
 
   // Mixing: interleave originals with recommendations, keeping every existing recommendation.
   const result: Track[] = [];
@@ -144,5 +149,5 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
     if ((offset + 1) % SMART_SHUFFLE_INTERVAL === 0 && pendingIndex < pending.length) result.push(pending[pendingIndex++]);
   });
   while (pendingIndex < pending.length) result.push(pending[pendingIndex++]);
-  return { upcoming: result, added };
+  return { upcoming: result, added, reasons };
 }

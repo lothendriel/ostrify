@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { AudioLines, ChevronDown, Heart, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Sparkles } from 'lucide-react';
+import { AudioLines, ChevronDown, Heart, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Sparkles, ThumbsDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { usePlayer } from '@/hooks/usePlayer';
@@ -842,6 +842,11 @@ function ListeningRoomLike({ track }: { track: Track }) {
   return <LikeButton trackId={track.id} collection={streamCollectionFor(track)} size={20} className={`${actionClass} aria-pressed:text-green-300`} />;
 }
 
+/** Not-for-me for the current Smart Shuffle recommendation. Save is the Like button beside it. */
+function ListeningRoomRecommendationActions({ track, onNotForMe }: { track: Track; onNotForMe: () => void }) {
+  return <Button type="button" variant="ghost" size="icon" className={actionClass} aria-label={`Not for me: skip ${track.title}`} title="Not for me — skip this recommendation" onClick={onNotForMe}><ThumbsDown className="size-5" /></Button>;
+}
+
 export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolean; onOpenChange: (open: boolean) => void; onQueueToggle?: () => void }) {
   const player = usePlayer();
   const { current } = player;
@@ -1023,6 +1028,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
           </Collapsible>}
           <div className="mt-3 flex items-center justify-center gap-2" aria-label="Listening actions">
             <ListeningRoomLike track={current} />
+            {player.recommendedQueueIndexes.has(player.index) && <ListeningRoomRecommendationActions track={current} onNotForMe={() => player.dismissRecommendation(player.index)} />}
             <ShareTrackButton track={current} className={actionClass} iconClassName="size-5" />
             {/* Isolate the keyed zap dialog so its payment state resets without replacing sibling actions. */}
             <div className="contents"><PlayerZapButton key={current.id} track={current} className={actionClass} iconClassName="size-5" /></div>

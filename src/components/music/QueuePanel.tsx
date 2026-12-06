@@ -138,6 +138,7 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
                     key={`${track.id}-${queueIndex}`}
                     track={track}
                     recommended={recommended}
+                    reason={recommended ? player.recommendationReasons.get(`${track.id}\n${track.url}`) : undefined}
                     onRemove={() => recommended ? player.dismissRecommendation(queueIndex) : player.removeQueueItem(queueIndex)}
                     onMoveUp={queueIndex > player.index + 1 ? () => player.moveQueueItem(queueIndex, queueIndex - 1) : undefined}
                     onMoveDown={queueIndex < player.queue.length - 1 ? () => player.moveQueueItem(queueIndex, queueIndex + 1) : undefined}
@@ -232,11 +233,13 @@ export function QueuePanelButton({ queueLength, open, onClick }: { queueLength: 
   </Button>;
 }
 
-function QueueTrack({ track, active = false, recommended = false, onPlay, onRemove, onMoveUp, onMoveDown, draggable = false, onDragStart, onDragEnd, onDragOver, onDrop, isDragging = false }: {
+function QueueTrack({ track, active = false, recommended = false, reason, onPlay, onRemove, onMoveUp, onMoveDown, draggable = false, onDragStart, onDragEnd, onDragOver, onDrop, isDragging = false }: {
   track: Track;
   active?: boolean;
   /** Inserted by Smart Shuffle (✨). */
   recommended?: boolean;
+  /** Short explanation for a Smart Shuffle recommendation. */
+  reason?: string;
   onPlay?: () => void;
   onRemove?: () => void;
   onMoveUp?: () => void;
@@ -274,6 +277,7 @@ function QueueTrack({ track, active = false, recommended = false, onPlay, onRemo
     <div className="min-w-0 overflow-hidden">
       {onPlay ? <Link to={track.source === 'radio-browser' ? '/radio' : audioDetailPath(track)} onClick={event => event.stopPropagation()} className={`block truncate text-sm font-medium hover:underline ${active ? 'text-primary' : ''}`} title={`View details for ${track.title}`}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</Link> : <p className={`truncate text-sm font-medium ${active ? 'text-primary' : ''}`} title={track.title}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</p>}
       <p className="truncate text-xs text-muted-foreground">{track.source === 'radio-browser' ? (track.artist || 'Live radio') : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} fallbackName={track.artist ?? track.album ?? (track.kind === 'audiobook' ? 'Audiobook' : track.kind === 'podcast' ? 'Podcast episode' : 'Unknown artist')} />}{track.duration ? ` · ${formatDuration(track.duration)}` : ''}</p>
+      {reason && <p className="truncate text-[11px] italic text-muted-foreground" title={reason}>{reason}</p>}
     </div>
     <div className="flex w-max shrink-0 items-center justify-self-end">
       {active && <span className="mr-1 text-xs font-medium text-primary">Playing</span>}
