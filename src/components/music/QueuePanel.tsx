@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Clock3, GripVertical, ListMusic, ListPlus, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock3, GripVertical, ListMusic, ListPlus, Play, Plus, Sparkles, ThumbsDown, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { formatDuration, type Track } from '@/lib/music';
@@ -264,7 +264,9 @@ function QueueTrack({ track, active = false, recommended = false, onPlay, onRemo
       {onMoveUp && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} earlier`} onClick={onMoveUp} className="size-8 shrink-0"><ChevronUp className="size-4" /></Button>}
       {onMoveDown && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} later`} onClick={onMoveDown} className="size-8 shrink-0"><ChevronDown className="size-4" /></Button>}
       {recommended && <LikeButton trackId={track.id} size={16} className="size-8 shrink-0" />}
-      {onRemove && <Button type="button" variant="ghost" size="icon" aria-label={recommended ? `Dismiss recommendation ${track.title}` : `Remove ${track.title} from queue`} title={recommended ? "Remove this recommendation and avoid similar picks" : "Remove from queue"} onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><X className="size-4" /></Button>}
+      {onRemove && (recommended
+        ? <Button type="button" variant="ghost" size="icon" aria-label={`Not for me: skip ${track.title}`} title="Not for me — skip this recommendation" onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><ThumbsDown className="size-4" /></Button>
+        : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${track.title} from queue`} title="Remove from queue" onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><X className="size-4" /></Button>)}
     </div>
   </div>;
 }

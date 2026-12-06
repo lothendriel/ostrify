@@ -41,7 +41,7 @@ export interface PlayerState {
   recommendedQueueIndexes: ReadonlySet<number>;
   /** Save a recommended track to Liked Songs. */
   setSmartShuffle: (enabled: boolean) => void;
-  /** Remove a Smart Shuffle recommendation and avoid similar picks later. */
+  /** "Not for me": skip one Smart Shuffle recommendation. Other tracks are unaffected. */
   dismissRecommendation: (queueIndex: number) => void;
   /** Browser-local audiobook speed; other audio always plays at normal speed. */
   audiobookSpeed: number;

@@ -7,7 +7,7 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
-import { planSmartShuffle, smartShuffleArtistKeys, smartShuffleKey, SMART_SHUFFLE_MIN_TRACKS } from "@/lib/smartShuffle";
+import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_MIN_TRACKS } from "@/lib/smartShuffle";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 
@@ -147,7 +147,7 @@ interface SavedPlayerState {
   /** Smart Shuffle state and the keys of queue entries it recommended. */
   smartShuffle?: boolean;
   recommended?: string[];
-  avoidArtists?: string[];
+  skipped?: string[];
 }
 
 interface LastSavedPlayerState {
@@ -160,7 +160,7 @@ interface LastSavedPlayerState {
   repeat: RepeatMode;
   smartShuffle?: boolean;
   recommendedKeys?: ReadonlySet<string>;
-  avoidArtists?: ReadonlySet<string>;
+  skipped?: ReadonlySet<string>;
 }
 
 function historyStorageKey(owner: string): string {
@@ -310,8 +310,8 @@ function readSavedPlayerState(owner: string): SavedPlayerState | undefined {
     const recommended = Array.isArray(parsed.recommended)
       ? parsed.recommended.filter((key): key is string => typeof key === "string" && survivingKeys.has(key))
       : [];
-    const avoidArtists = Array.isArray(parsed.avoidArtists)
-      ? parsed.avoidArtists.filter((key): key is string => typeof key === "string" && key.length > 0 && key.length <= 200).slice(0, 500)
+    const skipped = Array.isArray(parsed.skipped)
+      ? parsed.skipped.filter((key): key is string => typeof key === "string" && key.length > 0 && key.length <= 200).slice(0, 500)
       : [];
     return {
       queue: tracks,
@@ -323,7 +323,7 @@ function readSavedPlayerState(owner: string): SavedPlayerState | undefined {
       repeat,
       smartShuffle: parsed.smartShuffle === true,
       recommended,
-      avoidArtists,
+      skipped,
     };
   } catch {
     return undefined;
@@ -476,7 +476,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const [smartShuffle, setSmartShuffleState] = useState(() => readSavedSmartShuffle(owner) || initialPlayerState?.smartShuffle === true);
   // Keys of queue entries that Smart Shuffle inserted, and artists the listener dismissed.
   const [recommendedKeys, setRecommendedKeys] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.recommended ?? []));
-  const [avoidArtists, setAvoidArtists] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.avoidArtists ?? []));
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.skipped ?? []));
   const [audiobookSpeed, setAudiobookSpeedState] = useState(() => {
     try {
       const stored = Number(window.localStorage.getItem(AUDIOBOOK_SPEED_STORAGE_KEY));
@@ -503,10 +503,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   playerPreferencesRef.current = { muted, shuffle, repeat };
   // Smart Shuffle fields persisted with the queue. Read from refs at write time so every
   // save path records the current recommendations, not the ones from when the effect ran.
-  const smartShuffleStateRef = useRef<() => { smartShuffle: boolean; recommended: string[]; avoidArtists: string[] }>(() => ({ smartShuffle: false, recommended: [], avoidArtists: [] }));
+  const smartShuffleStateRef = useRef<() => { smartShuffle: boolean; recommended: string[]; skipped: string[] }>(() => ({ smartShuffle: false, recommended: [], skipped: [] }));
   const smartShuffleRef = useRef(smartShuffle);
   const recommendedKeysRef = useRef(recommendedKeys);
-  const avoidArtistsRef = useRef(avoidArtists);
+  const skippedRef = useRef(skipped);
   const setSmartShuffle = useCallback((enabled: boolean) => {
     autoplayEpochRef.current++;
     smartShuffleRef.current = enabled;
@@ -532,11 +532,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   indexRef.current = index;
   smartShuffleRef.current = smartShuffle;
   recommendedKeysRef.current = recommendedKeys;
-  avoidArtistsRef.current = avoidArtists;
+  skippedRef.current = skipped;
   smartShuffleStateRef.current = () => ({
     smartShuffle: smartShuffleRef.current,
     recommended: [...recommendedKeysRef.current],
-    avoidArtists: [...avoidArtistsRef.current],
+    skipped: [...skippedRef.current],
   });
   const handlePlaybackFailure = useCallback((audio: HTMLAudioElement, blocked = false, message?: string) => {
     const sources = sourceRef.current;
@@ -946,14 +946,14 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     }
     const sameQueue = previous !== null && previous.queue === queue;
     const smartState = smartShuffleStateRef.current();
-    const sameRecommendations = previous !== null && previous.recommendedKeys === recommendedKeys && previous.smartShuffle === smartState.smartShuffle && previous.avoidArtists === avoidArtists;
+    const sameRecommendations = previous !== null && previous.recommendedKeys === recommendedKeys && previous.smartShuffle === smartState.smartShuffle && previous.skipped === skipped;
     if (
       previous && sameQueue && sameRecommendations && previous.index === index && previous.progressBucket === progressBucket &&
       previous.isPlaying === isPlaying && previous.muted === muted && previous.shuffle === shuffle && previous.repeat === repeat
     ) return;
-    lastSavedStateRef.current = { queue, index, progressBucket, isPlaying, muted, shuffle, repeat, smartShuffle: smartState.smartShuffle, recommendedKeys, avoidArtists };
+    lastSavedStateRef.current = { queue, index, progressBucket, isPlaying, muted, shuffle, repeat, smartShuffle: smartState.smartShuffle, recommendedKeys, skipped };
     writeSavedPlayerState(owner, { queue, index, progress, isPlaying, muted, shuffle, repeat, ...smartState });
-  }, [queue, index, current, progress, owner, isPlaying, muted, shuffle, repeat, recommendedKeys, avoidArtists, smartShuffle]);
+  }, [queue, index, current, progress, owner, isPlaying, muted, shuffle, repeat, recommendedKeys, skipped, smartShuffle]);
 
   // Changing speed must not reload or restart the current recording.
   useEffect(() => {
@@ -1076,7 +1076,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         isRecommended: track => keys.has(smartShuffleKey(track)),
         history: history.filter(track => track.kind === "music"),
         candidates,
-        avoidArtists: avoidArtistsRef.current,
+        skipped: skippedRef.current,
       });
       const changed = planned.length !== upcoming.length || planned.some((track, offset) => track !== upcoming[offset]);
       if (!changed) return;
@@ -1421,12 +1421,14 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const currentQueue = queueRef.current;
     const track = currentQueue[queueIndex];
     if (!track || !recommendedKeysRef.current.has(smartShuffleKey(track))) return;
-    const artists = smartShuffleArtistKeys(track);
-    const nextAvoid = new Set([...avoidArtistsRef.current, ...artists]);
-    avoidArtistsRef.current = nextAvoid;
-    setAvoidArtists(nextAvoid);
+    // "Not for me" skips this one track: it is not planned again in this queue.
+    const key = smartShuffleKey(track);
+    const nextSkipped = new Set(skippedRef.current);
+    nextSkipped.add(key);
+    skippedRef.current = nextSkipped;
+    setSkipped(nextSkipped);
     const nextKeys = new Set(recommendedKeysRef.current);
-    nextKeys.delete(smartShuffleKey(track));
+    nextKeys.delete(key);
     recommendedKeysRef.current = nextKeys;
     setRecommendedKeys(nextKeys);
     const position = indexRef.current;

@@ -14,13 +14,6 @@ export function smartShuffleKey(track: Track): string {
   return `${track.id}\n${track.url}`;
 }
 
-/** Lowercased artist identifiers used to avoid recommending artists the listener dismissed. */
-export function smartShuffleArtistKeys(track: Track): string[] {
-  return [track.artist, track.artistId, track.artistPubkey]
-    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-    .map(value => value.trim().toLocaleLowerCase());
-}
-
 export interface SmartShuffleInput {
   /** Queue entries up to and including the current track. */
   played: Track[];
@@ -32,8 +25,8 @@ export interface SmartShuffleInput {
   history: Track[];
   /** Candidate pool, typically Nostr, Wavlake, and Tuniverse music. */
   candidates: Track[];
-  /** Artist keys the listener dismissed recommendations from. */
-  avoidArtists: ReadonlySet<string>;
+  /** Queue keys the listener skipped with "Not for me"; never planned again. */
+  skipped: ReadonlySet<string>;
 }
 
 export interface SmartShuffleResult {
@@ -51,7 +44,7 @@ export interface SmartShuffleResult {
  * so repeated passes over an already-planned queue are stable.
  */
 export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
-  const { played, upcoming, isRecommended, history, candidates, avoidArtists } = input;
+  const { played, upcoming, isRecommended, history, candidates, skipped } = input;
   const originals = upcoming.filter(track => !isRecommended(track));
   const existing = upcoming.filter(track => isRecommended(track));
   const seed = [...played].reverse().find(track => !isRecommended(track)) ?? played[played.length - 1];
@@ -65,7 +58,7 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
     track.kind === "music" &&
     !usedIds.has(track.id) &&
     !usedUrls.has(track.url) &&
-    !smartShuffleArtistKeys(track).some(key => avoidArtists.has(key)),
+    !skipped.has(smartShuffleKey(track)),
   );
   let stationIndex = 0;
   let existingIndex = 0;
