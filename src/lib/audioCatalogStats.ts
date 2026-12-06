@@ -34,17 +34,31 @@ async function readPage(nostr: NPool, filter: NostrFilter, signal: AbortSignal):
     if (signal.aborted) throw signal.reason;
     const events = new Map<string, NostrEvent>();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
+    const timer = setTimeout(() => {
+      console.info('[catalog-scan] timeout fired', JSON.stringify(filter), `budget=${timeout}ms`, `events=${events.size}`);
+      controller.abort();
+    }, timeout);
+    const startedAt = performance.now();
+    let firstEventAt = 0;
     try {
       for await (const message of nostr.relay(OSTRIFY_RELAY_URL).req([filter], { signal: AbortSignal.any([signal, controller.signal]) })) {
+        const elapsed = Math.round(performance.now() - startedAt);
         if (message[0] === 'EVENT') {
+          if (!firstEventAt) firstEventAt = elapsed;
           events.set(message[2].id, message[2]);
           partialEvents.set(message[2].id, message[2]);
+        } else {
+          console.info('[catalog-scan]', message[0], JSON.stringify(filter), `at ${elapsed}ms`, message[0] === 'CLOSED' ? message[1] : '');
         }
-        if (message[0] === 'EOSE') return { events: [...events.values()], partialEvents: [...partialEvents.values()], complete: true };
+        if (message[0] === 'EOSE') {
+          console.info('[catalog-scan] EOSE', JSON.stringify(filter), `events=${events.size}`, `firstEvent=${firstEventAt}ms`, `eose=${elapsed}ms`, `timeoutBudget=${timeout}ms`);
+          return { events: [...events.values()], partialEvents: [...partialEvents.values()], complete: true };
+        }
         if (message[0] === 'CLOSED') break;
       }
-    } catch {
+      console.info('[catalog-scan] stream ended without EOSE', JSON.stringify(filter), `events=${events.size}`, `after=${Math.round(performance.now() - startedAt)}ms`, `timeoutBudget=${timeout}ms`);
+    } catch (error) {
+      console.info('[catalog-scan] error', JSON.stringify(filter), String(error), `events=${events.size}`);
       // Retry a slow or interrupted subscription without discarding its events.
     } finally {
       clearTimeout(timer);
