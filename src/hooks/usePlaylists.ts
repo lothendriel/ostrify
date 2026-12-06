@@ -14,7 +14,10 @@ import { getUserDataReadRelays } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
 import type { PublicMusicPlaylistInfiniteData } from '@/hooks/usePublicMusicPlaylists';
 
+import { SAVED_PLAYLIST_PREFIX } from '@/lib/savedPlaylists';
+
 export const LIKED_SONGS_ID = LIKED_TRACKS_IDENTIFIER;
+
 const PLAYLIST_KIND = 30003; // NIP-51 bookmark set
 const PLAYLIST_DELETION_STORAGE_PREFIX = 'nostr:deleted-playlists:v1:';
 
@@ -177,7 +180,9 @@ export function usePlaylists(enabled = true, sessionScope?: string) {
         if (!id) return false;
         const deletedAt = tombstones[playlistCoordinate(user.pubkey, id)];
         return deletedAt === undefined || event.created_at > deletedAt;
-      }).map(parsePlaylist).filter((playlist): playlist is Playlist => playlist !== null);
+      }).map(parsePlaylist).filter((playlist): playlist is Playlist => playlist !== null)
+        // Saved references to other owners' playlists are listed by useSavedPlaylists, not here.
+        .filter(playlist => !playlist.id.startsWith(SAVED_PLAYLIST_PREFIX));
       const visiblePlaylists = new Map(playlists.map(playlist => [playlist.id, playlist]));
       if (!result.complete) {
         for (const [id, cached] of cache) {
