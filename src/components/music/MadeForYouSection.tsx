@@ -12,6 +12,7 @@ import type { Track } from "@/lib/music";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrackArtwork } from "./TrackArtwork";
+import { ArtistLink } from "./ArtistLink";
 import { HorizontalCarousel } from "@/components/music/HorizontalCarousel";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
@@ -274,10 +275,10 @@ export function MadeForYouSection({ candidates, isLoading, active = true, sessio
             <Link to="/artists" className="shrink-0 text-xs font-semibold text-primary hover:underline">See all</Link>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {newFromFollows.map(track => <button key={track.id} type="button" onClick={() => player.playTrack(track)} aria-label={`Play ${track.title}`} className="flex min-w-0 items-center gap-2 rounded-lg bg-black/10 p-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary">
-              <TrackArtwork track={track} className="size-11" />
-              <span className="min-w-0"><span className="block truncate text-sm font-medium">{track.title}</span><span className="block truncate text-xs text-muted-foreground">{track.artist ?? 'New release'}</span></span>
-            </button>)}
+            {newFromFollows.map(track => <div key={track.id} className="flex min-w-0 items-center gap-2 rounded-lg bg-black/10 p-2 transition-colors hover:bg-white/10">
+              <button type="button" onClick={() => player.playTrack(track)} aria-label={`Play ${track.title}`} className="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-primary"><TrackArtwork track={track} className="size-11" /></button>
+              <span className="min-w-0"><button type="button" onClick={() => player.playTrack(track)} className="block w-full truncate text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary">{track.title}</button><span className="block truncate text-xs text-muted-foreground"><ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist ?? 'New release'} isUnverifiedArtist={!!track.event && !!track.artist} className="hover:text-foreground" /></span></span>
+            </div>)}
           </div>
         </section>}
         {spokenProgress.length > 0 && <section aria-labelledby="resume-listening-heading" className="space-y-2">

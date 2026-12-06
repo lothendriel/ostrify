@@ -21,18 +21,19 @@ import { deriveArtistProfileDetails, formatActiveYears } from "@/lib/artistProfi
 import { TrackList } from "@/components/music/TrackList";
 import { FollowButton } from "@/components/music/FollowButton";
 import { SharePageButton } from "@/components/music/SharePageButton";
+import { ArtistLink } from "@/components/music/ArtistLink";
 import { useToast } from "@/hooks/useToast";
 
 function PopularTrackRow({ track, index }: { track: Track; index: number }) {
   const player = usePlayer();
   const current = player.current?.id === track.id;
-  return <button type="button" onClick={() => player.playTrack(track)} className="group grid w-full grid-cols-[2.25rem_2.75rem_minmax(0,1fr)_3.5rem] items-center gap-3 rounded-md px-3 py-2 text-left transition-colors hover:bg-white/[0.08] focus-visible:outline-2 focus-visible:outline-primary sm:grid-cols-[2.25rem_2.75rem_minmax(0,1fr)_minmax(5rem,0.4fr)_3.5rem]">
-    <span className="text-center text-sm tabular-nums text-muted-foreground group-hover:text-foreground">{current ? <Play className="mx-auto size-4 fill-current text-primary" /> : index + 1}</span>
-    <span className="size-11 overflow-hidden rounded bg-secondary">{sanitizeUrl(track.image) ? <img src={sanitizeUrl(track.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center"><Play className="size-4" /></span>}</span>
-    <span className="min-w-0"><span className="block truncate text-sm font-medium">{track.title}</span><span className="block truncate text-xs text-muted-foreground">{track.artist || track.album || 'Audio'}</span></span>
+  return <div className="group grid w-full grid-cols-[2.25rem_2.75rem_minmax(0,1fr)_3.5rem] items-center gap-3 rounded-md px-3 py-2 text-left transition-colors hover:bg-white/[0.08] sm:grid-cols-[2.25rem_2.75rem_minmax(0,1fr)_minmax(5rem,0.4fr)_3.5rem]">
+    <button type="button" onClick={() => player.playTrack(track)} aria-label={`Play ${track.title}`} className="text-center text-sm tabular-nums text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary group-hover:text-foreground">{current ? <Play className="mx-auto size-4 fill-current text-primary" /> : index + 1}</button>
+    <button type="button" onClick={() => player.playTrack(track)} aria-label={`Play ${track.title}`} className="size-11 overflow-hidden rounded bg-secondary focus-visible:outline-2 focus-visible:outline-primary">{sanitizeUrl(track.image) ? <img src={sanitizeUrl(track.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center"><Play className="size-4" /></span>}</button>
+    <span className="min-w-0"><button type="button" onClick={() => player.playTrack(track)} className="block w-full truncate text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary">{track.title}</button><span className="block truncate text-xs text-muted-foreground"><ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist || track.album || 'Audio'} isUnverifiedArtist={!!track.event && !!track.artist} className="hover:text-foreground" /></span></span>
     <span className="hidden truncate text-xs text-muted-foreground sm:block">{track.source === 'wavlake' ? 'Wavlake' : track.topics[0] ? `#${track.topics[0]}` : track.kind === 'podcast' ? 'Podcast' : 'Nostr'}</span>
     <span className="flex items-center justify-end gap-1 text-xs tabular-nums text-muted-foreground"><Clock className="size-3.5 sm:hidden" />{track.duration ? `${Math.floor(track.duration / 60)}:${String(Math.floor(track.duration % 60)).padStart(2, '0')}` : '—'}</span>
-  </button>;
+  </div>;
 }
 
 function TrackSections({ tracks, heading, popular = false }: { tracks: Track[]; heading: string; popular?: boolean }) {

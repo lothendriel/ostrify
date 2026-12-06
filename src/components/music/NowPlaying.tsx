@@ -988,13 +988,15 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
               <p className="px-1 text-[10px] font-bold uppercase tracking-[0.2em] text-green-300">Up next</p>
               <ol className="mt-2 space-y-1">
                 {upNext.map((track, offset) => <li key={`${track.id}-${offset}`}>
-                  <button type="button" onClick={() => player.playQueue(player.queue, player.index + 1 + offset)} className="flex w-full min-w-0 items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-green-300">
-                    <TrackArtwork track={track} className="size-10 shrink-0" rounded="rounded-md" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-white">{track.title}</span>
-                      <span className="block truncate text-xs text-white/60">{track.artist || 'Unknown artist'}</span>
-                    </span>
-                  </button>
+                  <div className="flex w-full min-w-0 items-center gap-3 rounded-xl p-2 transition-colors hover:bg-white/10">
+                    <button type="button" onClick={() => player.playQueue(player.queue, player.index + 1 + offset)} aria-label={`Play ${track.title}`} className="flex size-10 shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-green-300"><TrackArtwork track={track} className="size-10 shrink-0" rounded="rounded-md" /></button>
+                    <div className="min-w-0 flex-1">
+                      <button type="button" onClick={() => player.playQueue(player.queue, player.index + 1 + offset)} className="block w-full truncate text-left text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-green-300">{track.title}</button>
+                      {track.source === 'radio-browser'
+                        ? <span className="block truncate text-xs text-white/60">{track.artist || 'Live radio'}</span>
+                        : <span className="block truncate text-xs text-white/60"><ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist ?? track.album ?? (track.kind === 'audiobook' ? 'Audiobook' : track.kind === 'podcast' ? 'Podcast episode' : 'Unknown artist')} isUnverifiedArtist={!!track.event && !!track.artist} className="hover:text-white" /></span>}
+                    </div>
+                  </div>
                 </li>)}
               </ol>
             </div>}
