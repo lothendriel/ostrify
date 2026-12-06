@@ -127,7 +127,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
 
         <ScrollArea type="always" className="flex-1 min-h-0 px-2 pb-2">
-          <div className="space-y-1">
+          <div className="w-full min-w-0 space-y-1 [&>*]:min-w-0">
             <RadioFavoritesLibraryItem onNavigate={onNavigate} />
             {!user ? <p className="px-3 py-4 text-sm text-muted-foreground">Log in to create playlists and like songs.</p> : <>
               <NavLink to="/artists" onClick={onNavigate} className={({ isActive }) => cn(libraryRowClass(isActive), "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
@@ -179,12 +179,12 @@ function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist;
     </div>;
   }
   return <div className={libraryRowClass(isActive)}>
-    <NavLink to={href} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <NavLink to={href} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary">
         {image ? <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(image)} className="size-full object-cover" /> : <Music className="size-5" />}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{saved.title}</div>
+        <div className="truncate text-sm font-medium" title={saved.title}>{saved.title}</div>
         <div className="truncate text-xs text-muted-foreground">{saved.trackIds.length} {saved.trackIds.length === 1 ? 'song' : 'songs'}</div>
       </div>
     </NavLink>
@@ -235,8 +235,8 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
       {image && !liked ? <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(image)} className="absolute inset-0 size-full object-cover opacity-70 group-hover:opacity-30" /> : !isPlayingHere && Icon && <Icon className={cn("size-5 group-hover:hidden", liked && "fill-white")} />}
       {isPlayingHere ? <Pause className="relative z-10 size-5 fill-current" /> : <Play className="absolute z-10 hidden size-5 fill-current group-hover:block" />}
     </Button>
-    <NavLink to={liked ? "/liked" : `/playlist/${playlist.id}`} onClick={onNavigate} className="min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <div className="truncate text-sm font-medium">{liked ? 'Saved Music' : playlist.title}</div>
+    <NavLink to={liked ? "/liked" : `/playlist/${playlist.id}`} onClick={onNavigate} className="min-w-0 flex-1 overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="truncate text-sm font-medium" title={liked ? 'Saved Music' : playlist.title}>{liked ? 'Saved Music' : playlist.title}</div>
       <div className="text-xs text-muted-foreground">{playlist.trackIds.length} songs{liked && ` · ${albumCount} ${albumCount === 1 ? 'album' : 'albums'}`}</div>
     </NavLink>
   </div>;
