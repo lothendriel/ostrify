@@ -16,7 +16,7 @@ interface RequestSummary {
 }
 
 const TIMEOUT_MS = 60_000;
-const MAX_PAGES = 50;
+const MAX_PAGES = 100;
 let running = false;
 
 async function runRequest(nostr: NPool, label: string, filter: NostrFilter): Promise<RequestSummary> {
@@ -62,61 +62,55 @@ async function runRequest(nostr: NPool, label: string, filter: NostrFilter): Pro
   return summary;
 }
 
-/** Check 1: how response time changes with page size, for kind 1. */
-async function checkSpeedByPageSize(nostr: NPool): Promise<void> {
-  console.info('[catalog-diagnostic] CHECK 1: kind 1 speed by page size');
-  const rows: Omit<RequestSummary, 'events'>[] = [];
-  for (const limit of [100, 250, 500]) {
-    const result = await runRequest(nostr, `kind 1 limit ${limit}`, { kinds: [1], limit });
-    const { events: _events, ...row } = result;
-    rows.push(row);
-  }
-  console.table(rows);
-}
-
-/** Check 2: page kind 36787 at limit 100 with an `until` cursor and count unique IDs. */
-async function checkPagedTotal(nostr: NPool): Promise<void> {
-  console.info('[catalog-diagnostic] CHECK 2: kind 36787 paged at limit 100 (expected single-request total: 499)');
+/** Check A: page kind 36787 to the true end, ignoring short pages. Expected single-request total: 499. */
+async function checkPagedToEnd(nostr: NPool): Promise<void> {
+  console.info('[catalog-diagnostic] CHECK A: kind 36787 paged to the end at limit 100 (single-request total was 499)');
   const ids = new Set<string>();
+  const pageSizes: number[] = [];
   let until: number | undefined;
-  let pages = 0;
   let stopReason = 'max pages reached';
-  while (pages < MAX_PAGES) {
+  for (let page = 1; page <= MAX_PAGES; page++) {
     const filter: NostrFilter = { kinds: [36787], limit: 100, ...(until !== undefined ? { until } : {}) };
-    const page = await runRequest(nostr, `36787 page ${pages + 1}`, filter);
-    pages++;
-    if (page.outcome !== 'EOSE') { stopReason = `page ${pages} ${page.outcome}`; break; }
+    const result = await runRequest(nostr, `36787 page ${page}`, filter);
+    if (result.outcome !== 'EOSE') { stopReason = `page ${page}: ${result.outcome}`; break; }
+    pageSizes.push(result.received);
+    if (result.received === 0) { stopReason = 'empty page (end of data)'; break; }
     const before = ids.size;
-    for (const event of page.events) ids.add(event.id);
-    if (page.received < 100) { stopReason = 'short page (end of data)'; break; }
-    if (ids.size === before) { stopReason = 'page added no new IDs'; break; }
-    // Keep the boundary second (inclusive) and dedupe, so no same-second events are skipped.
-    if (page.oldest === null) { stopReason = 'no timestamps'; break; }
-    until = page.oldest;
+    for (const event of result.events) ids.add(event.id);
+    if (ids.size === before) { stopReason = 'page added no new IDs (possible same-second cluster larger than the page)'; break; }
+    if (result.oldest === null) { stopReason = 'no timestamps'; break; }
+    // until is inclusive, so the next page repeats the boundary second; duplicates are removed by ID.
+    until = result.oldest;
   }
-  console.info('[catalog-diagnostic] CHECK 2 RESULT', { pages, uniqueIds: ids.size, stopReason, singleRequestTotalExpected: 499 });
+  console.info('[catalog-diagnostic] CHECK A RESULT', { uniqueIds: ids.size, pages: pageSizes.length, pageSizes, stopReason, singleRequestTotal: 499 });
 }
 
-/** Check 3: the same-second boundary queries, at limit 500. */
-async function checkBoundary(nostr: NPool): Promise<void> {
-  console.info('[catalog-diagnostic] CHECK 3: boundary queries at limit 500');
-  const base = await runRequest(nostr, 'kind 1 boundary source', { kinds: [1], limit: 500 });
-  const boundary = base.oldest;
-  if (boundary === null) {
-    console.info('[catalog-diagnostic] CHECK 3 skipped: no events to take a boundary from');
-    return;
-  }
-  const sameSecond = base.events.filter(event => event.created_at === boundary).length;
-  console.info('[catalog-diagnostic] events at boundary second', boundary, 'in the 500 result:', sameSecond);
+/** Check B: is `since` inclusive? Compare events at a known second under different windows. */
+async function checkSinceInclusive(nostr: NPool): Promise<void> {
+  console.info('[catalog-diagnostic] CHECK B: since inclusivity on kind 1');
+  const base = await runRequest(nostr, 'kind 1 source', { kinds: [1], limit: 500 });
+  const t = base.oldest;
+  if (t === null) { console.info('[catalog-diagnostic] CHECK B skipped: no source events'); return; }
+  const atT = base.events.filter(event => event.created_at === t).length;
   const rows = [
-    await runRequest(nostr, `kind 1 since=until=${boundary}`, { kinds: [1], since: boundary, until: boundary, limit: 500 }),
-    await runRequest(nostr, `kind 1 until=${boundary}`, { kinds: [1], until: boundary, limit: 500 }),
-    await runRequest(nostr, `kind 1 window ${boundary - 1}..${boundary + 1}`, { kinds: [1], since: boundary - 1, until: boundary + 1, limit: 500 }),
+    await runRequest(nostr, `since=${t} until=${t + 1}`, { kinds: [1], since: t, until: t + 1, limit: 500 }),
+    await runRequest(nostr, `since=${t + 1} until=${t + 1}`, { kinds: [1], since: t + 1, until: t + 1, limit: 500 }),
+    await runRequest(nostr, `since=${t} until=${t}`, { kinds: [1], since: t, until: t, limit: 500 }),
   ].map(({ events: _events, ...row }) => row);
+  console.info('[catalog-diagnostic] CHECK B expectations: events at second', t, 'in source =', atT, '(if since is inclusive, "since=t until=t+1" should include them)');
   console.table(rows);
 }
 
-/** Runs the three checks in sequence. Only one run can be active at a time. */
+/** Check C: repeat the 499 single-request total to confirm it is stable. */
+async function checkRepeatSingle(nostr: NPool): Promise<void> {
+  console.info('[catalog-diagnostic] CHECK C: kind 36787 single request at limit 500, repeated');
+  for (let run = 1; run <= 2; run++) {
+    const result = await runRequest(nostr, `36787 limit 500 run ${run}`, { kinds: [36787], limit: 500 });
+    console.info('[catalog-diagnostic] CHECK C RESULT run', run, { uniqueIds: result.uniqueIds, received: result.received, outcome: result.outcome });
+  }
+}
+
+/** Runs the checks in sequence. Only one run can be active at a time. */
 export async function runCatalogDiagnostic(nostr: NPool): Promise<void> {
   if (running) {
     console.info('[catalog-diagnostic] already running; ignoring click');
@@ -125,9 +119,9 @@ export async function runCatalogDiagnostic(nostr: NPool): Promise<void> {
   running = true;
   try {
     console.info('[catalog-diagnostic] starting against', OSTRIFY_RELAY_URL);
-    await checkSpeedByPageSize(nostr);
-    await checkPagedTotal(nostr);
-    await checkBoundary(nostr);
+    await checkPagedToEnd(nostr);
+    await checkSinceInclusive(nostr);
+    await checkRepeatSingle(nostr);
     console.info('[catalog-diagnostic] finished. Copy every [catalog-diagnostic] line and the tables.');
   } finally {
     running = false;
