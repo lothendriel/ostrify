@@ -144,6 +144,10 @@ interface SavedPlayerState {
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
+  /** Smart Shuffle state and the keys of queue entries it recommended. */
+  smartShuffle?: boolean;
+  recommended?: string[];
+  avoidArtists?: string[];
 }
 
 interface LastSavedPlayerState {
@@ -154,6 +158,9 @@ interface LastSavedPlayerState {
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
+  smartShuffle?: boolean;
+  recommendedKeys?: ReadonlySet<string>;
+  avoidArtists?: ReadonlySet<string>;
 }
 
 function historyStorageKey(owner: string): string {
@@ -299,6 +306,13 @@ function readSavedPlayerState(owner: string): SavedPlayerState | undefined {
     const tracks = fallbackIndex < 0 ? [] : restored.filter((track): track is Track => track !== undefined);
     const nextIndex = fallbackIndex < 0 ? -1 : restored.slice(0, fallbackIndex).filter(Boolean).length;
     const repeat: RepeatMode = parsed.repeat === "all" || parsed.repeat === "one" ? parsed.repeat : "off";
+    const survivingKeys = new Set(tracks.map(smartShuffleKey));
+    const recommended = Array.isArray(parsed.recommended)
+      ? parsed.recommended.filter((key): key is string => typeof key === "string" && survivingKeys.has(key))
+      : [];
+    const avoidArtists = Array.isArray(parsed.avoidArtists)
+      ? parsed.avoidArtists.filter((key): key is string => typeof key === "string" && key.length > 0 && key.length <= 200).slice(0, 500)
+      : [];
     return {
       queue: tracks,
       index: nextIndex,
@@ -307,6 +321,9 @@ function readSavedPlayerState(owner: string): SavedPlayerState | undefined {
       muted: parsed.muted === true,
       shuffle: parsed.shuffle === true,
       repeat,
+      smartShuffle: parsed.smartShuffle === true,
+      recommended,
+      avoidArtists,
     };
   } catch {
     return undefined;
@@ -456,10 +473,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const [muted, setMuted] = useState(() => initialPlayerState?.muted ?? false);
   const [shuffle, setShuffle] = useState(() => readSavedSmartShuffle(owner) ? false : initialPlayerState?.shuffle ?? false);
   const [repeat, setRepeat] = useState<RepeatMode>(() => initialPlayerState?.repeat ?? "off");
-  const [smartShuffle, setSmartShuffleState] = useState(() => readSavedSmartShuffle(owner));
+  const [smartShuffle, setSmartShuffleState] = useState(() => readSavedSmartShuffle(owner) || initialPlayerState?.smartShuffle === true);
   // Keys of queue entries that Smart Shuffle inserted, and artists the listener dismissed.
-  const [recommendedKeys, setRecommendedKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [avoidArtists, setAvoidArtists] = useState<ReadonlySet<string>>(() => new Set());
+  const [recommendedKeys, setRecommendedKeys] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.recommended ?? []));
+  const [avoidArtists, setAvoidArtists] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.avoidArtists ?? []));
   const [audiobookSpeed, setAudiobookSpeedState] = useState(() => {
     try {
       const stored = Number(window.localStorage.getItem(AUDIOBOOK_SPEED_STORAGE_KEY));
@@ -484,6 +501,9 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, []);
   const playerPreferencesRef = useRef({ muted, shuffle, repeat });
   playerPreferencesRef.current = { muted, shuffle, repeat };
+  // Smart Shuffle fields persisted with the queue. Read from refs at write time so every
+  // save path records the current recommendations, not the ones from when the effect ran.
+  const smartShuffleStateRef = useRef<() => { smartShuffle: boolean; recommended: string[]; avoidArtists: string[] }>(() => ({ smartShuffle: false, recommended: [], avoidArtists: [] }));
   const smartShuffleRef = useRef(smartShuffle);
   const recommendedKeysRef = useRef(recommendedKeys);
   const avoidArtistsRef = useRef(avoidArtists);
@@ -513,6 +533,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   smartShuffleRef.current = smartShuffle;
   recommendedKeysRef.current = recommendedKeys;
   avoidArtistsRef.current = avoidArtists;
+  smartShuffleStateRef.current = () => ({
+    smartShuffle: smartShuffleRef.current,
+    recommended: [...recommendedKeysRef.current],
+    avoidArtists: [...avoidArtistsRef.current],
+  });
   const handlePlaybackFailure = useCallback((audio: HTMLAudioElement, blocked = false, message?: string) => {
     const sources = sourceRef.current;
     const activeSource = sources.urls[sources.index];
@@ -540,7 +565,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       const position = restoredStateRef.current ? pendingSeekRef.current : (Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
       const preferences = playerPreferencesRef.current;
       lastSavedStateRef.current = { queue: currentQueue, index: currentIndex, progressBucket: Math.floor(position), isPlaying: false, ...preferences };
-      writeSavedPlayerState(owner, { queue: currentQueue, index: currentIndex, progress: position, isPlaying: false, ...preferences });
+      writeSavedPlayerState(owner, { queue: currentQueue, index: currentIndex, progress: position, isPlaying: false, ...preferences, ...smartShuffleStateRef.current() });
     }
   }, [owner]);
   const playAudio = useCallback((audio: HTMLAudioElement) => {
@@ -856,7 +881,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         const savedQueue = queueRef.current;
         const savedIndex = indexRef.current;
         lastSavedStateRef.current = { queue: savedQueue, index: savedIndex, progressBucket: Math.floor(position), isPlaying: shouldResume, ...preferences };
-        writeSavedPlayerState(owner, { queue: savedQueue, index: savedIndex, progress: position, isPlaying: shouldResume, ...preferences });
+        writeSavedPlayerState(owner, { queue: savedQueue, index: savedIndex, progress: position, isPlaying: shouldResume, ...preferences, ...smartShuffleStateRef.current() });
         setProgress(position);
         if (shouldResume && audio.paused) playAudio(audio);
       };
@@ -898,6 +923,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         muted,
         shuffle,
         repeat,
+        ...smartShuffleStateRef.current(),
       });
     };
     window.addEventListener("pagehide", saveBeforePageHide);
@@ -915,17 +941,19 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         !previous.isPlaying && previous.muted === muted && previous.shuffle === shuffle && previous.repeat === repeat
       ) return;
       lastSavedStateRef.current = { queue: [], index: -1, progressBucket: 0, isPlaying: false, muted, shuffle, repeat };
-      writeSavedPlayerState(owner, { queue: [], index: -1, progress: 0, isPlaying: false, muted, shuffle, repeat });
+      writeSavedPlayerState(owner, { queue: [], index: -1, progress: 0, isPlaying: false, muted, shuffle, repeat, ...smartShuffleStateRef.current() });
       return;
     }
     const sameQueue = previous !== null && previous.queue === queue;
+    const smartState = smartShuffleStateRef.current();
+    const sameRecommendations = previous !== null && previous.recommendedKeys === recommendedKeys && previous.smartShuffle === smartState.smartShuffle && previous.avoidArtists === avoidArtists;
     if (
-      previous && sameQueue && previous.index === index && previous.progressBucket === progressBucket &&
+      previous && sameQueue && sameRecommendations && previous.index === index && previous.progressBucket === progressBucket &&
       previous.isPlaying === isPlaying && previous.muted === muted && previous.shuffle === shuffle && previous.repeat === repeat
     ) return;
-    lastSavedStateRef.current = { queue, index, progressBucket, isPlaying, muted, shuffle, repeat };
-    writeSavedPlayerState(owner, { queue, index, progress, isPlaying, muted, shuffle, repeat });
-  }, [queue, index, current, progress, owner, isPlaying, muted, shuffle, repeat]);
+    lastSavedStateRef.current = { queue, index, progressBucket, isPlaying, muted, shuffle, repeat, smartShuffle: smartState.smartShuffle, recommendedKeys, avoidArtists };
+    writeSavedPlayerState(owner, { queue, index, progress, isPlaying, muted, shuffle, repeat, ...smartState });
+  }, [queue, index, current, progress, owner, isPlaying, muted, shuffle, repeat, recommendedKeys, avoidArtists, smartShuffle]);
 
   // Changing speed must not reload or restart the current recording.
   useEffect(() => {
