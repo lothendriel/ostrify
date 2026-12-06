@@ -7,7 +7,7 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
-import { planSmartShuffle, smartShuffleKey } from "@/lib/smartShuffle";
+import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/lib/smartShuffle";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 
@@ -510,6 +510,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const setSmartShuffle = useCallback((enabled: boolean) => {
     autoplayEpochRef.current++;
     smartShuffleRef.current = enabled;
+    if (enabled) smartFinishedRef.current = 0;
     if (enabled) {
       playerPreferencesRef.current = { ...playerPreferencesRef.current, shuffle: false };
       setShuffle(false);
@@ -524,6 +525,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, [owner]);
   const smartBusyRef = useRef(false);
   const smartPendingRef = useRef(false);
+  // Counts tracks that finished on their own while Smart Shuffle was on; reset when it is turned on.
+  const smartFinishedRef = useRef(0);
   // Set once clearUnplayedRecommendations exists (below); lets the toggle above call it.
   const clearRecommendationsRef = useRef<() => void>(() => {});
   const queueRef = useRef(queue);
@@ -1184,6 +1187,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         setIsPlaying(false);
         void refreshSmartShuffle();
       } else {
+        // While Smart Shuffle is on, top up after every SMART_SHUFFLE_TOPUP_EVERY naturally finished tracks.
+        if (smartShuffleRef.current) {
+          smartFinishedRef.current += 1;
+          if (smartFinishedRef.current % SMART_SHUFFLE_TOPUP_EVERY === 0) void refreshSmartShuffle();
+        }
         selectQueueIndex(queueRef.current, n);
       }
     };

@@ -1,6 +1,8 @@
 import { buildRadioStation } from "@/lib/radio";
 import type { Track } from "@/lib/music";
 
+/** While Smart Shuffle is on, top up after this many naturally finished tracks. */
+export const SMART_SHUFFLE_TOPUP_EVERY = 3;
 /** Recommendations are interleaved while the upcoming queue has this many tracks or more. */
 export const SMART_SHUFFLE_MIN_TRACKS = 10;
 /** One recommendation follows every this many of the listener's own tracks. */
