@@ -24,6 +24,39 @@ export interface AudioCatalogProgress {
   totalKinds: number;
 }
 
+export interface SavedAudioCatalogCount {
+  total: number;
+  estimatedBytes: number;
+  /** When the complete scan finished (ms since epoch). */
+  checkedAt: number;
+}
+
+const LAST_COMPLETE_KEY = 'ostrify:audio-catalog-relay-count:v1:last-complete';
+
+/** The most recent scan that finished every kind. Partial scans are never saved. */
+export function readLastCompleteAudioCatalogCount(): SavedAudioCatalogCount | null {
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(LAST_COMPLETE_KEY) ?? 'null');
+    if (!raw || typeof raw !== 'object') return null;
+    const record = raw as Record<string, unknown>;
+    const { total, estimatedBytes, checkedAt } = record;
+    if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) return null;
+    if (typeof estimatedBytes !== 'number' || !Number.isFinite(estimatedBytes) || estimatedBytes < 0) return null;
+    if (typeof checkedAt !== 'number' || !Number.isFinite(checkedAt)) return null;
+    return { total, estimatedBytes, checkedAt };
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastCompleteAudioCatalogCount(value: SavedAudioCatalogCount): void {
+  try {
+    window.localStorage.setItem(LAST_COMPLETE_KEY, JSON.stringify(value));
+  } catch {
+    // The saved value is informational; a failed write only means the next load starts empty.
+  }
+}
+
 function isAudioCatalogEvent(event: NostrEvent): boolean {
   const track = event.kind === 54 ? parsePodcastEpisodeTrack(event) : eventToTrack(event);
   return !!track && track.visibility !== 'hidden' && !event.tags.some(([name, value]) => name === 'ostrify_visibility' && value === 'hidden');

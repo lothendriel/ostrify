@@ -7,7 +7,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { countAudioCatalogEvents, type AudioCatalogProgress } from '@/lib/audioCatalogStats';
+import {
+  countAudioCatalogEvents,
+  readLastCompleteAudioCatalogCount,
+  writeLastCompleteAudioCatalogCount,
+  type AudioCatalogProgress,
+  type SavedAudioCatalogCount,
+} from '@/lib/audioCatalogStats';
 import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import {
   AUDIO_CATALOG_CAPTURE_ENABLED_EVENT,
@@ -50,6 +56,7 @@ export function AudioCatalogCapturePanel() {
   const [captureLimit, setCaptureLimit] = useState<number | null>(DEFAULT_AUDIO_CATALOG_CAPTURE_LIMIT);
   const [catalogScanRequested, setCatalogScanRequested] = useState(false);
   const [progress, setProgress] = useState<AudioCatalogProgress | null>(null);
+  const [savedCount, setSavedCount] = useState<SavedAudioCatalogCount | null>(() => readLastCompleteAudioCatalogCount());
   const isAllowed = isAllowedAudioCatalogCaptureUser(user?.pubkey);
   const catalog = useQuery({
     queryKey: ['audio-catalog-relay-count', OSTRIFY_RELAY_URL],
@@ -60,6 +67,14 @@ export function AudioCatalogCapturePanel() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+
+  // Save only complete scans, so the readout on reload is never a partial total.
+  useEffect(() => {
+    if (!catalog.data?.complete) return;
+    const value: SavedAudioCatalogCount = { total: catalog.data.total, estimatedBytes: catalog.data.estimatedBytes, checkedAt: catalog.dataUpdatedAt };
+    writeLastCompleteAudioCatalogCount(value);
+    setSavedCount(value);
+  }, [catalog.data, catalog.dataUpdatedAt]);
 
   useEffect(() => {
     if (!isAllowed || !user) return;
@@ -108,14 +123,43 @@ export function AudioCatalogCapturePanel() {
   const limitDescription = captureLimit === null
     ? `Unlimited · ${CAPTURE_BATCH_SIZE} per discovery batch`
     : `${remaining?.toLocaleString()} of ${captureLimit.toLocaleString()} attempts remain this browser session · ${CAPTURE_BATCH_SIZE} per batch`;
-  const catalogValue = catalog.data
-    ? `${catalog.data.total.toLocaleString()}${catalog.data.complete ? '' : '+'}`
-    : !catalogScanRequested ? 'Not scanned' : catalog.isFetching ? (progress?.total ? `${progress.total.toLocaleString()}+` : 'Loading…') : 'Unavailable';
-  const catalogDetail = catalog.isFetching
-    ? `Scanning relay${progress ? ` · kind ${progress.kindIndex} of ${progress.totalKinds} · ${progress.total.toLocaleString()} found` : '…'}${catalog.data ? ' (showing previous result)' : ''}`
-    : catalog.data
-      ? `${catalog.data.complete ? 'Queryable audio events' : 'At least this many queryable audio events'} · ${formatEventBytes(catalog.data.estimatedBytes)} event data${catalog.isError ? ' · refresh failed; showing previous result' : ` · checked ${new Date(catalog.dataUpdatedAt).toLocaleString()}`}`
-      : catalog.isError ? 'Relay did not respond in time. Try again.' : `Queryable audio events on ${OSTRIFY_RELAY_URL}`;
+  // The headline number is always a complete scan when one exists. Live progress and
+  // partial results are described in the detail line instead of replacing it.
+  const savedAt = savedCount ? new Date(savedCount.checkedAt).toLocaleString() : '';
+  let catalogValue: string;
+  let catalogDetail: string;
+  if (catalog.isFetching) {
+    const live = progress ? `Scanning relay · kind ${progress.kindIndex} of ${progress.totalKinds}` : 'Scanning relay…';
+    if (savedCount) {
+      catalogValue = savedCount.total.toLocaleString();
+      catalogDetail = `${live} · showing last full scan from ${savedAt}`;
+    } else {
+      catalogValue = progress?.total ? `${progress.total.toLocaleString()}+` : 'Loading…';
+      catalogDetail = `${live}${progress ? ` · ${progress.total.toLocaleString()} found so far` : ''}`;
+    }
+  } else if (catalog.data?.complete) {
+    catalogValue = catalog.data.total.toLocaleString();
+    catalogDetail = `Queryable audio events · ${formatEventBytes(catalog.data.estimatedBytes)} event data · checked ${new Date(catalog.dataUpdatedAt).toLocaleString()}`;
+  } else if (catalog.data) {
+    // Partial scan: keep the last full result as the headline when there is one.
+    const partial = `${catalog.data.total.toLocaleString()}+ found · ${catalog.data.completedKinds} of ${catalog.data.totalKinds} kinds finished`;
+    if (savedCount) {
+      catalogValue = savedCount.total.toLocaleString();
+      catalogDetail = `Latest refresh was partial (${partial}). Showing last full scan from ${savedAt}.`;
+    } else {
+      catalogValue = `${catalog.data.total.toLocaleString()}+`;
+      catalogDetail = `At least this many queryable audio events · partial (${partial})`;
+    }
+  } else if (savedCount) {
+    catalogValue = savedCount.total.toLocaleString();
+    catalogDetail = `Last full scan · ${formatEventBytes(savedCount.estimatedBytes)} event data · checked ${savedAt}${catalog.isError ? ' · refresh failed' : ''}`;
+  } else if (!catalogScanRequested) {
+    catalogValue = 'Not scanned';
+    catalogDetail = `Count queryable audio events on ${OSTRIFY_RELAY_URL}`;
+  } else {
+    catalogValue = 'Unavailable';
+    catalogDetail = catalog.isError ? 'Relay did not respond in time. Try again.' : `Queryable audio events on ${OSTRIFY_RELAY_URL}`;
+  }
 
   return (
     <section aria-labelledby="audio-catalog-capture-heading" className="space-y-4">
@@ -125,7 +169,7 @@ export function AudioCatalogCapturePanel() {
           <p className="text-sm text-muted-foreground">Current queryable audio events on the shared relay. When you browse, playable public Nostr audio events may be forwarded unchanged to this relay only. Events remain public and retain their original author; acceptance does not guarantee retention. External-catalog-only items and tracks explicitly hidden in Ostrify are not forwarded.</p>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => { setProgress(null); if (catalogScanRequested) void catalog.refetch(); else setCatalogScanRequested(true); }} disabled={catalog.isFetching}>
-          <RefreshCw className={`mr-2 size-4 ${catalog.isFetching ? 'animate-spin' : ''}`} />{catalog.data ? 'Refresh count' : 'Count relay data'}
+          <RefreshCw className={`mr-2 size-4 ${catalog.isFetching ? 'animate-spin' : ''}`} />{catalog.data || savedCount ? 'Refresh count' : 'Count relay data'}
         </Button>
       </div>
 
