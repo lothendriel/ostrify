@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Play, Pause, Shuffle, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -54,8 +55,11 @@ export function CollectionHeader({
 }: CollectionHeaderProps) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const player = usePlayer();
+  const [failedImage, setFailedImage] = useState<string>();
   const safeImage = sanitizeUrl(image);
-  const accent = useAccentColor(safeImage);
+  // A cover that fails to load (dead host, removed file) falls back to the default icon.
+  const showImage = !!safeImage && safeImage !== failedImage;
+  const accent = useAccentColor(showImage ? safeImage : undefined);
   // Prefer a color sampled from the cover; fall back to the page's fixed gradient.
   const headerGradient = accent
     ? `linear-gradient(to bottom, ${accent}, transparent)`
@@ -84,8 +88,8 @@ export function CollectionHeader({
         }}
       >
         <div className="size-44 rounded-md shadow-2xl overflow-hidden shrink-0 bg-black/20 flex items-center justify-center">
-          {safeImage ? (
-            <img src={safeImage} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+          {showImage ? (
+            <img src={safeImage} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(safeImage)} className="w-full h-full object-cover" />
           ) : (
             icon
           )}

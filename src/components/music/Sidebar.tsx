@@ -223,11 +223,13 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
       toast({ title: `No playable tracks in ${playlist.title}`, description: "Add songs to this playlist first." });
     }
   };
-  const image = sanitizeUrl(playlist.image);
+  const [failedImage, setFailedImage] = useState<string>();
+  const sanitizedImage = sanitizeUrl(playlist.image);
+  const image = sanitizedImage && sanitizedImage !== failedImage ? sanitizedImage : undefined;
   const Icon = liked ? Heart : image ? undefined : Music;
   return <div className={libraryRowClass(isActive)}>
     <Button type="button" variant="ghost" size="icon" className={cn("group relative size-11 shrink-0 rounded-md text-white hover:brightness-110 hover:text-white focus-visible:ring-2 focus-visible:ring-ring", liked ? "bg-gradient-to-br from-violet-500 to-primary" : "overflow-hidden bg-secondary")} onClick={handlePlay} disabled={shouldLoad && tracksQuery.isLoading} aria-label={isPlayingHere ? `Pause ${playlist.title}` : `Play ${playlist.title}`} title={isPlayingHere ? `Pause ${playlist.title}` : `Play ${playlist.title}`}>
-      {image && !liked ? <img src={image} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover opacity-70 group-hover:opacity-30" /> : !isPlayingHere && Icon && <Icon className={cn("size-5 group-hover:hidden", liked && "fill-white")} />}
+      {image && !liked ? <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(image)} className="absolute inset-0 size-full object-cover opacity-70 group-hover:opacity-30" /> : !isPlayingHere && Icon && <Icon className={cn("size-5 group-hover:hidden", liked && "fill-white")} />}
       {isPlayingHere ? <Pause className="relative z-10 size-5 fill-current" /> : <Play className="absolute z-10 hidden size-5 fill-current group-hover:block" />}
     </Button>
     <NavLink to={liked ? "/liked" : `/playlist/${playlist.id}`} onClick={onNavigate} className="min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
