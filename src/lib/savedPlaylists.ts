@@ -1,5 +1,5 @@
 import type { NostrEvent } from "@nostrify/nostrify";
-import { MUSIC_PLAYLIST_TOPIC, PLAYLIST_VISIBILITY_TAG } from "@/lib/musicPlaylists";
+import { MUSIC_PLAYLIST_TOPIC, PLAYLIST_VISIBILITY_TAG, playlistTrackRefs } from "@/lib/musicPlaylists";
 
 /**
  * Saved playlists: a playlist owned by someone else, added to the listener's library.
@@ -54,12 +54,10 @@ export function buildSavedPlaylistTags(ownerPubkey: string, ownerDTag: string, v
   ];
 }
 
-/** Owner playlist track references, the same as the listener's own playlists. */
+/**
+ * Owner playlist track references. Uses the same parser as the listener's own playlists, so every
+ * track type (including Wavlake `i` references) is counted the same way.
+ */
 export function ownerTrackRefs(event: NostrEvent | undefined): string[] {
-  if (!event) return [];
-  return event.tags.flatMap(([name, value]) => {
-    if (name === "e" && /^[0-9a-f]{64}$/i.test(value ?? "")) return [value.toLowerCase()];
-    if (name === "a" && /^(31337|36787|32123|30440|30311):[0-9a-f]{64}:.+$/i.test(value ?? "")) return [value];
-    return [];
-  });
+  return event ? playlistTrackRefs(event) : [];
 }
