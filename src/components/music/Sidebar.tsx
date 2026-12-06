@@ -166,6 +166,9 @@ function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist;
   const { remove } = useSavedPlaylistActions();
   const href = `/ostrify-playlist/${nip19.npubEncode(saved.ownerPubkey)}?d=${encodeURIComponent(saved.ownerDTag)}`;
   const isActive = location.pathname === `/ostrify-playlist/${nip19.npubEncode(saved.ownerPubkey)}` && new URLSearchParams(location.search).get("d") === saved.ownerDTag;
+  const [failedImage, setFailedImage] = useState<string>();
+  const savedImage = sanitizeUrl(saved.image);
+  const image = savedImage && savedImage !== failedImage ? savedImage : undefined;
   if (!saved.available) {
     return <div className={libraryRowClass(false)}>
       <div className="min-w-0 flex-1">
@@ -178,7 +181,7 @@ function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist;
   return <div className={libraryRowClass(isActive)}>
     <NavLink to={href} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary">
-        {sanitizeUrl(saved.image) ? <img src={sanitizeUrl(saved.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <Music className="size-5" />}
+        {image ? <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(image)} className="size-full object-cover" /> : <Music className="size-5" />}
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{saved.title}</div>
