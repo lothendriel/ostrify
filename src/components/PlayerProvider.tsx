@@ -495,6 +495,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setShuffle(false);
     }
     setSmartShuffleState(enabled);
+    if (!enabled) clearRecommendationsRef.current();
     try {
       window.localStorage.setItem(accountStorageKey(window.localStorage, PLAYER_SMART_SHUFFLE_STORAGE_KEY, owner), String(enabled));
     } catch {
@@ -502,6 +503,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     }
   }, [owner]);
   const smartBusyRef = useRef(false);
+  // Set once clearUnplayedRecommendations exists (below); lets the toggle above call it.
+  const clearRecommendationsRef = useRef<() => void>(() => {});
   const queueRef = useRef(queue);
   const indexRef = useRef(index);
   const current = index >= 0 ? queue[index] : undefined;
@@ -654,6 +657,19 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     setQueue(nextQueue);
     setIndex(nextIndex);
   }, [setSleepTimer]);
+  // Turning Smart Shuffle off removes its unplayed recommendations; the listener's own tracks stay.
+  // Runs when the preference changes, after commitQueue is available.
+  const clearUnplayedRecommendations = useCallback(() => {
+    const keys = recommendedKeysRef.current;
+    if (!keys.size) return;
+    const currentQueue = queueRef.current;
+    const position = indexRef.current;
+    const kept = currentQueue.filter((track, itemIndex) => itemIndex <= position || !keys.has(smartShuffleKey(track)));
+    recommendedKeysRef.current = new Set();
+    setRecommendedKeys(new Set());
+    if (kept.length !== currentQueue.length) commitQueue(kept, position);
+  }, [commitQueue]);
+  clearRecommendationsRef.current = clearUnplayedRecommendations;
   const nostrTracks = useTracks({ limit: 150, enabled: false });
   const wavlake = useWavlakeCatalog(undefined, false);
   const tuniverseCatalog = usePodcastIndexMusic("", false);
