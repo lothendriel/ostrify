@@ -12,6 +12,7 @@ import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibr
 import { parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, rememberPlaylistVisibility, type PublicMusicPlaylistDiscovery } from '@/lib/publicMusicPlaylists';
 import { getUserDataReadRelays } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
+import type { PublicMusicPlaylistInfiniteData } from '@/hooks/usePublicMusicPlaylists';
 
 export const LIKED_SONGS_ID = LIKED_TRACKS_IDENTIFIER;
 const PLAYLIST_KIND = 30003; // NIP-51 bookmark set
@@ -279,13 +280,17 @@ export function usePlaylistActions() {
       );
       if (!playlist.isLiked) rememberPlaylistVisibility(user.pubkey, playlist.id, { isListed: playlist.isListed, event });
       const discoveryKey = ['ostrify-public-playlists', readRelayKey, user.pubkey];
-      queryClient.setQueryData<PublicMusicPlaylistDiscovery>(discoveryKey, current => {
+      // `usePublicMusicPlaylists` caches an infinite query ({ pages, pageParams }) under this key.
+      // Only update that shape; writing a flat object here breaks the observer on the next render.
+      queryClient.setQueryData<PublicMusicPlaylistInfiniteData | undefined>(discoveryKey, current => {
+        if (!current?.pages?.length) return current;
         const discovered = parsePublicMusicPlaylist(event);
         const key = `${user.pubkey}:${playlist.id}`;
-        const playlists = (current?.playlists ?? []).filter(item => `${item.pubkey}:${item.id}` !== key);
+        const [first, ...rest] = current.pages;
+        const playlists = (first.playlists ?? []).filter(item => `${item.pubkey}:${item.id}` !== key);
         if (discovered) playlists.unshift(discovered);
         playlists.sort((left, right) => right.createdAt - left.createdAt);
-        return { playlists: playlists.slice(0, 100), failedRelayCount: current?.failedRelayCount ?? 0 };
+        return { ...current, pages: [{ ...first, playlists: playlists.slice(0, 100) }, ...rest] };
       });
     }
     return event;

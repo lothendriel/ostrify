@@ -29,6 +29,8 @@ function readLocalDeletion(pubkey: string, id: string): number | undefined {
 /** Playlist events seen so far, plus the cursor for the next, older batch. */
 type PlaylistPageParam = { until?: number; seen: NostrEvent[] };
 type PlaylistPage = PublicMusicPlaylistDiscovery & { seen: NostrEvent[]; nextUntil?: number };
+/** Cached shape of the `['ostrify-public-playlists', ...]` infinite query. */
+export type PublicMusicPlaylistInfiniteData = { pages: PlaylistPage[]; pageParams: PlaylistPageParam[] };
 
 /** Build the public playlist list from every event gathered so far. */
 async function buildDiscovery(
