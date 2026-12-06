@@ -491,7 +491,9 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const [muted, setMuted] = useState(() => initialPlayerState?.muted ?? false);
   const [shuffle, setShuffle] = useState(() => readSavedSmartShuffle(owner) ? false : initialPlayerState?.shuffle ?? false);
   const [repeat, setRepeat] = useState<RepeatMode>(() => initialPlayerState?.repeat ?? "off");
-  const [smartShuffle, setSmartShuffleState] = useState(() => readSavedSmartShuffle(owner) || initialPlayerState?.smartShuffle === true);
+  // The per-account preference is the single source of truth for whether Smart Shuffle is on. The
+  // saved queue snapshot must not turn it on again after the listener has turned it off.
+  const [smartShuffle, setSmartShuffleState] = useState(() => readSavedSmartShuffle(owner));
   // Keys of queue entries that Smart Shuffle inserted, and artists the listener dismissed.
   const [recommendedKeys, setRecommendedKeys] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.recommended ?? []));
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set(initialPlayerState?.skipped ?? []));
@@ -1282,9 +1284,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const playQueue = useCallback((tracks: Track[], startIndex = 0) => {
     if (videoActiveRef.current || tracks.length === 0) return;
     autoplayEpochRef.current++;
-    // Starting a list plays it in its normal order. Smart Shuffle is never switched on by playing a
-    // playlist; the listener turns it on at any time, as in Spotify.
-    if (smartShuffleRef.current) setSmartShuffle(false);
+    // Starting a list does not change the Smart Shuffle mode. It stays on or off until the listener
+    // turns it off. Playing a list only sets the list that Smart Shuffle mixes from.
     // Starting a new list makes it the source playlist for Smart Shuffle.
     sourceTracksRef.current = tracks.filter(track => track.kind === "music");
     const target = Math.max(0, Math.min(Number.isFinite(startIndex) ? Math.floor(startIndex) : 0, tracks.length - 1));
