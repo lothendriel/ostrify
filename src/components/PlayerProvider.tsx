@@ -1188,11 +1188,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         void refreshSmartShuffle();
       } else {
         // While Smart Shuffle is on, top up after every SMART_SHUFFLE_TOPUP_EVERY naturally finished tracks.
-        if (smartShuffleRef.current) {
-          smartFinishedRef.current += 1;
-          if (smartFinishedRef.current % SMART_SHUFFLE_TOPUP_EVERY === 0) void refreshSmartShuffle();
-        }
+        // The top-up runs after the advance, so it plans against the track that is now playing.
+        const shouldTopUp = smartShuffleRef.current && (smartFinishedRef.current += 1) % SMART_SHUFFLE_TOPUP_EVERY === 0;
         selectQueueIndex(queueRef.current, n);
+        if (shouldTopUp) void refreshSmartShuffle();
       }
     };
 
