@@ -126,7 +126,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           {user && <Button variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground hover:text-foreground" onClick={() => setCreateOpen(true)} aria-label="Create playlist"><Plus className="size-5" /></Button>}
         </div>
 
-        <ScrollArea type="always" className="flex-1 min-h-0 px-2 pb-2">
+        <ScrollArea type="always" className="flex-1 min-h-0 w-full px-2 pb-2 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0">
           <div className="w-full min-w-0 space-y-1 [&>*]:min-w-0">
             <RadioFavoritesLibraryItem onNavigate={onNavigate} />
             {!user ? <p className="px-3 py-4 text-sm text-muted-foreground">Log in to create playlists and like songs.</p> : <>
@@ -184,7 +184,7 @@ function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist;
         {image ? <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(image)} className="size-full object-cover" /> : <Music className="size-5" />}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium" title={saved.title}>{saved.title}</div>
+        <div className="break-words text-sm font-medium [overflow-wrap:anywhere]">{saved.title}</div>
         <div className="truncate text-xs text-muted-foreground">{saved.trackIds.length} {saved.trackIds.length === 1 ? 'song' : 'songs'}</div>
       </div>
     </NavLink>
@@ -236,7 +236,7 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
       {isPlayingHere ? <Pause className="relative z-10 size-5 fill-current" /> : <Play className="absolute z-10 hidden size-5 fill-current group-hover:block" />}
     </Button>
     <NavLink to={liked ? "/liked" : `/playlist/${playlist.id}`} onClick={onNavigate} className="min-w-0 flex-1 overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <div className="truncate text-sm font-medium" title={liked ? 'Saved Music' : playlist.title}>{liked ? 'Saved Music' : playlist.title}</div>
+      <div className="break-words text-sm font-medium [overflow-wrap:anywhere]">{liked ? 'Saved Music' : playlist.title}</div>
       <div className="text-xs text-muted-foreground">{playlist.trackIds.length} songs{liked && ` · ${albumCount} ${albumCount === 1 ? 'album' : 'albums'}`}</div>
     </NavLink>
   </div>;
