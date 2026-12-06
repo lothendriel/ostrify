@@ -80,7 +80,10 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
   };
 
   const result: Track[] = [];
-  if (originals.length > SMART_SHUFFLE_MIN_TRACKS) {
+  // Once recommendations are in the queue, keep mixing even if the listener's own tracks drop to
+  // SMART_SHUFFLE_MIN_TRACKS or fewer, so the queue does not suddenly change shape.
+  const mixing = originals.length > SMART_SHUFFLE_MIN_TRACKS || existing.length > 0;
+  if (mixing) {
     originals.forEach((track, offset) => {
       result.push(track);
       if ((offset + 1) % SMART_SHUFFLE_INTERVAL === 0) {

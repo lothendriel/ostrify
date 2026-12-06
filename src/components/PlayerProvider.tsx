@@ -523,6 +523,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     }
   }, [owner]);
   const smartBusyRef = useRef(false);
+  const smartPendingRef = useRef(false);
   // Set once clearUnplayedRecommendations exists (below); lets the toggle above call it.
   const clearRecommendationsRef = useRef<() => void>(() => {});
   const queueRef = useRef(queue);
@@ -1049,7 +1050,9 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   // leave the queue as it is.
   const refreshSmartShuffle = useCallback(async () => {
     const startingEpoch = autoplayEpochRef.current;
-    if (!smartShuffleRef.current || smartBusyRef.current) return;
+    if (!smartShuffleRef.current) return;
+    // A request during an in-flight pass is queued, so rapid skips or removals each get a top-up.
+    if (smartBusyRef.current) { smartPendingRef.current = true; return; }
     const startingQueue = queueRef.current;
     const startingIndex = indexRef.current;
     if (startingIndex < 0 || !startingQueue[startingIndex]) return;
@@ -1089,6 +1092,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       // A failed recommendation lookup must leave the queue unchanged.
     } finally {
       smartBusyRef.current = false;
+      if (smartPendingRef.current) {
+        smartPendingRef.current = false;
+        void refreshSmartShuffle();
+      }
     }
   }, [history, nostrTracks.refetch, wavlake.refetch, loadTuniverseAutoplayTracks, commitQueue]);
 
@@ -1097,7 +1104,9 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const nextIndex = pickNextIndex(indexRef.current);
     // End of queue is a no-op; do not falsely mark still-playing audio as paused.
     if (nextIndex >= 0) selectQueueIndex(queueRef.current, nextIndex);
-  }, [pickNextIndex, selectQueueIndex]);
+    // Smart Shuffle keeps topping up while it is on, so skipping can bring in a replacement.
+    void refreshSmartShuffle();
+  }, [pickNextIndex, selectQueueIndex, refreshSmartShuffle]);
 
   // Wire up audio element events.
   useEffect(() => {
@@ -1302,7 +1311,9 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     }
     const remaining = currentQueue.filter((_, itemIndex) => itemIndex !== queueIndex);
     commitQueue(remaining, queueIndex < position ? position - 1 : position);
-  }, [commitQueue, selectQueueIndex]);
+    // Smart Shuffle keeps topping up while it is on, so removing a track brings in a replacement.
+    void refreshSmartShuffle();
+  }, [commitQueue, selectQueueIndex, refreshSmartShuffle]);
 
   const clearUpcomingQueue = useCallback(() => {
     autoplayEpochRef.current++;
