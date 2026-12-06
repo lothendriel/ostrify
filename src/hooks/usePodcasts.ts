@@ -213,6 +213,42 @@ export function usePodcastIndexMusicRelease(feedId: number | undefined) {
   });
 }
 
+export interface FountainAlbumLink { id: string; url: string }
+
+/**
+ * Optional Fountain album link for a music release, matched by podcast GUID through
+ * the public lookup route. Any failure or miss resolves to null so the link is simply hidden.
+ */
+export function useFountainAlbumForRelease(podcastGuid: string | undefined) {
+  return useQuery({
+    queryKey: ['fountain', 'album-for-release', podcastGuid ?? ''],
+    enabled: !!podcastGuid && EPISODE_GUID_RE.test(podcastGuid),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }): Promise<FountainAlbumLink | null> => {
+      try {
+        const response = await fetch(`${FOUNTAIN_API}/lookup`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: `podcast:guid:${podcastGuid}` }),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+        });
+        if (!response.ok) return null;
+        const data: unknown = await response.json();
+        if (!isRecord(data) || !Array.isArray(data.hits)) return null;
+        for (const hit of data.hits) {
+          if (!isRecord(hit) || hit._type !== 'ALBUM' || hit._origin !== 'FOUNTAIN' || hit._guid !== podcastGuid) continue;
+          if (typeof hit._id !== 'string' || !/^[A-Za-z0-9]{1,64}$/.test(hit._id)) continue;
+          return { id: hit._id, url: `https://fountain.fm/album/${encodeURIComponent(hit._id)}` };
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+  });
+}
+
 export async function searchPodcastIndexMusicFeed(term: string, release: PodcastIndexMusicRelease, signal: AbortSignal): Promise<Track[]> {
   const normalized = term.trim().toLocaleLowerCase();
   const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${release.feedId}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]) });

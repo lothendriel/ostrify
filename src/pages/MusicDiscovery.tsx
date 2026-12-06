@@ -22,7 +22,7 @@ import { Input } from '@/components/ui/input';
 import { LikeButton } from '@/components/music/LikeButton';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
 import { sanitizeUrl } from '@/lib/sanitize';
-import { usePodcastIndexMusic, usePodcastIndexMusicTracks, searchPodcastIndexMusicFeed, type PodcastIndexMusicRelease } from '@/hooks/usePodcasts';
+import { usePodcastIndexMusic, usePodcastIndexMusicTracks, useFountainAlbumForRelease, searchPodcastIndexMusicFeed, type PodcastIndexMusicRelease } from '@/hooks/usePodcasts';
 import { CATEGORIES, categoriesForTrack } from '@/lib/categories';
 import type { Track } from '@/lib/music';
 import { SharePageButton } from '@/components/music/SharePageButton';
@@ -191,6 +191,7 @@ function PodcastIndexMusicDiscovery() {
   const releases = usePodcastIndexMusic('');
   const tracks = usePodcastIndexMusicTracks(selected);
   const channelCredits = usePodcastIndexChannelCredits(selected?.feedUrl);
+  const fountainAlbum = useFountainAlbumForRelease(selected?.guid);
   const player = usePlayer();
   const genres = CATEGORIES.filter(category => category.id !== 'bitcoin');
   const items = useMemo(() => tuniverseCatalogSelection(releases.data ?? [], genre, hideTalk), [releases.data, genre, hideTalk]);
@@ -235,7 +236,7 @@ function PodcastIndexMusicDiscovery() {
       <Button variant="ghost" onClick={() => setSelected(undefined)}><ChevronLeft className="size-4" /> Back to releases</Button>
       <div className="flex items-center gap-4">{selected.image ? <img src={selected.image} alt="" className="size-24 shrink-0 rounded-lg object-cover" referrerPolicy="no-referrer" /> : <div className="flex size-24 shrink-0 items-center justify-center rounded-lg bg-secondary"><Music2 className="size-8 text-muted-foreground" /></div>}<div className="min-w-0"><p className="text-sm text-muted-foreground">Podcast Index release</p><h3 className="text-xl font-bold break-words">{selected.title}</h3>{selected.artist ? <Link to={`/tuniverse/artist/${selected.feedId}`} state={returnState} className="text-primary hover:underline">{selected.artist} · View artist</Link> : <p className="text-muted-foreground">Unknown artist</p>}</div></div>
       {tracks.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Tracks couldn’t be loaded. <button className="font-semibold underline" onClick={() => void tracks.refetch()}>Retry</button></div>}
-      <div className="flex items-center gap-3">{(tracks.data?.length ?? 0) > 0 && <Button onClick={() => player.playQueue(tracks.data ?? [])}><Play className="size-4 fill-current" /> Play release</Button>}<SaveAlbumButton tuniverseFeedId={selected.feedId} album={{ title: selected.title }} artist={selected.artist} image={selected.image} className="rounded-full" /><SharePageButton title={selected.title} pageType="album" pagePath={`/music?source=podcast-index&release=${selected.feedId}`} /></div>
+      <div className="flex flex-wrap items-center gap-3">{(tracks.data?.length ?? 0) > 0 && <Button onClick={() => player.playQueue(tracks.data ?? [])}><Play className="size-4 fill-current" /> Play release</Button>}<SaveAlbumButton tuniverseFeedId={selected.feedId} album={{ title: selected.title }} artist={selected.artist} image={selected.image} className="rounded-full" /><SharePageButton title={selected.title} pageType="album" pagePath={`/music?source=podcast-index&release=${selected.feedId}`} />{fountainAlbum.data && <Button variant="outline" asChild><a href={fountainAlbum.data.url} target="_blank" rel="noopener noreferrer">Listen on Fountain <ExternalLink className="size-4" aria-hidden="true" /><span className="sr-only">(opens in a new tab)</span></a></Button>}</div>
       {!tracks.isError && <TrackList tracks={tracks.data ?? []} isLoading={tracks.isLoading} emptyMessage="No playable HTTPS tracks were found in this release." />}
       {!!channelCredits.data?.length && <section className="space-y-2"><h4 className="text-lg font-semibold">Release credits</h4><ul className="space-y-1 text-sm text-muted-foreground">{channelCredits.data.map((credit, index) => <li key={`${credit.name}-${index}`}>{credit.website ? <a href={credit.website} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{credit.name}</a> : credit.name}{credit.role ? ` · ${credit.role}` : ''}</li>)}</ul></section>}
       {!!tracks.credits?.length && <section className="space-y-3"><h4 className="text-lg font-semibold">Track credits</h4><ul className="space-y-1 text-sm text-muted-foreground">{tracks.credits.map((credit, index) => <li key={`${credit.name}-${credit.trackTitle}-${index}`}>{credit.website ? <a href={credit.website} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{credit.name}</a> : credit.name}{credit.role ? ` · ${credit.role}` : ''} — {credit.trackTitle}</li>)}</ul></section>}
