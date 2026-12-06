@@ -13,6 +13,7 @@ import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { CollectionHeader } from '@/components/music/CollectionHeader';
 import { TrackList } from '@/components/music/TrackList';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SharePlaylistButton } from '@/components/music/SharePlaylistButton';
 
 export default function PublicMusicPlaylistPage() {
   const { pubkey: identifier } = useParams<{ pubkey: string }>();
@@ -64,7 +65,12 @@ export default function PublicMusicPlaylistPage() {
       icon={<Music className="size-16 text-white/70" />}
       gradient="linear-gradient(to bottom, hsl(160 45% 24%), transparent)"
       tracks={tracks}
-      actions={user && !isOwnPlaylist && ownerDTag ? (
+      actions={<>
+        <SharePlaylistButton
+          playlist={{ id: ownerDTag, pubkey: playlist.pubkey, title: playlist.title, image, isListed: true }}
+          curatorName={isOwnPlaylist ? undefined : name}
+        />
+        {user && !isOwnPlaylist && ownerDTag ? (
         <Button
           variant="outline"
           size="icon"
@@ -77,7 +83,8 @@ export default function PublicMusicPlaylistPage() {
         >
           {isSaved ? <Check className="size-5" /> : <Plus className="size-5" />}
         </Button>
-      ) : undefined}
+        ) : undefined}
+      </>}
     />
     <div className="space-y-4 px-3 sm:px-6">
       {tracksQuery.isError && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm"><p>Couldn’t load the tracks in this Ostrify playlist. They may be unavailable on your relays or their catalog may be temporarily unreachable.</p><button type="button" className="mt-2 font-medium text-primary underline disabled:cursor-not-allowed disabled:opacity-60" disabled={isRetryPending} onClick={() => void retryTracks()}>{isRetryPending ? 'Retrying…' : 'Retry loading tracks'}</button>{isRetryPending && <p role="status" className="mt-2 text-muted-foreground">Retrying track lookup on your read relays and supported catalogs…</p>}</div>}

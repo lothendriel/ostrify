@@ -23,6 +23,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { CollectionHeader, LibrarySyncStatus } from "@/components/music/CollectionHeader";
 import { TrackList } from "@/components/music/TrackList";
 import { CreatePlaylistDialog } from "@/components/music/CreatePlaylistDialog";
+import { SharePlaylistButton } from "@/components/music/SharePlaylistButton";
 import { useNavigate } from "react-router-dom";
 import type { Track } from "@/lib/music";
 
@@ -119,6 +120,11 @@ const PlaylistPage = () => {
         actions={
           playlist && (
             <>
+              <SharePlaylistButton
+                playlist={{ id: playlist.id, pubkey: playlist.event.pubkey, title: playlist.title, image: playlist.image, isListed: playlist.isListed }}
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
+              />
               <Button
                 variant="ghost"
                 size="icon"
