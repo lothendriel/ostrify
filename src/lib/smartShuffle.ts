@@ -1,8 +1,8 @@
 import { buildRadioStation } from "@/lib/radio";
 import type { Track } from "@/lib/music";
 
-/** Recommendations are interleaved while the upcoming queue has this many tracks or fewer. */
-export const SMART_SHUFFLE_MAX_PLAIN_TRACKS = 15;
+/** Recommendations are interleaved while the upcoming queue has this many tracks or more. */
+export const SMART_SHUFFLE_MIN_TRACKS = 10;
 /** One recommendation follows every this many of the listener's own tracks. */
 export const SMART_SHUFFLE_INTERVAL = 3;
 /** When the listener's own tracks run out, keep this many recommendations queued ahead. */
@@ -37,8 +37,8 @@ export interface SmartShuffleResult {
 }
 
 /**
- * Re-plan the upcoming queue. While the queue has SMART_SHUFFLE_MAX_PLAIN_TRACKS or
- * fewer upcoming tracks (or already contains recommendations), one recommendation
+ * Re-plan the upcoming queue. While the queue has SMART_SHUFFLE_MIN_TRACKS or
+ * more upcoming tracks (or already contains recommendations), one recommendation
  * follows every SMART_SHUFFLE_INTERVAL originals. Once the listener's own tracks run out,
  * a short run of recommendations is kept ahead so playback continues. Existing
  * recommendations are reused in order, so repeated passes over a planned queue are stable.
@@ -80,9 +80,9 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
   };
 
   const result: Track[] = [];
-  // Mix at 15 or fewer upcoming tracks. Once recommendations exist, keep mixing as the count changes,
+  // Mix at 10 or more upcoming tracks. Once recommendations exist, keep mixing as the count changes,
   // so the queue does not suddenly change shape.
-  const mixing = originals.length <= SMART_SHUFFLE_MAX_PLAIN_TRACKS || existing.length > 0;
+  const mixing = originals.length >= SMART_SHUFFLE_MIN_TRACKS || existing.length > 0;
   if (mixing) {
     originals.forEach((track, offset) => {
       result.push(track);
