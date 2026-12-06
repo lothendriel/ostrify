@@ -107,7 +107,7 @@ export function TrackRow({ track, index, selectable = false, selected = false, o
         <div className="flex items-center">
           {track.source !== 'librivox' && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} /> : <LikeButton trackId={track.id} collection={streamCollectionFor(track)} />)}
           <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-            {track.source !== 'librivox' && track.source !== 'tunestr' && <AddToPlaylistMenu trackId={track.id} onCreateNew={onCreatePlaylist} />}
+            {track.source !== 'librivox' && track.source !== 'tunestr' && <AddToPlaylistMenu trackId={track.id} />}
             {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}
           </div>
         </div>

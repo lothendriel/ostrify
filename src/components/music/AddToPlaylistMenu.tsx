@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ListPlus, Plus, Check } from "lucide-react";
 import {
   DropdownMenu,
@@ -12,24 +13,26 @@ import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlaylists, usePlaylistActions } from "@/hooks/usePlaylists";
 import { useToast } from "@/hooks/useToast";
+import { CreatePlaylistDialog } from "@/components/music/CreatePlaylistDialog";
 
 interface AddToPlaylistMenuProps {
   trackId: string;
   trigger?: React.ReactNode;
-  onCreateNew?: () => void;
 }
 
-export function AddToPlaylistMenu({ trackId, trigger, onCreateNew }: AddToPlaylistMenuProps) {
+export function AddToPlaylistMenu({ trackId, trigger }: AddToPlaylistMenuProps) {
   const { user } = useCurrentUser();
   const { data: playlists } = usePlaylists();
   const { addToPlaylist } = usePlaylistActions();
   const { toast } = useToast();
+  const [createOpen, setCreateOpen] = useState(false);
 
   if (!user) return null;
 
   const regular = (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites && !p.isOtherStreamsFavorites && !p.isOtherStreamsFavorites);
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
         {trigger ?? (
@@ -45,14 +48,10 @@ export function AddToPlaylistMenu({ trackId, trigger, onCreateNew }: AddToPlayli
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuLabel>Add to playlist</DropdownMenuLabel>
-        {onCreateNew && (
-          <>
-            <DropdownMenuItem onSelect={() => onCreateNew()}>
-              <Plus className="size-4" /> New playlist
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
+        <DropdownMenuItem onSelect={() => setCreateOpen(true)}>
+          <Plus className="size-4" /> Create new playlist
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         {regular.length === 0 ? (
           <div className="px-2 py-3 text-sm text-muted-foreground">No playlists yet</div>
         ) : (
@@ -77,5 +76,12 @@ export function AddToPlaylistMenu({ trackId, trigger, onCreateNew }: AddToPlayli
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+    <CreatePlaylistDialog
+      open={createOpen}
+      onOpenChange={setCreateOpen}
+      initialTrackIds={[trackId]}
+      onCreated={() => toast({ title: "Playlist created", description: "Track added." })}
+    />
+    </>
   );
 }
