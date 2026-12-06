@@ -173,7 +173,7 @@ export function GlobalSearch() {
             subtitle: typeof show.publisher === 'string' ? show.publisher : 'Podcast show',
             kind: 'Publisher', image: typeof show.image === 'string' ? show.image : undefined,
             searchText: typeof show.description === 'string' ? show.description : '',
-            href: '/podcasts?source=directory',
+            href: `/podcasts?source=directory&show=${encodeURIComponent(`podcast-index:${show.id}`)}`,
           });
           if (typeof show.publisher === 'string' && show.publisher.trim()) {
             candidates.push({
