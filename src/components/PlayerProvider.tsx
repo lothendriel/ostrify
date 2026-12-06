@@ -1049,7 +1049,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   // recommendations are visible (marked ✨) and removable before they play. Failures
   // leave the queue as it is.
   const refreshSmartShuffle = useCallback(async () => {
-    const startingEpoch = autoplayEpochRef.current;
     if (!smartShuffleRef.current) return;
     // A request during an in-flight pass is queued, so rapid skips or removals each get a top-up.
     if (smartBusyRef.current) { smartPendingRef.current = true; return; }
@@ -1063,7 +1062,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         wavlake.refetch({ throwOnError: true }),
         loadTuniverseAutoplayTracks(),
       ]);
-      if (!smartShuffleRef.current || autoplayEpochRef.current !== startingEpoch || indexRef.current !== startingIndex) return;
+      // Play and pause do not change the queue, so they must not cancel a top-up. A change of track does.
+      if (!smartShuffleRef.current || indexRef.current !== startingIndex) return;
       const candidates = [
         ...(nostrResult.status === "fulfilled" ? nostrResult.value.data ?? [] : []),
         ...(wavlakeResult.status === "fulfilled" ? wavlakeResult.value.data?.pages.flatMap(page => page.tracks) ?? [] : []),
