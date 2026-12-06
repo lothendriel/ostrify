@@ -549,6 +549,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const smartBusyRef = useRef(false);
   const smartPendingRef = useRef(false);
   const smartPendingFullRef = useRef(false);
+  const smartPendingScheduledRef = useRef(false);
   // Counts tracks that finished on their own while Smart Shuffle was on; reset when it is turned on.
   const smartFinishedRef = useRef(0);
   // The source playlist: the tracks the listener started playback from. Mixing and similarity use it,
@@ -556,6 +557,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const sourceTracksRef = useRef<Track[]>([]);
   // Set when Smart Shuffle is turned on, so that first plan fills the whole mix.
   const planFullRef = useRef(false);
+  // Set by the every-third-finished trigger: add a fixed batch, whatever the queue length.
+  const scheduledRef = useRef(false);
   // Set once clearUnplayedRecommendations exists (below); lets the toggle above call it.
   const clearRecommendationsRef = useRef<() => void>(() => {});
   const queueRef = useRef(queue);
@@ -1092,6 +1095,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     // A full plan requested during a pass is kept as full, so a later refill cannot consume it.
     if (smartBusyRef.current) {
       if (planFullRef.current) smartPendingFullRef.current = true;
+      if (scheduledRef.current) smartPendingScheduledRef.current = true;
       smartPendingRef.current = true;
       return;
     }
@@ -1134,9 +1138,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         likedArtists: await fetchLikedArtistKeys(nostr, owner === "anonymous" ? undefined : owner),
         engagement: normalizeEngagement(await fetchEngagementCounts(nostr, candidates)),
         // Activation plans the full mix. Later triggers only refill when the queue runs low.
-        refill: !planFullRef.current,
+        refill: !planFullRef.current && !scheduledRef.current,
+        scheduled: scheduledRef.current,
       });
       planFullRef.current = false;
+      scheduledRef.current = false;
       const changed = planned.length !== upcoming.length || planned.some((track, offset) => track !== upcoming[offset]);
       if (!changed) return;
       const nextKeys = new Set(keys);
@@ -1158,6 +1164,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         smartPendingRef.current = false;
         planFullRef.current = smartPendingFullRef.current;
         smartPendingFullRef.current = false;
+        scheduledRef.current = smartPendingScheduledRef.current;
+        smartPendingScheduledRef.current = false;
         void refreshSmartShuffle();
       }
     }
@@ -1258,7 +1266,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         // The top-up runs after the advance, so it plans against the track that is now playing.
         const shouldTopUp = smartShuffleRef.current && (smartFinishedRef.current += 1) % SMART_SHUFFLE_TOPUP_EVERY === 0;
         selectQueueIndex(queueRef.current, n);
-        if (shouldTopUp) void refreshSmartShuffle();
+        if (shouldTopUp) {
+          scheduledRef.current = true;
+          void refreshSmartShuffle();
+        }
       }
     };
 

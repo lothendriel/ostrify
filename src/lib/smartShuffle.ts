@@ -8,6 +8,8 @@ import { feedbackKey } from "@/lib/smartShuffleFeedback";
 export const smartShuffleKey = feedbackKey;
 /** While Smart Shuffle is on, top up after this many naturally finished tracks. */
 export const SMART_SHUFFLE_TOPUP_EVERY = 3;
+/** Recommendations added by each scheduled top-up (one per three finished tracks). */
+export const SMART_SHUFFLE_SCHEDULED_BATCH = 1;
 /** Mixing starts when the source playlist has this many tracks or more. */
 export const SMART_SHUFFLE_MIN_TRACKS = 15;
 /** One recommendation follows every this many of the listener's own tracks. */
@@ -48,6 +50,11 @@ export interface SmartShuffleInput {
   engagement?: ReadonlyMap<string, number>;
   /** Refill only when upcoming falls below the low-water mark. */
   refill?: boolean;
+  /**
+   * Scheduled top-up: add a fixed number of recommendations, whatever the queue length.
+   * Used every SMART_SHUFFLE_TOPUP_EVERY finished tracks.
+   */
+  scheduled?: boolean;
 }
 
 export interface SmartShuffleResult {
@@ -135,6 +142,16 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
   const added: Track[] = [];
   const reasons = new Map<string, string>();
   const keys = new Set([...upcoming, ...played].map(feedbackKey));
+
+  // Scheduled top-up: add a fixed batch on every trigger, regardless of queue length, so the
+  // recommendations keep arriving at a steady pace.
+  if (input.scheduled) {
+    const picks = pickRecommendations(input, SMART_SHUFFLE_SCHEDULED_BATCH, keys);
+    for (const item of picks) reasons.set(feedbackKey(item.track), item.reason);
+    const pickQueue = picks.map(item => item.track);
+    added.push(...pickQueue);
+    return { upcoming: [...upcoming, ...pickQueue], added, reasons };
+  }
 
   if (input.refill && upcoming.length >= SMART_SHUFFLE_LOW_WATER) return { upcoming, added, reasons };
 
