@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-06
+
+- Hid Nostr notes tagged `boost` or `boostagram` from Ostrify. These Lightning boost messages, often voice recordings, no longer appear as music tracks.
+
 ## Updates — 2026-12-05
 
 - Added lyrics for tracks. Lyrics appear on the track page and in a collapsible panel in the listening room. Synced LRC lines highlight as the track plays and can be tapped to seek. Lyrics come from a Nostr `lyrics` tag (inline text or a link to an LRC, SRT, VTT, or JSON file) and from Podcast Index transcripts for Tuniverse feeds.
