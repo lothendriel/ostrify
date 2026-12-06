@@ -1334,6 +1334,21 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     commitQueue(reordered, position);
   }, [commitQueue]);
 
+  // Shuffle only the upcoming tracks. The current track and played items keep their positions.
+  const shuffleUpcomingQueue = useCallback(() => {
+    const currentQueue = queueRef.current;
+    const position = indexRef.current;
+    const upcoming = currentQueue.slice(position + 1);
+    if (position < 0 || upcoming.length < 2) return;
+    autoplayEpochRef.current++;
+    const shuffled = [...upcoming];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    commitQueue([...currentQueue.slice(0, position + 1), ...shuffled], position);
+  }, [commitQueue]);
+
   const togglePlay = useCallback(() => {
     if (videoActiveRef.current) return;
     const audio = audioRef.current;
@@ -1496,6 +1511,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       removeQueueItem,
       clearUpcomingQueue,
       moveQueueItem,
+      shuffleUpcomingQueue,
       togglePlay,
       next,
       previous,
@@ -1543,6 +1559,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       removeQueueItem,
       clearUpcomingQueue,
       moveQueueItem,
+      shuffleUpcomingQueue,
       togglePlay,
       next,
       previous,

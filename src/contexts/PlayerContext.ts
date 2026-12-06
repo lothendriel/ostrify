@@ -65,6 +65,8 @@ export interface PlayerState {
   clearUpcomingQueue: () => void;
   /** Move an upcoming queue item to another position. */
   moveQueueItem: (fromIndex: number, toIndex: number) => void;
+  /** Randomly reorder all upcoming tracks. The current track and played items stay in place. */
+  shuffleUpcomingQueue: () => void;
   togglePlay: () => void;
   next: () => void;
   previous: () => void;

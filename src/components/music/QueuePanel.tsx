@@ -17,6 +17,19 @@ import { TrackArtwork } from './TrackArtwork';
 import { ArtistLink } from './ArtistLink';
 import { LikeButton } from './LikeButton';
 
+/** Tornado glyph matching lucide's stroke style; drawn locally because the pinned lucide version lacks it. */
+function TornadoIcon({ className }: { className?: string }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M21 4H3" />
+      <path d="M18 8H6" />
+      <path d="M19 12H9" />
+      <path d="M16 16h-6" />
+      <path d="M11 20H9" />
+    </svg>
+  );
+}
+
 export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const player = usePlayer();
   const { user } = useCurrentUser();
@@ -96,6 +109,7 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
                 <div className="flex items-center justify-between gap-3 px-1">
                   <h2 id="queue-up-next" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Up next</h2>
                   <div className="flex items-center gap-1">
+                    <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground" onClick={() => player.shuffleUpcomingQueue()} disabled={upcoming.length < 2} aria-label="Shuffle upcoming tracks" title="Shuffle the whole up-next list"><TornadoIcon className="size-4" /></Button>
                     {player.current?.kind === 'music' && player.current.source !== 'radio-browser' && <Button type="button" variant="ghost" size="icon" onClick={() => player.setSmartShuffle(!player.smartShuffle)} aria-label="Smart Shuffle" aria-pressed={player.smartShuffle} title="Smart Shuffle mixes recommended tracks (✨) into your queue" className={player.smartShuffle ? 'size-8 text-primary' : 'size-8 text-muted-foreground'}><Sparkles className="size-4" /></Button>}
                     <Button type="button" variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground hover:text-destructive" onClick={() => { player.clearUpcomingQueue(); toast({ title: 'Queue cleared', description: current ? 'Now playing was kept.' : undefined }); }} disabled={upcoming.length === 0} aria-label="Clear upcoming queue">
                       <Trash2 className="size-3.5" /> Clear queue
