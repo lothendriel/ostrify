@@ -229,10 +229,16 @@ export function parseFileMetadataTrack(event: NostrEvent): Track | null {
   };
 }
 
+/** Hashtags that mark kind 1 notes as non-music (e.g. boost voice messages) and keep them out of Ostrify. */
+const HIDDEN_NOTE_TOPICS: ReadonlySet<string> = new Set(["boost", "boostagram"]);
+
 /**
  * Parse a kind:1 note into a Track if it contains an audio attachment (imeta or URL).
  */
 export function parseNoteTrack(event: NostrEvent): Track | null {
+  // Boostagram notes (Lightning boosts to podcasts) carry spoken voice messages, not music.
+  if (allTagValues(event, "t").some((t) => HIDDEN_NOTE_TOPICS.has(t.toLowerCase()))) return null;
+
   let url: string | undefined;
   let mime: string | undefined;
   let image: string | undefined;
