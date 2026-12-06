@@ -7,14 +7,14 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
-import { buildRadioStation } from "@/lib/radio";
+import { planSmartShuffle, smartShuffleArtistKeys, smartShuffleKey, SMART_SHUFFLE_MIN_TRACKS } from "@/lib/smartShuffle";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 
 const PLAYER_VOLUME_STORAGE_KEY = "ostrify-player-volume";
 const PLAYER_STATE_STORAGE_PREFIX = "ostrify-player-state:";
 const PLAYER_HISTORY_STORAGE_PREFIX = "ostrify-player-history:";
-const PLAYER_AUTOPLAY_STORAGE_KEY = "ostrify-player-autoplay";
+const PLAYER_SMART_SHUFFLE_STORAGE_KEY = "ostrify-player-smart-shuffle";
 const AUDIOBOOK_SPEED_STORAGE_KEY = "ostrify-audiobook-speed";
 const LOUDNESS_STORAGE_KEY = "ostrify-loudness-normalization";
 const TRACK_FADES_STORAGE_KEY = "ostrify-track-fades";
@@ -359,9 +359,9 @@ function writeSavedPlayerState(owner: string, state: SavedPlayerState | undefine
   }
 }
 
-function readSavedAutoplay(owner: string): boolean {
+function readSavedSmartShuffle(owner: string): boolean {
   try {
-    return typeof window !== "undefined" && window.localStorage.getItem(accountStorageKey(window.localStorage, PLAYER_AUTOPLAY_STORAGE_KEY, owner)) === "true";
+    return typeof window !== "undefined" && window.localStorage.getItem(accountStorageKey(window.localStorage, PLAYER_SMART_SHUFFLE_STORAGE_KEY, owner)) === "true";
   } catch {
     return false;
   }
@@ -454,9 +454,12 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     try { window.localStorage.setItem(accountStorageKey(window.localStorage, TRACK_FADES_STORAGE_KEY, owner), String(enabled)); } catch { /* Keep the session preference. */ }
   }, [owner]);
   const [muted, setMuted] = useState(() => initialPlayerState?.muted ?? false);
-  const [shuffle, setShuffle] = useState(() => readSavedAutoplay(owner) ? false : initialPlayerState?.shuffle ?? false);
+  const [shuffle, setShuffle] = useState(() => readSavedSmartShuffle(owner) ? false : initialPlayerState?.shuffle ?? false);
   const [repeat, setRepeat] = useState<RepeatMode>(() => initialPlayerState?.repeat ?? "off");
-  const [autoplay, setAutoplayState] = useState(() => readSavedAutoplay(owner));
+  const [smartShuffle, setSmartShuffleState] = useState(() => readSavedSmartShuffle(owner));
+  // Keys of queue entries that Smart Shuffle inserted, and artists the listener dismissed.
+  const [recommendedKeys, setRecommendedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [avoidArtists, setAvoidArtists] = useState<ReadonlySet<string>>(() => new Set());
   const [audiobookSpeed, setAudiobookSpeedState] = useState(() => {
     try {
       const stored = Number(window.localStorage.getItem(AUDIOBOOK_SPEED_STORAGE_KEY));
@@ -481,30 +484,32 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, []);
   const playerPreferencesRef = useRef({ muted, shuffle, repeat });
   playerPreferencesRef.current = { muted, shuffle, repeat };
-  const autoplayRef = useRef(autoplay);
-  const setAutoplay = useCallback((enabled: boolean) => {
+  const smartShuffleRef = useRef(smartShuffle);
+  const recommendedKeysRef = useRef(recommendedKeys);
+  const avoidArtistsRef = useRef(avoidArtists);
+  const setSmartShuffle = useCallback((enabled: boolean) => {
     autoplayEpochRef.current++;
-    autoplayQueueKeyRef.current = "";
-    autoplayRef.current = enabled;
+    smartShuffleRef.current = enabled;
     if (enabled) {
       playerPreferencesRef.current = { ...playerPreferencesRef.current, shuffle: false };
       setShuffle(false);
     }
-    setAutoplayState(enabled);
+    setSmartShuffleState(enabled);
     try {
-      window.localStorage.setItem(accountStorageKey(window.localStorage, PLAYER_AUTOPLAY_STORAGE_KEY, owner), String(enabled));
+      window.localStorage.setItem(accountStorageKey(window.localStorage, PLAYER_SMART_SHUFFLE_STORAGE_KEY, owner), String(enabled));
     } catch {
       // The preference remains active for this session if browser storage is unavailable.
     }
   }, [owner]);
-  const autoplayBusyRef = useRef<number | null>(null);
-  const autoplayQueueKeyRef = useRef("");
+  const smartBusyRef = useRef(false);
   const queueRef = useRef(queue);
   const indexRef = useRef(index);
   const current = index >= 0 ? queue[index] : undefined;
   queueRef.current = queue;
   indexRef.current = index;
-  autoplayRef.current = autoplay;
+  smartShuffleRef.current = smartShuffle;
+  recommendedKeysRef.current = recommendedKeys;
+  avoidArtistsRef.current = avoidArtists;
   const handlePlaybackFailure = useCallback((audio: HTMLAudioElement, blocked = false, message?: string) => {
     const sources = sourceRef.current;
     const activeSource = sources.urls[sources.index];
@@ -681,7 +686,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
 
   // Fade only finite music tracks, based on the media timeline rather than wall-clock
   // timers. Pauses, buffering, seeking and background tabs therefore remain safe.
-  // Fade-out only when another music track (or repeat/autoplay) can follow.
+  // Fade-out only when another music track (or repeat/Smart Shuffle) can follow.
   const fadeAudioRef = useRef<() => void>(() => {});
   const applyAudioVolume = useCallback(() => {
     const audio = audioRef.current;
@@ -704,7 +709,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         ? queue.every(item => item.kind === "music" && item.source !== "radio-browser")
         : (next?.kind === "music" && next.source !== "radio-browser") ||
           (repeatMode === "all" && !next && queue[0]?.kind === "music" && queue[0].source !== "radio-browser") ||
-          (!next && autoplayRef.current));
+          (!next && smartShuffleRef.current));
       const fadeIn = Math.min(1, position / length);
       const fadeOut = canFollow && finiteDuration ? Math.min(1, Math.max(0, (audio.duration - position) / length)) : 1;
       fade = Math.min(fadeIn, fadeOut);
@@ -718,7 +723,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   // listener changes volume, mute, leveling, queue or fade preferences.
   useLayoutEffect(() => {
     applyAudioVolume();
-  }, [applyAudioVolume, current?.id, current?.url, queue, index, repeat, shuffle, autoplay]);
+  }, [applyAudioVolume, current?.id, current?.url, queue, index, repeat, shuffle, smartShuffle]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -965,7 +970,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const previous = useCallback(() => {
     if (videoActiveRef.current) return;
     autoplayEpochRef.current++;
-    autoplayQueueKeyRef.current = "";
     const audio = audioRef.current;
     if (restoredStateRef.current && pendingSeekRef.current > 3) {
       pendingSeekRef.current = 0;
@@ -980,7 +984,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     if (position > 0) selectQueueIndex(queueRef.current, position - 1);
   }, [selectQueueIndex]);
 
-  // Bounded Tuniverse sample for autoplay; failures leave the other sources in place.
+  // Bounded Tuniverse sample for Smart Shuffle; failures leave the other sources in place.
   const loadTuniverseAutoplayTracks = useCallback(async (): Promise<Track[]> => {
     const catalog = await tuniverseCatalog.refetch({ throwOnError: true });
     const releases = (catalog.data ?? [])
@@ -996,44 +1000,53 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     }
   }, [tuniverseCatalog.refetch]);
 
-  const continueWithAutoplay = useCallback(async () => {
+  // Smart Shuffle looks ahead: it gathers candidates and re-plans the upcoming queue so
+  // recommendations are visible (marked ✨) and removable before they play. Failures
+  // leave the queue as it is.
+  const refreshSmartShuffle = useCallback(async () => {
+    const startingEpoch = autoplayEpochRef.current;
+    if (!smartShuffleRef.current || smartBusyRef.current) return;
     const startingQueue = queueRef.current;
     const startingIndex = indexRef.current;
-    const seed = startingQueue[startingIndex];
-    const startingEpoch = autoplayEpochRef.current;
-    if (!autoplayRef.current || !seed || seed.kind !== "music" || seed.source === "radio-browser" || autoplayBusyRef.current === startingEpoch) return;
-    if (startingIndex !== startingQueue.length - 1 || autoplayQueueKeyRef.current === startingQueue.map(track => track.id).join("|")) return;
-
-    const queueKey = startingQueue.map(track => track.id).join("|");
-    autoplayQueueKeyRef.current = queueKey;
-    autoplayBusyRef.current = startingEpoch;
+    if (startingIndex < 0 || !startingQueue[startingIndex]) return;
+    smartBusyRef.current = true;
     try {
       const [nostrResult, wavlakeResult, tuniverseResult] = await Promise.allSettled([
         nostrTracks.refetch({ throwOnError: true }),
         wavlake.refetch({ throwOnError: true }),
         loadTuniverseAutoplayTracks(),
       ]);
-      if (!autoplayRef.current || autoplayEpochRef.current !== startingEpoch || queueRef.current.map(track => track.id).join("|") !== queueKey || indexRef.current !== startingIndex) return;
+      if (!smartShuffleRef.current || autoplayEpochRef.current !== startingEpoch || indexRef.current !== startingIndex) return;
       const candidates = [
         ...(nostrResult.status === "fulfilled" ? nostrResult.value.data ?? [] : []),
         ...(wavlakeResult.status === "fulfilled" ? wavlakeResult.value.data?.pages.flatMap(page => page.tracks) ?? [] : []),
         ...(tuniverseResult.status === "fulfilled" ? tuniverseResult.value : []),
-        ...history.filter(track => track.kind === "music"),
-      ].filter(track => track.title.trim().toLocaleLowerCase() !== "original sound");
-      const excluded = new Set([...startingQueue, ...history].map(track => track.id));
-      const excludedUrls = new Set([...startingQueue, ...history].map(track => track.url));
-      const station = buildRadioStation({ seed, candidates, limit: 16 }).filter(track =>
-        track.id !== seed.id && !excluded.has(track.id) && !excludedUrls.has(track.url),
-      );
-      if (!station.length) return;
-      const nextQueue = [...startingQueue, ...station];
-      selectQueueIndex(nextQueue, startingIndex + 1);
+      ].filter(track => track.kind === "music" && track.title.trim().toLocaleLowerCase() !== "original sound");
+      const latest = queueRef.current;
+      const played = latest.slice(0, startingIndex + 1);
+      const upcoming = latest.slice(startingIndex + 1);
+      const keys = recommendedKeysRef.current;
+      const { upcoming: planned, added } = planSmartShuffle({
+        played,
+        upcoming,
+        isRecommended: track => keys.has(smartShuffleKey(track)),
+        history: history.filter(track => track.kind === "music"),
+        candidates,
+        avoidArtists: avoidArtistsRef.current,
+      });
+      const changed = planned.length !== upcoming.length || planned.some((track, offset) => track !== upcoming[offset]);
+      if (!changed) return;
+      const nextKeys = new Set(keys);
+      for (const track of added) nextKeys.add(smartShuffleKey(track));
+      recommendedKeysRef.current = nextKeys;
+      setRecommendedKeys(nextKeys);
+      commitQueue([...played, ...planned], startingIndex);
     } catch {
-      // A failed recommendation lookup must leave the finished queue untouched.
+      // A failed recommendation lookup must leave the queue unchanged.
     } finally {
-      if (autoplayBusyRef.current === startingEpoch) autoplayBusyRef.current = null;
+      smartBusyRef.current = false;
     }
-  }, [history, nostrTracks.refetch, wavlake.refetch, loadTuniverseAutoplayTracks, selectQueueIndex]);
+  }, [history, nostrTracks.refetch, wavlake.refetch, loadTuniverseAutoplayTracks, commitQueue]);
 
   const next = useCallback(() => {
     if (videoActiveRef.current) return;
@@ -1116,7 +1129,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       const n = pickNextIndex(indexRef.current);
       if (n === -1) {
         setIsPlaying(false);
-        void continueWithAutoplay();
+        void refreshSmartShuffle();
       } else {
         selectQueueIndex(queueRef.current, n);
       }
@@ -1139,11 +1152,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("ended", onEnded);
     };
-  }, [current, recordPlayedTrack, continueWithAutoplay, pickNextIndex, selectQueueIndex, playAudio, handlePlaybackFailure, owner, setSleepTimer]);
+  }, [current, recordPlayedTrack, refreshSmartShuffle, pickNextIndex, selectQueueIndex, playAudio, handlePlaybackFailure, owner, setSleepTimer]);
 
   const playQueue = useCallback((tracks: Track[], startIndex = 0) => {
     if (videoActiveRef.current || tracks.length === 0) return;
-    autoplayQueueKeyRef.current = "";
     autoplayEpochRef.current++;
     const target = Math.max(0, Math.min(Number.isFinite(startIndex) ? Math.floor(startIndex) : 0, tracks.length - 1));
     const currentTrack = queueRef.current[indexRef.current];
@@ -1162,7 +1174,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
 
   const playTrack = useCallback((track: Track) => {
     if (videoActiveRef.current) return;
-    autoplayQueueKeyRef.current = "";
     const currentQueue = queueRef.current;
     const position = indexRef.current;
     const hasCurrentTrack = position >= 0 && position < currentQueue.length;
@@ -1202,7 +1213,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
 
   const addToQueue = useCallback((tracks: Track[]) => {
     if (tracks.length === 0) return;
-    autoplayQueueKeyRef.current = "";
     autoplayEpochRef.current++;
     const currentQueue = queueRef.current;
     const position = indexRef.current;
@@ -1212,7 +1222,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
 
   const playNext = useCallback((tracks: Track[]) => {
     if (tracks.length === 0) return;
-    autoplayQueueKeyRef.current = "";
     autoplayEpochRef.current++;
     const currentQueue = queueRef.current;
     const position = indexRef.current;
@@ -1227,7 +1236,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const currentQueue = queueRef.current;
     const position = indexRef.current;
     if (!Number.isInteger(queueIndex) || queueIndex < 0 || queueIndex >= currentQueue.length) return;
-    autoplayQueueKeyRef.current = "";
     autoplayEpochRef.current++;
     if (queueIndex === position) {
       if (videoActiveRef.current) return;
@@ -1254,7 +1262,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
 
   const clearUpcomingQueue = useCallback(() => {
     autoplayEpochRef.current++;
-    autoplayQueueKeyRef.current = "";
     const currentQueue = queueRef.current;
     const position = indexRef.current;
     if (position < 0 || position >= currentQueue.length) {
@@ -1276,7 +1283,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const position = indexRef.current;
     if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex) || fromIndex <= position || toIndex <= position || fromIndex < 0 || toIndex < 0 || fromIndex >= currentQueue.length || toIndex >= currentQueue.length || fromIndex === toIndex) return;
     autoplayEpochRef.current++;
-    autoplayQueueKeyRef.current = "";
     const reordered = [...currentQueue];
     const [movedTrack] = reordered.splice(fromIndex, 1);
     if (!movedTrack) return;
@@ -1289,7 +1295,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const audio = audioRef.current;
     if (!audio || !queueRef.current[indexRef.current]) return;
     autoplayEpochRef.current++;
-    autoplayQueueKeyRef.current = "";
     if (audio.paused) {
       const track = queueRef.current[indexRef.current];
       if (isHlsRadio(track)) {
@@ -1325,7 +1330,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(seconds)) return;
     autoplayEpochRef.current++;
-    autoplayQueueKeyRef.current = "";
     const target = Math.max(0, Number.isFinite(audio.duration) && audio.duration > 0 ? Math.min(seconds, audio.duration) : seconds);
     if (restoredStateRef.current && audio.readyState < 1) {
       pendingSeekRef.current = target;
@@ -1352,22 +1356,48 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
   const toggleShuffle = useCallback(() => {
     const enabled = !playerPreferencesRef.current.shuffle;
-    if (enabled) setAutoplay(false);
+    if (enabled) setSmartShuffle(false);
     else autoplayEpochRef.current++;
     playerPreferencesRef.current = { ...playerPreferencesRef.current, shuffle: enabled };
     setShuffle(enabled);
-  }, [setAutoplay]);
-  const cycleShuffleAutoplay = useCallback(() => {
+  }, [setSmartShuffle]);
+  // Cycle: off -> shuffle -> Smart Shuffle -> off.
+  const cycleShuffleSmart = useCallback(() => {
     if (playerPreferencesRef.current.shuffle) {
-      setAutoplay(true);
-    } else if (autoplayRef.current) {
-      setAutoplay(false);
+      setSmartShuffle(true);
+    } else if (smartShuffleRef.current) {
+      setSmartShuffle(false);
     } else {
       autoplayEpochRef.current++;
       playerPreferencesRef.current = { ...playerPreferencesRef.current, shuffle: true };
       setShuffle(true);
     }
-  }, [setAutoplay]);
+  }, [setSmartShuffle]);
+  const dismissRecommendation = useCallback((queueIndex: number) => {
+    const currentQueue = queueRef.current;
+    const track = currentQueue[queueIndex];
+    if (!track || !recommendedKeysRef.current.has(smartShuffleKey(track))) return;
+    const artists = smartShuffleArtistKeys(track);
+    const nextAvoid = new Set([...avoidArtistsRef.current, ...artists]);
+    avoidArtistsRef.current = nextAvoid;
+    setAvoidArtists(nextAvoid);
+    const nextKeys = new Set(recommendedKeysRef.current);
+    nextKeys.delete(smartShuffleKey(track));
+    recommendedKeysRef.current = nextKeys;
+    setRecommendedKeys(nextKeys);
+    const position = indexRef.current;
+    const remaining = currentQueue.filter((_, itemIndex) => itemIndex !== queueIndex);
+    commitQueue(remaining, queueIndex < position ? position - 1 : position);
+    void refreshSmartShuffle();
+  }, [commitQueue, refreshSmartShuffle]);
+  const setSmartShuffleAndRefresh = useCallback((enabled: boolean) => {
+    setSmartShuffle(enabled);
+    if (enabled) void refreshSmartShuffle();
+  }, [setSmartShuffle, refreshSmartShuffle]);
+  const cycleShuffleSmartAndRefresh = useCallback(() => {
+    cycleShuffleSmart();
+    if (smartShuffleRef.current) void refreshSmartShuffle();
+  }, [cycleShuffleSmart, refreshSmartShuffle]);
   const cycleRepeat = useCallback(() => {
     const currentMode = playerPreferencesRef.current.repeat;
     const nextMode = currentMode === "off" ? "all" : currentMode === "all" ? "one" : "off";
@@ -1377,6 +1407,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   }, []);
 
   const getPlaybackElement = useCallback(() => audioRef.current, []);
+  // Queue positions that Smart Shuffle filled. Keys include the URL so duplicate tracks stay distinct.
+  const recommendedQueueIndexes = useMemo(
+    () => new Set(queue.flatMap((track, position) => recommendedKeys.has(smartShuffleKey(track)) ? [position] : [])),
+    [queue, recommendedKeys],
+  );
 
   const value = useMemo(
     () => ({
@@ -1399,8 +1434,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setTrackFades,
       shuffle,
       repeat,
-      autoplay,
-      setAutoplay,
+      smartShuffle,
+      recommendedQueueIndexes,
+      setSmartShuffleAndRefresh,
+      dismissRecommendation,
       audiobookSpeed,
       setAudiobookSpeed,
       sleepTimer,
@@ -1420,7 +1457,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setVolume,
       toggleMute,
       toggleShuffle,
-      cycleShuffleAutoplay,
+      setSmartShuffle: setSmartShuffleAndRefresh,
+      cycleShuffleSmart: cycleShuffleSmartAndRefresh,
       cycleRepeat,
     }),
     [
@@ -1443,8 +1481,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setTrackFades,
       shuffle,
       repeat,
-      autoplay,
-      setAutoplay,
+      smartShuffle,
+      recommendedQueueIndexes,
+      setSmartShuffleAndRefresh,
+      dismissRecommendation,
       audiobookSpeed,
       setAudiobookSpeed,
       sleepTimer,
@@ -1464,7 +1504,13 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setVolume,
       toggleMute,
       toggleShuffle,
-      cycleShuffleAutoplay,
+      cycleShuffleSmartAndRefresh,
+      setSmartShuffleAndRefresh,
+      dismissRecommendation,
+      smartShuffle,
+      recommendedQueueIndexes,
+      setSmartShuffleAndRefresh,
+      cycleShuffleSmartAndRefresh,
       cycleRepeat,
     ],
   );

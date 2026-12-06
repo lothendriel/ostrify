@@ -106,21 +106,21 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           {current?.kind === 'audiobook' ? <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More playback options" className="size-8 rounded-full text-muted-foreground"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end">
-              <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleShuffleAutoplay}>{player.shuffle ? "Shuffle on" : player.autoplay ? "Autoplay on" : "Shuffle and autoplay off"}</DropdownMenuItem>
+              <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleShuffleSmart}>{player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}</DropdownMenuItem>
               <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleRepeat}>Repeat: {player.repeat}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu> : <>
           <Button
             variant="ghost"
             size="icon"
-            onClick={player.cycleShuffleAutoplay}
+            onClick={player.cycleShuffleSmart}
             disabled={isRadio || player.videoActive}
-            aria-label={player.shuffle ? "Shuffle on" : player.autoplay ? "Autoplay similar music on" : "Shuffle and autoplay off"}
-            aria-pressed={player.shuffle || player.autoplay}
-            title={player.shuffle ? "Shuffle on — click for autoplay" : player.autoplay ? "Autoplay on — click to turn off" : "Shuffle and autoplay off — click to shuffle"}
-            className={cn("size-8 rounded-full", player.shuffle || player.autoplay ? "text-primary" : "text-muted-foreground")}
+            aria-label={player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}
+            aria-pressed={player.shuffle || player.smartShuffle}
+            title={player.shuffle ? "Shuffle on — click for Smart Shuffle" : player.smartShuffle ? "Smart Shuffle on — click to turn off" : "Shuffle and Smart Shuffle off — click to shuffle"}
+            className={cn("size-8 rounded-full", player.shuffle || player.smartShuffle ? "text-primary" : "text-muted-foreground")}
           >
-            {player.autoplay ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
+            {player.smartShuffle ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
           </Button>
           <Button
             variant="ghost"
@@ -147,14 +147,14 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           <Button
             variant="ghost"
             size="icon"
-            onClick={player.cycleShuffleAutoplay}
+            onClick={player.cycleShuffleSmart}
             disabled={isRadio || player.videoActive}
-            aria-label={player.shuffle ? "Shuffle on" : player.autoplay ? "Autoplay similar music on" : "Shuffle and autoplay off"}
-            aria-pressed={player.shuffle || player.autoplay}
-            title={player.shuffle ? "Shuffle on — click for autoplay" : player.autoplay ? "Autoplay on — click to turn off" : "Shuffle and autoplay off — click to shuffle"}
-            className={cn("rounded-full size-8 hidden sm:inline-flex", player.shuffle || player.autoplay ? "text-primary" : "text-muted-foreground")}
+            aria-label={player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}
+            aria-pressed={player.shuffle || player.smartShuffle}
+            title={player.shuffle ? "Shuffle on — click for Smart Shuffle" : player.smartShuffle ? "Smart Shuffle on — click to turn off" : "Shuffle and Smart Shuffle off — click to shuffle"}
+            className={cn("rounded-full size-8 hidden sm:inline-flex", player.shuffle || player.smartShuffle ? "text-primary" : "text-muted-foreground")}
           >
-            {player.autoplay ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
+            {player.smartShuffle ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
           </Button>
           <Button
             variant="ghost"
@@ -188,7 +188,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             onClick={player.next}
             disabled={!canGoNext || player.videoActive}
             aria-label="Next"
-            title={canGoNext ? "Next track" : player.autoplay && current?.kind === "music" ? "Similar music can start automatically when this track ends" : "No next track in the queue"}
+            title={canGoNext ? "Next track" : player.smartShuffle && current?.kind === "music" ? "Smart Shuffle adds recommendations to the queue" : "No next track in the queue"}
             className="rounded-full size-10 text-muted-foreground hover:text-foreground sm:size-8"
           >
             <SkipForward className="size-5 fill-current" />

@@ -15,6 +15,7 @@ import { useToast } from '@/hooks/useToast';
 import { CreatePlaylistDialog } from './CreatePlaylistDialog';
 import { TrackArtwork } from './TrackArtwork';
 import { ArtistLink } from './ArtistLink';
+import { LikeButton } from './LikeButton';
 
 export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const player = usePlayer();
@@ -95,7 +96,7 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
                 <div className="flex items-center justify-between gap-3 px-1">
                   <h2 id="queue-up-next" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Up next</h2>
                   <div className="flex items-center gap-1">
-                    {player.current?.kind === 'music' && player.current.source !== 'radio-browser' && <Button type="button" variant="ghost" size="icon" onClick={() => player.setAutoplay(!player.autoplay)} aria-label="Autoplay similar music" aria-pressed={player.autoplay} title="Autoplay similar music from Nostr, Wavlake, and Tuniverse when the queue ends" className={player.autoplay ? 'size-8 text-primary' : 'size-8 text-muted-foreground'}><Sparkles className="size-4" /></Button>}
+                    {player.current?.kind === 'music' && player.current.source !== 'radio-browser' && <Button type="button" variant="ghost" size="icon" onClick={() => player.setSmartShuffle(!player.smartShuffle)} aria-label="Smart Shuffle" aria-pressed={player.smartShuffle} title="Smart Shuffle mixes recommended tracks (✨) into your queue" className={player.smartShuffle ? 'size-8 text-primary' : 'size-8 text-muted-foreground'}><Sparkles className="size-4" /></Button>}
                     <Button type="button" variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground hover:text-destructive" onClick={() => { player.clearUpcomingQueue(); toast({ title: 'Queue cleared', description: current ? 'Now playing was kept.' : undefined }); }} disabled={upcoming.length === 0} aria-label="Clear upcoming queue">
                       <Trash2 className="size-3.5" /> Clear queue
                     </Button>
@@ -117,10 +118,12 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
                   >{label}{filter !== 'all' ? ` · ${upcoming.filter(track => filter === 'music' ? track.kind === 'music' : track.kind !== 'music').length}` : ''}</Button>)}
                 </div>
                 {upcoming.length ? filteredUpcoming.length ? filteredUpcoming.map(({ track, queueIndex }) => {
+                  const recommended = player.recommendedQueueIndexes.has(queueIndex);
                   return <QueueTrack
                     key={`${track.id}-${queueIndex}`}
                     track={track}
-                    onRemove={() => player.removeQueueItem(queueIndex)}
+                    recommended={recommended}
+                    onRemove={() => recommended ? player.dismissRecommendation(queueIndex) : player.removeQueueItem(queueIndex)}
                     onMoveUp={queueIndex > player.index + 1 ? () => player.moveQueueItem(queueIndex, queueIndex - 1) : undefined}
                     onMoveDown={queueIndex < player.queue.length - 1 ? () => player.moveQueueItem(queueIndex, queueIndex + 1) : undefined}
                     draggable
@@ -214,9 +217,11 @@ export function QueuePanelButton({ queueLength, open, onClick }: { queueLength: 
   </Button>;
 }
 
-function QueueTrack({ track, active = false, onPlay, onRemove, onMoveUp, onMoveDown, draggable = false, onDragStart, onDragEnd, onDragOver, onDrop, isDragging = false }: {
+function QueueTrack({ track, active = false, recommended = false, onPlay, onRemove, onMoveUp, onMoveDown, draggable = false, onDragStart, onDragEnd, onDragOver, onDrop, isDragging = false }: {
   track: Track;
   active?: boolean;
+  /** Inserted by Smart Shuffle (✨). */
+  recommended?: boolean;
   onPlay?: () => void;
   onRemove?: () => void;
   onMoveUp?: () => void;
@@ -251,14 +256,15 @@ function QueueTrack({ track, active = false, onPlay, onRemove, onMoveUp, onMoveD
     {draggable && <span className="grid size-6 cursor-grab touch-none place-items-center text-muted-foreground active:cursor-grabbing" aria-label={`Drag ${track.title} to reorder`} title="Drag to reorder"><GripVertical className="size-4" /></span>}
       {onPlay ? <button type="button" onClick={event => { event.stopPropagation(); onPlay(); }} aria-label={`Play ${track.title}`} className="relative size-11 rounded focus-visible:outline-2 focus-visible:outline-primary"><TrackArtwork track={track} className="size-11" /><span className="absolute inset-0 hidden items-center justify-center rounded bg-black/55 text-white group-hover:flex group-focus-within:flex"><Play className="size-4 fill-current" /></span></button> : <TrackArtwork track={track} className="size-11" />}
     <div className="min-w-0 overflow-hidden">
-      {onPlay ? <Link to={track.source === 'radio-browser' ? '/radio' : audioDetailPath(track)} onClick={event => event.stopPropagation()} className={`block truncate text-sm font-medium hover:underline ${active ? 'text-primary' : ''}`} title={`View details for ${track.title}`}>{track.title}</Link> : <p className={`truncate text-sm font-medium ${active ? 'text-primary' : ''}`} title={track.title}>{track.title}</p>}
+      {onPlay ? <Link to={track.source === 'radio-browser' ? '/radio' : audioDetailPath(track)} onClick={event => event.stopPropagation()} className={`block truncate text-sm font-medium hover:underline ${active ? 'text-primary' : ''}`} title={`View details for ${track.title}`}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</Link> : <p className={`truncate text-sm font-medium ${active ? 'text-primary' : ''}`} title={track.title}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</p>}
       <p className="truncate text-xs text-muted-foreground">{track.source === 'radio-browser' ? (track.artist || 'Live radio') : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} fallbackName={track.artist ?? track.album ?? (track.kind === 'audiobook' ? 'Audiobook' : track.kind === 'podcast' ? 'Podcast episode' : 'Unknown artist')} />}{track.duration ? ` · ${formatDuration(track.duration)}` : ''}</p>
     </div>
     <div className="flex w-max shrink-0 items-center justify-self-end">
       {active && <span className="mr-1 text-xs font-medium text-primary">Playing</span>}
       {onMoveUp && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} earlier`} onClick={onMoveUp} className="size-8 shrink-0"><ChevronUp className="size-4" /></Button>}
       {onMoveDown && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} later`} onClick={onMoveDown} className="size-8 shrink-0"><ChevronDown className="size-4" /></Button>}
-      {onRemove && <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${track.title} from queue`} onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><X className="size-4" /></Button>}
+      {recommended && <LikeButton trackId={track.id} size={16} className="size-8 shrink-0" />}
+      {onRemove && <Button type="button" variant="ghost" size="icon" aria-label={recommended ? `Dismiss recommendation ${track.title}` : `Remove ${track.title} from queue`} title={recommended ? "Remove this recommendation and avoid similar picks" : "Remove from queue"} onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><X className="size-4" /></Button>}
     </div>
   </div>;
 }

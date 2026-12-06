@@ -35,8 +35,14 @@ export interface PlayerState {
   setTrackFades: (enabled: boolean) => void;
   shuffle: boolean;
   repeat: RepeatMode;
-  autoplay: boolean;
-  setAutoplay: (enabled: boolean) => void;
+  /** Smart Shuffle mixes recommended tracks into the upcoming queue (marked ✨). */
+  smartShuffle: boolean;
+  /** Queue positions holding a Smart Shuffle recommendation (not chosen by the listener). */
+  recommendedQueueIndexes: ReadonlySet<number>;
+  /** Save a recommended track to Liked Songs. */
+  setSmartShuffle: (enabled: boolean) => void;
+  /** Remove a Smart Shuffle recommendation and avoid similar picks later. */
+  dismissRecommendation: (queueIndex: number) => void;
   /** Browser-local audiobook speed; other audio always plays at normal speed. */
   audiobookSpeed: number;
   setAudiobookSpeed: (speed: number) => void;
@@ -66,7 +72,7 @@ export interface PlayerState {
   setVolume: (v: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
-  cycleShuffleAutoplay: () => void;
+  cycleShuffleSmart: () => void;
   cycleRepeat: () => void;
 }
 
