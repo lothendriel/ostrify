@@ -1303,16 +1303,20 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const currentTrack = queueRef.current[indexRef.current];
     const sameTrack = currentTrack?.id === tracks[target].id && currentTrack.url === tracks[target].url;
     const nextQueue = [...tracks];
+    // A new list starts with the full Smart Shuffle mix when the mode is already on. Requested before
+    // the queue changes, so every branch below is covered.
+    if (smartShuffleRef.current) planFullRef.current = true;
     if (!sameTrack) {
       selectQueueIndex(nextQueue, target);
-      return;
+    } else {
+      commitQueue(nextQueue, target);
+      if (audioRef.current?.paused) {
+        if (restoredStateRef.current) pendingAutoplayRef.current = true;
+        playAudio(audioRef.current);
+      }
     }
-    commitQueue(nextQueue, target);
-    if (audioRef.current?.paused) {
-      if (restoredStateRef.current) pendingAutoplayRef.current = true;
-      playAudio(audioRef.current);
-    }
-  }, [commitQueue, playAudio, selectQueueIndex]);
+    if (smartShuffleRef.current) void refreshSmartShuffle();
+  }, [commitQueue, playAudio, selectQueueIndex, refreshSmartShuffle]);
 
   const playTrack = useCallback((track: Track) => {
     if (videoActiveRef.current) return;
