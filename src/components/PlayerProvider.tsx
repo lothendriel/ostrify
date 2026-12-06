@@ -1551,7 +1551,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     }
   }, [setSmartShuffle, refreshSmartShuffle]);
   const cycleShuffleSmartAndRefresh = useCallback(() => {
+    const wasOn = smartShuffleRef.current;
     cycleShuffleSmart();
+    // Turning Smart Shuffle on must fill the full mix right away, not just top up a low queue.
+    if (smartShuffleRef.current && !wasOn) planFullRef.current = true;
     if (smartShuffleRef.current) void refreshSmartShuffle();
   }, [cycleShuffleSmart, refreshSmartShuffle]);
   const cycleRepeat = useCallback(() => {
