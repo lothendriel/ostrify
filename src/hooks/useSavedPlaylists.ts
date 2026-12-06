@@ -54,6 +54,7 @@ export function useSavedPlaylists(enabled = true, sessionScope?: string) {
     queryKey,
     enabled: enabled && !!user && !!readRelayKey,
     staleTime: sessionScope ? Infinity : 0,
+    retry: 3,
     queryFn: async ({ signal }) => {
       if (!user) return [];
       const readRelays = readRelayKey.split("|");
@@ -71,14 +72,23 @@ export function useSavedPlaylists(enabled = true, sessionScope?: string) {
         dTags.push(reference.ownerDTag);
         byOwner.set(reference.ownerPubkey, dTags);
       }
+      // Use the same bounded relay reader as the reference query, and wait for every relay.
+      // A quick pool query can end before cold relays answer, which would wrongly mark playlists unavailable.
       const ownerEvents = new Map<string, NostrEvent>();
+      let ownerLookupComplete = true;
       await Promise.all([...byOwner].map(async ([owner, dTags]) => {
-        const events = await nostr.query([{ kinds: [PLAYLIST_KIND], authors: [owner], "#d": dTags, limit: dTags.length }], { signal: timeout });
-        for (const event of events) {
+        const result = await queryLibraryEvents(nostr, readRelays, [{ kinds: [PLAYLIST_KIND], authors: [owner], "#d": dTags, limit: dTags.length }], timeout, { waitForAll: true });
+        if (!result.complete) ownerLookupComplete = false;
+        for (const event of result.events) {
           const d = event.tags.find(([name]) => name === "d")?.[1];
           if (d) ownerEvents.set(savedPlaylistCoordinate(owner, d), event);
         }
       }));
+
+      // If some relays did not answer and an owner playlist is missing, the result is unknown, not removed.
+      // Throwing lets TanStack Query retry instead of caching a false "unavailable" state.
+      const missingOwner = saved.some(reference => !ownerEvents.has(savedPlaylistCoordinate(reference.ownerPubkey, reference.ownerDTag)));
+      if (missingOwner && !ownerLookupComplete) throw new Error("Saved playlists are still loading from relays.");
 
       return saved.map(reference => {
         const owner = ownerEvents.get(savedPlaylistCoordinate(reference.ownerPubkey, reference.ownerDTag));

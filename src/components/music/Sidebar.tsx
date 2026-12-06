@@ -39,7 +39,7 @@ const navItems = [
 ];
 
 const libraryRowClass = (active: boolean) => cn(
-  "flex items-center gap-3 rounded-xl p-2 transition-colors",
+  "flex min-w-0 items-center gap-3 overflow-hidden rounded-xl p-2 transition-colors",
   active ? "bg-brand-surface text-foreground shadow-[inset_3px_0_0_var(--primary)]" : "hover:bg-brand-surface",
 );
 
@@ -170,7 +170,7 @@ function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist;
     return <div className={libraryRowClass(false)}>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-muted-foreground">Unavailable playlist</div>
-        <div className="text-xs text-muted-foreground">The owner removed this playlist</div>
+        <div className="truncate text-xs text-muted-foreground">The owner removed this playlist</div>
       </div>
       <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Remove unavailable playlist from your library" title="Remove from your library" disabled={remove.isPending} onClick={() => remove.mutate({ id: saved.id })}><X className="size-4" /></Button>
     </div>;
@@ -180,9 +180,9 @@ function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist;
       <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary">
         {sanitizeUrl(saved.image) ? <img src={sanitizeUrl(saved.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <Music className="size-5" />}
       </div>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{saved.title}</div>
-        <div className="text-xs text-muted-foreground">{saved.trackIds.length} {saved.trackIds.length === 1 ? 'song' : 'songs'}</div>
+        <div className="truncate text-xs text-muted-foreground">{saved.trackIds.length} {saved.trackIds.length === 1 ? 'song' : 'songs'}</div>
       </div>
     </NavLink>
   </div>;
