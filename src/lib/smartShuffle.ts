@@ -150,7 +150,14 @@ export function planSmartShuffle(input: SmartShuffleInput): SmartShuffleResult {
     for (const item of picks) reasons.set(feedbackKey(item.track), item.reason);
     const pickQueue = picks.map(item => item.track);
     added.push(...pickQueue);
-    return { upcoming: [...upcoming, ...pickQueue], added, reasons };
+    // Mix each new pick into the remaining queue, spaced evenly, rather than appending it. Existing
+    // entries keep their order. Each insert shifts later positions, so the offset accounts for earlier inserts.
+    const result = [...upcoming];
+    pickQueue.forEach((pick, i) => {
+      const spaced = Math.floor(((i + 1) * upcoming.length) / (pickQueue.length + 1));
+      result.splice(Math.min(result.length, spaced + i), 0, pick);
+    });
+    return { upcoming: result, added, reasons };
   }
 
   if (input.refill && upcoming.length >= SMART_SHUFFLE_LOW_WATER) return { upcoming, added, reasons };
