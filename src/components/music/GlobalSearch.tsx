@@ -167,7 +167,8 @@ export function GlobalSearch() {
       }
       if (entry.queryKey[0] === 'podcast-index' && entry.queryKey[1] === 'search' && Array.isArray(entry.state.data)) {
         for (const show of entry.state.data) {
-          if (!isRecord(show) || typeof show.title !== 'string' || typeof show.id !== 'string') continue;
+          // Podcast Index feed ids are numeric in the search response.
+          if (!isRecord(show) || typeof show.title !== 'string' || (typeof show.id !== 'string' && typeof show.id !== 'number')) continue;
           candidates.push({
             id: `podcast-publisher:${show.id}`, title: show.title,
             subtitle: typeof show.publisher === 'string' ? show.publisher : 'Podcast show',
