@@ -1,5 +1,6 @@
 import type { NostrEvent } from "@nostrify/nostrify";
-import { MUSIC_PLAYLIST_TOPIC, PLAYLIST_VISIBILITY_TAG, playlistTrackRefs } from "@/lib/musicPlaylists";
+import { MUSIC_PLAYLIST_TOPIC, PLAYLIST_VISIBILITY_TAG } from "@/lib/musicPlaylists";
+import { parsePublicMusicPlaylist } from "@/lib/publicMusicPlaylists";
 
 /**
  * Saved playlists: a playlist owned by someone else, added to the listener's library.
@@ -55,9 +56,10 @@ export function buildSavedPlaylistTags(ownerPubkey: string, ownerDTag: string, v
 }
 
 /**
- * Owner playlist track references. Uses the same parser as the listener's own playlists, so every
- * track type (including Wavlake `i` references) is counted the same way.
+ * Owner playlist track references, read with the same parser as the owner's public playlist page,
+ * so the count shown in the library always matches the playlist the reference opens.
  */
 export function ownerTrackRefs(event: NostrEvent | undefined): string[] {
-  return event ? playlistTrackRefs(event) : [];
+  if (!event) return [];
+  return parsePublicMusicPlaylist(event)?.trackIds ?? [];
 }

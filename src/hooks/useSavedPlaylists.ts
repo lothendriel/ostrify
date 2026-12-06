@@ -9,6 +9,7 @@ import { getUserDataReadRelays } from "@/lib/appRelays";
 import { queryLibraryEvents, nextLibraryTimestamp } from "@/lib/libraryQuery";
 import { homeSessionQueryKey } from "@/lib/homeSession";
 import { MUSIC_PLAYLIST_TOPIC, PLAYLIST_VISIBILITY_TAG } from "@/lib/musicPlaylists";
+import { parsePublicMusicPlaylist } from "@/lib/publicMusicPlaylists";
 import {
   buildSavedPlaylistTags,
   ownerTrackRefs,
@@ -89,7 +90,8 @@ export function useSavedPlaylists(enabled = true, sessionScope?: string) {
           title: title || "Unavailable playlist",
           trackIds: ownerTrackRefs(owner),
           image: owner?.tags.find(([name]) => name === "image")?.[1],
-          available: !!owner,
+          // A missing, private, or non-public owner playlist reads as unavailable, not as empty.
+          available: !!owner && !!parsePublicMusicPlaylist(owner),
         };
       });
     },
