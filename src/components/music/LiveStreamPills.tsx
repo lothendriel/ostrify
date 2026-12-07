@@ -37,7 +37,7 @@ export function LiveStreamPills() {
                 <span className="relative inline-flex size-2 rounded-full bg-red-500" />
               </span>
               <Video className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 max-w-40 truncate sm:max-w-56">{stream.title}</span>
+              <span className="min-w-0 max-w-28 truncate sm:max-w-40">{stream.title}</span>
             </button>
           </li>
         ))}
