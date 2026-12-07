@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, Play, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
 import { nip19, verifyEvent } from 'nostr-tools';
 import { useAuthor } from '@/hooks/useAuthor';
@@ -29,6 +29,7 @@ import { FriendsActivityPanel, FriendsActivitySheet } from "./FriendsActivityShe
 import { NotificationsBell, NotificationsPanel } from "./NotificationsBell";
 import { GlobalSearch } from "./GlobalSearch";
 import { useTunestrPlayer } from "@/lib/tunestrPlayerContext";
+import { parseTunestrStreamEvent } from "@/hooks/useTunestrStreams";
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useToast } from '@/hooks/useToast';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -218,6 +219,7 @@ function ChatNoteQuote({ eventId, bech32 }: { eventId: string; bech32: string })
 /** An addressable event (naddr) shown as a preview card: its title and summary, linked to njump. */
 function ChatAddressQuote({ kind, pubkey, identifier, relays, bech32 }: { kind: number; pubkey: string; identifier: string; relays: string[]; bech32: string }) {
   const { nostr } = useNostr();
+  const { openStream } = useTunestrPlayer();
   const query = useQuery({
     queryKey: ['chat-address-quote', kind, pubkey, identifier],
     staleTime: 10 * 60_000,
@@ -233,9 +235,13 @@ function ChatAddressQuote({ kind, pubkey, identifier, relays, bech32 }: { kind: 
   const authorName = author.data?.metadata?.display_name || author.data?.metadata?.name || genUserName(pubkey);
   const title = event?.tags.find(([name]) => name === 'title')?.[1] || event?.tags.find(([name]) => name === 'name')?.[1] || '';
   const summary = event?.tags.find(([name]) => name === 'summary')?.[1] || event?.tags.find(([name]) => name === 'description')?.[1] || event?.content || '';
+  // Any live stream tagged as music opens in Ostrify's video player.
+  const stream = event && event.kind === 30311 ? parseTunestrStreamEvent(event) : null;
+  const playableLive = !!stream?.isLive;
   // The link always opens the exact addressable event on njump, even when the card can't load it.
   const link = njumpUrl(nip19.naddrEncode({ kind, pubkey, identifier, relays }));
   const linkClass = "underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+  const njumpLink = <a href={link} target="_blank" rel="noopener noreferrer" className={`mt-1 inline-block text-xs font-medium ${linkClass}`}>Open in Njump<span className="sr-only"> (opens in a new tab)</span></a>;
 
   if (!event && (query.isError || query.isFetched)) {
     return <a href={link} target="_blank" rel="noopener noreferrer" className={linkClass}>{`${bech32.slice(0, 12)}…`}<span className="sr-only"> (opens in a new tab)</span></a>;
@@ -243,12 +249,13 @@ function ChatAddressQuote({ kind, pubkey, identifier, relays, bech32 }: { kind: 
   if (!event) {
     return <span className="inline-block max-w-full rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1 text-xs italic opacity-80" role="status">Loading preview…</span>;
   }
-  return <a href={link} target="_blank" rel="noopener noreferrer" className="my-1 block min-w-0 rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1.5 text-xs no-underline hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
+  return <div className="my-1 block min-w-0 rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1.5 text-xs">
     <span className="block truncate font-semibold">{title || `Nostr ${kind === 30311 ? 'live event' : `kind ${kind}`}`}</span>
     <span className="block truncate text-muted-foreground">{authorName}</span>
     {summary && <span className="mt-0.5 block whitespace-pre-wrap opacity-80 [overflow-wrap:anywhere]">{truncateQuote(summary)}</span>}
-    <span className="sr-only"> (opens in a new tab)</span>
-  </a>;
+    {playableLive && stream && <Button type="button" size="sm" className="mt-2 h-7 rounded-full px-3 text-xs" onClick={() => openStream(stream)}><Play className="size-3 fill-current" /> Watch live</Button>}
+    <div>{njumpLink}</div>
+  </div>;
 }
 
 /** Turns a `nostr:` NIP-19 reference into an Ostrify link or quote card. Returns `null` for anything that doesn't decode. */
