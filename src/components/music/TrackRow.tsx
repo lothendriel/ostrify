@@ -108,7 +108,7 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
         </div>}
         <div className="flex items-center">
           {track.source !== 'librivox' && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} /> : <LikeButton trackId={track.id} collection={streamCollectionFor(track)} />)}
-          <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 sm:has-[[aria-expanded=true]]:opacity-100">
+          <div className="flex items-center">
             {track.source !== 'librivox' && track.source !== 'tunestr' && <AddToPlaylistMenu trackId={track.id} />}
             {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}
           </div>
@@ -124,7 +124,7 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
               e.stopPropagation();
               onRemove();
             }}
-            className="ml-1 text-xs text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100"
+            className="ml-1 text-xs text-muted-foreground hover:text-destructive"
             aria-label="Remove from playlist"
           >
             ✕
