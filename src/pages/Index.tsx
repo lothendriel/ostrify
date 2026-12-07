@@ -89,9 +89,22 @@ function groupHomeTracksByCategory(allMusic: Track[], genreCatalogTracksByGenre:
   return groups;
 }
 
+function freshSnapshotKey(pubkey: string | undefined) {
+  return `fresh-nostr:${pubkey ?? "public"}`;
+}
+
+function isFreshSnapshot(value: unknown): value is Track[] {
+  return Array.isArray(value) && value.length <= 15 && value.every(isSessionMusicTrack);
+}
+
 function HomeFreshTracks({ candidates, enabled, sessionScope }: { candidates: Track[]; enabled: boolean; sessionScope?: string }) {
+  const { user } = useCurrentUser();
+  const snapshotKey = freshSnapshotKey(user?.pubkey);
+  // Show the last Fresh shelf instantly for this account, then let the live query replace it.
+  const stored = useMemo(() => readHomeSessionSnapshot(snapshotKey, isFreshSnapshot), [snapshotKey]);
+  // The live query always runs; the snapshot is only a placeholder until it returns.
   const query = useFreshNostrTracks(enabled, sessionScope);
-  const tracks = useMemo(() => {
+  const liveTracks = useMemo(() => {
     const byUrl = new Map<string, Track>();
     for (const track of [...(query.data ?? []), ...candidates.filter(candidate => candidate.kind === "music" && !!candidate.event)]) {
       const existing = byUrl.get(track.url);
@@ -99,7 +112,12 @@ function HomeFreshTracks({ candidates, enabled, sessionScope }: { candidates: Tr
     }
     return [...byUrl.values()].sort((left, right) => right.createdAt - left.createdAt).slice(0, 15);
   }, [candidates, query.data]);
-  return <FreshTracksCarousel tracks={tracks} isLoading={query.isLoading && tracks.length === 0} />;
+  useEffect(() => {
+    if (!enabled || query.isFetching || !query.isSuccess || !liveTracks.length) return;
+    writeHomeSessionSnapshot(snapshotKey, liveTracks);
+  }, [enabled, query.isFetching, query.isSuccess, liveTracks, snapshotKey]);
+  const shown = query.data === undefined && stored ? stored : liveTracks;
+  return <FreshTracksCarousel tracks={shown} isLoading={query.isLoading && shown.length === 0} />;
 }
 
 const Index = () => {
