@@ -3,6 +3,8 @@ import type { Track } from "@/lib/music";
 import { TrackCard } from "@/components/music/TrackCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HorizontalCarousel } from "@/components/music/HorizontalCarousel";
+import { Link } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 
 interface FreshTracksCarouselProps {
   tracks: Track[];
@@ -14,9 +16,14 @@ export function FreshTracksCarousel({ tracks, isLoading = false }: FreshTracksCa
 
   return (
     <section aria-labelledby="fresh-on-nostr-heading" className="w-full min-w-0 space-y-3">
-      <div>
-        <h2 id="fresh-on-nostr-heading" className="text-2xl font-bold tracking-tight">Fresh on Nostr</h2>
-        <p className="text-sm text-muted-foreground">The newest tracks hitting the relays, across your tastes and beyond</p>
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h2 id="fresh-on-nostr-heading" className="text-2xl font-bold tracking-tight">Fresh on Nostr</h2>
+          <p className="text-sm text-muted-foreground">The newest tracks hitting the relays, across your tastes and beyond</p>
+        </div>
+        <Link to="/fresh-on-nostr" className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+          See all <ChevronRight className="size-4" />
+        </Link>
       </div>
       <HorizontalCarousel label="Fresh tracks from Nostr">
         {isLoading

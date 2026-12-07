@@ -17,6 +17,7 @@ const LocalRadioPage = lazy(() => import("./pages/LocalRadioPage"));
 const FavoriteRadioPage = lazy(() => import("./pages/LocalRadioPage").then(module => ({ default: module.FavoriteRadioPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const CategoryPage = lazy(() => import("./pages/CategoryPage"));
+const FreshOnNostrPage = lazy(() => import("./pages/FreshOnNostrPage"));
 const PlaylistPage = lazy(() => import("./pages/PlaylistPage"));
 const PublicMusicPlaylistPage = lazy(() => import("./pages/PublicMusicPlaylistPage"));
 const SavedMusicPage = lazy(() => import("./pages/LikedSongs"));
@@ -73,6 +74,7 @@ export function AppRouter() {
                     <Route path="/radio" element={<LocalRadioPage />} />
                     <Route path="/radio-favorites" element={<FavoriteRadioPage />} />
                     <Route path="/search" element={<SearchPage />} />
+                    <Route path="/fresh-on-nostr" element={<FreshOnNostrPage />} />
                     <Route path="/category/:id" element={<CategoryPage />} />
                     <Route path="/category/:id/publishers" element={<CategoryCollectionsPage type="publishers" />} />
                     <Route path="/category/:id/albums" element={<CategoryCollectionsPage type="albums" />} />
