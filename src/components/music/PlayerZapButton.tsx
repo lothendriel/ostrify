@@ -288,7 +288,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : message || `Lightning service returned HTTP ${response.status}.`);
       }
       const decoded = assertInvoiceAmount(body.pr, amountMsat);
-      if (!commitment || !invoiceCommitsTo(decoded, [commitment])) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
+      if (!invoiceCommitsTo(decoded, [commitment])) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
       if (session === dialogSession.current) {
         setInvoice(body.pr);
         setNoteSent(attachedNote);
@@ -321,16 +321,17 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       if (session !== dialogSession.current) return;
       paymentRequested = true;
       const result = await browserWallet.sendPayment(invoice);
-      if (session !== dialogSession.current) return;
+      // The wallet has already paid by now, so report success even if the dialog moved on.
       if (!result || typeof result.preimage !== "string" || !/^[0-9a-f]{64}$/i.test(result.preimage) || bytesToHex(sha256(hexToBytes(result.preimage))) !== decoded.paymentHash) {
         throw new Error("The wallet did not return a valid payment confirmation.");
       }
       paymentPending.current = false;
-      close(false);
+      if (session === dialogSession.current) close(false);
       toast({ title: "Payment sent", description: "Your Lightning wallet confirmed the payment." });
     } catch (error) {
-      if (session !== dialogSession.current) return;
-      if (paymentRequested) setPaymentUncertain(true);
+      // A request that was never sent to the wallet can be dropped silently after the dialog has moved on.
+      if (session !== dialogSession.current && !paymentRequested) return;
+      if (paymentRequested && session === dialogSession.current) setPaymentUncertain(true);
       toast({
         title: paymentRequested ? "Payment not confirmed" : "Could not connect to your Lightning wallet",
         description: paymentRequested ? "Check your wallet’s history before trying again to avoid paying twice." : error instanceof Error ? error.message : "You can still pay the invoice manually.",

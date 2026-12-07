@@ -209,6 +209,7 @@ export function decodeBolt11(invoice: string): DecodedInvoice {
 export function assertInvoiceAmount(
   invoice: string,
   expectedMsat: number,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
 ): DecodedInvoice & { amountMsat: number } {
   let decoded: DecodedInvoice;
   try {
@@ -222,6 +223,10 @@ export function assertInvoiceAmount(
     );
   }
 
+  if (decoded.network !== 'bc') {
+    throw new Error('Lightning service returned an invoice for a different Bitcoin network. Payment cancelled.');
+  }
+
   if (decoded.amountMsat === null) {
     throw new Error(
       'Lightning service returned an invoice with no amount, which would let it charge any sum. Payment cancelled.',
@@ -233,6 +238,11 @@ export function assertInvoiceAmount(
       `Lightning service returned an invoice for ${Math.round(decoded.amountMsat / 1000)} sats, ` +
         `but ${Math.round(expectedMsat / 1000)} sats was requested. Payment cancelled.`,
     );
+  }
+
+  // Expired invoices are rejected by the payee's node, so surface that before the wallet is involved.
+  if (decoded.timestamp + decoded.expiry <= nowSeconds) {
+    throw new Error('This invoice has expired. Create a new one to pay.');
   }
 
   return { ...decoded, amountMsat: decoded.amountMsat };
