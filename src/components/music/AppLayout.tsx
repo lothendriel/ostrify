@@ -4,6 +4,8 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, R
 import { useNostr } from '@nostrify/react';
 import { nip19, verifyEvent } from 'nostr-tools';
 import { useAuthor } from '@/hooks/useAuthor';
+import { matchMention, useMentionSearch, type MentionCandidate } from '@/hooks/useMentionSearch';
+import { MentionPicker } from '@/components/music/MentionPicker';
 import { useQuery } from '@tanstack/react-query';
 import { NSchema, type NostrEvent } from '@nostrify/nostrify';
 import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
@@ -376,6 +378,48 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   const [text, setText] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  // Mentions picked in this draft: display text (e.g. "@Name") mapped to the person's pubkey.
+  const [mentions, setMentions] = useState<Map<string, string>>(new Map());
+  const [mentionQuery, setMentionQuery] = useState<{ start: number; query: string } | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const mentionSearch = useMentionSearch(mentionQuery?.query ?? '', !!mentionQuery);
+  const mentionOpen = !!mentionQuery;
+  // Find an active "@query" that ends at the caret and starts a word, so emails and "foo@bar" are not treated as mentions.
+  const findMentionQuery = (value: string, caret: number): { start: number; query: string } | null => {
+    const before = value.slice(0, caret);
+    const match = /(?:^|\s)@([^\s@]{0,64})$/.exec(before);
+    if (!match) return null;
+    return { start: before.length - match[1].length - 1, query: match[1] };
+  };
+  const pickMention = (candidate: MentionCandidate) => {
+    const field = composerRef.current;
+    const caret = field?.selectionStart ?? text.length;
+    const active = mentionQuery ?? findMentionQuery(text, caret);
+    if (!active) return;
+    const display = `@${candidate.name}`;
+    const next = `${text.slice(0, active.start)}${display} ${text.slice(caret)}`;
+    if (next.length > 4000) { setNotice('That mention would exceed the 4000-character limit.'); return; }
+    setMentions(current => new Map(current).set(display, candidate.pubkey));
+    setText(next);
+    setMentionQuery(null);
+    setMentionIndex(0);
+    const nextCaret = active.start + display.length + 1;
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(nextCaret, nextCaret);
+    });
+  };
+  const onComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!mentionOpen) return;
+    if (event.key === 'Escape') { event.preventDefault(); setMentionQuery(null); return; }
+    if (mentionCandidates.length === 0) return;
+    if (event.key === 'ArrowDown') { event.preventDefault(); setMentionIndex(index => (index + 1) % mentionCandidates.length); return; }
+    if (event.key === 'ArrowUp') { event.preventDefault(); setMentionIndex(index => (index - 1 + mentionCandidates.length) % mentionCandidates.length); return; }
+    if (event.key === 'Enter' || event.key === 'Tab') {
+      event.preventDefault();
+      pickMention(mentionCandidates[Math.min(mentionIndex, mentionCandidates.length - 1)]);
+    }
+  };
   // Insert at the caret (or replace the selection), then put the caret after the emoji.
   const insertEmoji = (emoji: string) => {
     const field = composerRef.current;
@@ -453,6 +497,13 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       return profiles;
     },
   });
+  // People already in the chat come first, so a short query still finds them when relay search misses.
+  const chatMentionCandidates: MentionCandidate[] = mentionQuery ? Object.entries(authorProfiles.data ?? {})
+    .filter(([pubkey]) => pubkey !== user.pubkey)
+    .map(([pubkey, profile]) => ({ pubkey, name: profile.name || genUserName(pubkey), picture: profile.picture, haystack: `${profile.name ?? ''} ${nip19.npubEncode(pubkey)}`.toLowerCase() }))
+    .filter(candidate => matchMention(candidate, mentionQuery.query))
+    .slice(0, 8) : [];
+  const mentionCandidates: MentionCandidate[] = mentionQuery ? [...new Map([...chatMentionCandidates, ...(mentionSearch.data ?? [])].map(candidate => [candidate.pubkey, candidate])).values()].slice(0, 8) : [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -561,8 +612,16 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   }, [cooling]);
 
   const send = async () => {
-    const body = text.trim();
-    if (!body || sending) return;
+    if (!text.trim() || sending) return;
+    // Turn each picked "@Name" that is still in the text into a nostr: reference, and notify that person with a p tag.
+    let body = text.trim();
+    const mentioned: string[] = [];
+    for (const [display, pubkey] of mentions) {
+      if (!body.includes(display)) continue;
+      body = body.split(display).join(`nostr:${nip19.npubEncode(pubkey)}`);
+      if (!mentioned.includes(pubkey)) mentioned.push(pubkey);
+    }
+    if (!body) return;
     const waitMs = chatSendWaitMs(readChatSends(user.pubkey), Date.now());
     if (waitMs > 0) { setClock(Date.now()); setNotice(`Slow down. You can send again in ${Math.ceil(waitMs / 1000)}s.`); return; }
     setSending(true); setNotice('');
@@ -570,17 +629,22 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       const parent = replyTo;
       // Replies to your own message do not notify you; otherwise the replied-to author gets a p tag and their read relays.
       const recipient = parent && parent.pubkey !== user.pubkey ? parent.pubkey : undefined;
+      // Mentioned people (other than yourself) are notified with a p tag, and their read relays are targeted too.
+      const mentionedOthers = mentioned.filter(pubkey => pubkey !== user.pubkey && pubkey !== recipient);
+      const mentionRelays = await Promise.all(mentionedOthers.map(pubkey => chatRecipientReadRelays(nostr, pubkey, chatRelays)));
       const recipientRelays = recipient ? await chatRecipientReadRelays(nostr, recipient, chatRelays) : [];
+      const mentionTags = mentionedOthers.map(pubkey => ['p', pubkey, chatRelays[0]]);
       const tags = parent
         ? [
           ['A', CHAT_COORDINATE, chatRelays[0]], ['P', CHAT_OWNER], ['K', '34550'],
           ['e', parent.id, chatRelays[0], parent.pubkey], ['k', String(parent.kind)],
           ...(recipient ? [['p', recipient, chatRelays[0]]] : []),
+          ...mentionTags,
         ]
-        : [['A', CHAT_COORDINATE, chatRelays[0]], ['a', CHAT_COORDINATE, chatRelays[0]], ['P', CHAT_OWNER], ['p', CHAT_OWNER], ['K', '34550'], ['k', '34550']];
+        : [['A', CHAT_COORDINATE, chatRelays[0]], ['a', CHAT_COORDINATE, chatRelays[0]], ['P', CHAT_OWNER], ['p', CHAT_OWNER], ['K', '34550'], ['k', '34550'], ...mentionTags];
       const event = await user.signer.signEvent({ kind: 1111, content: body, created_at: Math.floor(Date.now() / 1000), tags });
       if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
-      const targets = [...chatRelays, ...recipientRelays];
+      const targets = [...new Set([...chatRelays, ...recipientRelays, ...mentionRelays.flat()])];
       const outcomes = await Promise.allSettled(targets.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
       const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
       if (!accepted) throw new Error('No relay confirmed the message. It may still have arrived; check before retrying.');
@@ -588,6 +652,8 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       setClock(Date.now());
       setMessages(current => [...new Map([...current, event].map(item => [item.id, item])).values()].sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id)).slice(0, CHAT_LIMIT));
       setText('');
+      setMentions(new Map());
+      setMentionQuery(null);
       setReplyTo(null);
       if (accepted < targets.length) setNotice(`Message accepted by ${accepted} of ${targets.length} relays. It may not appear everywhere.`);
     } catch (error) {
@@ -657,7 +723,29 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
         <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X className="size-3" /></Button>
       </div>}
       <div className="relative">
-        <Textarea ref={composerRef} aria-label="Message Ostrify Chat" placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'} value={text} maxLength={4000} onChange={event => { setText(event.target.value); setNotice(''); }} disabled={sending} className="pr-11" />
+        {mentionOpen && <MentionPicker id="chat-mention-list" candidates={mentionCandidates} activeIndex={Math.min(mentionIndex, Math.max(0, mentionCandidates.length - 1))} loading={mentionSearch.isFetching} onPick={pickMention} onHover={setMentionIndex} />}
+        <Textarea
+          ref={composerRef}
+          aria-label="Message Ostrify Chat"
+          aria-autocomplete={mentionOpen ? 'list' : undefined}
+          aria-expanded={mentionOpen}
+          aria-controls={mentionOpen ? 'chat-mention-list' : undefined}
+          aria-activedescendant={mentionOpen && mentionCandidates.length ? `chat-mention-list-${Math.min(mentionIndex, mentionCandidates.length - 1)}` : undefined}
+          placeholder={replyTo ? 'Write a reply' : 'Message Ostrify Chat'}
+          value={text}
+          maxLength={4000}
+          onChange={event => {
+            const value = event.target.value;
+            setText(value);
+            setNotice('');
+            setMentionQuery(findMentionQuery(value, event.target.selectionStart ?? value.length));
+            setMentionIndex(0);
+          }}
+          onKeyDown={onComposerKeyDown}
+          onClick={event => setMentionQuery(findMentionQuery(event.currentTarget.value, event.currentTarget.selectionStart ?? 0))}
+          disabled={sending}
+          className="pr-11"
+        />
         <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
           <PopoverTrigger asChild>
             <Button type="button" variant="ghost" size="icon" className="absolute bottom-2 right-2 size-8 text-muted-foreground hover:text-foreground" aria-label="Insert emoji" title="Insert emoji" disabled={sending}>
