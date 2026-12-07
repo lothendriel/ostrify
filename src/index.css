@@ -720,8 +720,18 @@
 /* Vintage postcard artwork across the top of the content area, lightly faded into the page. */
 :root.palette-postcard .ostrify-atmosphere {
   height: 460px;
-  background: linear-gradient(180deg, rgb(251 244 230 / 25%) 0%, rgb(251 244 230 / 45%) 60%, var(--card) 100%),
+  background: linear-gradient(180deg, rgb(251 244 230 / 72%) 0%, rgb(251 244 230 / 82%) 55%, var(--card) 100%),
     var(--palette-header-art) center 30% / cover no-repeat;
+}
+/* Solid cream panel behind the Home greeting and genre pills so the blue text stays readable. */
+:root.palette-postcard .home-hero {
+  background: linear-gradient(180deg, rgb(251 244 230 / 0%), rgb(251 244 230 / 88%) 18%, rgb(251 244 230 / 88%) 100%);
+  border-radius: 12px;
+  padding-inline: 12px;
+}
+:root.palette-postcard .home-greeting {
+  color: hsl(25 25% 18%);
+  text-shadow: 0 1px 2px rgb(251 244 230 / 90%);
 }
 @media (max-width: 767px) {
   :root.palette-postcard .ostrify-atmosphere { height: 390px; }
