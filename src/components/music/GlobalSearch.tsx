@@ -11,11 +11,10 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { isMockPodcastTitle } from '@/hooks/usePodcasts';
+import { useDebouncedSearchTerm, useSearchSources } from '@/hooks/useSearchSources';
 
 import { radioStationTrack } from '@/lib/radio';
 import type { RadioStation } from '@/hooks/useRadioFavorites';
-import { useRadioSearch } from '@/hooks/useRadioSearch';
-import { useNostrAudioSearch } from '@/hooks/useNostrAudioSearch';
 import { useQueryCacheVersion } from '@/hooks/useQueryCacheVersion';
 
 type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Artist' | 'User' | 'Publisher' | 'Live radio';
@@ -77,9 +76,14 @@ function trackSuggestion(track: Track): Suggestion {
   };
 }
 
+/** Matches a suggestion by its name and details, not by its kind label. */
 function matches(suggestion: Suggestion, query: string): boolean {
-  const text = `${suggestion.title} ${suggestion.subtitle} ${suggestion.kind} ${suggestion.searchText ?? ''}`.toLocaleLowerCase();
-  return query.split(/\s+/).every(part => text.includes(part));
+  return matchesQuery(`${suggestion.title} ${suggestion.subtitle} ${suggestion.searchText ?? ''}`, query);
+}
+
+function matchesQuery(haystack: string, query: string): boolean {
+  const text = haystack.toLocaleLowerCase();
+  return query.split(/\s+/).filter(Boolean).every(part => text.includes(part));
 }
 
 const ICONS = {
@@ -99,13 +103,12 @@ export function GlobalSearch() {
   const player = usePlayer();
   const audiobookLibrary = useAudiobookLibrary();
   const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') ?? '');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Fetch live radio and relay audio for the typed query; results land in the query cache read by the suggestions below.
-  useRadioSearch(debouncedQuery);
-  useNostrAudioSearch(debouncedQuery);
+  const debouncedQuery = useDebouncedSearchTerm(query);
+  // Same hook as the results page, so the dropdown and the page always agree on matches.
+  const results = useSearchSources(debouncedQuery, { includeLoadedPool: true });
   const cacheVersion = useQueryCacheVersion(client);
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>();
 
@@ -118,78 +121,60 @@ export function GlobalSearch() {
     }
   }, [location.pathname, location.search]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 180);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
   const suggestions = useMemo(() => {
-    const allTracks = client.getQueryCache().getAll().flatMap(entry => {
-      const key = entry.queryKey;
-      const isAudioQuery = key[0] === 'tracks' || key[0] === 'podcast-episodes' || (key[0] === 'wavlake' && key[1] === 'catalog') ||
-        key[0] === 'fountain-rss-episodes' || (key[0] === 'podcast-index' && (key[1] === 'episodes' || key[1] === 'feed')) ||
-        key[0] === 'librivox-catalog' || key[0] === 'gutenberg-audiobook-catalog';
-      return isAudioQuery ? cachedTracks(entry.state.data) : [];
-    });
-    const seenTracks = new Set<string>();
-    const tracks = allTracks.filter(track => {
-      if (seenTracks.has(track.id)) return false;
-      seenTracks.add(track.id);
-      return true;
-    });
-    const candidates: Suggestion[] = tracks.map(trackSuggestion);
-    for (const entry of client.getQueryCache().getAll()) {
-      if (entry.queryKey[0] === 'wavlake' && entry.queryKey[1] === 'search' && Array.isArray(entry.state.data)) {
-        for (const item of entry.state.data) {
-          if (!isRecord(item) || item.type !== 'artist' || typeof item.id !== 'string' || typeof item.title !== 'string') continue;
-          candidates.push({ id: `wavlake-artist:${item.id}`, title: item.title, subtitle: 'Wavlake artist', kind: 'Artist', image: typeof item.image === 'string' ? item.image : undefined, href: `/wavlake/artist/${encodeURIComponent(item.id)}` });
-        }
-      }
+    const q = debouncedQuery.toLocaleLowerCase();
+    if (q.length < 2) return [];
+    const candidates: Suggestion[] = [];
+
+    // Audio from relays and the loaded pool, Wavlake tracks, and podcast episodes.
+    for (const track of results.audio) candidates.push(trackSuggestion(track));
+    for (const track of results.wavlakeTracks) if (!results.audio.some(item => item.id === track.id)) candidates.push(trackSuggestion(track));
+    for (const track of results.podcastEpisodes) candidates.push(trackSuggestion(track));
+
+    for (const item of results.wavlakeItems) {
+      if (item.type !== 'artist') continue;
+      candidates.push({ id: `wavlake-artist:${item.id}`, title: item.title, subtitle: 'Wavlake artist', kind: 'Artist', image: item.image, href: `/wavlake/artist/${encodeURIComponent(item.id)}` });
     }
-    for (const entry of client.getQueryCache().getAll()) {
-      if (entry.queryKey[0] === 'podcast-shows') {
-        const shows = cachedShowResults(entry.state.data);
-        for (const show of shows) {
-          if (typeof show.title !== 'string' || (entry.queryKey[1] === 'nostr' && isMockPodcastTitle(show.title))) continue;
-          const npub = typeof show.pubkey === 'string' ? asNpub(show.pubkey) : undefined;
-          const feedGuid = typeof show.feedGuid === 'string' ? show.feedGuid : undefined;
-          candidates.push({
-            id: `podcast-show:${String(show.id ?? show.title)}`, title: show.title,
-            subtitle: typeof show.publisher === 'string' ? show.publisher : `${typeof show.source === 'string' ? show.source : 'Nostr'} podcast`,
-            kind: 'Publisher', image: typeof show.image === 'string' ? show.image : undefined,
-            searchText: typeof show.description === 'string' ? show.description : '',
-            href: feedGuid ? `/podcasts/fountain/${encodeURIComponent(feedGuid)}` : npub ? `/artist/${npub}` : '/podcasts',
-          });
-          if (typeof show.publisher === 'string' && show.publisher.trim()) {
-            candidates.push({ id: `podcast-publisher:${show.id}`, title: show.publisher, subtitle: `Publisher of ${show.title}`, kind: 'Publisher', searchText: show.title, href: publisherHref(show.publisher, npub) });
-          }
-        }
-      }
-      if (entry.queryKey[0] === 'podcast-index' && entry.queryKey[1] === 'search' && Array.isArray(entry.state.data)) {
-        for (const show of entry.state.data) {
-          // Podcast Index feed ids are numeric in the search response.
-          if (!isRecord(show) || typeof show.title !== 'string' || (typeof show.id !== 'string' && typeof show.id !== 'number')) continue;
-          candidates.push({
-            id: `podcast-publisher:${show.id}`, title: show.title,
-            subtitle: typeof show.publisher === 'string' ? show.publisher : 'Podcast show',
-            kind: 'Publisher', image: typeof show.image === 'string' ? show.image : undefined,
-            searchText: typeof show.description === 'string' ? show.description : '',
-            href: `/podcasts?source=directory&show=${encodeURIComponent(`podcast-index:${show.id}`)}`,
-          });
-          if (typeof show.publisher === 'string' && show.publisher.trim()) {
-            candidates.push({
-              id: `podcast-publisher-name:${show.id}`, title: show.publisher, subtitle: `Publisher of ${show.title}`,
-              kind: 'Publisher', image: typeof show.image === 'string' ? show.image : undefined,
-              searchText: show.title, href: publisherHref(show.publisher),
-            });
-          }
-        }
+
+    for (const show of results.podcastShows) {
+      candidates.push({
+        id: `podcast-publisher:${show.id}`, title: show.title,
+        subtitle: show.publisher ?? 'Podcast show',
+        kind: 'Publisher', image: show.image,
+        searchText: show.description ?? '',
+        href: `/podcasts?source=directory&show=${encodeURIComponent(show.id)}`,
+      });
+      if (show.publisher?.trim()) {
+        candidates.push({ id: `podcast-publisher-name:${show.id}`, title: show.publisher, subtitle: `Publisher of ${show.title}`, kind: 'Publisher', image: show.image, searchText: show.title, href: publisherHref(show.publisher) });
       }
     }
 
+    for (const book of results.books) {
+      candidates.push({ id: `book:${book.id}`, title: book.title, subtitle: book.author, kind: 'Audiobook', image: book.covers[0], href: audiobookPath(book) });
+    }
+    for (const book of audiobookLibrary.savedBooks) {
+      if (!matchesQuery(`${book.title} ${book.author}`, q)) continue;
+      candidates.push({ id: `book:${book.id}`, title: book.title, subtitle: book.author, kind: 'Audiobook', image: book.covers[0], href: audiobookPath(book) });
+    }
+
+    for (const person of results.people) {
+      const npub = asNpub(person.pubkey);
+      if (npub) candidates.push({ id: `directory:${person.pubkey}`, title: person.name, subtitle: 'Ostrify directory', kind: 'User', href: `/${npub}`, image: person.picture });
+    }
+
+    for (const station of results.radio) {
+      candidates.push({
+        id: `radio:${station.id}`, title: station.name, subtitle: station.location || 'Live radio',
+        kind: 'Live radio', image: station.image,
+        href: '/search?q=' + encodeURIComponent(station.name),
+        track: station.url && sanitizeUrl(station.url) ? radioStationTrack(station) : undefined,
+      });
+    }
+
+    // Artists and publishers inferred from the loaded audio.
     const artists = new Map<string, Suggestion>();
     const publishers = new Map<string, Suggestion>();
-    for (const track of tracks) {
+    for (const track of [...results.audio, ...results.wavlakeTracks]) {
       if (track.artist?.trim()) {
         const key = track.artistId ? `wavlake:${track.artistId}` : track.artistPubkey ? `nostr:${track.artistPubkey}` : `name:${track.artist.toLocaleLowerCase()}`;
         const href = track.artistId
@@ -208,18 +193,15 @@ export function GlobalSearch() {
         const profileEntry = client.getQueryCache().find({ queryKey: ['nostr', 'author', key] });
         const name = cachedProfileName(profileEntry?.state.data) ?? `User ${key.slice(0, 8)}`;
         const npub = asNpub(key);
-        publishers.set(key, {
-          id: `publisher:${key}`, title: name, subtitle: 'Publisher of loaded audio', kind: 'Publisher',
-          searchText: key,
-          href: npub ? `/artist/${npub}` : undefined,
-        });
+        publishers.set(key, { id: `publisher:${key}`, title: name, subtitle: 'Publisher of loaded audio', kind: 'Publisher', searchText: key, href: npub ? `/artist/${npub}` : undefined });
         candidates.push({ id: `user:${key}`, title: name, subtitle: 'Known publisher profile', kind: 'User', href: npub ? `/${npub}` : undefined, searchText: key });
       }
     }
     candidates.push(...artists.values(), ...publishers.values());
 
-    const profileCache = client.getQueryCache().getAll().filter(entry => entry.queryKey[0] === 'nostr' && entry.queryKey[1] === 'author');
-    for (const entry of profileCache) {
+    // Known Nostr profiles already in the cache.
+    for (const entry of client.getQueryCache().getAll()) {
+      if (entry.queryKey[0] !== 'nostr' || entry.queryKey[1] !== 'author') continue;
       const pubkey = entry.queryKey[2];
       if (typeof pubkey !== 'string' || !/^[0-9a-f]{64}$/i.test(pubkey)) continue;
       const name = cachedProfileName(entry.state.data);
@@ -228,44 +210,6 @@ export function GlobalSearch() {
       candidates.push({ id: `user:${pubkey}`, title: name, subtitle: 'Known Nostr profile', kind: 'User', href: `/${npub}` });
     }
 
-    const directory = client.getQueryCache().getAll().find(entry => entry.queryKey[0] === 'ostrify-directory');
-    if (Array.isArray(directory?.state.data)) {
-      for (const person of directory.state.data) {
-        if (!isRecord(person) || typeof person.pubkey !== 'string' || typeof person.name !== 'string') continue;
-        const npub = asNpub(person.pubkey);
-        if (npub) candidates.push({ id: `directory:${person.pubkey}`, title: person.name, subtitle: 'Ostrify directory', kind: 'User', href: `/${npub}`, image: typeof person.picture === 'string' ? person.picture : undefined });
-      }
-    }
-
-    for (const entry of client.getQueryCache().getAll()) {
-      if (entry.queryKey[0] !== 'radio-browser' || entry.queryKey[1] !== 'search' || !Array.isArray(entry.state.data)) continue;
-      for (const station of entry.state.data) {
-        if (!isRecord(station) || typeof station.id !== 'string' || typeof station.name !== 'string') continue;
-        candidates.push({
-          id: `radio:${station.id}`, title: station.name, subtitle: typeof station.location === 'string' && station.location ? station.location : 'Live radio',
-          kind: 'Live radio', image: typeof station.image === 'string' ? station.image : undefined,
-          href: '/search?q=' + encodeURIComponent(station.name),
-          track: typeof station.url === 'string' && sanitizeUrl(station.url) ? radioStationTrack(station as unknown as RadioStation) : undefined,
-        });
-      }
-    }
-
-    for (const book of audiobookLibrary.savedBooks) {
-      candidates.push({ id: `book:${book.id}`, title: book.title, subtitle: book.author, kind: 'Audiobook', image: book.covers[0], href: audiobookPath(book) });
-    }
-    const cachedBooksById = new Set<string>();
-    for (const book of audiobookLibrary.savedBooks) cachedBooksById.add(book.id);
-    for (const entry of client.getQueryCache().getAll()) {
-      if (entry.queryKey[0] !== 'librivox-catalog' && entry.queryKey[0] !== 'gutenberg-audiobook-catalog') continue;
-      for (const book of cachedBooks(entry.state.data)) {
-        if (cachedBooksById.has(book.id)) continue;
-        cachedBooksById.add(book.id);
-        candidates.push({ id: `book:${book.id}`, title: book.title, subtitle: book.author, kind: 'Audiobook', image: book.covers[0], href: audiobookPath(book) });
-      }
-    }
-
-    const q = debouncedQuery.toLocaleLowerCase();
-    if (q.length < 2) return [];
     const unique = new Map<string, Suggestion>();
     for (const item of candidates) if (matches(item, q) && !unique.has(item.id)) unique.set(item.id, item);
     const order: SuggestionKind[] = ['Song', 'Podcast episode', 'Audiobook', 'Live radio', 'Artist', 'User', 'Publisher'];
@@ -283,7 +227,7 @@ export function GlobalSearch() {
     }
     return [...selected.values()];
   // cacheVersion intentionally causes a fresh read of already-cached queries when they update.
-  }, [client, debouncedQuery, audiobookLibrary.savedBooks, cacheVersion]);
+  }, [client, debouncedQuery, audiobookLibrary.savedBooks, results, cacheVersion]);
 
   const showDropdown = open && query.trim().length >= 2;
   const activeOptionId = activeIndex < 0 ? undefined : activeIndex < suggestions.length ? `global-search-option-${activeIndex}` : 'global-search-all-results';
@@ -379,7 +323,7 @@ export function GlobalSearch() {
           className="h-10 rounded-xl border-brand-violet/25 bg-background/70 pl-9 pr-9 text-sm shadow-sm focus-visible:border-brand-violet"
           ref={inputRef}
         />
-        {query && <button type="button" onClick={() => { updateQuery(''); setDebouncedQuery(''); setOpen(false); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary" aria-label="Clear search"><X className="size-4" /></button>}
+        {query && <button type="button" onClick={() => { updateQuery(''); setOpen(false); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary" aria-label="Clear search"><X className="size-4" /></button>}
       </div>
       {showDropdown && createPortal(<div id="global-search-suggestions" role="listbox" aria-label="Quick search suggestions" className="fixed z-[100] max-h-[min(70vh,28rem)] overflow-y-auto rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-xl" style={dropdownStyle}>
         {suggestions.map((suggestion, index) => {

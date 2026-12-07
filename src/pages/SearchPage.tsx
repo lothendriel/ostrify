@@ -1,16 +1,12 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
-import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, AudioLines, Bitcoin, BookOpen, Disc3, ExternalLink, Guitar, Headphones, Leaf, Mic, Music2, Piano, Radio, Sparkles, UserRound, Waves } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useTracks } from '@/hooks/useTracks';
-import { useNostrAudioSearch } from '@/hooks/useNostrAudioSearch';
-import { usePodcastEpisodes, usePodcastIndexEpisodeSearch, usePodcastIndexSearch, type PodcastShow } from '@/hooks/usePodcasts';
-import { useWavlakeSearch, type CatalogItem } from '@/hooks/useWavlake';
-import { useLibriVoxCatalog, type LibriVoxBook } from '@/hooks/useLibriVox';
-import { useGutenbergAudiobookCatalog, type GutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
-import { useOstrifyDirectory, type DirectoryPerson } from '@/hooks/useOstrifyDirectory';
+import { useSearchSources } from '@/hooks/useSearchSources';
+import type { CatalogItem } from '@/hooks/useWavlake';
+import type { DirectoryPerson } from '@/hooks/useOstrifyDirectory';
+import type { PodcastShow } from '@/hooks/usePodcasts';
 import { audiobookPath, getAudiobookLibrarySnapshot, subscribeAudiobookLibrary, type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
 import { CATEGORIES } from '@/lib/categories';
 import { TrackList } from '@/components/music/TrackList';
@@ -18,7 +14,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { Track } from '@/lib/music';
 import { nip19 } from 'nostr-tools';
 import { sanitizeUrl } from '@/lib/sanitize';
-import { useRadioSearch } from '@/hooks/useRadioSearch';
 import { useRadioFavorites, type RadioStation } from '@/hooks/useRadioFavorites';
 import { usePlayer } from '@/hooks/usePlayer';
 import { radioStationTrack } from '@/lib/radio';
@@ -52,14 +47,6 @@ function BrowseTile({ id, label, to }: { id: string; label: string; to: string }
   </Link>;
 }
 
-function useDebouncedValue(value: string, delay: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delay);
-    return () => window.clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-}
 
 function SectionLoading() {
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-20 rounded-xl" />)}</div>;
@@ -86,7 +73,7 @@ function CatalogResult({ item }: { item: CatalogItem }) {
   return <ResultCard title={item.title} subtitle={item.type === 'artist' ? 'Wavlake artist' : item.artist ? `${item.artist} · ${item.type}` : `Wavlake ${item.type}`} image={item.image} href={href} icon={item.type === 'artist' ? Disc3 : Music2} />;
 }
 
-function BookResult({ book }: { book: LibriVoxBook | GutenbergAudiobook }) {
+function BookResult({ book }: { book: SavedAudiobook }) {
   return <ResultCard title={book.title} subtitle={`${book.author} · ${book.source === 'gutenberg' ? 'Gutenberg Open Audiobook Collection' : 'LibriVox'}`} image={book.covers[0]} href={audiobookPath(book)} icon={BookOpen} />;
 }
 
@@ -106,80 +93,31 @@ const SearchPage = () => {
   const [searchParams] = useSearchParams();
   const rawQuery = searchParams.get('q') ?? '';
   const query = rawQuery.trim();
-  const debouncedQuery = useDebouncedValue(query, 300);
-  const queryClient = useQueryClient();
-  const tracksQuery = useTracks({ limit: 200 });
-  const podcastsQuery = usePodcastEpisodes(80);
   const savedAudiobooks = useSyncExternalStore(subscribeAudiobookLibrary, () => getAudiobookLibrarySnapshot().books, (): Record<string, SavedAudiobook> => ({}));
-  const wavlakeQuery = useWavlakeSearch(debouncedQuery);
-  const podcastIndexQuery = usePodcastIndexSearch(debouncedQuery);
-  const podcastEpisodesQuery = usePodcastIndexEpisodeSearch(debouncedQuery);
-  const searchEnabled = debouncedQuery.length >= 2;
-  const librivoxTitleQuery = useLibriVoxCatalog(debouncedQuery, 'title', searchEnabled);
-  const librivoxAuthorQuery = useLibriVoxCatalog(debouncedQuery, 'author', searchEnabled);
-  const gutenbergTitleQuery = useGutenbergAudiobookCatalog(debouncedQuery, 'title', searchEnabled);
-  const gutenbergAuthorQuery = useGutenbergAudiobookCatalog(debouncedQuery, 'author', searchEnabled);
-  const directoryQuery = useOstrifyDirectory(searchEnabled);
-  const radioQuery = useRadioSearch(debouncedQuery);
-  const radioStations = radioQuery.data ?? [];
-  const nostrSearchQuery = useNostrAudioSearch(debouncedQuery);
-
-  const q = debouncedQuery.toLocaleLowerCase();
-  const nostrAudio = useMemo(() => {
-    if (q.length < 2) return [] as Track[];
-    // Relay search results come first; the loaded pool fills in anything else already on screen.
-    const all = [...(nostrSearchQuery.data ?? []), ...(tracksQuery.data ?? []), ...(podcastsQuery.data ?? [])];
-    const seen = new Set<string>();
-    return all.filter(track => {
-      if (seen.has(track.id)) return false;
-      seen.add(track.id);
-      return q.split(/\s+/).every(term => `${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`.toLocaleLowerCase().includes(term));
-    });
-  }, [q, nostrSearchQuery.data, tracksQuery.data, podcastsQuery.data]);
-
-  const wavlakeItems = wavlakeQuery.data ?? [];
-  const wavlakeTracks = wavlakeItems.flatMap(item => item.type === 'track' && item.track ? [item.track] : []);
-  const allWavlakeTracks = new Map<string, Track>();
-  for (const track of wavlakeTracks) allWavlakeTracks.set(track.id, track);
-  for (const track of nostrAudio) if (track.source === 'wavlake' && q.split(/\s+/).every(term => `${track.title} ${track.artist ?? ''} ${track.album ?? ''}`.toLocaleLowerCase().includes(term))) allWavlakeTracks.set(track.id, track);
-  const wavlakeTrackResults = [...allWavlakeTracks.values()];
-  const podcastEpisodeResults = (podcastEpisodesQuery.data ?? []).filter(track => q.split(/\s+/).every(term => `${track.title} ${track.artist ?? ''}`.toLocaleLowerCase().includes(term))).slice(0, 12);
+  // Same hook as the top-bar dropdown, so both surfaces return the same matches.
+  const results = useSearchSources(query, { includeLoadedPool: true });
+  const { term: debouncedQuery, sources } = results;
+  const radioStations = results.radio;
+  const nostrAudio = results.audio;
+  const wavlakeItems = results.wavlakeItems;
+  const wavlakeTrackResults = results.wavlakeTracks;
+  const podcastEpisodeResults = results.podcastEpisodes.slice(0, 12);
   const catalogLinks = wavlakeItems.filter(item => item.type !== 'track');
   const displayedCatalogLinks = catalogLinks.slice(0, 12);
   const audiobookBooks = useMemo(() => {
-    const librivox = [...(librivoxTitleQuery.data?.pages.flatMap(page => page.books) ?? []), ...(librivoxAuthorQuery.data?.pages.flatMap(page => page.books) ?? [])];
-    const gutenberg = [...(gutenbergTitleQuery.data?.pages.flatMap(page => page.books) ?? []), ...(gutenbergAuthorQuery.data?.pages.flatMap(page => page.books) ?? [])];
-    const unique = new Map<string, LibriVoxBook | GutenbergAudiobook>();
-    for (const book of [...Object.values(savedAudiobooks), ...librivox, ...gutenberg]) if (!unique.has(book.id)) unique.set(book.id, book as LibriVoxBook | GutenbergAudiobook);
-    return [...unique.values()].filter(book => q.split(/\s+/).every(term => `${book.title} ${book.author}`.toLocaleLowerCase().includes(term))).slice(0, 12);
-  }, [q, librivoxTitleQuery.data, librivoxAuthorQuery.data, gutenbergTitleQuery.data, gutenbergAuthorQuery.data, savedAudiobooks]);
+    const q = debouncedQuery.toLocaleLowerCase();
+    const saved = Object.values(savedAudiobooks).filter(book => q.split(/\s+/).every(term => `${book.title} ${book.author}`.toLocaleLowerCase().includes(term)));
+    const unique = new Map<string, SavedAudiobook>();
+    for (const book of [...saved, ...results.books]) if (!unique.has(book.id)) unique.set(book.id, book);
+    return [...unique.values()].slice(0, 12);
+  }, [debouncedQuery, results.books, savedAudiobooks]);
 
   const displayedBooks = audiobookBooks.slice(0, 12);
-  const podcastShows = (podcastIndexQuery.data ?? []).filter(show => q.split(/\s+/).every(term => `${show.title} ${show.publisher ?? ''} ${show.description ?? ''}`.toLocaleLowerCase().includes(term))).slice(0, 12);
-  const people = useMemo(() => {
-    const all = directoryQuery.data ?? [];
-    return all.filter(person => q.split(/\s+/).every(term => person.name.toLocaleLowerCase().includes(term))).slice(0, 8);
-  }, [q, directoryQuery.data]);
-  const matchingAuthors = useMemo(() => {
-    if (q.length < 2) return [] as DirectoryPerson[];
-    const profiles = queryClient.getQueryCache().getAll().flatMap(entry => {
-      if (entry.queryKey[0] !== 'nostr' || entry.queryKey[1] !== 'author' || typeof entry.queryKey[2] !== 'string' || !/^[0-9a-f]{64}$/i.test(entry.queryKey[2])) return [];
-      const metadata = entry.state.data;
-      if (!metadata || typeof metadata !== 'object' || !('metadata' in metadata) || !metadata.metadata || typeof metadata.metadata !== 'object') return [];
-      const profile = metadata.metadata as { display_name?: unknown; name?: unknown; picture?: unknown };
-      const name = typeof profile.display_name === 'string' && profile.display_name.trim() ? profile.display_name.trim() : typeof profile.name === 'string' ? profile.name.trim() : '';
-      return name && q.split(/\s+/).every(term => name.toLocaleLowerCase().includes(term)) ? [{ pubkey: entry.queryKey[2] as string, name, picture: typeof profile.picture === 'string' ? profile.picture : undefined }] : [];
-    });
-    const unique = new Map<string, DirectoryPerson>();
-    for (const person of [...people, ...profiles]) unique.set(person.pubkey, person);
-    return [...unique.values()].slice(0, 8);
-  }, [q, people, queryClient]);
+  const podcastShows = results.podcastShows.slice(0, 12);
+  const people = results.people.slice(0, 8);
+  const matchingAuthors = people;
 
-  const anyLoading = debouncedQuery !== query || (query.length >= 2 && (
-    (tracksQuery.isLoading && !tracksQuery.data) || (podcastsQuery.isLoading && !podcastsQuery.data) || (nostrSearchQuery.isLoading && !nostrSearchQuery.data) ||
-    (wavlakeQuery.isLoading && !wavlakeQuery.data) || (podcastIndexQuery.isLoading && !podcastIndexQuery.data) || (podcastEpisodesQuery.isLoading && !podcastEpisodesQuery.data) || (librivoxTitleQuery.isLoading && !librivoxTitleQuery.data) || (librivoxAuthorQuery.isLoading && !librivoxAuthorQuery.data) ||
-    (gutenbergTitleQuery.isLoading && !gutenbergTitleQuery.data) || (gutenbergAuthorQuery.isLoading && !gutenbergAuthorQuery.data) || (directoryQuery.isLoading && !directoryQuery.data && directoryQuery.hasReadRelays) || (radioQuery.isLoading && !radioQuery.data)
-  ));
+  const anyLoading = results.isDebouncing || results.isSearching;
   const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastEpisodeResults.length && !matchingAuthors.length && !radioStations.length;
 
   return <div className="space-y-8 p-4 sm:p-6">
@@ -208,17 +146,10 @@ const SearchPage = () => {
       {!!podcastEpisodeResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast Index episodes <span className="text-sm font-normal text-muted-foreground">{podcastEpisodeResults.length}</span></h2><TrackList tracks={podcastEpisodeResults} emptyMessage="No matching podcast episodes found." /></section>}
       {!!podcastShows.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast shows <span className="text-sm font-normal text-muted-foreground">{podcastShows.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{podcastShows.map(show => <PodcastShowResult key={show.id} show={show} />)}</div></section>}
       {!!matchingAuthors.length && <section className="space-y-3"><h2 className="text-xl font-bold">People & publishers <span className="text-sm font-normal text-muted-foreground">{matchingAuthors.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matchingAuthors.map(person => <PersonResult key={person.pubkey} person={person} />)}</div></section>}
-      {!!people.length && !directoryQuery.hasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
+      {!!people.length && !results.directoryHasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
 
       <div className="grid gap-3 border-t border-border/60 pt-5 sm:grid-cols-2">
-        <SourceError label="Nostr audio" error={nostrSearchQuery.error ?? tracksQuery.error ?? podcastsQuery.error ?? null} isError={nostrSearchQuery.isError || tracksQuery.isError || podcastsQuery.isError} />
-        <SourceError label="Wavlake" error={wavlakeQuery.error} isError={wavlakeQuery.isError} />
-        <SourceError label="Podcast Index shows" error={podcastIndexQuery.error} isError={podcastIndexQuery.isError} />
-        <SourceError label="Podcast Index episodes" error={podcastEpisodesQuery.error} isError={podcastEpisodesQuery.isError} />
-        <SourceError label="LibriVox" error={librivoxTitleQuery.error ?? librivoxAuthorQuery.error} isError={librivoxTitleQuery.isError || librivoxAuthorQuery.isError} />
-        <SourceError label="Gutenberg audiobooks" error={gutenbergTitleQuery.error ?? gutenbergAuthorQuery.error} isError={gutenbergTitleQuery.isError || gutenbergAuthorQuery.isError} />
-        <SourceError label="Ostrify directory" error={directoryQuery.error} isError={directoryQuery.isError} />
-        <SourceError label="Live radio" error={radioQuery.error} isError={radioQuery.isError} />
+        {sources.map(source => <SourceError key={source.id} label={source.label} error={source.error} isError={source.isError} />)}
       </div>
     </>}
   </div>;
