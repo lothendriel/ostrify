@@ -711,10 +711,20 @@
 :root.palette-cassette .ostrify-atmosphere {
   height: 460px;
   background: linear-gradient(180deg, rgb(12 10 9 / 55%) 0%, rgb(12 10 9 / 70%) 60%, var(--card) 100%),
-    var(--palette-art) center 30% / cover no-repeat;
+    var(--palette-header-art) center 30% / cover no-repeat;
 }
 @media (max-width: 767px) {
   :root.palette-cassette .ostrify-atmosphere { height: 390px; }
+}
+
+/* Vintage postcard artwork across the top of the content area, lightly faded into the page. */
+:root.palette-postcard .ostrify-atmosphere {
+  height: 460px;
+  background: linear-gradient(180deg, rgb(251 244 230 / 25%) 0%, rgb(251 244 230 / 45%) 60%, var(--card) 100%),
+    var(--palette-header-art) center 30% / cover no-repeat;
+}
+@media (max-width: 767px) {
+  :root.palette-postcard .ostrify-atmosphere { height: 390px; }
 }
 
 :root.palette-postcard {

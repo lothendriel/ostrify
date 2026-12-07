@@ -266,10 +266,12 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
     // public-folder paths directly.
     const assets = PALETTE_ASSETS[colorTheme];
     root.style.removeProperty('--palette-art');
+    root.style.removeProperty('--palette-header-art');
     root.style.removeProperty('--palette-grain');
     root.style.removeProperty('--palette-page-art');
     root.style.removeProperty('--palette-player-art');
     if (assets?.art) root.style.setProperty('--palette-art', `url("${assets.art}")`);
+    if (assets?.header) root.style.setProperty('--palette-header-art', `url("${assets.header}")`);
     if (assets?.grain) root.style.setProperty('--palette-grain', `url("${assets.grain}")`);
     if (assets?.pageArt) root.style.setProperty('--palette-page-art', `url("${assets.pageArt}")`);
     if (assets?.playerArt) root.style.setProperty('--palette-player-art', `url("${assets.playerArt}")`);
@@ -283,10 +285,10 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
 }
 
 /** Image and texture files used by palettes; only palettes that need them appear here. */
-const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string; pageArt?: string; playerArt?: string }>> = {
-  cassette: { grain: '/palettes/grain.svg', art: '/images/cassette-header.webp' },
+const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; header?: string; grain?: string; pageArt?: string; playerArt?: string }>> = {
+  cassette: { grain: '/palettes/grain.svg', header: '/images/cassette-header.webp' },
   'paper-press': { grain: '/palettes/grain.svg' },
-  postcard: { art: '/palettes/postcard.webp' },
+  postcard: { art: '/palettes/postcard.webp', header: '/images/postcard-header.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp' },
   dnd: { art: '/palettes/dnd-player-source.png', pageArt: '/palettes/dnd-main-bg.png', playerArt: '/palettes/dnd-player-bg.png' },
 };
