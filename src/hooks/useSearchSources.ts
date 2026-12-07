@@ -89,14 +89,16 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
 
   const audio = useMemo(() => {
     if (!enabled) return [] as Track[];
-    // Relay results come first; the loaded pool only fills in tracks already on screen.
-    const all = [...(nostrAudioQuery.data ?? []), ...(tracksQuery.data ?? []), ...(loadedEpisodesQuery.data ?? [])];
-    const seen = new Set<string>();
-    return all.filter(track => {
-      if (seen.has(track.id)) return false;
-      seen.add(track.id);
-      return matchesAllTerms(`${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`, terms);
-    });
+    // Relay results are the primary source. Loaded tracks only fill gaps: they must match
+    // the term, and they are dropped when a relay already returned the same audio file.
+    const relayTracks = nostrAudioQuery.data ?? [];
+    const relayUrls = new Set(relayTracks.map(track => track.url));
+    const loaded = [...(tracksQuery.data ?? []), ...(loadedEpisodesQuery.data ?? [])];
+    const fallback = loaded.filter(track => !relayUrls.has(track.url) && matchesAllTerms(`${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`, terms));
+    // Dedupe by audio URL, not track id: one file can appear under several event ids.
+    const byUrl = new Map<string, Track>();
+    for (const track of [...relayTracks, ...fallback]) if (!byUrl.has(track.url)) byUrl.set(track.url, track);
+    return [...byUrl.values()];
   }, [enabled, terms, nostrAudioQuery.data, tracksQuery.data, loadedEpisodesQuery.data]);
 
   const wavlakeItems = useMemo(() => wavlakeQuery.data ?? [], [wavlakeQuery.data]);
@@ -130,7 +132,7 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
   const radio = useMemo(() => radioQuery.data ?? [], [radioQuery.data]);
 
   const sources: SearchSourceStatus[] = [
-    sourceStatus('nostr-audio', 'Nostr audio', [nostrAudioQuery, includeLoadedPool ? tracksQuery : undefined, includeLoadedPool ? loadedEpisodesQuery : undefined]),
+    sourceStatus('nostr-audio', 'Nostr audio', [nostrAudioQuery]),
     sourceStatus('wavlake', 'Wavlake', [wavlakeQuery]),
     sourceStatus('podcast-index-shows', 'Podcast Index shows', [podcastIndexQuery]),
     sourceStatus('podcast-index-episodes', 'Podcast Index episodes', [podcastEpisodesQuery]),
