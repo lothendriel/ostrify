@@ -723,6 +723,16 @@
   background: linear-gradient(180deg, rgb(251 244 230 / 72%) 0%, rgb(251 244 230 / 82%) 55%, var(--card) 100%),
     var(--palette-header-art) center 30% / cover no-repeat;
 }
+/* Lo-fi desk artwork across the top of the content area, darkened slightly so text stays readable. */
+:root.palette-lofi-dusk .ostrify-atmosphere {
+  height: 400px;
+  background: linear-gradient(180deg, rgb(20 22 45 / 40%) 0%, rgb(20 22 45 / 60%) 60%, var(--card) 100%),
+    var(--palette-header-art) center 40% / cover no-repeat;
+}
+@media (max-width: 767px) {
+  :root.palette-lofi-dusk .ostrify-atmosphere { height: 320px; }
+}
+
 /* Neon city artwork across the top of the content area, darkened so the neon text stays readable. */
 :root.palette-neon-synth .ostrify-atmosphere {
   height: 460px;
