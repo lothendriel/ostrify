@@ -14,6 +14,7 @@ import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { usePodcastIndexHomeMusic } from "@/hooks/usePodcasts";
 import { Shelf } from "@/components/music/Shelf";
 import { MadeForYouSection } from "@/components/music/MadeForYouSection";
+import { LiveStreamPills } from "@/components/music/LiveStreamPills";
 import { DailyDiscoverySection } from "@/components/music/DailyDiscoverySection";
 import { FreshTracksCarousel } from "@/components/music/FreshTracksCarousel";
 import { MusicNewsSection } from "@/components/music/MusicNewsSection";
@@ -278,6 +279,7 @@ const Index = () => {
         <nav aria-label="Browse music genres" className="flex flex-wrap justify-center gap-2 pb-1">
           {CATEGORIES.map(category => <Link key={category.id} to={`/category/${category.id}`} className="genre-pill rounded-full border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">{category.label}</Link>)}
         </nav>
+        <LiveStreamPills />
       </section>
 
       <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
