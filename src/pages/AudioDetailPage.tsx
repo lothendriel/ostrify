@@ -16,6 +16,7 @@ import { AddToPlaylistMenu } from "@/components/music/AddToPlaylistMenu";
 import { QueueActionsMenu } from "@/components/music/QueueActionsMenu";
 import { ShareTrackButton } from "@/components/music/ShareTrackButton";
 import { RadioFavoriteButton } from "@/components/music/NowPlaying";
+import { PlayerZapButton } from "@/components/music/PlayerZapButton";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { useLibriVoxBook } from "@/hooks/useLibriVox";
@@ -319,6 +320,7 @@ export default function AudioDetailPage() {
       {track.kind === "podcast" && <PodcastEpisodeSaveButton track={track} showLabel />}
       <ShareTrackButton track={shareTrack} />
       {track.kind !== "audiobook" && track.source !== "tunestr" && track.source !== "radio-browser" && <QueueActionsMenu track={track} />}
+      {track.source !== "radio-browser" && <PlayerZapButton key={track.id} track={track} className="size-10 rounded-full border border-border hover:bg-accent" iconClassName="size-4" />}
       {track.source !== "librivox" && track.source !== "gutenberg" && track.source !== "tunestr" && track.source !== "radio-browser" && <AddToPlaylistMenu trackId={track.id} />}
       {externalSource && <a href={externalSource} target="_blank" rel="noreferrer" className="rounded-full border border-border px-4 py-2 text-sm font-medium hover:bg-accent">View original source</a>}
     </div>
