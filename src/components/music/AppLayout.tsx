@@ -175,6 +175,12 @@ function ChatProfileMention({ pubkey, bech32, fallback }: { pubkey: string; bech
   return <a href={`/${bech32}`} className="font-semibold underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">@{name || fallback}</a>;
 }
 
+/** Notes and events open on njump, which shows replies and context that Ostrify doesn't. */
+const NJUMP_ORIGIN = 'https://njump.me';
+function njumpUrl(bech32: string): string {
+  return `${NJUMP_ORIGIN}/${bech32}`;
+}
+
 /** A note or event referenced in chat, shown as a quote card with its author and text. Falls back to a link if it can't be loaded. */
 function ChatNoteQuote({ eventId, bech32 }: { eventId: string; bech32: string }) {
   const { nostr } = useNostr();
@@ -190,16 +196,16 @@ function ChatNoteQuote({ eventId, bech32 }: { eventId: string; bech32: string })
   const event = query.data;
   const author = useAuthor(event?.pubkey);
   const name = author.data?.metadata?.display_name || author.data?.metadata?.name || (event ? genUserName(event.pubkey) : '');
-  const link = `/${bech32}`;
+  const link = njumpUrl(bech32);
   const linkClass = "underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
 
   if (query.isError || (query.isFetched && !event)) {
-    return <a href={link} className={linkClass}>{`${bech32.slice(0, 12)}…`}</a>;
+    return <a href={link} target="_blank" rel="noopener noreferrer" className={linkClass}>{`${bech32.slice(0, 12)}…`}<span className="sr-only"> (opens in a new tab)</span></a>;
   }
   if (!event) {
     return <span className="inline-block max-w-full rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1 text-xs italic opacity-80" role="status">Loading quoted note…</span>;
   }
-  return <a href={link} className="my-1 block min-w-0 rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1.5 text-xs no-underline hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
+  return <a href={link} target="_blank" rel="noopener noreferrer" className="my-1 block min-w-0 rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1.5 text-xs no-underline hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
     <span className="block truncate font-semibold">{name}</span>
     <span className="mt-0.5 block whitespace-pre-wrap opacity-80 [overflow-wrap:anywhere]">{truncateQuote(event.content) || 'Note'}</span>
   </a>;
@@ -221,7 +227,7 @@ function renderNostrReference(key: string, bech32: string): React.ReactNode | nu
   if (decoded.type === 'nevent') {
     return <ChatNoteQuote key={key} eventId={decoded.data.id} bech32={bech32} />;
   }
-  return <a key={key} href={`/${bech32}`} className={linkClass}>{shortLabel}</a>;
+  return <a key={key} href={njumpUrl(bech32)} target="_blank" rel="noopener noreferrer" className={linkClass}>{shortLabel}<span className="sr-only"> (opens in a new tab)</span></a>;
 }
 
 function ChatText({ content, onOpenLink }: { content: string; onOpenLink: (link: { path: string; short: boolean }, href: string) => void }) {
