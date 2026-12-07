@@ -215,6 +215,42 @@ function ChatNoteQuote({ eventId, bech32 }: { eventId: string; bech32: string })
   </a>;
 }
 
+/** An addressable event (naddr) shown as a preview card: its title and summary, linked to njump. */
+function ChatAddressQuote({ kind, pubkey, identifier, relays, bech32 }: { kind: number; pubkey: string; identifier: string; relays: string[]; bech32: string }) {
+  const { nostr } = useNostr();
+  const query = useQuery({
+    queryKey: ['chat-address-quote', kind, pubkey, identifier],
+    staleTime: 10 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const filter = { kinds: [kind], authors: [pubkey], '#d': [identifier], limit: 1 };
+      const events = await nostr.query([filter], { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]), relays: relays.length ? relays : undefined });
+      return events[0] ?? null;
+    },
+  });
+  const event = query.data;
+  const author = useAuthor(pubkey);
+  const authorName = author.data?.metadata?.display_name || author.data?.metadata?.name || genUserName(pubkey);
+  const title = event?.tags.find(([name]) => name === 'title')?.[1] || event?.tags.find(([name]) => name === 'name')?.[1] || '';
+  const summary = event?.tags.find(([name]) => name === 'summary')?.[1] || event?.tags.find(([name]) => name === 'description')?.[1] || event?.content || '';
+  // The link always opens the exact addressable event on njump, even when the card can't load it.
+  const link = njumpUrl(nip19.naddrEncode({ kind, pubkey, identifier, relays }));
+  const linkClass = "underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+
+  if (!event && (query.isError || query.isFetched)) {
+    return <a href={link} target="_blank" rel="noopener noreferrer" className={linkClass}>{`${bech32.slice(0, 12)}…`}<span className="sr-only"> (opens in a new tab)</span></a>;
+  }
+  if (!event) {
+    return <span className="inline-block max-w-full rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1 text-xs italic opacity-80" role="status">Loading preview…</span>;
+  }
+  return <a href={link} target="_blank" rel="noopener noreferrer" className="my-1 block min-w-0 rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1.5 text-xs no-underline hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
+    <span className="block truncate font-semibold">{title || `Nostr ${kind === 30311 ? 'live event' : `kind ${kind}`}`}</span>
+    <span className="block truncate text-muted-foreground">{authorName}</span>
+    {summary && <span className="mt-0.5 block whitespace-pre-wrap opacity-80 [overflow-wrap:anywhere]">{truncateQuote(summary)}</span>}
+    <span className="sr-only"> (opens in a new tab)</span>
+  </a>;
+}
+
 /** Turns a `nostr:` NIP-19 reference into an Ostrify link or quote card. Returns `null` for anything that doesn't decode. */
 function renderNostrReference(key: string, bech32: string): React.ReactNode | null {
   let decoded: ReturnType<typeof nip19.decode>;
@@ -230,6 +266,10 @@ function renderNostrReference(key: string, bech32: string): React.ReactNode | nu
   }
   if (decoded.type === 'nevent') {
     return <ChatNoteQuote key={key} eventId={decoded.data.id} bech32={bech32} />;
+  }
+  if (decoded.type === 'naddr') {
+    const { kind, pubkey, identifier, relays } = decoded.data;
+    return <ChatAddressQuote key={key} kind={kind} pubkey={pubkey} identifier={identifier} relays={relays ?? []} bech32={bech32} />;
   }
   return <a key={key} href={njumpUrl(bech32)} target="_blank" rel="noopener noreferrer" className={linkClass}>{shortLabel}<span className="sr-only"> (opens in a new tab)</span></a>;
 }
