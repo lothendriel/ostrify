@@ -707,6 +707,15 @@
   border: 2px solid hsl(40 60% 70% / 0.45);
   border-radius: 4px;
 }
+/* Cassette artwork across the top of the content area, dimmed so text stays readable. */
+:root.palette-cassette .ostrify-atmosphere {
+  height: 460px;
+  background: linear-gradient(180deg, rgb(12 10 9 / 55%) 0%, rgb(12 10 9 / 70%) 60%, var(--card) 100%),
+    var(--palette-art) center 30% / cover no-repeat;
+}
+@media (max-width: 767px) {
+  :root.palette-cassette .ostrify-atmosphere { height: 390px; }
+}
 
 :root.palette-postcard {
   color-scheme: light;
