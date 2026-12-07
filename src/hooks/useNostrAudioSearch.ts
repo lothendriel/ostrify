@@ -7,6 +7,7 @@ import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { isTrackVisibleInOstrify } from '@/lib/musicVisibility';
+import { matchesQueryTerms, queryTerms } from '@/lib/searchMatch';
 
 const SEARCH_LIMIT = 100;
 const RELAY_TIMEOUT_MS = 8000;
@@ -46,15 +47,15 @@ export function useNostrAudioSearch(term: string) {
       }
 
       const events: NostrEvent[] = [...new Map(answered.flatMap(result => result.value).map(event => [event.id, event])).values()];
-      const terms = normalized.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+      const terms = queryTerms(normalized);
       // The same audio file can be published several times; keep one copy, the newest.
       const byUrl = new Map<string, Track>();
       for (const event of events) {
         const track = eventToTrack(event);
         if (!track) continue;
         track.eventKind = event.kind;
-        const haystack = `${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`.toLocaleLowerCase();
-        if (!terms.every(part => haystack.includes(part))) continue;
+        const haystack = `${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`;
+        if (!matchesQueryTerms(haystack, terms)) continue;
         if (track.kind === 'music' && !isTrackVisibleInOstrify(track, user?.pubkey)) continue;
         const previous = byUrl.get(track.url);
         if (!previous || track.createdAt > previous.createdAt) byUrl.set(track.url, track);

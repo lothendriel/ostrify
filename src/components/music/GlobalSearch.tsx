@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { isMockPodcastTitle } from '@/hooks/usePodcasts';
 import { useDebouncedSearchTerm, useSearchSources } from '@/hooks/useSearchSources';
+import { queryTerms, scoreSearchItem } from '@/lib/searchMatch';
 
 import { radioStationTrack } from '@/lib/radio';
 import type { RadioStation } from '@/hooks/useRadioFavorites';
@@ -76,16 +77,6 @@ function trackSuggestion(track: Track): Suggestion {
   };
 }
 
-/** Matches a suggestion by its name and details, not by its kind label. */
-function matches(suggestion: Suggestion, query: string): boolean {
-  return matchesQuery(`${suggestion.title} ${suggestion.subtitle} ${suggestion.searchText ?? ''}`, query);
-}
-
-function matchesQuery(haystack: string, query: string): boolean {
-  const text = haystack.toLocaleLowerCase();
-  return query.split(/\s+/).filter(Boolean).every(part => text.includes(part));
-}
-
 const ICONS = {
   Song: Music2,
   'Podcast episode': Mic,
@@ -123,6 +114,7 @@ export function GlobalSearch() {
 
   const suggestions = useMemo(() => {
     const q = debouncedQuery.toLocaleLowerCase();
+    const terms = queryTerms(debouncedQuery);
     if (q.length < 2) return [];
     const candidates: Suggestion[] = [];
 
@@ -153,7 +145,7 @@ export function GlobalSearch() {
       candidates.push({ id: `book:${book.id}`, title: book.title, subtitle: book.author, kind: 'Audiobook', image: book.covers[0], href: audiobookPath(book) });
     }
     for (const book of audiobookLibrary.savedBooks) {
-      if (!matchesQuery(`${book.title} ${book.author}`, q)) continue;
+      if (scoreSearchItem({ title: book.title, subtitle: book.author }, terms) === null) continue;
       candidates.push({ id: `book:${book.id}`, title: book.title, subtitle: book.author, kind: 'Audiobook', image: book.covers[0], href: audiobookPath(book) });
     }
 
@@ -210,15 +202,16 @@ export function GlobalSearch() {
       candidates.push({ id: `user:${pubkey}`, title: name, subtitle: 'Known Nostr profile', kind: 'User', href: `/${npub}` });
     }
 
-    const unique = new Map<string, Suggestion>();
-    for (const item of candidates) if (matches(item, q) && !unique.has(item.id)) unique.set(item.id, item);
+    // Keep each suggestion once, scored by the shared matcher; relevance comes first, then kind order.
+    const unique = new Map<string, { item: Suggestion; score: number }>();
+    for (const item of candidates) {
+      if (unique.has(item.id)) continue;
+      const score = scoreSearchItem({ title: item.title, subtitle: item.subtitle, detail: item.searchText }, terms);
+      if (score !== null) unique.set(item.id, { item, score });
+    }
     const order: SuggestionKind[] = ['Song', 'Podcast episode', 'Audiobook', 'Live radio', 'Artist', 'User', 'Publisher'];
-    const queryStart = q.split(/\s+/)[0];
-    const ordered = [...unique.values()].sort((a, b) => {
-      const aTitleStarts = a.title.toLocaleLowerCase().startsWith(queryStart) ? 0 : 1;
-      const bTitleStarts = b.title.toLocaleLowerCase().startsWith(queryStart) ? 0 : 1;
-      return aTitleStarts - bTitleStarts || order.indexOf(a.kind) - order.indexOf(b.kind) || a.title.localeCompare(b.title);
-    });
+    const ordered = [...unique.values()].sort((a, b) =>
+      b.score - a.score || order.indexOf(a.item.kind) - order.indexOf(b.item.kind) || a.item.title.localeCompare(b.item.title)).map(entry => entry.item);
     const selected = new Map<string, Suggestion>();
     for (const item of ordered) {
       if ((item.kind === 'Song' || item.kind === 'Podcast episode' || item.kind === 'Audiobook' || item.kind === 'Live radio') && [...selected.values()].filter(value => value.kind === item.kind).length >= 3) continue;

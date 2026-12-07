@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
 import { ArrowUpRight, AudioLines, Bitcoin, BookOpen, Disc3, ExternalLink, Guitar, Headphones, Leaf, Mic, Music2, Piano, Radio, Sparkles, UserRound, Waves } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useSearchSources } from '@/hooks/useSearchSources';
+import { rankSearchItems, useSearchSources } from '@/hooks/useSearchSources';
+import { queryTerms } from '@/lib/searchMatch';
 import type { CatalogItem } from '@/hooks/useWavlake';
 import type { DirectoryPerson } from '@/hooks/useOstrifyDirectory';
 import type { PodcastShow } from '@/hooks/usePodcasts';
@@ -105,11 +106,11 @@ const SearchPage = () => {
   const catalogLinks = wavlakeItems.filter(item => item.type !== 'track');
   const displayedCatalogLinks = catalogLinks.slice(0, 12);
   const audiobookBooks = useMemo(() => {
-    const q = debouncedQuery.toLocaleLowerCase();
-    const saved = Object.values(savedAudiobooks).filter(book => q.split(/\s+/).every(term => `${book.title} ${book.author}`.toLocaleLowerCase().includes(term)));
+    const terms = queryTerms(debouncedQuery);
+    // Saved books come first in the list so ties favour the user's own library.
     const unique = new Map<string, SavedAudiobook>();
-    for (const book of [...saved, ...results.books]) if (!unique.has(book.id)) unique.set(book.id, book);
-    return [...unique.values()].slice(0, 12);
+    for (const book of [...Object.values(savedAudiobooks), ...results.books]) if (!unique.has(book.id)) unique.set(book.id, book);
+    return rankSearchItems([...unique.values()], terms, book => ({ title: book.title, subtitle: book.author })).slice(0, 12);
   }, [debouncedQuery, results.books, savedAudiobooks]);
 
   const displayedBooks = audiobookBooks.slice(0, 12);

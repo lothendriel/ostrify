@@ -9,6 +9,7 @@ import { useWavlakeSearch, type CatalogItem } from '@/hooks/useWavlake';
 import { useLibriVoxCatalog, type LibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobookCatalog, type GutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
 import { useOstrifyDirectory, type DirectoryPerson } from '@/hooks/useOstrifyDirectory';
+import { queryTerms, scoreSearchItem, type SearchableFields } from '@/lib/searchMatch';
 
 export type SearchBook = LibriVoxBook | GutenbergAudiobook;
 
@@ -38,18 +39,20 @@ export interface SearchResults {
   directoryHasReadRelays: boolean;
 }
 
+
+/** Keeps items that match every term and orders them by relevance, then by their original order. */
+export function rankSearchItems<T>(items: readonly T[], terms: string[], fields: (item: T) => SearchableFields): T[] {
+  const scored: { item: T; score: number; index: number }[] = [];
+  items.forEach((item, index) => {
+    const score = scoreSearchItem(fields(item), terms);
+    if (score !== null) scored.push({ item, score, index });
+  });
+  return scored.sort((a, b) => b.score - a.score || a.index - b.index).map(entry => entry.item);
+}
+
 const DEBOUNCE_MS = 250;
 export const MIN_SEARCH_LENGTH = 2;
 
-/** Splits a query into lowercase terms that must all appear in the haystack. */
-export function termsOf(term: string): string[] {
-  return term.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-}
-
-export function matchesAllTerms(haystack: string, terms: string[]): boolean {
-  const text = haystack.toLocaleLowerCase();
-  return terms.every(part => text.includes(part));
-}
 
 /** Trims and debounces the raw input so every search surface uses one timing. */
 export function useDebouncedSearchTerm(raw: string, delay = DEBOUNCE_MS): string {
@@ -72,7 +75,7 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
   const trimmed = raw.trim();
   const term = useDebouncedSearchTerm(trimmed);
   const enabled = term.length >= MIN_SEARCH_LENGTH;
-  const terms = useMemo(() => termsOf(term), [term]);
+  const terms = useMemo(() => queryTerms(term), [term]);
 
   const nostrAudioQuery = useNostrAudioSearch(term);
   const wavlakeQuery = useWavlakeSearch(term);
@@ -93,12 +96,11 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
     // the term, and they are dropped when a relay already returned the same audio file.
     const relayTracks = nostrAudioQuery.data ?? [];
     const relayUrls = new Set(relayTracks.map(track => track.url));
-    const loaded = [...(tracksQuery.data ?? []), ...(loadedEpisodesQuery.data ?? [])];
-    const fallback = loaded.filter(track => !relayUrls.has(track.url) && matchesAllTerms(`${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`, terms));
+    const loaded = [...(tracksQuery.data ?? []), ...(loadedEpisodesQuery.data ?? [])].filter(track => !relayUrls.has(track.url));
     // Dedupe by audio URL, not track id: one file can appear under several event ids.
     const byUrl = new Map<string, Track>();
-    for (const track of [...relayTracks, ...fallback]) if (!byUrl.has(track.url)) byUrl.set(track.url, track);
-    return [...byUrl.values()];
+    for (const track of [...relayTracks, ...loaded]) if (!byUrl.has(track.url)) byUrl.set(track.url, track);
+    return rankSearchItems([...byUrl.values()], terms, trackFields);
   }, [enabled, terms, nostrAudioQuery.data, tracksQuery.data, loadedEpisodesQuery.data]);
 
   const wavlakeItems = useMemo(() => wavlakeQuery.data ?? [], [wavlakeQuery.data]);
@@ -106,15 +108,15 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
     const map = new Map<string, Track>();
     for (const item of wavlakeItems) if (item.type === 'track' && item.track) map.set(item.track.id, item.track);
     for (const track of audio) if (track.source === 'wavlake') map.set(track.id, track);
-    return [...map.values()];
-  }, [wavlakeItems, audio]);
+    return rankSearchItems([...map.values()], terms, trackFields);
+  }, [wavlakeItems, audio, terms]);
 
   const podcastEpisodes = useMemo(() =>
-    (podcastEpisodesQuery.data ?? []).filter(track => matchesAllTerms(`${track.title} ${track.artist ?? ''}`, terms)),
+    rankSearchItems(podcastEpisodesQuery.data ?? [], terms, trackFields),
     [podcastEpisodesQuery.data, terms]);
 
   const podcastShows = useMemo(() =>
-    (podcastIndexQuery.data ?? []).filter(show => matchesAllTerms(`${show.title} ${show.publisher ?? ''} ${show.description ?? ''}`, terms)),
+    rankSearchItems(podcastIndexQuery.data ?? [], terms, show => ({ title: show.title, subtitle: show.publisher, detail: show.description })),
     [podcastIndexQuery.data, terms]);
 
   const books = useMemo(() => {
@@ -122,11 +124,11 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
     const gutenberg = [...(gutenbergTitleQuery.data?.pages.flatMap(page => page.books) ?? []), ...(gutenbergAuthorQuery.data?.pages.flatMap(page => page.books) ?? [])];
     const unique = new Map<string, SearchBook>();
     for (const book of [...librivox, ...gutenberg]) if (!unique.has(book.id)) unique.set(book.id, book);
-    return [...unique.values()].filter(book => matchesAllTerms(`${book.title} ${book.author}`, terms));
+    return rankSearchItems([...unique.values()], terms, book => ({ title: book.title, subtitle: book.author }));
   }, [terms, librivoxTitleQuery.data, librivoxAuthorQuery.data, gutenbergTitleQuery.data, gutenbergAuthorQuery.data]);
 
   const people = useMemo(() =>
-    (directoryQuery.data ?? []).filter(person => matchesAllTerms(person.name, terms)),
+    rankSearchItems(directoryQuery.data ?? [], terms, person => ({ title: person.name })),
     [directoryQuery.data, terms]);
 
   const radio = useMemo(() => radioQuery.data ?? [], [radioQuery.data]);
@@ -190,4 +192,8 @@ function hasData(id: string, data: {
     case 'radio': return data.radio.length > 0;
     default: return false;
   }
+}
+
+function trackFields(track: Track): SearchableFields {
+  return { title: track.title, subtitle: track.artist, detail: `${track.album ?? ''} ${track.topics.join(' ')}` };
 }
