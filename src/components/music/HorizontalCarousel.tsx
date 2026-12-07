@@ -53,10 +53,10 @@ export function HorizontalCarousel({ label, children, className, rows = 1, cente
       >
         {children}
       </div>
-      {canScrollPrev && <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll to previous ${label.toLowerCase()}`} className="absolute left-2 top-1/2 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-black/80 text-white shadow-lg transition-colors hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+      {canScrollPrev && <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll to previous ${label.toLowerCase()}`} className="absolute left-2 top-1/2 z-10 hidden size-10 sm:inline-flex -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-black/80 text-white shadow-lg transition-colors hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
         <ArrowLeft className="size-5" />
       </button>}
-      {canScrollNext && <button type="button" onClick={() => scroll(1)} aria-label={`Scroll to more ${label.toLowerCase()}`} className="absolute right-2 top-1/2 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-black/80 text-white shadow-lg transition-colors hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+      {canScrollNext && <button type="button" onClick={() => scroll(1)} aria-label={`Scroll to more ${label.toLowerCase()}`} className="absolute right-2 top-1/2 z-10 hidden size-10 sm:inline-flex -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-black/80 text-white shadow-lg transition-colors hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
         <ArrowRight className="size-5" />
       </button>}
     </div>
