@@ -717,10 +717,11 @@
   :root.palette-cassette .ostrify-atmosphere { height: 390px; }
 }
 
-/* Paper Press artwork across the top of the content area; the cream paper is light enough that text stays readable with only a soft fade into the page. */
+/* Paper Press artwork across the top of the content area. A cream wash sits over the art so the
+   greeting, genre label, and pills stay readable while the illustration still shows through. */
 :root.palette-paper-press .ostrify-atmosphere {
   height: 420px;
-  background: linear-gradient(180deg, rgb(247 240 226 / 0%) 0%, rgb(247 240 226 / 0%) 70%, var(--card) 100%),
+  background: linear-gradient(180deg, rgb(247 240 226 / 80%) 0%, rgb(247 240 226 / 88%) 55%, var(--card) 100%),
     var(--palette-header-art) center 30% / cover no-repeat;
 }
 @media (max-width: 767px) {
