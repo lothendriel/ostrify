@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-06
 
+- Events that arrive from several relays are signature-checked once instead of each time they arrive, which reduces the work the page does before it can update.
 - Playlists and Liked Songs with many Wavlake tracks load faster, because the track lookups run several at a time instead of in sequential groups of five.
 - The home page shows its music sections without waiting for the Podcast Index music catalog, which now fills in afterward.
 - Profile lookups that happen together, such as the names on a page of tracks, now share one relay request instead of one each, so pages with many artists load with fewer requests.

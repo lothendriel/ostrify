@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { type NostrSigner, NostrEvent, NostrFilter, NPool, NRelay1 } from '@nostrify/nostrify';
-import { getEventHash, verifyEvent } from 'nostr-tools';
+import { getEventHash } from 'nostr-tools';
+import { verifyEventCached } from '@/lib/verifiedEvents';
 import { NostrContext } from '@nostrify/react';
 import { NUser, useNostrLogin } from '@nostrify/react/login';
 import { useQueryClient } from '@tanstack/react-query';
@@ -45,7 +46,8 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
           if (event.kind === 1059 || event.kind === 21059) {
             return event.id === getEventHash(event);
           }
-          return verifyEvent(event);
+          // Events repeat across relays and queries; an identical event is only verified once.
+          return verifyEventCached(event);
         },
 
         // NIP-42: Respond to relay AUTH challenges by signing a kind
