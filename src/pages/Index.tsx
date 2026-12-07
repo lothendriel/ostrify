@@ -266,7 +266,6 @@ const Index = () => {
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
       <div className="home-hero relative isolate space-y-8 py-6">
-        <div aria-hidden="true" className="cassette-jcard pointer-events-none absolute inset-x-0 -top-16 -bottom-24 -z-10 rounded-xl bg-cover bg-center opacity-40" style={{ backgroundImage: 'url("/images/cassette-jcard-header.webp")' }} />
       <h1 className="home-greeting flex items-center gap-3 text-3xl font-bold tracking-tight">
         <span>{greeting}</span>
         {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
