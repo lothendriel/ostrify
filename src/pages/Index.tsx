@@ -272,6 +272,7 @@ const Index = () => {
 
       <section aria-labelledby="browse-genres-heading" className="home-genres relative space-y-3 text-center">
         {isOctober && <img src="/images/october-ghost.webp" alt="" aria-hidden="true" className="october-ghost pointer-events-none absolute left-0 top-0 hidden w-20 lg:block" />}
+        <img src="/images/cassette-jcard-header.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="cassette-jcard pointer-events-none absolute left-0 top-0 hidden w-72 max-w-[30%] lg:block" />
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <h2 id="browse-genres-heading" className="text-sm font-semibold text-muted-foreground">Browse genres</h2>
           <Link to="/music" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">All music <ChevronRight className="size-3.5" /></Link>
