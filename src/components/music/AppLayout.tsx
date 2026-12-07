@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
 import { nip19, verifyEvent } from 'nostr-tools';
+import { useAuthor } from '@/hooks/useAuthor';
 import { useQuery } from '@tanstack/react-query';
 import { NSchema, type NostrEvent } from '@nostrify/nostrify';
 import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
@@ -164,10 +165,45 @@ function ChatImage({ href, label }: { href: string; label: string }) {
   </a>;
 }
 
+/** A `nostr:` NIP-19 reference, e.g. `nostr:npub1…` or `nostr:note1…`. Bech32 has no punctuation, so the match stops at the first non-bech32 character. */
+const NOSTR_URI = /nostr:((?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+)/gi;
+
+/** Inline chat mention for a `nostr:` profile: shows the person's name and links to their Ostrify profile. */
+function ChatProfileMention({ pubkey, bech32, fallback }: { pubkey: string; bech32: string; fallback: string }) {
+  const author = useAuthor(pubkey);
+  const name = author.data?.metadata?.display_name || author.data?.metadata?.name;
+  return <a href={`/${bech32}`} className="font-semibold underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">@{name || fallback}</a>;
+}
+
+/** Turns a `nostr:` NIP-19 reference into an Ostrify link. Returns `null` for anything that doesn't decode. */
+function renderNostrReference(key: string, bech32: string): React.ReactNode | null {
+  let decoded: ReturnType<typeof nip19.decode>;
+  try { decoded = nip19.decode(bech32); } catch { return null; }
+  const shortLabel = `${bech32.slice(0, 12)}…`;
+  const linkClass = "underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+  if (decoded.type === 'npub' || decoded.type === 'nprofile') {
+    const pubkey = decoded.type === 'npub' ? decoded.data : decoded.data.pubkey;
+    return <ChatProfileMention key={key} pubkey={pubkey} bech32={bech32} fallback={shortLabel} />;
+  }
+  return <a key={key} href={`/${bech32}`} className={linkClass}>{shortLabel}</a>;
+}
+
 function ChatText({ content, onOpenLink }: { content: string; onOpenLink: (link: { path: string; short: boolean }, href: string) => void }) {
   const parts: React.ReactNode[] = [];
   let cursor = 0;
+  // Tracks and nostr: references are matched in one pass, so they render in the order they appear in the message.
+  const nostrMatches = [...content.matchAll(NOSTR_URI)].filter(match => match.index !== undefined);
+  let nostrIndex = 0;
   for (const match of content.matchAll(/https:\/\/[^\s<>"']+/gi)) {
+    // Emit any nostr: references that start before this URL.
+    while (nostrIndex < nostrMatches.length && nostrMatches[nostrIndex].index! < match.index!) {
+      const nostrMatch = nostrMatches[nostrIndex++];
+      const node = renderNostrReference(`nostr-${nostrMatch.index}`, nostrMatch[1]);
+      if (!node) continue;
+      parts.push(content.slice(cursor, nostrMatch.index));
+      parts.push(node);
+      cursor = nostrMatch.index! + nostrMatch[0].length;
+    }
     let candidate = match[0];
     // Keep sentence punctuation and unmatched closing brackets outside the link.
     while (candidate) {
@@ -192,6 +228,16 @@ function ChatText({ content, onOpenLink }: { content: string; onOpenLink: (link:
         onOpenLink(internal, href);
       } : undefined} className="underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">{candidate}{!internal && <span className="sr-only"> (opens in a new tab)</span>}</a>);
     cursor = match.index + candidate.length;
+  }
+  // Emit nostr: references after the last URL, and skip any that a URL already consumed.
+  for (; nostrIndex < nostrMatches.length; nostrIndex++) {
+    const nostrMatch = nostrMatches[nostrIndex];
+    if (nostrMatch.index! < cursor) continue;
+    const node = renderNostrReference(`nostr-${nostrMatch.index}`, nostrMatch[1]);
+    if (!node) continue;
+    parts.push(content.slice(cursor, nostrMatch.index));
+    parts.push(node);
+    cursor = nostrMatch.index! + nostrMatch[0].length;
   }
   parts.push(content.slice(cursor));
   return <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts}</p>;
