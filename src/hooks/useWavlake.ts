@@ -268,28 +268,45 @@ export function useWavlakeSearch(term: string) {
  * slug is the last segment of the artist's public Wavlake URL. Resolves to
  * undefined when the artist has no Wavlake wallet or the lookup fails.
  */
+/** A Wavlake artist's payment details: their slug wallet (when it resolves) and their declared Nostr key. */
+export interface WavlakeArtistPayment {
+  lightningAddress?: string;
+  nostrPubkey?: string;
+}
+
 export function useWavlakeLightningAddress(artistId: string | undefined, enabled = true) {
-  return useQuery({
+  return useQuery<WavlakeArtistPayment>({
     queryKey: ['wavlake', 'lightning-address', artistId ?? ''],
     queryFn: async ({ signal }) => {
-      if (!artistId || !UUID.test(artistId)) return undefined;
+      if (!artistId || !UUID.test(artistId)) return {};
       const data = object(await fetchApi(`artist/${artistId}`, {}, signal));
+      const nostrPubkey = decodeNpub(text(data?.artistNpub));
       const slug = text(data?.url)?.match(/^https:\/\/wavlake\.com\/([A-Za-z0-9_-]{1,64})\/?$/)?.[1];
-      if (!slug) return undefined;
+      if (!slug) return { nostrPubkey };
       const address = `${slug}@wavlake.com`;
       // Only offer the address when Wavlake's Lightning service actually has a wallet for it.
       try {
         await resolveLnurlPay({ lud16: address }, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
-        return address;
+        return { lightningAddress: address, nostrPubkey };
       } catch {
         if (signal.aborted) throw signal.reason;
-        return undefined;
+        return { nostrPubkey };
       }
     },
     enabled: enabled && !!artistId && UUID.test(artistId),
     staleTime: 60 * 60 * 1000,
     retry: false,
   });
+}
+
+function decodeNpub(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const decoded = nip19.decode(value);
+    return decoded.type === 'npub' ? decoded.data : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function useWavlakeRelease(type: 'artist' | 'album', itemId: string | undefined) {

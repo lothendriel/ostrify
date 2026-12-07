@@ -120,32 +120,22 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const wavlakeArtistId = wavlakeArtist ? wavlakeArtist.artistId : track?.source === "wavlake" && !chatEvent ? track.artistId : undefined;
   const wavlakeAddress = useWavlakeLightningAddress(wavlakeArtistId, !!wavlakeArtistId);
   const wavlakeArtistName = wavlakeArtist ? wavlakeArtist.name : track?.artist;
-  const wavlakeRecipient: Recipient | undefined = wavlakeAddress.data ? {
+  const wavlakeRecipient: Recipient | undefined = wavlakeAddress.data?.lightningAddress ? {
     pubkey: "",
     name: wavlakeArtistName || "Wavlake artist",
     role: "Artist",
-    source: { lud16: wavlakeAddress.data },
+    source: { lud16: wavlakeAddress.data.lightningAddress },
     params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
   } : undefined;
   const wavlakeTrack = !!wavlakeArtistId;
-  // On Wavlake tracks, the Nostr artist key is used only when its profile name matches the Wavlake artist.
-  // Names can be copied, so this is a weaker check than a verified wallet; the Wavlake wallet still wins.
-  // Wavlake tracks carry the artist's npub-derived key in `pubkey` (artistPubkey is unset).
-  const wavlakeKeySource = wavlakeArtist ? wavlakeArtist.nostrPubkey : track?.pubkey;
+  // Tracks and artist pages both use the artist record's declared Nostr key, so the player matches the artist page.
+  // The Wavlake wallet is still tried first.
+  const wavlakeKeySource = wavlakeArtist ? wavlakeArtist.nostrPubkey : wavlakeAddress.data?.nostrPubkey;
   const wavlakeNostrCandidate = wavlakeTrack && wavlakeKeySource && HEX_KEY.test(wavlakeKeySource) ? wavlakeKeySource.toLowerCase() : undefined;
-  const wavlakeNostrCandidateAuthor = useAuthor(wavlakeNostrCandidate);
-  const normalizeName = (value: string | undefined) => value?.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() ?? "";
-  const profileNames = [wavlakeNostrCandidateAuthor.data?.metadata?.name, wavlakeNostrCandidateAuthor.data?.metadata?.display_name].map(normalizeName).filter(Boolean);
-  const normalizedWavlakeName = normalizeName(wavlakeArtistName);
-  // The profile name must equal the Wavlake artist name, or start with it followed by a non-letter
-  // (so "Dahzen (打禅)" matches "Dahzen"). At least 4 characters, so "Dah" or "zen" never match.
-  const wavlakeNameMatches = normalizedWavlakeName.length >= 4 && profileNames.some((name) =>
-    name === normalizedWavlakeName || (name.startsWith(normalizedWavlakeName) && !/[\p{L}\p{N}]/u.test(name.charAt(normalizedWavlakeName.length))));
   const profileKey = profilePubkey && HEX_KEY.test(profilePubkey) ? profilePubkey.toLowerCase() : undefined;
-  // An artist page's `artistNpub` is Wavlake's own declared link to the profile, so it needs no name check.
-  // Track-level keys can belong to someone unrelated, so they must match the artist name.
+  // The artist record's `artistNpub` is used directly, on the artist page and in the player alike.
   const artistKey = profileKey ?? (wavlakeTrack
-    ? (wavlakeArtist || wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
+    ? wavlakeNostrCandidate
     : track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined);
   // A profile page is one identity, so there is no separate publisher to fall back to.
   const publisherPubkey = profileKey ? undefined : chatEvent?.pubkey ?? (wavlakeTrack ? undefined : track?.pubkey);
