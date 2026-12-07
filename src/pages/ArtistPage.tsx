@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Clock, Music2, Play, Pause, BadgeCheck, Radio, Upload, Copy } from "lucide-react";
+import { Clock, Music2, Play, Pause, BadgeCheck, Radio, Upload, Copy, Zap } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { nip19 } from "nostr-tools";
 import { useSeoMeta } from "@unhead/react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuthor } from "@/hooks/useAuthor";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useRadio } from "@/hooks/useRadio";
@@ -189,7 +190,25 @@ function ArtistProfile({ pubkey }: { pubkey: string }) {
         </Button>
         <FollowButton pubkey={pubkey} />
         <PlayerZapButton profilePubkey={pubkey} onProfilePaymentAvailable={handlePaymentAvailable} className="size-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" iconClassName="size-4" />
-        {paymentState === "none" && user?.pubkey !== pubkey && <p className="text-xs text-white/70" role="note">No way to send tips has been published for this artist yet.</p>}
+        {paymentState === "none" && user?.pubkey !== pubkey && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                role="img"
+                tabIndex={0}
+                aria-label="No way to send tips has been published for this artist yet."
+                className="relative inline-flex size-10 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Zap className="size-4" aria-hidden="true" />
+                <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center">
+                  <span className="absolute size-full rounded-full border border-current" />
+                  <span className="absolute h-[2px] w-[140%] rotate-45 rounded-full bg-current" />
+                </span>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>No way to send tips has been published for this artist yet.</TooltipContent>
+          </Tooltip>
+        )}
         <SharePageButton title={name} pagePath={`/artist/${nip19.npubEncode(pubkey)}`} pageType="artist" referenceTags={[["p", pubkey]]} />
         <Button type="button" variant="outline" size="icon" aria-label="Copy npub" title="Copy npub" className="rounded-full" onClick={() => void copyNpub()}>
           <Copy className="size-4" />
