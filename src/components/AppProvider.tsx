@@ -287,7 +287,7 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
 /** Image and texture files used by palettes; only palettes that need them appear here. */
 const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; header?: string; grain?: string; pageArt?: string; playerArt?: string }>> = {
   cassette: { grain: '/palettes/grain.svg', header: '/images/cassette-header.webp' },
-  'paper-press': { grain: '/palettes/grain.svg' },
+  'paper-press': { grain: '/palettes/grain.svg', header: '/images/paper-press-header.webp' },
   postcard: { art: '/palettes/postcard.webp', header: '/images/postcard-header.webp' },
   'neon-synth': { header: '/images/neon-synth-header.webp' },
   'lofi-dusk': { header: '/images/lofi-dusk-header.webp' },

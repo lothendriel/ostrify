@@ -717,6 +717,16 @@
   :root.palette-cassette .ostrify-atmosphere { height: 390px; }
 }
 
+/* Paper Press artwork across the top of the content area; the cream paper is light enough that text stays readable with only a soft fade into the page. */
+:root.palette-paper-press .ostrify-atmosphere {
+  height: 420px;
+  background: linear-gradient(180deg, rgb(247 240 226 / 0%) 0%, rgb(247 240 226 / 0%) 70%, var(--card) 100%),
+    var(--palette-header-art) center 30% / cover no-repeat;
+}
+@media (max-width: 767px) {
+  :root.palette-paper-press .ostrify-atmosphere { height: 300px; }
+}
+
 /* Vintage postcard artwork across the top of the content area, lightly faded into the page. */
 :root.palette-postcard .ostrify-atmosphere {
   height: 460px;
