@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Clock, Music2, Play, Pause, BadgeCheck, Radio, Upload, Copy } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { nip19 } from "nostr-tools";
@@ -76,6 +76,11 @@ function ArtistProfile({ pubkey }: { pubkey: string }) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const [publishOpen, setPublishOpen] = useState(false);
+  const [paymentState, setPaymentState] = useState<"unknown" | "available" | "none">("unknown");
+  // Stable callback, so the tip control's effect doesn't re-run on every render.
+  const handlePaymentAvailable = useCallback((available: boolean, settled: boolean) => {
+    setPaymentState(available ? "available" : settled ? "none" : "unknown");
+  }, []);
   const author = useAuthor(pubkey, { persistForPublicArtistPage: true });
   const publisherTrackQuery = useArtistTracks(pubkey);
   const artistTracks = useQuery({
@@ -183,7 +188,8 @@ function ArtistProfile({ pubkey }: { pubkey: string }) {
           )}
         </Button>
         <FollowButton pubkey={pubkey} />
-        <PlayerZapButton profilePubkey={pubkey} className="size-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" iconClassName="size-4" />
+        <PlayerZapButton profilePubkey={pubkey} onProfilePaymentAvailable={handlePaymentAvailable} className="size-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" iconClassName="size-4" />
+        {paymentState === "none" && user?.pubkey !== pubkey && <p className="text-xs text-white/70" role="note">No way to send tips has been published for this artist yet.</p>}
         <SharePageButton title={name} pagePath={`/artist/${nip19.npubEncode(pubkey)}`} pageType="artist" referenceTags={[["p", pubkey]]} />
         <Button type="button" variant="outline" size="icon" aria-label="Copy npub" title="Copy npub" className="rounded-full" onClick={() => void copyNpub()}>
           <Copy className="size-4" />

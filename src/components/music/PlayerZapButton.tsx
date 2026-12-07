@@ -85,7 +85,7 @@ function usePaymentMethod(pubkey: string | undefined) {
   return { author, query };
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string }) {
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
   const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : profilePubkey ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE;
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("100");
@@ -126,11 +126,10 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const normalizeName = (value: string | undefined) => value?.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() ?? "";
   const profileNames = [wavlakeNostrCandidateAuthor.data?.metadata?.name, wavlakeNostrCandidateAuthor.data?.metadata?.display_name].map(normalizeName).filter(Boolean);
   const wavlakeArtistName = normalizeName(track?.artist);
-  // Whole-word match, at least 4 characters: "Dahzen" matches "Dahzen (打禅)", but "Dah" or "zen" never match.
-  const wavlakeNameMatches = wavlakeArtistName.length >= 4 && profileNames.some((name) => {
-    const escaped = wavlakeArtistName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(name);
-  });
+  // The profile name must equal the Wavlake artist name, or start with it followed by a non-letter
+  // (so "Dahzen (打禅)" matches "Dahzen"). At least 4 characters, so "Dah" or "zen" never match.
+  const wavlakeNameMatches = wavlakeArtistName.length >= 4 && profileNames.some((name) =>
+    name === wavlakeArtistName || (name.startsWith(wavlakeArtistName) && !/[\p{L}\p{N}]/u.test(name.charAt(wavlakeArtistName.length))));
   const profileKey = profilePubkey && HEX_KEY.test(profilePubkey) ? profilePubkey.toLowerCase() : undefined;
   const artistKey = profileKey ?? (wavlakeTrack
     ? (wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
@@ -373,6 +372,11 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     }
   };
 
+  // Let a profile page explain when there's no way to pay, instead of silently hiding the control.
+  const profileLookupDone = !!profileKey && !artist.query.isLoading && !publisher.query.isLoading && !wavlakeAddress.isLoading;
+  useEffect(() => {
+    if (profilePubkey) onProfilePaymentAvailable?.(!!recipient, profileLookupDone);
+  }, [profilePubkey, recipient, profileLookupDone, onProfilePaymentAvailable]);
   if (!recipient || (!track && !chatEvent && !profileKey) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
   // Never offer to tip yourself from your own profile page.
   if (profileKey && profileKey === user?.pubkey) return null;
