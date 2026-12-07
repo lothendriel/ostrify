@@ -1,7 +1,7 @@
 import { type NostrEvent, type NostrMetadata, NSchema as n } from '@nostrify/nostrify';
 import { useNostr } from '@nostrify/react';
 import { useQuery } from '@tanstack/react-query';
-import { newestEventForCoordinate } from '@/lib/libraryQuery';
+import { fetchProfileEvents, newestProfile } from '@/lib/profileBatch';
 
 export function useAuthor(pubkey: string | undefined, options: { persistForPublicArtistPage?: boolean } = {}) {
   const { nostr } = useNostr();
@@ -16,11 +16,9 @@ export function useAuthor(pubkey: string | undefined, options: { persistForPubli
         return {};
       }
 
-      const events = await nostr.query(
-        [{ kinds: [0], authors: [pubkey], limit: 10 }],
-        { signal: AbortSignal.timeout(1500) },
-      );
-      const event = newestEventForCoordinate(events, pubkey, 0);
+      // Profile requests made together share one relay query (see profileBatch).
+      const events = await fetchProfileEvents(nostr, pubkey);
+      const event = newestProfile(events, pubkey);
 
       if (!event) {
         throw new Error('No event found');
