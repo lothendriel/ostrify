@@ -6,11 +6,13 @@ import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
 import { usePageParam } from "@/hooks/usePageParam";
 import { TrackList } from "@/components/music/TrackList";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RESULTS_PER_PAGE } from "@/lib/pagination";
+
+/** The page shows only the newest tracks, sorted by when they hit Nostr. */
+const FRESH_TRACK_LIMIT = 25;
 
 export default function FreshOnNostrPage() {
   const query = useFreshNostrTracks(true);
-  const tracks = useMemo(() => query.data ?? [], [query.data]);
+  const tracks = useMemo(() => (query.data ?? []).slice(0, FRESH_TRACK_LIMIT), [query.data]);
   const [page, setPage] = usePageParam("page");
 
   useSeoMeta({
@@ -44,8 +46,7 @@ export default function FreshOnNostrPage() {
           isLoading={false}
           page={page}
           onPageChange={setPage}
-          pageSize={RESULTS_PER_PAGE}
-          alwaysShowPagination
+          pageSize={FRESH_TRACK_LIMIT}
           bulkSelect={false}
           selectionLabel="fresh tracks"
           emptyMessage="No new tracks found right now. Results depend on your relays."
