@@ -7,7 +7,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - Listening status no longer lingers after a page reload or closed tab. Ostrify remembers on this device that a status may be live and clears it the next time the account is open, unless something is playing.
 - Friends listening status now also checks each friend's published write relays (from their relay list), so statuses published outside your read relays can still appear. This is capped at three relays per friend and thirty overall, and relays that repeatedly fail are skipped for ten minutes.
 - Friends activity shows when each friend's status was last updated, and marks statuses older than two hours as possibly out of date.
-- Added a tip button to Wavlake artist pages. It tries the artist's Wavlake Lightning address first, then the Lightning address on their Nostr profile, using the same name check as Wavlake tracks.
+- Added a tip button to Wavlake artist pages. It tries the artist's Wavlake Lightning address first, then the Lightning address on their Nostr profile, using the same name check as Wavlake tracks. The artist page's linked Nostr profile is used without a name check, since Wavlake publishes that link itself.
 - Artist pages say when an artist has no published way to receive tips, instead of hiding the tip control silently.
 - Wavlake tip matching now requires the artist's Nostr profile name to match the Wavlake artist name exactly, or to start with it followed by a non-letter.
 - Added a tip button to artist and publisher profile pages. It appears only when the profile can receive Lightning or Nostr zap payments, and it uses whichever method the profile supports.

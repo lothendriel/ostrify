@@ -142,8 +142,10 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const wavlakeNameMatches = normalizedWavlakeName.length >= 4 && profileNames.some((name) =>
     name === normalizedWavlakeName || (name.startsWith(normalizedWavlakeName) && !/[\p{L}\p{N}]/u.test(name.charAt(normalizedWavlakeName.length))));
   const profileKey = profilePubkey && HEX_KEY.test(profilePubkey) ? profilePubkey.toLowerCase() : undefined;
+  // An artist page's `artistNpub` is Wavlake's own declared link to the profile, so it needs no name check.
+  // Track-level keys can belong to someone unrelated, so they must match the artist name.
   const artistKey = profileKey ?? (wavlakeTrack
-    ? (wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
+    ? (wavlakeArtist || wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
     : track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined);
   // A profile page is one identity, so there is no separate publisher to fall back to.
   const publisherPubkey = profileKey ? undefined : chatEvent?.pubkey ?? (wavlakeTrack ? undefined : track?.pubkey);
