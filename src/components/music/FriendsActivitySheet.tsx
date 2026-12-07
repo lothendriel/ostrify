@@ -26,18 +26,34 @@ function parseListeningStatus(status: string | undefined): { title: string; arti
   return title ? { title, artist: artist || undefined } : { title: status.trim() };
 }
 
-function FriendActivity({ pubkey, status, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
+/** Statuses older than this are shown as possibly out of date; the friend's client may have stopped without clearing. */
+const STALE_STATUS_SECONDS = 2 * 60 * 60;
+
+function formatAge(seconds: number): string {
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
+  return `${Math.floor(seconds / 86400)} d ago`;
+}
+
+function FriendActivity({ pubkey, status, updatedAt, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; updatedAt?: number; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
   const listening = parseListeningStatus(status);
+  const ageSeconds = updatedAt === undefined ? undefined : Math.max(0, Math.floor(Date.now() / 1000) - updatedAt);
+  // A status can linger if the friend's app closed without clearing it. Say so instead of presenting it as live.
+  const stale = !!listening && ageSeconds !== undefined && ageSeconds > STALE_STATUS_SECONDS;
   return <article className="flex items-center gap-3 rounded-xl border border-border/70 bg-card p-2.5">
     <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-sm font-semibold">{avatar ? <img src={avatar} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : name.slice(0, 1)}</div>
     <div className="min-w-0 flex-1">
       <Link to={`/${nip19.npubEncode(pubkey)}`} onClick={close} className="block truncate text-sm font-semibold hover:underline">{name}</Link>
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
-        {listening ? <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p> : <>
+        {listening ? <div className="min-w-0 flex-1">
+          <p className="min-w-0 truncate"><span className="font-medium text-foreground">{listening.title}</span>{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p>
+          {stale ? <p className="truncate text-amber-700 dark:text-amber-400" title="This status hasn’t been updated in a while and may be out of date.">Possibly out of date · updated {formatAge(ageSeconds!)}</p> : ageSeconds !== undefined && <p className="truncate text-muted-foreground">Updated {formatAge(ageSeconds)}</p>}
+        </div> : <>
           <p className="min-w-0 truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found' : 'Not listening right now'}</p>
           {!checking && (statusUnavailable || statusPartial) && <Popover>
             <PopoverTrigger asChild><button type="button" aria-label={`About ${name}'s listening status`} className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" aria-hidden="true" /></button></PopoverTrigger>
@@ -99,7 +115,7 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
   const friendKeys = followedPeople.people
     .filter(pubkey => mutualPeople.data?.includes(pubkey))
     .sort((a, b) => (statuses.activityOrder?.[b]?.changedAt ?? 0) - (statuses.activityOrder?.[a]?.changedAt ?? 0));
-  const statusByFriend = new Map((statuses.data ?? []).map(event => [event.pubkey, event.content]));
+  const statusByFriend = new Map((statuses.data ?? []).map(event => [event.pubkey, { content: event.content, updatedAt: event.created_at }]));
   const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
   const loading = followedPeople.isLoading || (followedPeople.people.length > 0 && mutualPeople.isLoading);
@@ -140,7 +156,7 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
         {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">Mutual Ostrify follows appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to continue.</p></div> : loading ? <div className="space-y-2" aria-label="Checking mutual follows"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : (followedPeople.isError && !followedPeople.data || mutualPeople.isError && !mutualPeople.data) ? <p role="status" className="py-6 text-center text-sm text-muted-foreground">Friends unavailable. Check the relay status above.</p> : <div className="space-y-2">
           {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">Follow each other on Ostrify to appear here.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
             <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Mutual friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
-            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)} statusUnavailable={statuses.isError || !statuses.hasReadRelays} statusPartial={statuses.isPartial} checking={statuses.isLoading} close={close} />)}
+            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)?.content} updatedAt={statusByFriend.get(pubkey)?.updatedAt} statusUnavailable={statuses.isError || !statuses.hasReadRelays} statusPartial={statuses.isPartial} checking={statuses.isLoading} close={close} />)}
             {(statuses.isError || !statuses.hasReadRelays || statuses.isPartial) && <div className="flex items-center gap-1 text-xs text-muted-foreground" role="status">
               <span>Listening status check</span>
               <Popover><PopoverTrigger asChild><button type="button" aria-label="About listening status availability" className="rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" aria-hidden="true" /></button></PopoverTrigger>

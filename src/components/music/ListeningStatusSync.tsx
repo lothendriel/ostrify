@@ -6,6 +6,23 @@ import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { classifyStreamPlayback } from '@/lib/sanitize';
 import { CLEAR_LISTENING_STATUS_EVENT, LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
 
+/**
+ * Remember, per account on this device, that a non-empty status may still be live. A page reload or
+ * closed tab can leave a status behind, and without this flag nothing would clear it next session.
+ */
+const pendingClearKey = (pubkey: string) => `ostrify:listening-status-pending-clear:${pubkey}`;
+function hasPendingClear(pubkey: string): boolean {
+  try { return localStorage.getItem(pendingClearKey(pubkey)) === 'true'; } catch { return false; }
+}
+function setPendingClear(pubkey: string, value: boolean): void {
+  try {
+    if (value) localStorage.setItem(pendingClearKey(pubkey), 'true');
+    else localStorage.removeItem(pendingClearKey(pubkey));
+  } catch {
+    // Storage can be unavailable (private mode); the in-session clear still runs.
+  }
+}
+
 /** Publish public NIP-38 music statuses when sharing is enabled, clearing on pause/disable. */
 export function ListeningStatusSync() {
   const { nostr } = useNostr();
@@ -24,10 +41,13 @@ export function ListeningStatusSync() {
     if (wait) await new Promise<void>(resolve => window.setTimeout(resolve, wait));
     if (expectedSequence !== sequence.current || (content && !sharingEnabledRef.current)) return false;
     const createdAt = Math.floor(Date.now() / 1000);
+    // Mark the status as possibly live before signing: a failed publish may still have reached some relays.
+    if (content) setPendingClear(user.pubkey, true);
     const signed = await user.signer.signEvent({ kind: 30315, content, tags, created_at: createdAt });
     if (expectedSequence !== sequence.current || (content && !sharingEnabledRef.current)) return false;
     lastPublishedAt.current = createdAt;
     await nostr.event(signed, { signal: AbortSignal.timeout(5000) });
+    if (!content) setPendingClear(user.pubkey, false);
     return true;
   }, [user, nostr]);
   const [refresh, setRefresh] = useState(0);
@@ -50,6 +70,7 @@ export function ListeningStatusSync() {
       const sequenceAtStart = ++sequence.current;
       try {
         const published = await publishStatus('', [['d', 'music']], sequenceAtStart);
+        if (published) setPendingClear(user.pubkey, false);
         publishResult({ state: published ? 'published' : 'superseded' });
       } catch (error) {
         console.warn('Could not clear listening status after privacy change', error);
@@ -63,6 +84,20 @@ export function ListeningStatusSync() {
     window.addEventListener(CLEAR_LISTENING_STATUS_EVENT, clearStatus);
     return () => window.removeEventListener(CLEAR_LISTENING_STATUS_EVENT, clearStatus);
   }, [user, publishStatus]);
+
+  // A status left by an earlier session is cleared on load, unless a track or video is live now.
+  useEffect(() => {
+    if (!user || !hasPendingClear(user.pubkey)) return;
+    if (enabled && (current && isPlaying || stream)) return;
+    const pubkey = user.pubkey;
+    const sequenceAtStart = ++sequence.current;
+    void publishStatus('', [['d', 'music']], sequenceAtStart).then(
+      () => setPendingClear(pubkey, false),
+      (error: unknown) => console.warn('Could not clear a listening status left from an earlier session', error),
+    );
+    // Runs once per account on load; playback changes are handled by the sync effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.pubkey]);
 
   useEffect(() => {
     if (!user) { last.current = ''; return; }
