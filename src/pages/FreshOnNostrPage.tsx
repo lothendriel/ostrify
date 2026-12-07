@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import { useSeoMeta } from "@unhead/react";
 import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
-import { usePageParam } from "@/hooks/usePageParam";
 import { TrackList } from "@/components/music/TrackList";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -13,7 +12,6 @@ const FRESH_TRACK_LIMIT = 25;
 export default function FreshOnNostrPage() {
   const query = useFreshNostrTracks(true);
   const tracks = useMemo(() => (query.data ?? []).slice(0, FRESH_TRACK_LIMIT), [query.data]);
-  const [page, setPage] = usePageParam("page");
 
   useSeoMeta({
     title: "Fresh on Nostr — Ostrify",
@@ -44,9 +42,8 @@ export default function FreshOnNostrPage() {
         <TrackList
           tracks={tracks}
           isLoading={false}
-          page={page}
-          onPageChange={setPage}
           pageSize={FRESH_TRACK_LIMIT}
+          hidePagination
           bulkSelect={false}
           selectionLabel="fresh tracks"
           emptyMessage="No new tracks found right now. Results depend on your relays."
