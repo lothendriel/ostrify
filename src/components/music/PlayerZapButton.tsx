@@ -25,6 +25,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 const HEX_KEY = /^[0-9a-f]{64}$/i;
 const AMOUNTS = [21, 100, 500, 1000];
 const ARTIST_ZAP_MESSAGE = "I was listening to your audio on Ostrify. Love it!";
+const PROFILE_TIP_MESSAGE = "Thanks for the music! Tipped from your Ostrify profile.";
 
 type BrowserLightningWallet = {
   enable: () => Promise<void>;
@@ -84,8 +85,8 @@ function usePaymentMethod(pubkey: string | undefined) {
   return { author, query };
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [] }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[] }) {
-  const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : ARTIST_ZAP_MESSAGE;
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string }) {
+  const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : profilePubkey ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE;
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("100");
   const [invoice, setInvoice] = useState<string | null>(null);
@@ -130,10 +131,12 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     const escaped = wavlakeArtistName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(name);
   });
-  const artistKey = wavlakeTrack
+  const profileKey = profilePubkey && HEX_KEY.test(profilePubkey) ? profilePubkey.toLowerCase() : undefined;
+  const artistKey = profileKey ?? (wavlakeTrack
     ? (wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
-    : track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined;
-  const publisherPubkey = chatEvent?.pubkey ?? (wavlakeTrack ? undefined : track?.pubkey);
+    : track?.artistPubkey && HEX_KEY.test(track.artistPubkey) ? track.artistPubkey.toLowerCase() : undefined);
+  // A profile page is one identity, so there is no separate publisher to fall back to.
+  const publisherPubkey = profileKey ? undefined : chatEvent?.pubkey ?? (wavlakeTrack ? undefined : track?.pubkey);
   const publisherKey = publisherPubkey && HEX_KEY.test(publisherPubkey) ? publisherPubkey.toLowerCase() : undefined;
   const artist = usePaymentMethod(artistKey);
   const publisher = usePaymentMethod(publisherKey && publisherKey !== artistKey ? publisherKey : undefined);
@@ -370,14 +373,16 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     }
   };
 
-  if (!recipient || (!track && !chatEvent) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
+  if (!recipient || (!track && !chatEvent && !profileKey) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
+  // Never offer to tip yourself from your own profile page.
+  if (profileKey && profileKey === user?.pubkey) return null;
   return <>
     <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon" className={cn("size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground", className)} aria-label={`Zap ${recipient.name}`} onClick={() => { setLockedRecipient(recipient); setOpen(true); }}><Zap className={cn("size-4", iconClassName)} /></Button></TooltipTrigger><TooltipContent>Zap {recipient.role.toLowerCase()}</TooltipContent></Tooltip>
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-sm", video && "z-[80]")}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-primary" /> Support {recipient.role.toLowerCase()}</DialogTitle>
-          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : `For “${track?.title}”`}</DialogDescription>
+          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : profileKey ? "For their music on Ostrify" : `For “${track?.title}”`}</DialogDescription>
         </DialogHeader>
         <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground" role="status" aria-live="polite">
           <p className="font-medium text-foreground">{walletStatus === "sidecar" ? "Sidecar wallet detected" : walletStatus === "available" ? "Browser Lightning wallet detected" : walletStatus === "unsupported" ? "Browser wallet detected, but it does not support payments" : "No browser Lightning wallet detected"}</p>

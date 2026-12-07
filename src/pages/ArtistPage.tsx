@@ -22,6 +22,7 @@ import { TrackList } from "@/components/music/TrackList";
 import { FollowButton } from "@/components/music/FollowButton";
 import { SharePageButton } from "@/components/music/SharePageButton";
 import { ArtistLink } from "@/components/music/ArtistLink";
+import { PlayerZapButton } from "@/components/music/PlayerZapButton";
 import { useToast } from "@/hooks/useToast";
 
 function PopularTrackRow({ track, index }: { track: Track; index: number }) {
@@ -182,6 +183,7 @@ function ArtistProfile({ pubkey }: { pubkey: string }) {
           )}
         </Button>
         <FollowButton pubkey={pubkey} />
+        <PlayerZapButton profilePubkey={pubkey} className="size-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" iconClassName="size-4" />
         <SharePageButton title={name} pagePath={`/artist/${nip19.npubEncode(pubkey)}`} pageType="artist" referenceTags={[["p", pubkey]]} />
         <Button type="button" variant="outline" size="icon" aria-label="Copy npub" title="Copy npub" className="rounded-full" onClick={() => void copyNpub()}>
           <Copy className="size-4" />

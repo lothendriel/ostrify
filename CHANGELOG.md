@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-06
 
+- Added a tip button to artist and publisher profile pages. It appears only when the profile can receive Lightning or Nostr zap payments, and it uses whichever method the profile supports.
 - Made zap and Lightning payments to artists and publishers more robust. Expired invoices and invoices for a different Bitcoin network are rejected before a wallet is asked to pay. Lightning services that block direct browser requests now work for the initial payment lookup too. Invalid Lightning addresses and non-JSON service errors show clear messages. A wallet payment that completes after the dialog was closed is still reported as sent. Temporary Lightning service failures (network errors, timeouts, rate limits, and server errors) are retried automatically, with a short status message in the zap dialog.
 - Hid Nostr notes tagged `boost` or `boostagram` from Ostrify. These Lightning boost messages, often voice recordings, no longer appear as music tracks.
 
