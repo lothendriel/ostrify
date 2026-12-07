@@ -93,7 +93,7 @@ export interface WavlakeArtistTip {
   nostrPubkey?: string;
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
   const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : profilePubkey || wavlakeArtist ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE;
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("100");
@@ -154,11 +154,13 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     ...method,
   } : undefined;
   // Feed value blocks give a Lightning address with no Nostr identity; use it only when no Nostr recipient was found.
-  const feedRecipient: Recipient | undefined = !availableRecipient && track?.lightningAddress && track.source === "fountain" ? {
+  const feedAddress = feedLightning?.lightningAddress ?? (track?.source === "fountain" ? track.lightningAddress : undefined);
+  const feedName = feedLightning ? feedLightning.name : track?.artist;
+  const feedRecipient: Recipient | undefined = !availableRecipient && feedAddress ? {
     pubkey: "",
-    name: track.artist || "Podcast host",
+    name: feedName || "Podcast host",
     role: "Publisher",
-    source: { lud16: track.lightningAddress },
+    source: { lud16: feedAddress },
     params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
   } : undefined;
   const recipient = lockedRecipient ?? wavlakeRecipient ?? availableRecipient ?? feedRecipient;
@@ -380,7 +382,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   useEffect(() => {
     if (profilePubkey) onProfilePaymentAvailable?.(!!recipient, profileLookupDone);
   }, [profilePubkey, recipient, profileLookupDone, onProfilePaymentAvailable]);
-  if (!recipient || (!track && !chatEvent && !profileKey && !wavlakeArtist) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
+  if (!recipient || (!track && !chatEvent && !profileKey && !wavlakeArtist && !feedLightning) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
   // Never offer to tip yourself from your own profile page.
   if (profileKey && profileKey === user?.pubkey) return null;
   return <>
