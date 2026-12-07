@@ -11,10 +11,9 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useToast } from "@/hooks/useToast";
 import { assertInvoiceAmount, invoiceCommitsTo } from "@/lib/bolt11";
-import { lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
+import { fetchLightningService, lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
 import type { Track } from "@/lib/music";
 import { useWavlakeLightningAddress } from "@/hooks/useWavlake";
-import { corsProxyUrl } from "@/lib/corsProxy";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -94,6 +93,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const [receiptWatch, setReceiptWatch] = useState<ReceiptWatch | null>(null);
   const [lockedRecipient, setLockedRecipient] = useState<Recipient | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState(false);
   const [paymentUncertain, setPaymentUncertain] = useState(false);
   const [walletStatus, setWalletStatus] = useState<WalletStatus>(() => getBrowserWallet().status);
@@ -220,9 +220,14 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     }
     const session = dialogSession.current;
     setIsCreating(true);
+    setRetryNote(null);
+    const onRetry = ({ attempt, attempts, reason }: { attempt: number; attempts: number; reason: string }) => {
+      if (session === dialogSession.current) setRetryNote(`Lightning service ${reason}. Retrying (attempt ${attempt + 1} of ${attempts})…`);
+    };
+    const shouldContinue = () => session === dialogSession.current;
     try {
       // Refresh the recipient's payment endpoint before requesting an invoice.
-      const params = await resolveLnurlPay(recipient.source, AbortSignal.timeout(10000));
+      const params = await resolveLnurlPay(recipient.source, undefined, { onRetry, shouldContinue });
       const amountMsat = sats * 1000;
       if (amountMsat < params.minSendable || amountMsat > params.maxSendable) {
         throw new Error(`This payment method accepts ${Math.ceil(params.minSendable / 1000)}–${Math.floor(params.maxSendable / 1000)} sats.`);
@@ -264,16 +269,10 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         callback.searchParams.set("comment", message);
         attachedNote = true;
       }
-      // Some Lightning services don't send CORS headers, so the browser blocks the direct request.
-      // Retry once through Ostrify's proxy only for that network-level failure.
-      const invoiceUrl = callback.toString();
-      let response: Response;
-      try {
-        response = await fetch(invoiceUrl, { signal: AbortSignal.timeout(30000) });
-      } catch (error) {
-        if (!(error instanceof TypeError)) throw error;
-        response = await fetch(corsProxyUrl(invoiceUrl), { signal: AbortSignal.timeout(30000) });
-      }
+      // Transient failures (network errors, timeouts, 429, 5xx) are retried with backoff. The signed
+      // zap request is reused unchanged so receipt matching still works; nothing is paid until the
+      // user pays an invoice, so an extra unused invoice from a retry is harmless.
+      const response = await fetchLightningService(callback.toString(), { onRetry, shouldContinue });
       // Services often answer errors (e.g. rate limits) with plain text, so parse defensively.
       const raw = await response.text();
       let body: { pr?: unknown; reason?: unknown } = {};
@@ -298,6 +297,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       toast({ title: "Could not create payment invoice", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally {
       setIsCreating(false);
+      setRetryNote(null);
     }
   };
 
@@ -381,7 +381,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           <div className="grid grid-cols-4 gap-2">{AMOUNTS.map((sats) => <Button key={sats} type="button" variant={amount === String(sats) ? "default" : "outline"} onClick={() => setAmount(String(sats))}>{sats}</Button>)}</div>
           <div className="space-y-2"><Label htmlFor="player-zap-amount">Amount in sats</Label><Input id="player-zap-amount" type="number" min="1" step="1" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric" /></div>
           <div className="space-y-1"><p className="text-sm font-medium">Message to {recipient.role.toLowerCase()}</p><p className="rounded-lg border bg-muted/30 p-3 text-sm">{message}</p><p className="text-xs text-muted-foreground">{user && recipient.params.allowsNostr && recipient.params.nostrPubkey && HEX_KEY.test(recipient.params.nostrPubkey) ? "Included in your public Nostr zap request." : recipient.params.commentAllowed >= message.length ? "Sent to the recipient’s Lightning provider as a payment comment." : "This provider does not advertise support for the full message; the payment can still be made without it."}</p></div>
-          <Button type="button" className="w-full" onClick={() => void createInvoice()} disabled={isCreating}><Zap className="size-4" /> {isCreating ? "Creating invoice…" : `Continue with ${amount || "0"} sats`}</Button>
+          <Button type="button" className="w-full" onClick={() => void createInvoice()} disabled={isCreating}><Zap className="size-4" /> {isCreating ? (retryNote ? "Retrying…" : "Creating invoice…") : `Continue with ${amount || "0"} sats`}</Button>
+          {retryNote && <p role="status" aria-live="polite" className="text-center text-xs text-muted-foreground">{retryNote}</p>}
           <p className="text-center text-xs text-muted-foreground">{user && recipient.params.allowsNostr && recipient.params.nostrPubkey && HEX_KEY.test(recipient.params.nostrPubkey) ? "A signed Nostr zap request will be sent to the recipient’s provider." : "This will be a Lightning payment, completed in your wallet."}</p>
         </div>}
       </DialogContent>

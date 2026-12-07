@@ -89,17 +89,100 @@ export function lnurlToUrl({ lud06, lud16 }: LnurlSource): string | null {
   return url.toString();
 }
 
+/** Total attempts for a Lightning service request (first try plus retries). */
+const DEFAULT_ATTEMPTS = 3;
+/** Per-attempt timeout, so one hung request can't use up the whole retry budget. */
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 20000;
+const RETRY_BASE_MS = 500;
+const RETRY_MAX_MS = 4000;
+
+export interface LightningFetchOptions {
+  /** Overall cancellation. Aborting stops both the current attempt and any retry. */
+  signal?: AbortSignal;
+  /** Total attempts, including the first. Defaults to 3. */
+  attempts?: number;
+  /** Timeout for each attempt. Defaults to 20 seconds. */
+  attemptTimeoutMs?: number;
+  /** Return false to stop retrying, e.g. when the user has closed the payment dialog. */
+  shouldContinue?: () => boolean;
+  /** Called before each retry wait, so the UI can say what is happening. */
+  onRetry?: (info: { attempt: number; attempts: number; delayMs: number; reason: string }) => void;
+}
+
 /**
- * Fetch JSON from an LNURL endpoint. Some Lightning services omit CORS headers, so a
- * network-level failure (a TypeError from fetch) is retried once through Ostrify's proxy.
+ * Fetch from a Lightning service. Some services omit CORS headers, so a network-level
+ * failure (a TypeError from fetch) is retried once through Ostrify's proxy.
  */
-async function fetchLnurlJson(url: string, signal?: AbortSignal): Promise<Response> {
+async function fetchWithCorsFallback(url: string, signal: AbortSignal): Promise<Response> {
   try {
     return await fetch(url, { signal });
   } catch (error) {
-    if (!(error instanceof TypeError) || signal?.aborted) throw error;
+    if (!(error instanceof TypeError) || signal.aborted) throw error;
     return fetch(corsProxyUrl(url), { signal });
   }
+}
+
+/** Only failures that can clear up on their own are worth repeating. */
+function isTransientNetworkError(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
+}
+
+/** Backoff for the next retry. Honors a `Retry-After` in seconds, capped so the user isn't left waiting. */
+function retryDelayMs(attempt: number, retryAfter: string | null): number {
+  const seconds = retryAfter && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter.trim()) : NaN;
+  if (Number.isFinite(seconds)) return Math.min(seconds * 1000, RETRY_MAX_MS);
+  return Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), RETRY_MAX_MS);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Fetch from a Lightning service, retrying transient failures with backoff.
+ *
+ * Retries network errors, timeouts, HTTP 429 and HTTP 5xx. Any other response is returned as-is,
+ * so callers keep their own handling of errors such as an amount outside the service's limits.
+ * When attempts run out, the last response (or error) is returned or thrown unchanged.
+ */
+export async function fetchLightningService(url: string, options: LightningFetchOptions = {}): Promise<Response> {
+  const { signal, attempts = DEFAULT_ATTEMPTS, attemptTimeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS, shouldContinue, onRetry } = options;
+
+  for (let attempt = 1; ; attempt++) {
+    const attemptSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(attemptTimeoutMs)]);
+    let delayMs: number;
+    let reason: string;
+    try {
+      const response = await fetchWithCorsFallback(url, attemptSignal);
+      const transientStatus = response.status === 429 || response.status >= 500;
+      if (!transientStatus || !canRetry(attempt, attempts, signal, shouldContinue)) return response;
+      delayMs = retryDelayMs(attempt, response.headers.get('retry-after'));
+      reason = response.status === 429 ? 'rate limited' : `HTTP ${response.status}`;
+    } catch (error) {
+      if (!isTransientNetworkError(error) || !canRetry(attempt, attempts, signal, shouldContinue)) throw error;
+      delayMs = retryDelayMs(attempt, null);
+      reason = 'network error';
+    }
+    onRetry?.({ attempt, attempts, delayMs, reason });
+    await sleep(delayMs, signal);
+    // The caller may have gone away during the wait (e.g. the user closed the dialog).
+    if (shouldContinue && !shouldContinue()) throw new DOMException('Retry cancelled', 'AbortError');
+  }
+}
+
+function canRetry(attempt: number, attempts: number, signal: AbortSignal | undefined, shouldContinue: (() => boolean) | undefined): boolean {
+  return attempt < attempts && !signal?.aborted && (shouldContinue?.() ?? true);
 }
 
 /** Coerce a JSON value to a non-negative integer, or `null` if it isn't one. */
@@ -113,13 +196,13 @@ function toCount(value: unknown): number | null {
  * Throws with a user-presentable message when the endpoint is unreachable or
  * its response doesn't conform.
  */
-export async function resolveLnurlPay(source: LnurlSource, signal?: AbortSignal): Promise<LnurlPayParams> {
+export async function resolveLnurlPay(source: LnurlSource, signal?: AbortSignal, options: Pick<LightningFetchOptions, 'onRetry' | 'shouldContinue'> = {}): Promise<LnurlPayParams> {
   const url = lnurlToUrl(source);
   if (!url) {
     throw new Error('No lightning address configured');
   }
 
-  const res = await fetchLnurlJson(url, signal);
+  const res = await fetchLightningService(url, { ...options, signal });
   // Services often answer errors (rate limits, maintenance pages) with plain text or HTML.
   const raw = await res.text();
   let parsed: unknown;
