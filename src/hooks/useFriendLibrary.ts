@@ -10,6 +10,7 @@ import { isOstrifyMusicPlaylist, playlistTrackRefs } from '@/lib/musicPlaylists'
 import { eventToTrack } from '@/lib/music';
 import { parseSavedAlbums, SAVED_ALBUMS_ID } from '@/lib/savedAlbums';
 import { isNewerReplaceableEvent, newestEventForCoordinate, queryLibraryEvents, saveLibraryCoverage, useLibraryCoverage } from '@/lib/libraryQuery';
+import { recordFriendRelayResult, relaysForStatusCheck, writeRelaysFromRelayList } from '@/lib/friendRelays';
 
 /** Public library content is always queried for the specific profile owner. */
 export function useFriendLibrary(pubkey: string | undefined) {
@@ -83,6 +84,30 @@ function activitySignature(event: NostrEvent): string {
   return JSON.stringify([event.content, references]);
 }
 
+/**
+ * Each friend's write relays from their kind 10002 event, so statuses published outside our read
+ * list can be found. Cached for ten minutes; a friend with no usable relay list gets an empty list.
+ */
+function useFriendWriteRelays(authors: string[]) {
+  const { nostr } = useNostr();
+  const authorsKey = authors.join('|');
+  return useQuery<Record<string, string[]>>({
+    queryKey: ['friend-write-relays', authorsKey],
+    enabled: authors.length > 0,
+    staleTime: 10 * 60 * 1000,
+    queryFn: async ({ signal }) => {
+      const relayLists: Record<string, string[]> = Object.fromEntries(authors.map(author => [author, []]));
+      for (let index = 0; index < authors.length; index += 50) {
+        const batch = authors.slice(index, index + 50);
+        // A failed or partial relay-list lookup just leaves those friends on our read relays.
+        const events = await nostr.query([{ kinds: [10002], authors: batch, limit: Math.max(50, batch.length * 2) }], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+        for (const author of batch) relayLists[author] = writeRelaysFromRelayList(events, author);
+      }
+      return relayLists;
+    },
+  });
+}
+
 export function useFriendStatuses(pubkeys: string[], refetchInterval: number | false = false, enabled = true) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
@@ -94,7 +119,12 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
     ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
   ])].sort();
-  const queryKey = ['friend-statuses', user?.pubkey ?? '', authorsKey, readRelays.join('|')];
+  const friendRelays = useFriendWriteRelays(authors);
+  // Friends' relays come from a lookup that may still be loading; the status check runs on our read
+  // relays in the meantime so the panel never waits on it.
+  const friendRelayUrls = [...new Set(Object.values(friendRelays.data ?? {}).flat())].sort();
+  const checkRelays = relaysForStatusCheck(readRelays, friendRelayUrls);
+  const queryKey = ['friend-statuses', user?.pubkey ?? '', authorsKey, checkRelays.join('|')];
   const coverage = useLibraryCoverage(queryKey);
   const activityOrder = useQuery<Record<string, FriendActivityOrder>>({
     queryKey: ['friend-activity-order', user?.pubkey ?? ''],
@@ -103,7 +133,7 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
   }).data;
   const query = useQuery({
     queryKey,
-    enabled: authors.length > 0 && enabled && readRelays.length > 0,
+    enabled: authors.length > 0 && enabled && checkRelays.length > 0,
     refetchInterval,
     refetchIntervalInBackground: true,
     queryFn: async ({ signal }) => {
@@ -112,7 +142,9 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
         return { kinds: [30315], authors: batch, '#d': ['music'], limit: Math.max(50, batch.length * 10) };
       });
       // Wait for slower configured relays instead of stopping shortly after the first EOSE.
-      const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
+      const result = await queryLibraryEvents(nostr, checkRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
+      // Track friends' relays that didn't finish, so repeated failures are skipped next time.
+      for (const url of checkRelays) if (!readRelays.includes(url)) recordFriendRelayResult(url, result.completedRelays.includes(url));
       saveLibraryCoverage(client, queryKey, result);
       if (!result.completedRelays.length) throw new Error('No read relay finished checking listening statuses.');
       const revisionKey = ['friend-status-revisions', user?.pubkey ?? '', authorsKey];
@@ -150,5 +182,5 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
     const expiration = event.tags.find(([name]) => name === 'expiration')?.[1];
     return expiration === undefined || /^\d+$/.test(expiration) && Number(expiration) > Date.now() / 1000;
   });
-  return { ...query, data: active, activityOrder, hasReadRelays: readRelays.length > 0, isPartial: !!coverage && !coverage.complete };
+  return { ...query, data: active, activityOrder, hasReadRelays: readRelays.length > 0, isPartial: !!coverage && !coverage.complete, checkedRelayCount: checkRelays.length };
 }

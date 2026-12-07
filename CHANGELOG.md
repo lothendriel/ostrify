@@ -5,6 +5,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 ## Updates — 2026-12-06
 
 - Listening status no longer lingers after a page reload or closed tab. Ostrify remembers on this device that a status may be live and clears it the next time the account is open, unless something is playing.
+- Friends listening status now also checks each friend's published write relays (from their relay list), so statuses published outside your read relays can still appear. This is capped at three relays per friend and thirty overall, and relays that repeatedly fail are skipped for ten minutes.
 - Friends activity shows when each friend's status was last updated, and marks statuses older than two hours as possibly out of date.
 - Added a tip button to artist and publisher profile pages. It appears only when the profile can receive Lightning or Nostr zap payments, and it uses whichever method the profile supports.
 - Made zap and Lightning payments to artists and publishers more robust. Expired invoices and invoices for a different Bitcoin network are rejected before a wallet is asked to pay. Lightning services that block direct browser requests now work for the initial payment lookup too. Invalid Lightning addresses and non-JSON service errors show clear messages. A wallet payment that completes after the dialog was closed is still reported as sent. Temporary Lightning service failures (network errors, timeouts, rate limits, and server errors) are retried automatically, with a short status message in the zap dialog.
