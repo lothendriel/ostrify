@@ -728,6 +728,17 @@
   :root.palette-paper-press .ostrify-atmosphere { height: 300px; }
 }
 
+/* Stained glass window artwork across the top of the content area. The tile repeats at the same
+   scale as the Home band, and a dark plum wash keeps the light header text readable. */
+:root.palette-stained-glass .ostrify-atmosphere {
+  height: 420px;
+  background: linear-gradient(180deg, rgb(20 10 30 / 55%) 0%, rgb(20 10 30 / 78%) 60%, var(--card) 100%),
+    var(--palette-header-art) center top / 340px 340px repeat;
+}
+@media (max-width: 767px) {
+  :root.palette-stained-glass .ostrify-atmosphere { height: 300px; }
+}
+
 /* Vintage postcard artwork across the top of the content area, lightly faded into the page. */
 :root.palette-postcard .ostrify-atmosphere {
   height: 460px;
