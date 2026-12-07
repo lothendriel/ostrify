@@ -128,7 +128,8 @@ const Index = () => {
   const tuniverseTracks = tuniverse.data?.tracks ?? NO_TUNIVERSE_TRACKS;
   const baseMusic = useMemo(() => [...tracks, ...wavlakeTracks, ...tuniverseTracks], [tracks, wavlakeTracks, tuniverseTracks]);
   const baseSourcesLoading = homeTracksQuery.isLoading || wavlake.isLoading;
-  const musicSourcesLoading = baseSourcesLoading || tuniverse.catalogLoading || tuniverse.feedsPending;
+  // Podcast Index music fills in after the first sections; it does not hold them in a loading state.
+  const musicSourcesLoading = baseSourcesLoading;
   const baseTracksByCategory = useMemo(() => groupTracksByCategory(baseMusic), [baseMusic]);
   const categoriesNeedingCatalog = useMemo(() => new Set(baseSourcesLoading ? [] : HOME_SHELF_CATEGORIES
     .filter(category => category.wavlakeGenres?.length && new Set((baseTracksByCategory.get(category.id) ?? []).map(track => track.url)).size < 8)
@@ -195,7 +196,7 @@ const Index = () => {
 
     // Disabled queries report isLoading=false, so don't freeze the initially empty
     // shelves before the deferred Home discovery queries have even started.
-    if (discoveryEnabled && !baseSourcesLoading && !personalizedInputsLoading && !neededCatalogStillLoading && !tuniverse.catalogLoading && !tuniverse.feedsPending && (shouldRefreshSnapshot || refreshedCategoryIds.size > 0)) {
+    if (discoveryEnabled && !baseSourcesLoading && !personalizedInputsLoading && !neededCatalogStillLoading && (shouldRefreshSnapshot || refreshedCategoryIds.size > 0)) {
       const existingShelves = sessionCategoryShelves ?? categoryShelves;
       const shelves = refreshedCategoryIds.size
         ? existingShelves.map(shelf => refreshedCategoryIds.has(shelf.category.id)
@@ -207,7 +208,7 @@ const Index = () => {
       saveCategoryShelves(shelfSessionScope, shelves);
       setDisplayShelves(snapshot);
     }
-  }, [sessionCategoryShelves, categoryShelves, baseSourcesLoading, personalizedInputsLoading, neededCatalogStillLoading, shelfSessionScope, discoveryEnabled, tuniverse.catalogLoading, tuniverse.feedsPending]);
+  }, [sessionCategoryShelves, categoryShelves, baseSourcesLoading, personalizedInputsLoading, neededCatalogStillLoading, shelfSessionScope, discoveryEnabled]);
 
   useEffect(() => {
     currentShelves.current = visibleCategoryShelves.map(({ category, tracks: shelfTracks }) => ({ categoryId: category.id, tracks: shelfTracks }));
