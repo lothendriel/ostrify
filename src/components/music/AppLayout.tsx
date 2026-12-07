@@ -175,7 +175,37 @@ function ChatProfileMention({ pubkey, bech32, fallback }: { pubkey: string; bech
   return <a href={`/${bech32}`} className="font-semibold underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">@{name || fallback}</a>;
 }
 
-/** Turns a `nostr:` NIP-19 reference into an Ostrify link. Returns `null` for anything that doesn't decode. */
+/** A note or event referenced in chat, shown as a quote card with its author and text. Falls back to a link if it can't be loaded. */
+function ChatNoteQuote({ eventId, bech32 }: { eventId: string; bech32: string }) {
+  const { nostr } = useNostr();
+  const query = useQuery({
+    queryKey: ['chat-note-quote', eventId],
+    staleTime: 10 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const events = await nostr.query([{ ids: [eventId], limit: 1 }], { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
+      return events[0] ?? null;
+    },
+  });
+  const event = query.data;
+  const author = useAuthor(event?.pubkey);
+  const name = author.data?.metadata?.display_name || author.data?.metadata?.name || (event ? genUserName(event.pubkey) : '');
+  const link = `/${bech32}`;
+  const linkClass = "underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+
+  if (query.isError || (query.isFetched && !event)) {
+    return <a href={link} className={linkClass}>{`${bech32.slice(0, 12)}…`}</a>;
+  }
+  if (!event) {
+    return <span className="inline-block max-w-full rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1 text-xs italic opacity-80" role="status">Loading quoted note…</span>;
+  }
+  return <a href={link} className="my-1 block min-w-0 rounded-md border-l-2 border-primary/60 bg-background/60 px-2 py-1.5 text-xs no-underline hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current">
+    <span className="block truncate font-semibold">{name}</span>
+    <span className="mt-0.5 block whitespace-pre-wrap opacity-80 [overflow-wrap:anywhere]">{truncateQuote(event.content) || 'Note'}</span>
+  </a>;
+}
+
+/** Turns a `nostr:` NIP-19 reference into an Ostrify link or quote card. Returns `null` for anything that doesn't decode. */
 function renderNostrReference(key: string, bech32: string): React.ReactNode | null {
   let decoded: ReturnType<typeof nip19.decode>;
   try { decoded = nip19.decode(bech32); } catch { return null; }
@@ -184,6 +214,12 @@ function renderNostrReference(key: string, bech32: string): React.ReactNode | nu
   if (decoded.type === 'npub' || decoded.type === 'nprofile') {
     const pubkey = decoded.type === 'npub' ? decoded.data : decoded.data.pubkey;
     return <ChatProfileMention key={key} pubkey={pubkey} bech32={bech32} fallback={shortLabel} />;
+  }
+  if (decoded.type === 'note') {
+    return <ChatNoteQuote key={key} eventId={decoded.data} bech32={bech32} />;
+  }
+  if (decoded.type === 'nevent') {
+    return <ChatNoteQuote key={key} eventId={decoded.data.id} bech32={bech32} />;
   }
   return <a key={key} href={`/${bech32}`} className={linkClass}>{shortLabel}</a>;
 }
@@ -240,7 +276,7 @@ function ChatText({ content, onOpenLink }: { content: string; onOpenLink: (link:
     cursor = nostrMatch.index! + nostrMatch[0].length;
   }
   parts.push(content.slice(cursor));
-  return <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts}</p>;
+  return <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parts}</div>;
 }
 
 /** Quote shown above a reply. `null` means the parent is not loaded in this chat view. */
