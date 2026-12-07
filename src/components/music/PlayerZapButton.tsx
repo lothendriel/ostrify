@@ -85,8 +85,16 @@ function usePaymentMethod(pubkey: string | undefined) {
   return { author, query };
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
-  const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : profilePubkey ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE;
+/** A Wavlake artist page: the same payment rules as a Wavlake track, without a track. */
+export interface WavlakeArtistTip {
+  artistId: string;
+  name: string;
+  /** The artist's `artistNpub` from Wavlake, when published. */
+  nostrPubkey?: string;
+}
+
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
+  const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : profilePubkey || wavlakeArtist ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE;
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("100");
   const [invoice, setInvoice] = useState<string | null>(null);
@@ -108,11 +116,13 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
 
   // Wavlake tracks: Wavlake's Nostr key can belong to an unrelated account, so pay the artist's
   // Wavlake wallet and never the Nostr key. Other tracks keep the Nostr artist/publisher lookup.
-  const wavlakeArtistId = track?.source === "wavlake" && !chatEvent ? track.artistId : undefined;
+  // A Wavlake artist page passes the same three values a Wavlake track would supply.
+  const wavlakeArtistId = wavlakeArtist ? wavlakeArtist.artistId : track?.source === "wavlake" && !chatEvent ? track.artistId : undefined;
   const wavlakeAddress = useWavlakeLightningAddress(wavlakeArtistId, !!wavlakeArtistId);
+  const wavlakeArtistName = wavlakeArtist ? wavlakeArtist.name : track?.artist;
   const wavlakeRecipient: Recipient | undefined = wavlakeAddress.data ? {
     pubkey: "",
-    name: track?.artist || "Wavlake artist",
+    name: wavlakeArtistName || "Wavlake artist",
     role: "Artist",
     source: { lud16: wavlakeAddress.data },
     params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
@@ -121,15 +131,16 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   // On Wavlake tracks, the Nostr artist key is used only when its profile name matches the Wavlake artist.
   // Names can be copied, so this is a weaker check than a verified wallet; the Wavlake wallet still wins.
   // Wavlake tracks carry the artist's npub-derived key in `pubkey` (artistPubkey is unset).
-  const wavlakeNostrCandidate = wavlakeTrack && track?.pubkey && HEX_KEY.test(track.pubkey) ? track.pubkey.toLowerCase() : undefined;
+  const wavlakeKeySource = wavlakeArtist ? wavlakeArtist.nostrPubkey : track?.pubkey;
+  const wavlakeNostrCandidate = wavlakeTrack && wavlakeKeySource && HEX_KEY.test(wavlakeKeySource) ? wavlakeKeySource.toLowerCase() : undefined;
   const wavlakeNostrCandidateAuthor = useAuthor(wavlakeNostrCandidate);
   const normalizeName = (value: string | undefined) => value?.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase() ?? "";
   const profileNames = [wavlakeNostrCandidateAuthor.data?.metadata?.name, wavlakeNostrCandidateAuthor.data?.metadata?.display_name].map(normalizeName).filter(Boolean);
-  const wavlakeArtistName = normalizeName(track?.artist);
+  const normalizedWavlakeName = normalizeName(wavlakeArtistName);
   // The profile name must equal the Wavlake artist name, or start with it followed by a non-letter
   // (so "Dahzen (打禅)" matches "Dahzen"). At least 4 characters, so "Dah" or "zen" never match.
-  const wavlakeNameMatches = wavlakeArtistName.length >= 4 && profileNames.some((name) =>
-    name === wavlakeArtistName || (name.startsWith(wavlakeArtistName) && !/[\p{L}\p{N}]/u.test(name.charAt(wavlakeArtistName.length))));
+  const wavlakeNameMatches = normalizedWavlakeName.length >= 4 && profileNames.some((name) =>
+    name === normalizedWavlakeName || (name.startsWith(normalizedWavlakeName) && !/[\p{L}\p{N}]/u.test(name.charAt(normalizedWavlakeName.length))));
   const profileKey = profilePubkey && HEX_KEY.test(profilePubkey) ? profilePubkey.toLowerCase() : undefined;
   const artistKey = profileKey ?? (wavlakeTrack
     ? (wavlakeNameMatches ? wavlakeNostrCandidate : undefined)
@@ -377,7 +388,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   useEffect(() => {
     if (profilePubkey) onProfilePaymentAvailable?.(!!recipient, profileLookupDone);
   }, [profilePubkey, recipient, profileLookupDone, onProfilePaymentAvailable]);
-  if (!recipient || (!track && !chatEvent && !profileKey) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
+  if (!recipient || (!track && !chatEvent && !profileKey && !wavlakeArtist) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
   // Never offer to tip yourself from your own profile page.
   if (profileKey && profileKey === user?.pubkey) return null;
   return <>
@@ -386,7 +397,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-sm", video && "z-[80]")}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-primary" /> Support {recipient.role.toLowerCase()}</DialogTitle>
-          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : profileKey ? "For their music on Ostrify" : `For “${track?.title}”`}</DialogDescription>
+          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : profileKey || wavlakeArtist ? "For their music on Ostrify" : `For “${track?.title}”`}</DialogDescription>
         </DialogHeader>
         <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground" role="status" aria-live="polite">
           <p className="font-medium text-foreground">{walletStatus === "sidecar" ? "Sidecar wallet detected" : walletStatus === "available" ? "Browser Lightning wallet detected" : walletStatus === "unsupported" ? "Browser wallet detected, but it does not support payments" : "No browser Lightning wallet detected"}</p>

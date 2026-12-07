@@ -303,7 +303,12 @@ export function useWavlakeRelease(type: 'artist' | 'album', itemId: string | und
         const a = object(v); if (!a) return null;
         return parseItem({ ...a, type: 'album' });
       }).filter((v): v is CatalogItem => !!v) : [];
-      return { title: text(data.title) || text(data.name) || 'Untitled', artist: text(data.artist), image: sanitizeUrl(text(data.albumArtUrl) || text(data.artistArtUrl)), albums, tracks: Array.isArray(data.tracks) ? data.tracks.map(parseTrack).filter((v): v is Track => !!v) : [] };
+      const artistNpub = text(data.artistNpub);
+      let artistPubkey: string | undefined;
+      if (artistNpub) {
+        try { const decoded = nip19.decode(artistNpub); if (decoded.type === 'npub') artistPubkey = decoded.data; } catch { /* not an npub */ }
+      }
+      return { title: text(data.title) || text(data.name) || 'Untitled', artist: text(data.artist), image: sanitizeUrl(text(data.albumArtUrl) || text(data.artistArtUrl)), albums, tracks: Array.isArray(data.tracks) ? data.tracks.map(parseTrack).filter((v): v is Track => !!v) : [], artistPubkey };
     },
     enabled: !!itemId && UUID.test(itemId), retry: 1,
   });
