@@ -20,6 +20,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { radioStationTrack } from '@/lib/radio';
 import { TrackArtwork } from '@/components/music/TrackArtwork';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { Heart, MapPin, Pause, Play, RotateCw } from 'lucide-react';
 
 const BROWSE_STYLES: Record<string, { icon: LucideIcon; caption: string; color: string; position: string }> = {
@@ -89,9 +90,26 @@ function PodcastShowResult({ show }: { show: PodcastShow }) {
   return <ResultCard title={show.title} subtitle={show.publisher ? `${show.publisher} · Podcast show` : `${show.source} podcast show`} image={show.image} href={`/podcasts?${params.toString()}`} icon={Mic} />;
 }
 
+
+type SearchType = 'all' | 'music' | 'podcasts' | 'audiobooks' | 'radio' | 'people';
+
+const SEARCH_TYPES: { id: SearchType; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'music', label: 'Music' },
+  { id: 'podcasts', label: 'Podcasts' },
+  { id: 'audiobooks', label: 'Audiobooks' },
+  { id: 'radio', label: 'Live radio' },
+  { id: 'people', label: 'People' },
+];
+
+/** Unknown or missing `type` values fall back to All, so a stale or edited link still works. */
+function parseSearchType(value: string | null): SearchType {
+  return SEARCH_TYPES.some(type => type.id === value) ? value as SearchType : 'all';
+}
+
 const SearchPage = () => {
   useSeoMeta({ title: 'Search — Ostrify' });
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const rawQuery = searchParams.get('q') ?? '';
   const query = rawQuery.trim();
   const savedAudiobooks = useSyncExternalStore(subscribeAudiobookLibrary, () => getAudiobookLibrarySnapshot().books, (): Record<string, SavedAudiobook> => ({}));
@@ -120,6 +138,22 @@ const SearchPage = () => {
 
   const anyLoading = results.isDebouncing || results.isSearching;
   const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastEpisodeResults.length && !matchingAuthors.length && !radioStations.length;
+  // Type filter, kept in the URL (?type=) so a filtered view can be shared and bookmarked.
+  const activeType = parseSearchType(searchParams.get('type'));
+  const counts: Record<SearchType, number> = {
+    all: nostrAudio.length + wavlakeTrackResults.length + catalogLinks.length + audiobookBooks.length + podcastShows.length + podcastEpisodeResults.length + matchingAuthors.length + radioStations.length,
+    music: nostrAudio.length + wavlakeTrackResults.length + catalogLinks.length,
+    podcasts: podcastEpisodeResults.length + podcastShows.length,
+    audiobooks: audiobookBooks.length,
+    radio: radioStations.length,
+    people: matchingAuthors.length,
+  };
+  const shows = (type: SearchType) => activeType === 'all' || activeType === type;
+  const setType = (type: SearchType) => {
+    const next = new URLSearchParams(searchParams);
+    if (type === 'all') next.delete('type'); else next.set('type', type);
+    setSearchParams(next, { replace: true });
+  };
   const failedSources = sources.filter(source => source.isError);
   // Every source failed and nothing came back: report an outage rather than an empty result.
   const allFailed = noResults && failedSources.length > 0 && failedSources.length === sources.length;
@@ -140,6 +174,26 @@ const SearchPage = () => {
         <p className="text-sm text-muted-foreground">Searching Nostr audio, live radio, Wavlake, podcast directories, audiobook collections, and opted-in Ostrify profiles. Availability depends on each source.</p>
       </header>
 
+      <div role="tablist" aria-label="Filter results by type" className="flex gap-2 overflow-x-auto pb-1">
+        {SEARCH_TYPES.map(type => {
+          const selected = activeType === type.id;
+          return <button
+            key={type.id}
+            type="button"
+            role="tab"
+            id={`search-tab-${type.id}`}
+            aria-selected={selected}
+            aria-controls="search-results"
+            onClick={() => setType(type.id)}
+            className={cn('inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary', selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:bg-accent')}
+          >
+            {type.label}
+            <span className={cn('rounded-full px-2 text-xs tabular-nums', selected ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground')}>{counts[type.id]}</span>
+          </button>;
+        })}
+      </div>
+
+      <div id="search-results" role="tabpanel" aria-labelledby={`search-tab-${activeType}`} className="space-y-8">
       {anyLoading && noResults && <div className="space-y-3" aria-label="Searching catalogs"><Skeleton className="h-5 w-40" /><SectionLoading /><SectionLoading /><SectionLoading /></div>}
       {!anyLoading && noResults && (allFailed
         ? <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center text-muted-foreground">
@@ -148,16 +202,17 @@ const SearchPage = () => {
             <Button variant="outline" onClick={retryFailed}><RotateCw className="size-4" /> Try again</Button>
           </div>
         : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No matches for “{debouncedQuery}”. Try fewer or different keywords{failedSources.length ? ', or try again once the unavailable sources recover' : ''}.</div>)}
-      {!!radioStations.length && <section className="space-y-3" aria-labelledby="search-radio-heading"><h2 id="search-radio-heading" className="text-xl font-bold">Live radio <span className="text-sm font-normal text-muted-foreground">{radioStations.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{radioStations.map(station => <RadioStationResult key={station.id} station={station} />)}</div></section>}
-      {!!nostrAudio.length && <section className="space-y-3"><h2 className="text-xl font-bold">Nostr songs & podcast episodes <span className="text-sm font-normal text-muted-foreground">{nostrAudio.length}</span></h2><TrackList tracks={nostrAudio} emptyMessage="No Nostr audio matches." /></section>}
-      {!!wavlakeTrackResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake tracks <span className="text-sm font-normal text-muted-foreground">{wavlakeTrackResults.length}</span></h2><TrackList tracks={wavlakeTrackResults} emptyMessage="No Wavlake tracks found." /></section>}
-      {!!catalogLinks.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake artists & albums</h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{displayedCatalogLinks.map(item => <CatalogResult key={`${item.type}:${item.id}`} item={item} />)}</div>{catalogLinks.length > displayedCatalogLinks.length && <p className="text-sm text-muted-foreground">Showing {displayedCatalogLinks.length} of {catalogLinks.length} catalog matches.</p>}</section>}
-      {!!audiobookBooks.length && <section className="space-y-3"><h2 className="text-xl font-bold">Audiobooks <span className="text-sm font-normal text-muted-foreground">{audiobookBooks.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{displayedBooks.map(book => <BookResult key={book.id} book={book} />)}</div>{audiobookBooks.length > displayedBooks.length && <p className="text-sm text-muted-foreground">Showing {displayedBooks.length} of {audiobookBooks.length} currently loaded matches.</p>}</section>}
-      {!!podcastEpisodeResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast Index episodes <span className="text-sm font-normal text-muted-foreground">{podcastEpisodeResults.length}</span></h2><TrackList tracks={podcastEpisodeResults} emptyMessage="No matching podcast episodes found." /></section>}
-      {!!podcastShows.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast shows <span className="text-sm font-normal text-muted-foreground">{podcastShows.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{podcastShows.map(show => <PodcastShowResult key={show.id} show={show} />)}</div></section>}
-      {!!matchingAuthors.length && <section className="space-y-3"><h2 className="text-xl font-bold">People & publishers <span className="text-sm font-normal text-muted-foreground">{matchingAuthors.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matchingAuthors.map(person => <PersonResult key={person.pubkey} person={person} />)}</div></section>}
+      {shows('radio') && !!radioStations.length && <section className="space-y-3" aria-labelledby="search-radio-heading"><h2 id="search-radio-heading" className="text-xl font-bold">Live radio <span className="text-sm font-normal text-muted-foreground">{radioStations.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{radioStations.map(station => <RadioStationResult key={station.id} station={station} />)}</div></section>}
+      {shows('music') && !!nostrAudio.length && <section className="space-y-3"><h2 className="text-xl font-bold">Nostr songs & podcast episodes <span className="text-sm font-normal text-muted-foreground">{nostrAudio.length}</span></h2><TrackList tracks={nostrAudio} emptyMessage="No Nostr audio matches." /></section>}
+      {shows('music') && !!wavlakeTrackResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake tracks <span className="text-sm font-normal text-muted-foreground">{wavlakeTrackResults.length}</span></h2><TrackList tracks={wavlakeTrackResults} emptyMessage="No Wavlake tracks found." /></section>}
+      {shows('music') && !!catalogLinks.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake artists & albums</h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{displayedCatalogLinks.map(item => <CatalogResult key={`${item.type}:${item.id}`} item={item} />)}</div>{catalogLinks.length > displayedCatalogLinks.length && <p className="text-sm text-muted-foreground">Showing {displayedCatalogLinks.length} of {catalogLinks.length} catalog matches.</p>}</section>}
+      {shows('audiobooks') && !!audiobookBooks.length && <section className="space-y-3"><h2 className="text-xl font-bold">Audiobooks <span className="text-sm font-normal text-muted-foreground">{audiobookBooks.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{displayedBooks.map(book => <BookResult key={book.id} book={book} />)}</div>{audiobookBooks.length > displayedBooks.length && <p className="text-sm text-muted-foreground">Showing {displayedBooks.length} of {audiobookBooks.length} currently loaded matches.</p>}</section>}
+      {shows('podcasts') && !!podcastEpisodeResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast Index episodes <span className="text-sm font-normal text-muted-foreground">{podcastEpisodeResults.length}</span></h2><TrackList tracks={podcastEpisodeResults} emptyMessage="No matching podcast episodes found." /></section>}
+      {shows('podcasts') && !!podcastShows.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast shows <span className="text-sm font-normal text-muted-foreground">{podcastShows.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{podcastShows.map(show => <PodcastShowResult key={show.id} show={show} />)}</div></section>}
+      {shows('people') && !!matchingAuthors.length && <section className="space-y-3"><h2 className="text-xl font-bold">People & publishers <span className="text-sm font-normal text-muted-foreground">{matchingAuthors.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matchingAuthors.map(person => <PersonResult key={person.pubkey} person={person} />)}</div></section>}
       {!!people.length && !results.directoryHasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
 
+      {!anyLoading && !noResults && activeType !== 'all' && counts[activeType] === 0 && <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No {SEARCH_TYPES.find(type => type.id === activeType)?.label.toLowerCase()} matches for “{debouncedQuery}”. <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setType('all')}>Show all results</button></div>}
       {!!failedSources.length && !allFailed && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
         <p className="min-w-0 flex-1">Some sources didn’t respond, so these results may be incomplete.</p>
         <Button variant="outline" size="sm" onClick={retryFailed}><RotateCw className="size-4" /> Retry all</Button>
@@ -165,6 +220,7 @@ const SearchPage = () => {
 
       <div className="grid gap-3 border-t border-border/60 pt-5 sm:grid-cols-2">
         {failedSources.map(source => <SourceError key={source.id} label={source.label} error={source.error} onRetry={source.retry} />)}
+      </div>
       </div>
     </>}
   </div>;
