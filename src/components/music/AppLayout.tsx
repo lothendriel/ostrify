@@ -196,7 +196,9 @@ function ChatNoteQuote({ eventId, bech32 }: { eventId: string; bech32: string })
   const event = query.data;
   const author = useAuthor(event?.pubkey);
   const name = author.data?.metadata?.display_name || author.data?.metadata?.name || (event ? genUserName(event.pubkey) : '');
-  const link = njumpUrl(bech32);
+  // A bare note1 carries no author or relay hints, so njump may not find it. Once the event is loaded,
+  // link with an nevent that includes its author and kind, the same way the audio detail page does.
+  const link = njumpUrl(event ? nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind }) : bech32);
   const linkClass = "underline underline-offset-2 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
 
   if (query.isError || (query.isFetched && !event)) {
