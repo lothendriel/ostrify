@@ -723,6 +723,16 @@
   background: linear-gradient(180deg, rgb(251 244 230 / 72%) 0%, rgb(251 244 230 / 82%) 55%, var(--card) 100%),
     var(--palette-header-art) center 30% / cover no-repeat;
 }
+/* Vinyl turntable artwork across the top of the content area, darkened so amber text stays readable. */
+:root.palette-vinyl .ostrify-atmosphere {
+  height: 420px;
+  background: linear-gradient(180deg, rgb(12 8 4 / 40%) 0%, rgb(12 8 4 / 60%) 60%, var(--card) 100%),
+    var(--palette-header-art) center 40% / cover no-repeat;
+}
+@media (max-width: 767px) {
+  :root.palette-vinyl .ostrify-atmosphere { height: 330px; }
+}
+
 /* Lo-fi desk artwork across the top of the content area, darkened slightly so text stays readable. */
 :root.palette-lofi-dusk .ostrify-atmosphere {
   height: 400px;
