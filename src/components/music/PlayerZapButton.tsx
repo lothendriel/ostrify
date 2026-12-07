@@ -234,7 +234,9 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       }
       const callback = new URL(params.callback);
       callback.searchParams.set("amount", String(amountMsat));
-      let commitment = params.metadata;
+      // An invoice may commit to the NIP-57 zap request or, if the service ignored it, to LUD-06 metadata.
+      // Both come from the recipient's HTTPS endpoint, and the amount check still applies either way.
+      const commitments = [params.metadata];
       let watch: Omit<ReceiptWatch, "invoice"> | undefined;
       let attachedNote = false;
       // Nostr zap requests need a recipient identity; feed-only Lightning addresses have none.
@@ -260,9 +262,9 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         }
         const request = await user.signer.signEvent({ kind: 9734, content: message, created_at: Math.floor(Date.now() / 1000), tags });
         attachedNote = true;
-        commitment = JSON.stringify(request);
+        commitments.unshift(JSON.stringify(request));
         watch = { provider: params.nostrPubkey.toLowerCase(), recipient: recipient.pubkey, requestId: request.id, relays, since: Math.max(0, request.created_at - 60) };
-        callback.searchParams.set("nostr", commitment);
+        callback.searchParams.set("nostr", commitments[0]);
         if (lnurl) callback.searchParams.set("lnurl", lnurl);
       } else if (params.commentAllowed >= message.length) {
         // LUD-12 comments are supported only when advertised by the recipient.
@@ -287,7 +289,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : message || `Lightning service returned HTTP ${response.status}.`);
       }
       const decoded = assertInvoiceAmount(body.pr, amountMsat);
-      if (!invoiceCommitsTo(decoded, [commitment])) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
+      if (!invoiceCommitsTo(decoded, commitments)) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
       if (session === dialogSession.current) {
         setInvoice(body.pr);
         setNoteSent(attachedNote);
