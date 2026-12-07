@@ -265,6 +265,8 @@ const Index = () => {
 
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
+      <div className="home-hero relative isolate space-y-8 overflow-hidden rounded-xl py-6">
+        <img src="/images/cassette-jcard-header.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="cassette-jcard pointer-events-none absolute inset-0 -z-10 size-full object-cover object-center opacity-40" />
       <h1 className="home-greeting flex items-center gap-3 text-3xl font-bold tracking-tight">
         <span>{greeting}</span>
         {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
@@ -272,7 +274,6 @@ const Index = () => {
 
       <section aria-labelledby="browse-genres-heading" className="home-genres relative space-y-3 text-center">
         {isOctober && <img src="/images/october-ghost.webp" alt="" aria-hidden="true" className="october-ghost pointer-events-none absolute left-0 top-0 hidden w-20 lg:block" />}
-        <img src="/images/cassette-jcard-header.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="cassette-jcard pointer-events-none absolute left-0 top-0 hidden w-72 max-w-[30%] lg:block" />
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <h2 id="browse-genres-heading" className="text-sm font-semibold text-muted-foreground">Browse genres</h2>
           <Link to="/music" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">All music <ChevronRight className="size-3.5" /></Link>
@@ -282,6 +283,7 @@ const Index = () => {
         </nav>
         <LiveStreamPills />
       </section>
+      </div>
 
       <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
       <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />

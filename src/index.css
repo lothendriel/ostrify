@@ -979,7 +979,7 @@
   background-image: repeating-linear-gradient(to bottom, transparent 0 27px, hsl(4 65% 42% / 0.09) 27px 28px);
 }
 
-/* Cassette J-card artwork in the Home hero. Hidden in every other palette. */
+/* Cassette J-card artwork behind the Home greeting and genre/live pills. Hidden in every other palette. */
 .cassette-jcard {
   display: none;
 }
