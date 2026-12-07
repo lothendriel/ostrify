@@ -269,6 +269,8 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
     root.style.removeProperty('--palette-grain');
     root.style.removeProperty('--palette-page-art');
     root.style.removeProperty('--palette-player-art');
+    root.style.removeProperty('--palette-header-art');
+    if (assets?.headerArt) root.style.setProperty('--palette-header-art', `url("${assets.headerArt}")`);
     if (assets?.art) root.style.setProperty('--palette-art', `url("${assets.art}")`);
     if (assets?.grain) root.style.setProperty('--palette-grain', `url("${assets.grain}")`);
     if (assets?.pageArt) root.style.setProperty('--palette-page-art', `url("${assets.pageArt}")`);
@@ -278,13 +280,14 @@ function useApplyColorTheme(colorTheme: ColorTheme) {
       root.style.removeProperty('--palette-grain');
       root.style.removeProperty('--palette-page-art');
       root.style.removeProperty('--palette-player-art');
+      root.style.removeProperty('--palette-header-art');
     };
   }, [colorTheme]);
 }
 
 /** Image and texture files used by palettes; only palettes that need them appear here. */
-const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string; pageArt?: string; playerArt?: string }>> = {
-  cassette: { grain: '/palettes/grain.svg' },
+const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; grain?: string; pageArt?: string; playerArt?: string; headerArt?: string }>> = {
+  cassette: { grain: '/palettes/grain.svg', headerArt: '/images/cassette-jcard-header.webp' },
   'paper-press': { grain: '/palettes/grain.svg' },
   postcard: { art: '/palettes/postcard.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp' },

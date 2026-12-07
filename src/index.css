@@ -979,6 +979,25 @@
   background-image: repeating-linear-gradient(to bottom, transparent 0 27px, hsl(4 65% 42% / 0.09) 27px 28px);
 }
 
+/* J-card style header: cream label strip with ruled lines, sitting behind the dark UI. */
+:root.palette-cassette .ostrify-header {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(180deg, hsl(20 10% 9% / 0.72), hsl(20 10% 9% / 0.82)),
+    var(--palette-header-art, none) center / cover no-repeat,
+    linear-gradient(105deg, var(--shell-panel), var(--card) 65%);
+  border-bottom: 2px solid hsl(14 85% 60% / 0.7);
+}
+:root.palette-cassette .ostrify-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  z-index: -1;
+  background: repeating-linear-gradient(90deg, hsl(14 85% 60%) 0 48px, hsl(40 55% 84%) 48px 96px, hsl(48 80% 66%) 96px 144px);
+}
+
 /* Thin tape-label stripe across the top edge, drawn above the page so it always shows. */
 :root.palette-cassette body::before {
   content: "";
