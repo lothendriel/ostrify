@@ -16,6 +16,8 @@ import { audioDetailPath } from "@/lib/audioDetail";
 interface TrackRowProps {
   track: Track;
   index: number;
+  /** Number shown in the row. Defaults to `index`; paged lists pass the position across all pages. */
+  displayIndex?: number;
   /** Optional selection controls for explicit bulk queue actions. */
   selectable?: boolean;
   selected?: boolean;
@@ -32,7 +34,7 @@ interface TrackRowProps {
   trailingAction?: ReactNode;
 }
 
-export function TrackRow({ track, index, selectable = false, selected = false, onSelectedChange, onCreatePlaylist, onRemove, onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction }: TrackRowProps) {
+export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onCreatePlaylist, onRemove, onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction }: TrackRowProps) {
   const player = usePlayer();
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
@@ -75,7 +77,7 @@ export function TrackRow({ track, index, selectable = false, selected = false, o
       <div className="relative flex h-10 w-8 items-center justify-center text-sm text-muted-foreground">
         {draggable && <GripVertical className="absolute -left-2 size-3.5 cursor-grab text-muted-foreground/60" aria-hidden="true" />}
         <button type="button" onClick={handlePlay} aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`} className="absolute inset-0 flex items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-primary">
-          <span className={cn("group-hover:opacity-0", isPlaying ? "opacity-0" : isCurrent && "text-primary")}>{index + 1}</span>
+          <span className={cn("group-hover:opacity-0", isPlaying ? "opacity-0" : isCurrent && "text-primary")}>{(displayIndex ?? index) + 1}</span>
           <span className="absolute inset-0 hidden items-center justify-center text-foreground group-hover:flex group-focus-within:flex">
             {isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
           </span>

@@ -21,6 +21,9 @@ import { radioStationTrack } from '@/lib/radio';
 import { TrackArtwork } from '@/components/music/TrackArtwork';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { ResultsPager } from '@/components/search/ResultsPager';
+import { usePagedList } from '@/components/search/usePagedList';
+import { RESULTS_PER_PAGE } from '@/lib/pagination';
 import { Heart, MapPin, Pause, Play, RotateCw } from 'lucide-react';
 
 const BROWSE_STYLES: Record<string, { icon: LucideIcon; caption: string; color: string; position: string }> = {
@@ -120,21 +123,28 @@ const SearchPage = () => {
   const nostrAudio = results.audio;
   const wavlakeItems = results.wavlakeItems;
   const wavlakeTrackResults = results.wavlakeTracks;
-  const podcastEpisodeResults = results.podcastEpisodes.slice(0, 12);
+  const podcastEpisodeResults = results.podcastEpisodes;
   const catalogLinks = wavlakeItems.filter(item => item.type !== 'track');
-  const displayedCatalogLinks = catalogLinks.slice(0, 12);
   const audiobookBooks = useMemo(() => {
     const terms = queryTerms(debouncedQuery);
     // Saved books come first in the list so ties favour the user's own library.
     const unique = new Map<string, SavedAudiobook>();
     for (const book of [...Object.values(savedAudiobooks), ...results.books]) if (!unique.has(book.id)) unique.set(book.id, book);
-    return rankSearchItems([...unique.values()], terms, book => ({ title: book.title, subtitle: book.author })).slice(0, 12);
+    return rankSearchItems([...unique.values()], terms, book => ({ title: book.title, subtitle: book.author }));
   }, [debouncedQuery, results.books, savedAudiobooks]);
 
-  const displayedBooks = audiobookBooks.slice(0, 12);
-  const podcastShows = results.podcastShows.slice(0, 12);
-  const people = results.people.slice(0, 8);
-  const matchingAuthors = people;
+  // Each list pages on its own and resets when the query changes.
+  const pageKey = `${debouncedQuery}|${rawQuery}`;
+  const musicPager = usePagedList(nostrAudio, `${pageKey}|music`);
+  const wavlakePager = usePagedList(wavlakeTrackResults, `${pageKey}|wavlake`);
+  const artistPager = usePagedList(catalogLinks, `${pageKey}|artists`);
+  const bookPager = usePagedList(audiobookBooks, `${pageKey}|books`);
+  const episodePager = usePagedList(podcastEpisodeResults, `${pageKey}|episodes`);
+  const showPager = usePagedList(results.podcastShows, `${pageKey}|shows`);
+  const peoplePager = usePagedList(results.people, `${pageKey}|people`);
+  const radioPager = usePagedList(radioStations, `${pageKey}|radio`);
+  const podcastShows = results.podcastShows;
+  const matchingAuthors = results.people;
 
   const anyLoading = results.isDebouncing || results.isSearching;
   const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastEpisodeResults.length && !matchingAuthors.length && !radioStations.length;
@@ -174,7 +184,7 @@ const SearchPage = () => {
         <p className="text-sm text-muted-foreground">Searching Nostr audio, live radio, Wavlake, podcast directories, audiobook collections, and opted-in Ostrify profiles. Availability depends on each source.</p>
       </header>
 
-      <div role="tablist" aria-label="Filter results by type" className="flex gap-2 overflow-x-auto pb-1">
+      <div role="tablist" aria-label="Filter results by type" className="flex flex-wrap gap-2">
         {SEARCH_TYPES.map(type => {
           const selected = activeType === type.id;
           return <button
@@ -202,15 +212,31 @@ const SearchPage = () => {
             <Button variant="outline" onClick={retryFailed}><RotateCw className="size-4" /> Try again</Button>
           </div>
         : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No matches for “{debouncedQuery}”. Try fewer or different keywords{failedSources.length ? ', or try again once the unavailable sources recover' : ''}.</div>)}
-      {shows('radio') && !!radioStations.length && <section className="space-y-3" aria-labelledby="search-radio-heading"><h2 id="search-radio-heading" className="text-xl font-bold">Live radio <span className="text-sm font-normal text-muted-foreground">{radioStations.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{radioStations.map(station => <RadioStationResult key={station.id} station={station} />)}</div></section>}
-      {shows('music') && !!nostrAudio.length && <section className="space-y-3"><h2 className="text-xl font-bold">Nostr songs & podcast episodes <span className="text-sm font-normal text-muted-foreground">{nostrAudio.length}</span></h2><TrackList tracks={nostrAudio} emptyMessage="No Nostr audio matches." /></section>}
-      {shows('music') && !!wavlakeTrackResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake tracks <span className="text-sm font-normal text-muted-foreground">{wavlakeTrackResults.length}</span></h2><TrackList tracks={wavlakeTrackResults} emptyMessage="No Wavlake tracks found." /></section>}
-      {shows('music') && !!catalogLinks.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake artists & albums</h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{displayedCatalogLinks.map(item => <CatalogResult key={`${item.type}:${item.id}`} item={item} />)}</div>{catalogLinks.length > displayedCatalogLinks.length && <p className="text-sm text-muted-foreground">Showing {displayedCatalogLinks.length} of {catalogLinks.length} catalog matches.</p>}</section>}
-      {shows('audiobooks') && !!audiobookBooks.length && <section className="space-y-3"><h2 className="text-xl font-bold">Audiobooks <span className="text-sm font-normal text-muted-foreground">{audiobookBooks.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{displayedBooks.map(book => <BookResult key={book.id} book={book} />)}</div>{audiobookBooks.length > displayedBooks.length && <p className="text-sm text-muted-foreground">Showing {displayedBooks.length} of {audiobookBooks.length} currently loaded matches.</p>}</section>}
-      {shows('podcasts') && !!podcastEpisodeResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast Index episodes <span className="text-sm font-normal text-muted-foreground">{podcastEpisodeResults.length}</span></h2><TrackList tracks={podcastEpisodeResults} emptyMessage="No matching podcast episodes found." /></section>}
-      {shows('podcasts') && !!podcastShows.length && <section className="space-y-3"><h2 className="text-xl font-bold">Podcast shows <span className="text-sm font-normal text-muted-foreground">{podcastShows.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{podcastShows.map(show => <PodcastShowResult key={show.id} show={show} />)}</div></section>}
-      {shows('people') && !!matchingAuthors.length && <section className="space-y-3"><h2 className="text-xl font-bold">People & publishers <span className="text-sm font-normal text-muted-foreground">{matchingAuthors.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matchingAuthors.map(person => <PersonResult key={person.pubkey} person={person} />)}</div></section>}
-      {!!people.length && !results.directoryHasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
+      {shows('radio') && !!radioStations.length && <PagedSection id="search-radio-heading" title="Live radio" count={radioPager.total} pager={radioPager} label="Live radio">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{radioPager.visible.map(station => <RadioStationResult key={station.id} station={station} />)}</div>
+      </PagedSection>}
+      {shows('music') && !!nostrAudio.length && <PagedSection title="Nostr songs & podcast episodes" count={musicPager.total} pager={musicPager} label="Nostr songs">
+        <TrackList tracks={musicPager.visible} emptyMessage="No Nostr audio matches." pageSize={RESULTS_PER_PAGE} startIndex={(musicPager.page - 1) * RESULTS_PER_PAGE} hidePagination />
+      </PagedSection>}
+      {shows('music') && !!wavlakeTrackResults.length && <PagedSection title="Wavlake tracks" count={wavlakePager.total} pager={wavlakePager} label="Wavlake tracks">
+        <TrackList tracks={wavlakePager.visible} emptyMessage="No Wavlake tracks found." pageSize={RESULTS_PER_PAGE} startIndex={(wavlakePager.page - 1) * RESULTS_PER_PAGE} hidePagination />
+      </PagedSection>}
+      {shows('music') && !!catalogLinks.length && <PagedSection title="Wavlake artists & albums" count={artistPager.total} pager={artistPager} label="Wavlake artists and albums">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{artistPager.visible.map(item => <CatalogResult key={`${item.type}:${item.id}`} item={item} />)}</div>
+      </PagedSection>}
+      {shows('audiobooks') && !!audiobookBooks.length && <PagedSection title="Audiobooks" count={bookPager.total} pager={bookPager} label="Audiobooks">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{bookPager.visible.map(book => <BookResult key={book.id} book={book} />)}</div>
+      </PagedSection>}
+      {shows('podcasts') && !!podcastEpisodeResults.length && <PagedSection title="Podcast Index episodes" count={episodePager.total} pager={episodePager} label="Podcast episodes">
+        <TrackList tracks={episodePager.visible} emptyMessage="No matching podcast episodes found." pageSize={RESULTS_PER_PAGE} startIndex={(episodePager.page - 1) * RESULTS_PER_PAGE} hidePagination />
+      </PagedSection>}
+      {shows('podcasts') && !!podcastShows.length && <PagedSection title="Podcast shows" count={showPager.total} pager={showPager} label="Podcast shows">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{showPager.visible.map(show => <PodcastShowResult key={show.id} show={show} />)}</div>
+      </PagedSection>}
+      {shows('people') && !!matchingAuthors.length && <PagedSection title="People & publishers" count={peoplePager.total} pager={peoplePager} label="People and publishers">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{peoplePager.visible.map(person => <PersonResult key={person.pubkey} person={person} />)}</div>
+      </PagedSection>}
+      {!!results.people.length && !results.directoryHasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
 
       {!anyLoading && !noResults && activeType !== 'all' && counts[activeType] === 0 && <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No {SEARCH_TYPES.find(type => type.id === activeType)?.label.toLowerCase()} matches for “{debouncedQuery}”. <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setType('all')}>Show all results</button></div>}
       {!!failedSources.length && !allFailed && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
@@ -251,6 +277,25 @@ function SourceError({ label, error, onRetry }: { label: string; error: Error | 
     <p className="min-w-0 flex-1">{label} is unavailable right now{error ? ` (${error.message})` : ''}.</p>
     <Button variant="ghost" size="sm" onClick={onRetry} aria-label={`Retry ${label} search`}><RotateCw className="size-4" /> Retry</Button>
   </div>;
+}
+
+
+/** A results section with a heading, a count, and Previous / Next pagination above and below. */
+function PagedSection({ id, title, count, pager, label, children }: {
+  id?: string;
+  title: string;
+  count: number;
+  pager: { page: number; pageCount: number; setPage: (page: number) => void; total: number };
+  label: string;
+  children: React.ReactNode;
+}) {
+  const headingId = id ?? `search-section-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  return <section className="space-y-3" aria-labelledby={headingId}>
+    <h2 id={headingId} className="text-xl font-bold">{title} <span className="text-sm font-normal text-muted-foreground">{count}</span></h2>
+    <ResultsPager page={pager.page} pageCount={pager.pageCount} totalItems={pager.total} label={label} position="top" onPageChange={pager.setPage} />
+    {children}
+    <ResultsPager page={pager.page} pageCount={pager.pageCount} totalItems={pager.total} label={label} position="bottom" onPageChange={pager.setPage} />
+  </section>;
 }
 
 export default SearchPage;
