@@ -19,6 +19,8 @@ export interface SearchSourceStatus {
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
+  /** Refetches this source's failed queries only. */
+  retry: () => void;
 }
 
 export interface SearchResults {
@@ -163,7 +165,7 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
   };
 }
 
-type Loadable = { isLoading: boolean; isError: boolean; error: Error | null };
+type Loadable = { isLoading: boolean; isError: boolean; error: Error | null; refetch: () => unknown };
 
 function sourceStatus(id: string, label: string, queries: (Loadable | undefined)[]): SearchSourceStatus {
   const active = queries.filter((query): query is Loadable => !!query);
@@ -174,6 +176,8 @@ function sourceStatus(id: string, label: string, queries: (Loadable | undefined)
     isLoading: active.some(query => query.isLoading),
     isError: !!failed,
     error: failed?.error ?? null,
+    // Retries only this source's queries, so one flaky catalog doesn't re-run the whole search.
+    retry: () => { for (const query of active) if (query.isError) void query.refetch(); },
   };
 }
 

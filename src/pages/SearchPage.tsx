@@ -20,7 +20,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { radioStationTrack } from '@/lib/radio';
 import { TrackArtwork } from '@/components/music/TrackArtwork';
 import { Button } from '@/components/ui/button';
-import { Heart, MapPin, Pause, Play } from 'lucide-react';
+import { Heart, MapPin, Pause, Play, RotateCw } from 'lucide-react';
 
 const BROWSE_STYLES: Record<string, { icon: LucideIcon; caption: string; color: string; position: string }> = {
   audiobooks: { icon: BookOpen, caption: 'Stories & voices', color: '#643934', position: '15% 65%' },
@@ -120,6 +120,10 @@ const SearchPage = () => {
 
   const anyLoading = results.isDebouncing || results.isSearching;
   const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastEpisodeResults.length && !matchingAuthors.length && !radioStations.length;
+  const failedSources = sources.filter(source => source.isError);
+  // Every source failed and nothing came back: report an outage rather than an empty result.
+  const allFailed = noResults && failedSources.length > 0 && failedSources.length === sources.length;
+  const retryFailed = () => { for (const source of failedSources) source.retry(); };
 
   return <div className="space-y-8 p-4 sm:p-6">
     {query.length < 2 ? <section className="space-y-5" aria-labelledby="browse-heading">
@@ -137,8 +141,13 @@ const SearchPage = () => {
       </header>
 
       {anyLoading && noResults && <div className="space-y-3" aria-label="Searching catalogs"><Skeleton className="h-5 w-40" /><SectionLoading /><SectionLoading /><SectionLoading /></div>}
-      {!anyLoading && noResults && <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No matches were found in the sources available for this search. Try another keyword or check the source availability.</div>}
-
+      {!anyLoading && noResults && (allFailed
+        ? <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+            <p className="font-medium text-foreground">Search couldn’t reach any source right now.</p>
+            <p className="max-w-md text-sm">Check your connection and read relays, then try again.</p>
+            <Button variant="outline" onClick={retryFailed}><RotateCw className="size-4" /> Try again</Button>
+          </div>
+        : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No matches for “{debouncedQuery}”. Try fewer or different keywords{failedSources.length ? ', or try again once the unavailable sources recover' : ''}.</div>)}
       {!!radioStations.length && <section className="space-y-3" aria-labelledby="search-radio-heading"><h2 id="search-radio-heading" className="text-xl font-bold">Live radio <span className="text-sm font-normal text-muted-foreground">{radioStations.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{radioStations.map(station => <RadioStationResult key={station.id} station={station} />)}</div></section>}
       {!!nostrAudio.length && <section className="space-y-3"><h2 className="text-xl font-bold">Nostr songs & podcast episodes <span className="text-sm font-normal text-muted-foreground">{nostrAudio.length}</span></h2><TrackList tracks={nostrAudio} emptyMessage="No Nostr audio matches." /></section>}
       {!!wavlakeTrackResults.length && <section className="space-y-3"><h2 className="text-xl font-bold">Wavlake tracks <span className="text-sm font-normal text-muted-foreground">{wavlakeTrackResults.length}</span></h2><TrackList tracks={wavlakeTrackResults} emptyMessage="No Wavlake tracks found." /></section>}
@@ -149,8 +158,13 @@ const SearchPage = () => {
       {!!matchingAuthors.length && <section className="space-y-3"><h2 className="text-xl font-bold">People & publishers <span className="text-sm font-normal text-muted-foreground">{matchingAuthors.length}</span></h2><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matchingAuthors.map(person => <PersonResult key={person.pubkey} person={person} />)}</div></section>}
       {!!people.length && !results.directoryHasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
 
+      {!!failedSources.length && !allFailed && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
+        <p className="min-w-0 flex-1">Some sources didn’t respond, so these results may be incomplete.</p>
+        <Button variant="outline" size="sm" onClick={retryFailed}><RotateCw className="size-4" /> Retry all</Button>
+      </div>}
+
       <div className="grid gap-3 border-t border-border/60 pt-5 sm:grid-cols-2">
-        {sources.map(source => <SourceError key={source.id} label={source.label} error={source.error} isError={source.isError} />)}
+        {failedSources.map(source => <SourceError key={source.id} label={source.label} error={source.error} onRetry={source.retry} />)}
       </div>
     </>}
   </div>;
@@ -176,9 +190,11 @@ function RadioStationResult({ station }: { station: RadioStation }) {
   </article>;
 }
 
-function SourceError({ label, error, isError }: { label: string; error: Error | null; isError: boolean }) {
-  if (!isError) return null;
-  return <p role="status" className="text-sm text-muted-foreground">{label} search is currently unavailable{error ? `: ${error.message}` : '.'}</p>;
+function SourceError({ label, error, onRetry }: { label: string; error: Error | null; onRetry: () => void }) {
+  return <div role="status" className="flex min-w-0 items-center gap-3 rounded-lg border border-border/60 p-3 text-sm text-muted-foreground">
+    <p className="min-w-0 flex-1">{label} is unavailable right now{error ? ` (${error.message})` : ''}.</p>
+    <Button variant="ghost" size="sm" onClick={onRetry} aria-label={`Retry ${label} search`}><RotateCw className="size-4" /> Retry</Button>
+  </div>;
 }
 
 export default SearchPage;
