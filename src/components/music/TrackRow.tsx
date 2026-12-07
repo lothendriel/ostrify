@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, GripVertical, Play, Pause } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, Play, Pause, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
@@ -124,10 +124,11 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
               e.stopPropagation();
               onRemove();
             }}
-            className="ml-1 text-xs text-muted-foreground hover:text-destructive"
+            className="ml-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-red-500 bg-red-500/15 text-red-500 transition-colors hover:bg-red-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
             aria-label="Remove from playlist"
+            title="Remove from playlist"
           >
-            ✕
+            <X className="size-4" aria-hidden="true" />
           </button>
         )}
       </div>
