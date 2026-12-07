@@ -728,11 +728,11 @@
   :root.palette-paper-press .ostrify-atmosphere { height: 300px; }
 }
 
-/* Blueprint drawing across the top of the content area. The art is already deep blue, so only a light
-   navy wash is applied to keep the header text crisp without hiding the linework. */
+/* Blueprint drawing across the top of the content area. A navy wash sits over the white linework so the
+   light header text and cyan pills stand out, while the drawing stays visible underneath. */
 :root.palette-blueprint .ostrify-atmosphere {
   height: 420px;
-  background: linear-gradient(180deg, rgb(8 24 64 / 10%) 0%, rgb(8 24 64 / 25%) 60%, var(--card) 100%),
+  background: linear-gradient(180deg, rgb(8 24 64 / 45%) 0%, rgb(8 24 64 / 60%) 60%, var(--card) 100%),
     var(--palette-header-art) center 40% / cover no-repeat;
 }
 @media (max-width: 767px) {
