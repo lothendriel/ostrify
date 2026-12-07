@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-06
 
+- The player bar shows a "Not for me" thumbs-down beside Like when the current track was recommended by Smart Shuffle, matching the queue and listening room.
 - Listening status no longer lingers after a page reload or closed tab. Ostrify remembers on this device that a status may be live and clears it the next time the account is open, unless something is playing.
 - Friends listening status now also checks each friend's published write relays (from their relay list), so statuses published outside your read relays can still appear. This is capped at three relays per friend and thirty overall, and relays that repeatedly fail are skipped for ten minutes.
 - Friends activity shows when each friend's status was last updated, and marks statuses older than two hours as possibly out of date.

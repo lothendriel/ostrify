@@ -13,6 +13,7 @@ import {
   AudioLines,
   Heart,
   MoreHorizontal,
+  ThumbsDown,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -88,9 +89,10 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
               </div>
               {isRadio && <RadioFavoriteButton track={current} className="shrink-0" />}
               {current.kind === 'audiobook' && <AudiobookControls />}
-              {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && <div className="hidden sm:flex items-center">
-                <LikeButton trackId={current.id} size={16} />
-              </div>}
+               {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && <div className="hidden sm:flex items-center">
+                 <LikeButton trackId={current.id} size={16} />
+                 {player.recommendedQueueIndexes.has(player.index) && <Button type="button" variant="ghost" size="icon" aria-label={`Not for me: skip ${current.title}`} title="Not for me — skip this recommendation" onClick={() => player.dismissRecommendation(player.index)} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><ThumbsDown className="size-4" /></Button>}
+               </div>}
               {current.kind === 'podcast' && <div className="hidden sm:flex items-center">
                 <PodcastEpisodeSaveButton track={current} size={16} />
                 {current.source !== 'librivox' && current.source !== 'fountain' && <AddToPlaylistMenu trackId={current.id} />}
