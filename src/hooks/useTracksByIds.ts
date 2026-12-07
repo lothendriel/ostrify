@@ -71,16 +71,23 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
       const externalPromises = Promise.all(fountainIds.map((id) => fetchFountainTrack(
         id, AbortSignal.any([c.signal, AbortSignal.timeout(12000)]),
       ).catch(() => null)));
-      // Give each batch its own timeout; a large playlist shouldn't expire all
-      // remaining tracks while earlier requests are still being resolved.
-      for (let offset = 0; offset < catalogIds.length; offset += 5) {
-        if (c.signal.aborted) throw c.signal.reason;
-        const batch = catalogIds.slice(offset, offset + 5);
-        const resolved = await Promise.all(batch.map((id) => fetchWavlakeTrack(
-          id.slice('wavlake:'.length), AbortSignal.any([c.signal, AbortSignal.timeout(12000)]),
-        ).catch(() => null)));
-        for (const track of resolved) if (track) byId.set(track.id.toLowerCase(), track);
-      }
+      // Resolve Wavlake tracks with a bounded number of requests in flight. Running them one batch at a
+      // time made a long list take a full round-trip per batch; this keeps the request rate capped
+      // while letting the whole list finish in roughly the time of its slowest group.
+      const WAVLAKE_CONCURRENCY = 8;
+      let nextCatalog = 0;
+      const resolveCatalog = async () => {
+        while (nextCatalog < catalogIds.length) {
+          if (c.signal.aborted) throw c.signal.reason;
+          const id = catalogIds[nextCatalog++];
+          const track = await fetchWavlakeTrack(
+            id.slice('wavlake:'.length), AbortSignal.any([c.signal, AbortSignal.timeout(12000)]),
+          ).catch(() => null);
+          if (track) byId.set(track.id.toLowerCase(), track);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(WAVLAKE_CONCURRENCY, catalogIds.length) }, resolveCatalog));
+      if (c.signal.aborted) throw c.signal.reason;
       if (c.signal.aborted) throw c.signal.reason;
       for (const track of await externalPromises) if (track) byId.set(track.id.toLowerCase(), track);
       for (const id of podcastIndexIds) {
