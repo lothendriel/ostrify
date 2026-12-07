@@ -232,68 +232,82 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       if (amountMsat < params.minSendable || amountMsat > params.maxSendable) {
         throw new Error(`This payment method accepts ${Math.ceil(params.minSendable / 1000)}–${Math.floor(params.maxSendable / 1000)} sats.`);
       }
-      const callback = new URL(params.callback);
-      callback.searchParams.set("amount", String(amountMsat));
-      // An invoice may commit to the NIP-57 zap request or, if the service ignored it, to LUD-06 metadata.
-      // Both come from the recipient's HTTPS endpoint, and the amount check still applies either way.
-      const commitments = [params.metadata];
-      let watch: Omit<ReceiptWatch, "invoice"> | undefined;
-      let attachedNote = false;
-      // Nostr zap requests need a recipient identity; feed-only Lightning addresses have none.
-      if (params.allowsNostr && params.nostrPubkey && HEX_KEY.test(params.nostrPubkey) && user && HEX_KEY.test(recipient.pubkey)) {
-        const lnurlUrl = lnurlToUrl(recipient.source);
-        const { bech32 } = await import("@scure/base");
-        const lnurl = lnurlUrl ? bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(lnurlUrl)), false) : undefined;
-        const relays = chatEvent
-          ? chatRelays
-          : [...new Set(config.relayMetadata.relays.filter((relay) => relay.read || relay.write).map((relay) => relay.url))];
-        const tags = [
-          ["relays", ...relays],
-          ["amount", String(amountMsat)],
-          ["p", recipient.pubkey],
-          ...(lnurl ? [["lnurl", lnurl]] : []),
-        ];
-        // Event zaps reference the signed message or stream as well as its author.
-        const event = chatEvent ?? (video ? track?.event : undefined);
-        if (event && event.pubkey === recipient.pubkey && verifyEvent(event)) {
-          tags.push(["e", event.id], ["k", String(event.kind)]);
-          const identifier = event.tags.find(([name]) => name === "d")?.[1];
-          if (event.kind >= 30000 && event.kind < 40000 && identifier) tags.push(["a", `${event.kind}:${event.pubkey}:${identifier}`]);
+      // Builds one invoice request. `withZap` attaches the signed NIP-57 zap request when the recipient supports it.
+      const requestInvoice = async (withZap: boolean) => {
+        const callback = new URL(params.callback);
+        callback.searchParams.set("amount", String(amountMsat));
+        // An invoice may commit to the zap request or, if the service ignored it, to LUD-06 metadata.
+        const commitments = [params.metadata];
+        let watch: Omit<ReceiptWatch, "invoice"> | undefined;
+        let attachedNote = false;
+        // Nostr zap requests need a recipient identity; feed-only Lightning addresses have none.
+        if (withZap && params.allowsNostr && params.nostrPubkey && HEX_KEY.test(params.nostrPubkey) && user && HEX_KEY.test(recipient.pubkey)) {
+          const lnurlUrl = lnurlToUrl(recipient.source);
+          const { bech32 } = await import("@scure/base");
+          const lnurl = lnurlUrl ? bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(lnurlUrl)), false) : undefined;
+          const relays = chatEvent
+            ? chatRelays
+            : [...new Set(config.relayMetadata.relays.filter((relay) => relay.read || relay.write).map((relay) => relay.url))];
+          const tags = [
+            ["relays", ...relays],
+            ["amount", String(amountMsat)],
+            ["p", recipient.pubkey],
+            ...(lnurl ? [["lnurl", lnurl]] : []),
+          ];
+          // Event zaps reference the signed message or stream as well as its author.
+          const event = chatEvent ?? (video ? track?.event : undefined);
+          if (event && event.pubkey === recipient.pubkey && verifyEvent(event)) {
+            tags.push(["e", event.id], ["k", String(event.kind)]);
+            const identifier = event.tags.find(([name]) => name === "d")?.[1];
+            if (event.kind >= 30000 && event.kind < 40000 && identifier) tags.push(["a", `${event.kind}:${event.pubkey}:${identifier}`]);
+          }
+          const request = await user.signer.signEvent({ kind: 9734, content: message, created_at: Math.floor(Date.now() / 1000), tags });
+          attachedNote = true;
+          commitments.unshift(JSON.stringify(request));
+          watch = { provider: params.nostrPubkey.toLowerCase(), recipient: recipient.pubkey, requestId: request.id, relays, since: Math.max(0, request.created_at - 60) };
+          callback.searchParams.set("nostr", commitments[0]);
+          if (lnurl) callback.searchParams.set("lnurl", lnurl);
+        } else if (params.commentAllowed >= message.length) {
+          // LUD-12 comments are supported only when advertised by the recipient.
+          callback.searchParams.set("comment", message);
+          attachedNote = true;
         }
-        const request = await user.signer.signEvent({ kind: 9734, content: message, created_at: Math.floor(Date.now() / 1000), tags });
-        attachedNote = true;
-        commitments.unshift(JSON.stringify(request));
-        watch = { provider: params.nostrPubkey.toLowerCase(), recipient: recipient.pubkey, requestId: request.id, relays, since: Math.max(0, request.created_at - 60) };
-        callback.searchParams.set("nostr", commitments[0]);
-        if (lnurl) callback.searchParams.set("lnurl", lnurl);
-      } else if (params.commentAllowed >= message.length) {
-        // LUD-12 comments are supported only when advertised by the recipient.
-        callback.searchParams.set("comment", message);
-        attachedNote = true;
+        // Transient failures (network errors, timeouts, 429, 5xx) are retried with backoff. The signed
+        // zap request is reused unchanged so receipt matching still works; nothing is paid until the
+        // user pays an invoice, so an extra unused invoice from a retry is harmless.
+        const response = await fetchLightningService(callback.toString(), { onRetry, shouldContinue });
+        // Services often answer errors (e.g. rate limits) with plain text, so parse defensively.
+        const raw = await response.text();
+        let body: { pr?: unknown; reason?: unknown } = {};
+        try {
+          const parsed: unknown = JSON.parse(raw);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as { pr?: unknown; reason?: unknown };
+        } catch {
+          body = {};
+        }
+        if (!response.ok || typeof body.pr !== "string") {
+          const reason = typeof body.reason === "string" ? body.reason : raw.trim().slice(0, 200);
+          throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : reason || `Lightning service returned HTTP ${response.status}.`);
+        }
+        const decoded = assertInvoiceAmount(body.pr, amountMsat);
+        return { pr: body.pr, decoded, commitments, watch, attachedNote };
+      };
+
+      let result = await requestInvoice(true);
+      let plainFallback = false;
+      if (!invoiceCommitsTo(result.decoded, result.commitments)) {
+        // Some services can't attach a zap request and return an invoice for something else. Retry as a
+        // plain Lightning payment, which must still match the recipient's metadata and the approved amount.
+        if (!result.watch) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
+        result = await requestInvoice(false);
+        if (!invoiceCommitsTo(result.decoded, result.commitments)) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
+        plainFallback = true;
       }
-      // Transient failures (network errors, timeouts, 429, 5xx) are retried with backoff. The signed
-      // zap request is reused unchanged so receipt matching still works; nothing is paid until the
-      // user pays an invoice, so an extra unused invoice from a retry is harmless.
-      const response = await fetchLightningService(callback.toString(), { onRetry, shouldContinue });
-      // Services often answer errors (e.g. rate limits) with plain text, so parse defensively.
-      const raw = await response.text();
-      let body: { pr?: unknown; reason?: unknown } = {};
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as { pr?: unknown; reason?: unknown };
-      } catch {
-        body = {};
-      }
-      if (!response.ok || typeof body.pr !== "string") {
-        const message = typeof body.reason === "string" ? body.reason : raw.trim().slice(0, 200);
-        throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : message || `Lightning service returned HTTP ${response.status}.`);
-      }
-      const decoded = assertInvoiceAmount(body.pr, amountMsat);
-      if (!invoiceCommitsTo(decoded, commitments)) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
       if (session === dialogSession.current) {
-        setInvoice(body.pr);
-        setNoteSent(attachedNote);
-        setReceiptWatch(watch ? { ...watch, invoice: body.pr } : null);
+        setInvoice(result.pr);
+        setNoteSent(result.attachedNote);
+        setReceiptWatch(result.watch ? { ...result.watch, invoice: result.pr } : null);
+        if (plainFallback) toast({ title: "Sent as a plain Lightning payment", description: "This service could not attach your Nostr zap request, so the payment won’t show as a Nostr zap." });
       }
     } catch (error) {
       toast({ title: "Could not create payment invoice", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
