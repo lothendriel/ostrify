@@ -6,14 +6,20 @@ import { MentionTextarea, resolveMentions, type MentionMap } from '@/components/
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
+import { sanitizeUrl } from '@/lib/sanitize';
 import { nip19 } from 'nostr-tools';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 
-export function SharePageButton({ title, pagePath, pageType, referenceTags = [] }: {
+export function SharePageButton({ title, pagePath, externalUrl, siteName: externalSiteName, pageType, referenceTags = [] }: {
   title: string;
-  pagePath: string;
-  pageType: 'artist' | 'album' | 'podcast show';
+  /** Ostrify path to share. Ignored when `externalUrl` is set. */
+  pagePath?: string;
+  /** A third-party HTTPS page to share instead of an Ostrify page (e.g. an Odysee video). */
+  externalUrl?: string;
+  /** Name of the third-party site shown in the default post text. Defaults to the URL's hostname. */
+  siteName?: string;
+  pageType: 'artist' | 'album' | 'podcast show' | 'video';
   referenceTags?: string[][];
 }) {
   const { user } = useCurrentUser();
@@ -22,11 +28,17 @@ export function SharePageButton({ title, pagePath, pageType, referenceTags = [] 
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [mentions, setMentions] = useState<MentionMap>(new Map());
-  const safePath = pagePath.startsWith('/') && !pagePath.startsWith('//') ? pagePath : '/';
-  const pageUrl = new URL(safePath, PUBLIC_APP_ORIGIN).toString();
+  const pageUrl = externalUrl !== undefined
+    ? sanitizeUrl(externalUrl)
+    : (() => {
+      const safePath = pagePath && pagePath.startsWith('/') && !pagePath.startsWith('//') ? pagePath : '/';
+      return new URL(safePath, PUBLIC_APP_ORIGIN).toString();
+    })();
+  if (!pageUrl) return null;
+  const siteName = externalUrl !== undefined ? externalSiteName ?? new URL(pageUrl).hostname.replace(/^www\./, '') : 'Ostrify';
 
   const openShareDialog = () => {
-    setMessage(`Check out ${title} on Ostrify.\n\n${pageUrl}`);
+    setMessage(`Check out ${title} on ${siteName}.\n\n${pageUrl}`);
     setMentions(new Map());
     setOpen(true);
   };

@@ -33,7 +33,7 @@ export interface OdyseeVideo {
 type VideoStream = TunestrStream | OdyseeVideo;
 
 /** Construct player URLs only from validated Odysee claim identifiers. */
-function odyseeUrls(video: OdyseeVideo): { embed: string; external: string } | null {
+export function odyseeUrls(video: OdyseeVideo): { embed: string; external: string } | null {
   // Control characters are rejected on purpose to block unsafe filenames.
   // eslint-disable-next-line no-control-regex
   if (!/^[a-f0-9]{40}$/i.test(video.claimId) || !video.name || video.name === '.' || video.name === '..' || video.name.length > 255 || /[\u0000-\u001f/\\]/.test(video.name)) return null;
