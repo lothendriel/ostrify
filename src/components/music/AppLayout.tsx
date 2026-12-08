@@ -154,6 +154,7 @@ const CHAT_REACTIONS = [
   { emoji: '😂', name: 'Laugh' },
   { emoji: '😢', name: 'Cry' },
   { emoji: '🚀', name: 'Rocket' },
+  { emoji: '👍', name: 'Thumbs up' },
 ] as const;
 
 function ChatImage({ href, label }: { href: string; label: string }) {
