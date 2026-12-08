@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pause, Play, RefreshCw } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { AudiobookCover } from "@/components/music/AudiobookCover";
@@ -150,7 +150,6 @@ export function FeaturedAudiobooks({ enabled }: { enabled: boolean }) {
   const { user } = useCurrentUser();
   const owner = user?.pubkey ?? 'anonymous';
   const [picks, setPicks] = useState(() => readSessionPicks(owner));
-  const [refreshPending, setRefreshPending] = useState(false);
   const catalogEnabled = enabled && !picks;
   const librivoxCatalog = useLibriVoxCatalog("", "title", catalogEnabled);
   const gutenbergCatalog = useGutenbergAudiobookCatalog("", "title", catalogEnabled);
@@ -173,23 +172,6 @@ export function FeaturedAudiobooks({ enabled }: { enabled: boolean }) {
     setPicks(next);
   }, [books, catalogEnabled, isLoading, picks, owner]);
 
-  const refreshPicks = async () => {
-    setRefreshPending(true);
-    try {
-      const [librivox, gutenberg] = await Promise.all([librivoxCatalog.refetch(), gutenbergCatalog.refetch()]);
-      const refreshedBooks = [
-        ...(librivox.data?.pages.flatMap(page => page.books) ?? []),
-        ...(gutenberg.data?.pages.flatMap(page => page.books) ?? []),
-      ];
-      if (!refreshedBooks.length) return;
-      const { day, week } = getPeriodKeys(new Date());
-      const next = chooseFeaturedBooks([...new Map(refreshedBooks.map(book => [book.id, book])).values()], day, week, crypto.randomUUID());
-      saveSessionPicks(owner, next);
-      setPicks(next);
-    } finally {
-      setRefreshPending(false);
-    }
-  };
   const showSkeletons = !picks && (!enabled || isLoading || books.length > 0);
   const unavailable = !picks && enabled && !isLoading && !books.length;
 
@@ -197,11 +179,8 @@ export function FeaturedAudiobooks({ enabled }: { enabled: boolean }) {
     <div className="mx-auto max-w-5xl space-y-3">
       <div className="relative flex items-center justify-center">
         <h2 className="text-center text-lg font-semibold tracking-tight">Featured audiobooks</h2>
-        <Button type="button" variant="ghost" size="icon" onClick={() => void refreshPicks()} disabled={(!enabled && !picks) || isLoading || refreshPending} aria-label="Refresh featured audiobooks" title="Refresh featured audiobooks" className="absolute right-0 size-8 rounded-full text-muted-foreground hover:text-foreground">
-          <RefreshCw className="size-4" />
-        </Button>
       </div>
-      {unavailable ? <p role="status" className="mx-auto max-w-xl rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">Featured audiobooks are temporarily unavailable. Use refresh to try again.</p> : <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-slate-950 text-white shadow-sm">
+      {unavailable ? <p role="status" className="mx-auto max-w-xl rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">Featured audiobooks are temporarily unavailable. Please check back later.</p> : <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-slate-950 text-white shadow-sm">
         <img src="/library-background.webp" alt="" aria-hidden="true" loading="lazy" className="absolute inset-0 size-full object-cover opacity-40" />
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-slate-950/85 via-slate-950/75 to-slate-950/85" />
         <div className="relative grid grid-cols-1 divide-y divide-white/20 lg:grid-cols-[2fr_4fr] lg:divide-x lg:divide-y-0">
