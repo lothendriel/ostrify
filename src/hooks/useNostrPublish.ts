@@ -5,6 +5,7 @@ import { useCurrentUser } from "./useCurrentUser";
 import { useAppContext } from "./useAppContext";
 import { useToast } from "./useToast";
 import { normalizeRelayAddress } from "@/lib/appRelays";
+import { withMentionTags } from "@/lib/mentions";
 
 import type { NostrEvent } from "@nostrify/nostrify";
 
@@ -22,7 +23,8 @@ export function useNostrPublish(): UseMutationResult<
   return useMutation({
     mutationFn: async (t: EventTemplate) => {
       if (user) {
-        const tags = t.tags ?? [];
+        // Notes that mention a profile by npub/nprofile also get a p tag, so the mentioned person is notified by every client.
+        const tags = t.kind === 1 ? withMentionTags(t.content ?? "", t.tags ?? [], user.pubkey) : (t.tags ?? []);
 
         const { hostname } = location;
         const isLocalhost = hostname === "localhost" || hostname.endsWith(".localhost");
