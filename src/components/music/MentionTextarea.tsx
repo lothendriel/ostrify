@@ -80,7 +80,6 @@ export function MentionTextarea({ value, onChange, mentions, onMentionsChange, o
   };
 
   return <div className="relative min-w-0">
-    {mentionOpen && <MentionPicker id="share-mention-list" candidates={candidates} activeIndex={activeIndex} loading={mentionSearch.isFetching} onPick={pickMention} onHover={setMentionIndex} />}
     <Textarea
       {...props}
       ref={fieldRef}
@@ -99,5 +98,6 @@ export function MentionTextarea({ value, onChange, mentions, onMentionsChange, o
       aria-activedescendant={mentionOpen && candidates.length ? `share-mention-list-${activeIndex}` : undefined}
       className={className}
     />
+    {mentionOpen && <MentionPicker id="share-mention-list" placement="below" candidates={candidates} activeIndex={activeIndex} loading={mentionSearch.isFetching} onPick={pickMention} onHover={setMentionIndex} />}
   </div>;
 }

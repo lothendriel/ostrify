@@ -2,10 +2,13 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import type { MentionCandidate } from '@/hooks/useMentionSearch';
 
-/** Suggestion list shown above the chat composer while typing an @-mention. Keyboard handling lives in the composer. */
-export function MentionPicker({ id, candidates, activeIndex, loading, onPick, onHover }: { id: string; candidates: MentionCandidate[]; activeIndex: number; loading: boolean; onPick: (candidate: MentionCandidate) => void; onHover: (index: number) => void }) {
-  return <div className="absolute bottom-full left-0 right-0 z-20 mb-2 overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg">
-    <div id={id} role="listbox" aria-label="Mention a person" className="max-h-60 overflow-y-auto p-1">
+/**
+ * Suggestion list shown while typing an @-mention. Keyboard handling lives in the composer.
+ * `above` floats over the field (chat composer); `below` sits in the normal flow, for dialogs that would clip a floating list.
+ */
+export function MentionPicker({ id, candidates, activeIndex, loading, onPick, onHover, placement = 'above' }: { id: string; candidates: MentionCandidate[]; activeIndex: number; loading: boolean; onPick: (candidate: MentionCandidate) => void; onHover: (index: number) => void; placement?: 'above' | 'below' }) {
+  return <div className={cn('left-0 right-0 z-20 overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg', placement === 'above' ? 'absolute bottom-full mb-2' : 'mt-2')}>
+    <div id={id} role="listbox" aria-label="Mention a person" className="max-h-48 overflow-y-auto p-1">
       {candidates.length === 0 ? <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{loading ? 'Searching people…' : 'No matching people found.'}</p> : candidates.map((candidate, index) => (
         <div
           key={candidate.pubkey}
