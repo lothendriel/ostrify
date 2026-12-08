@@ -5,7 +5,7 @@ import { nip19 } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
+import { MentionTextarea, resolveMentions, type MentionMap } from '@/components/music/MentionTextarea';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
@@ -50,6 +50,7 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [mentions, setMentions] = useState<MentionMap>(new Map());
 
   if (!user) return null;
 
@@ -60,6 +61,7 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
   const label = shortTitle(title, `this ${pageType}`);
 
   const openShareDialog = () => {
+    setMentions(new Map());
     setMessage(`Check out this ${pageType} on Ostrify: ${label}\n\n${pageUrl}`);
     setOpen(true);
   };
@@ -68,7 +70,7 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
     submit.preventDefault();
     if (!message.trim()) return;
     try {
-      const content = `${message.trim()}\n\nnostr:${target.reference}`;
+      const content = `${resolveMentions(message.trim(), mentions, nip19.npubEncode)}\n\nnostr:${target.reference}`;
       await publish({ kind: 1, content, tags: [...target.tags, ['r', pageUrl]] });
       setOpen(false);
       toast({ title: 'Shared to Nostr', description: `Your quote of “${title}” was published.` });
@@ -100,10 +102,12 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
           <DialogDescription className="min-w-0 break-words [overflow-wrap:anywhere]">Your note will quote “{label}” and link back to Ostrify.</DialogDescription>
         </DialogHeader>
         <form onSubmit={share} className="min-w-0 space-y-4">
-          <Textarea
+          <MentionTextarea
             autoFocus
             value={message}
-            onChange={input => setMessage(input.target.value)}
+            onChange={setMessage}
+            mentions={mentions}
+            onMentionsChange={setMentions}
             aria-label="Post message"
             placeholder={`Write something about this ${pageType}…`}
             maxLength={5000}

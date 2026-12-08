@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { LoaderCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
+import { MentionTextarea, resolveMentions, type MentionMap } from '@/components/music/MentionTextarea';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
+import { nip19 } from 'nostr-tools';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 
@@ -20,11 +21,13 @@ export function SharePageButton({ title, pagePath, pageType, referenceTags = [] 
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [mentions, setMentions] = useState<MentionMap>(new Map());
   const safePath = pagePath.startsWith('/') && !pagePath.startsWith('//') ? pagePath : '/';
   const pageUrl = new URL(safePath, PUBLIC_APP_ORIGIN).toString();
 
   const openShareDialog = () => {
     setMessage(`Check out ${title} on Ostrify.\n\n${pageUrl}`);
+    setMentions(new Map());
     setOpen(true);
   };
 
@@ -32,7 +35,8 @@ export function SharePageButton({ title, pagePath, pageType, referenceTags = [] 
     event.preventDefault();
     if (!message.trim() || !user) return;
     try {
-      await publish({ kind: 1, content: message.trim(), tags: [['r', pageUrl], ...referenceTags] });
+      const content = resolveMentions(message.trim(), mentions, nip19.npubEncode);
+      await publish({ kind: 1, content, tags: [['r', pageUrl], ...referenceTags] });
       setOpen(false);
       toast({ title: 'Shared to Nostr', description: `Your post about “${title}” was published.` });
     } catch (error) {
@@ -63,10 +67,12 @@ export function SharePageButton({ title, pagePath, pageType, referenceTags = [] 
           <DialogDescription>Edit your post before sharing “{title}” with your followers.</DialogDescription>
         </DialogHeader>
         <form onSubmit={share} className="min-w-0 space-y-4">
-          <Textarea
+          <MentionTextarea
             autoFocus
             value={message}
-            onChange={event => setMessage(event.target.value)}
+            onChange={setMessage}
+            mentions={mentions}
+            onMentionsChange={setMentions}
             aria-label="Post message"
             placeholder={`Write a message about this ${pageType}…`}
             maxLength={5000}

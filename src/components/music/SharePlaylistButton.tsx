@@ -4,7 +4,7 @@ import { LoaderCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
+import { MentionTextarea, resolveMentions, type MentionMap } from '@/components/music/MentionTextarea';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
@@ -36,6 +36,7 @@ export function SharePlaylistButton({ playlist, curatorName, className, variant 
   const artworkCheckboxId = useId();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [mentions, setMentions] = useState<MentionMap>(new Map());
   const [includeArtwork, setIncludeArtwork] = useState(true);
   const [artworkFailed, setArtworkFailed] = useState(false);
 
@@ -48,6 +49,7 @@ export function SharePlaylistButton({ playlist, curatorName, className, variant 
   const openShareDialog = () => {
     const credit = isOwn || !curatorName ? '' : ` by ${curatorName}`;
     setMessage(`Check out ${curatorLabel} playlist “${playlist.title.slice(0, 160)}”${credit} on Ostrify.\n\n${pageUrl}`);
+    setMentions(new Map());
     setIncludeArtwork(true);
     setArtworkFailed(false);
     setOpen(true);
@@ -57,7 +59,7 @@ export function SharePlaylistButton({ playlist, curatorName, className, variant 
     event.preventDefault();
     if (!message.trim() || !user || !playlist.isListed) return;
     try {
-      let content = message.trim();
+      let content = resolveMentions(message.trim(), mentions, nip19.npubEncode);
       if (!content.includes(pageUrl)) content = `${content}\n\n${pageUrl}`;
       const tags: string[][] = [['r', pageUrl]];
       if (!isOwn) tags.push(['p', playlist.pubkey]);
@@ -98,10 +100,12 @@ export function SharePlaylistButton({ playlist, curatorName, className, variant 
           <DialogDescription>Edit your post before sharing “{playlist.title}” with your followers.</DialogDescription>
         </DialogHeader>
         <form onSubmit={share} className="min-w-0 space-y-4">
-          <Textarea
+          <MentionTextarea
             autoFocus
             value={message}
-            onChange={event => setMessage(event.target.value)}
+            onChange={setMessage}
+            mentions={mentions}
+            onMentionsChange={setMentions}
             aria-label="Post message"
             placeholder="Write a message about this playlist…"
             maxLength={5000}

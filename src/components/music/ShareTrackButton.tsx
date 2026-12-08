@@ -3,7 +3,8 @@ import { LoaderCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
+import { MentionTextarea, resolveMentions, type MentionMap } from '@/components/music/MentionTextarea';
+import { nip19 } from 'nostr-tools';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
@@ -151,6 +152,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
   const artworkCheckboxId = useId();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [mentions, setMentions] = useState<MentionMap>(new Map());
   const [sharedTrack, setSharedTrack] = useState<Track>();
   const [isPreparingLink, setIsPreparingLink] = useState(false);
   const [linkError, setLinkError] = useState(false);
@@ -173,6 +175,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
     setLinkError(false);
     setIsPreparingLink(false);
     setMessage(defaultMessage(track));
+    setMentions(new Map());
     setOpen(true);
     // Radio Browser's stable station ID is already compact and does not need KV.
     if (fallbackUrl && radioDetailUrl(track)) {
@@ -201,7 +204,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
       const shortUrl = shortLinkRef.current;
       if (!fallbackPath || !shortUrl) throw new Error('The short-link service is unavailable right now. Your post was not published; please close and reopen this dialog to try again.');
 
-      let content = message.trim();
+      let content = resolveMentions(message.trim(), mentions, nip19.npubEncode);
       if (content.includes(fallbackPath)) content = content.replace(fallbackPath, shortUrl);
       else if (!content.includes(shortUrl)) content = `${content}\n\n${shortUrl}`;
       const tags = trackTags(sharedTrack);
@@ -246,10 +249,12 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={share} className="min-w-0 space-y-4">
-          <Textarea
+          <MentionTextarea
             autoFocus
             value={message}
-            onChange={event => setMessage(event.target.value)}
+            onChange={setMessage}
+            mentions={mentions}
+            onMentionsChange={setMentions}
             aria-label="Post message"
             placeholder="Write a message about what you’re listening to…"
             maxLength={5000}
