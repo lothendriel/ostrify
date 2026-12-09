@@ -1,6 +1,6 @@
 # Ostrify Code Audit
 
-**Last updated:** 2026-12-04 after the canonical-domain fix and a read-only review of first-load performance, NIP-19 routes, and friend-invite sync (see "Session review: 2026-12-04"). Earlier updates (2026-11-25 and before) record library, event-selection, playback, and URL-safety changes; the original re-audit reviewed commit `305d88a`.
+**Last updated:** 2026-12-09 after a read-only full-site audit of the Worker, CSP and headers, URL sinks, CI, and maintainability (see "Session review: 2026-12-09"). Earlier: 2026-12-04 after the canonical-domain fix and a read-only review of first-load performance, NIP-19 routes, and friend-invite sync (see "Session review: 2026-12-04"). Earlier updates (2026-11-25 and before) record library, event-selection, playback, and URL-safety changes; the original re-audit reviewed commit `305d88a`.
 
 **Scope:** A targeted review of previous audit findings and representative security, Nostr, playback, persistence, accessibility, and catalog code. This is not a complete security assessment or a comprehensive signer, cross-device, accessibility, or performance test. Statuses describe the reviewed implementation and its known limitations; completion of a relay query does not prove that a relay has all events.
 
@@ -8,6 +8,7 @@
 
 ## Remaining work, in priority order
 
+0. **Full-site audit (2026-12-09), highest priority first:** lock down the open `/api/proxy` relay (S1), add rate limits to Worker API routes (S2), add anti-framing and other security headers (S5), add Worker tests (R1), and consolidate CI and the Worker URL configuration (R2, R3). See "Session review: 2026-12-09" for the full list, including items S3, S4, S6, R4, R5, and C1 to C4 and M1 to M5.
 1. **Verify video provider compatibility and finish external-data review.** The arbitrary iframe issue is addressed; verify Cloudflare, ZapClub, and N94 playback on real devices, and continue reviewing catalog metadata and URL handling. See §§1 and 9.
 2. **Finish playback verification.** The identified queue, restoration, end-of-queue, rapid-update, and rejected-playback paths were improved and exercised with simulated audio. Add automated regression coverage and verify real audio, autoplay, and browser/device differences. See §11.
 3. **Complete NIP-19 destinations.** Replace note, event, and addressable-event placeholders with useful views or clear unsupported states. See §13.
@@ -205,6 +206,67 @@ Field test (sidecar signer, a user with an existing friends list): the Friends l
 - Playback, accessibility, and test-suite results are unchanged from earlier sections. `npm test`, ESLint, and Vitest could not run in this environment.
 - The earlier recommendation to replace or drop the `dangerouslySetInnerHTML` in `components/ui/chart.tsx` remains open.
 
+## Session review: 2026-12-09 (full-site audit, read-only)
+
+This session was a read-only audit of the whole site: the Cloudflare Worker (`worker.ts`), the HTML/CSP and service worker, the URL sanitizers, build and CI configuration, and targeted searches across `src/`. No application code was changed. Findings below are static-review results unless marked as verified.
+
+**Verified in this session:** `tsc --noEmit` passes. A source search found no `any` in non-test application code, no empty `catch` blocks, no hardcoded API keys or `nsec` values in the repository, and one `dangerouslySetInnerHTML` use (`components/ui/chart.tsx`, not reachable with event data). `eslint` and `vitest` could not run here because the packages are not installed in this environment, so lint and test status is unknown.
+
+### Security and abuse
+
+**S1. `/api/proxy` is an open public relay — Open, high priority.** `handleProxy` in `worker.ts` forwards any public HTTPS URL for GET, HEAD, and POST. There is no authentication, origin check, host allowlist, or rate limit. Anyone can use it to consume Worker bandwidth and quota or to relay arbitrary traffic under the project's domain. Recommended: restrict targets to an allowlist of hosts the app actually uses (for example Wavlake, Odysee, Internet Archive, and the podcast feed hosts), add a per-client rate limit like the share endpoint's KV counter, and remove POST unless a feature needs it.
+
+**S2. Paid and upstream APIs have no rate limits — Open, high priority.** The Podcast Index routes spend the project's API credentials, and the Fountain content, lookup, and RSS routes forward to upstream services without limits. A scripted client can exhaust quota or get the project blocked upstream. Recommended: Cloudflare rate-limiting rules or a KV counter per client address, with a conservative budget for Podcast Index.
+
+**S3. RSS DNS check is not pinned to the validated address — Open.** `resolvePublicHostname()` (`worker.ts`) confirms that a feed hostname resolves only to public addresses and returns an IPv4 address, but the caller discards that return value and `fetchRssFeed` fetches by hostname. DNS could change between validation and fetch (rebinding). Cloudflare's network limits what a Worker can reach, so practical risk is lower than on a conventional server, but the code does not do what its check implies. Either fetch by the validated address (keeping the Host header and TLS server name), or document the check as advisory. The `/api/proxy` path does not resolve DNS at all, so the same question applies there.
+
+**S4. CSP `connect-src`, `img-src`, and `media-src` allow any HTTPS host — Open, accepted trade-off to revisit.** `index.html` sets `connect-src 'self' blob: https: wss:`, and the image and media directives also allow any `https:` origin. Catalogs and relays are numerous, so narrowing these is hard. The key concern is that Nostr secret keys are stored in `localStorage` (see `nostr-security`), so an injected script could exfiltrate a key to any HTTPS host without tripping the CSP. Recommended: prefer NIP-07 or NIP-46 signers in the login UI, document the trade-off, and treat any HTML-injection finding as critical.
+
+**S5. No anti-framing protection — Open.** A `<meta>` CSP cannot set `frame-ancestors`, and no `X-Frame-Options` header is set anywhere in the repository. Recommended: add response headers for HTML (`X-Frame-Options: DENY` or `frame-ancestors 'none'`, `Referrer-Policy`, `Permissions-Policy`, `X-Content-Type-Options`) through Worker responses or a headers file for static assets.
+
+**S6. Unsanitized avatar and picture sources in a few places — Review.** Most image sinks pass through `sanitizeUrl`. `components/music/MentionPicker.tsx` passes `candidate.picture` directly to `AvatarImage`, and `components/auth/QuickLoginDialog.tsx` passes `metadata?.picture` directly to `AvatarImage`. Both values come from kind 0 metadata. These are image URLs only, so the impact is limited (tracking pixels, mixed-content noise), but they should use `sanitizeUrl` for consistency. `BlossomServerManager.tsx` renders server URLs as links without a shown sanitization step; those values come from user-configured or event-supplied server lists and should be checked against the HTTPS-only rule.
+
+### Reliability and operations
+
+**R1. Worker is largely untested — Open, highest-value testing gap.** There are 9 test files for about 43k lines of source. `worker.ts` (about 800 lines of validation, share-link, proxy, RSS, and Podcast Index logic) has no tests. Its handler is a plain `fetch(request, env)` function, so it can be tested with a mocked KV namespace and a mocked `fetch`. Playback, the library merge logic in `libraryQuery.ts`, and share-link validators also lack focused tests.
+
+**R2. Two conflicting CI pipelines, and installs during build — Open.** `.github/workflows/deploy.yml` and `.gitlab-ci.yml` both publish `dist/` to static Pages hosting. The production site runs on Cloudflare Workers with `/api/*` routes, so a Pages deploy would serve the frontend without its API. Pick one authoritative pipeline and disable the other. Separately, the `dev`, `build`, and `test` npm scripts run `npm i --silent`, which can modify the lockfile during a build; CI should use `npm ci`.
+
+**R3. Hardcoded personal Worker URL in client code — Open.** `src/lib/corsProxy.ts` and `src/hooks/usePodcasts.ts` fall back to `https://ostrify.lothendriel.workers.dev` when the `VITE_CORS_PROXY_URL` and `VITE_PODCAST_INDEX_WORKER_URL` variables are unset. If that Worker name or account changes, the fallback fails without an obvious error. Move the production origin into one configuration constant.
+
+**R4. No production error reporting — Open.** `ErrorBoundary` catches render errors, but nothing collects errors from real users. A lightweight reporter with user data scrubbed would show which failures happen in the field, especially for playback and relay behavior.
+
+**R5. Playback needs real-device and automated coverage — Open.** This repeats §11: simulated-audio checks passed, but the suite has no maintained player regression tests, and iOS Safari, Android Chrome, and background-tab behavior are unverified.
+
+### Correctness and product
+
+**C1. NIP-19 placeholders and `nevent` lookups — Open.** Unchanged from §13 and the 2026-12-04 session. `nevent` ignores relay hints and author, so events outside the app's read relays show "Post not found" even when they exist.
+
+**C2. Friend inbox reads only the newest 500 gift wraps — Open.** Unchanged from the 2026-12-04 session. Older invites are never requested for accounts with heavy message history. This is a correctness gap as well as a cost issue.
+
+**C3. Dead route branch in the Podcast Index proxy — Open, low risk.** `worker.ts` has a branch for `episodes/byfeedurl`, but that route is not in `allowedRoutes`, so the branch can never run. Either add the route to the allowlist (if the client needs it) or delete the branch.
+
+**C4. Redundant share-origin check — Open, low risk.** `isAllowedAudioShareOrigin` hardcodes `https://ostrify.studio314.us` and also requires that value to appear in `AUDIO_SHARE_APP_ORIGINS`. Both must agree for a request to pass. Keep one source of truth to avoid a future mismatch when origins change.
+
+### Maintainability
+
+**M1. Very large modules — Open.** `usePodcasts.ts` (about 2,000 lines), `PlayerProvider.tsx` (about 1,700), `NowPlaying.tsx` and `AppLayout.tsx` (about 1,000 each), and `auth/AuthDialog.tsx` (about 820) are difficult to review safely. Splitting playback persistence, queue logic, and loudness handling out of `PlayerProvider.tsx` would have the largest payoff.
+
+**M2. Scattered `localStorage` access — Open.** Dozens of call sites repeat `try { localStorage… } catch {}` with account-scoped keys. A single typed storage helper would make quota and private-mode failures consistent and reduce key-name mistakes.
+
+**M3. Long compressed JSX — Open.** Carried over from §14. Some components have very long single-line JSX, which makes accessibility and bug review harder.
+
+**M4. Accessibility labels on non-live loading regions — Open.** Carried over from §12. This session did not re-test it.
+
+**M5. Dependency audit not run — Open.** The app imports from both `radix-ui` and the standalone `@radix-ui/react-toast`, and the `dependencies` list includes older media libraries. Run `npm audit` in an environment with npm and consolidate duplicate UI primitives where possible.
+
+### Recommended order
+
+1. **Immediate:** S1 (lock down `/api/proxy`), S2 (rate limits on Worker API routes), S5 (anti-framing and other security headers).
+2. **Next:** R1 (Worker tests, starting with proxy and share-link validators), R2 (one CI pipeline, `npm ci`), R3 (centralize Worker URLs), S3 (pin or document the RSS address check).
+3. **Then:** R4 (error reporting), R5 and §11 (player regression tests), C1 and C2 (NIP-19 and friend inbox gaps), S6 (consistent `sanitizeUrl` on image sinks).
+4. **Ongoing:** M1 to M5, C3, C4, and the accessibility items in §12.
+
 ## Validation and review history
 
 - The original re-audit compared previous findings to source and reviewed NIP-17 and NIP-59 for the wrapper/seal author correction. Its review was static; it did not exercise live signers, relays, multiple devices, playback, screen readers, or performance.
@@ -214,4 +276,5 @@ Field test (sidecar signer, a user with an existing friends list): the Friends l
 - For the settings, stream, and follower follow-up, `tsc --noEmit` and Shakespeare's build passed. The preview showed a local Blossom edit surviving reload, and kept the list when no published list was found. Live TuneStr results and an older-recording batch rendered, and the public follower view displayed its partial-result warning and retry control. A temporary browser check of the actual TuneStr merge helper passed for timestamp ties across pages, a newer unplayable replacement, and separate authors; the temporary harness was removed. The preview did not simulate competing relay responses for followers or settings, or exercise a real signer, cross-tab edits, or account switches. `npm test` and Vitest remain unavailable in this environment.
 - For the TuneStr regression fix, a live StreamRoad HLS manifest and its segments were fetched in the preview and hls.js reported a buffered fragment. The in-app video surface opened for several live stations and dock controls worked. The preview could not confirm audible/visible playback, and real-device Safari and cross-origin provider behavior remain unverified. Regression tests were added for source classification, hls.js/native selection, URL blocking and cleanup; they could not be run here because npm and Vitest are unavailable.
 - For playback hardening, `tsc --noEmit` and Shakespeare's build passed. The temporary simulated-audio browser checks described in §11 passed and the harness was removed. The actual player bar showed the failure/retry state when live media could not start in preview; successful real-media playback and mobile-device behavior remain unverified. `npm test` and direct Vitest could not run because npm and Vitest are unavailable.
+- For the 2026-12-09 full-site audit, no application code was changed. `tsc --noEmit` passed. `eslint` and `vitest` could not run because the packages are not installed in this environment. Findings are from static review of `worker.ts`, `index.html`, `public/service-worker.js`, the URL sanitizers, CI configuration, and targeted source searches; no live site, relay, or browser test was performed in this session.
 - For the URL-safety follow-up, `tsc --noEmit` and Shakespeare's build passed. A temporary browser harness checked Cloudflare URL reconstruction, rejected spoofed hosts, credentials, unsafe schemes, ports, and paths; it exercised the supported iframe, native ZapClub surface, and untrusted-source fallback on desktop and mobile. Synthetic N94 checks accepted a correctly hashed segment and rejected wrong hashes, oversized responses, wrong authors/parents, and unsafe URLs. The harness was removed. Preview also rejected unsafe listening links and displayed a live relay-sourced unsupported stream as an external-link fallback. Successful real-provider playback, N94 delegated-publisher compatibility, and a complete external-service audit remain unverified. `npm test` and direct Vitest could not run because npm and Vitest are unavailable.
