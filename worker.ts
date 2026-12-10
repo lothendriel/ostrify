@@ -439,6 +439,32 @@ const PROXY_TIMEOUT_MS = 25_000;
 const PROXY_MAX_REDIRECTS = 3;
 const PROXY_MAX_REQUEST_BYTES = 64 * 1024;
 const PROXY_FORWARDED_RESPONSE_HEADERS = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"];
+// The proxy is served from the same origin as the app (and its localStorage), so a proxied
+// page must never be able to run as the app. Only data and media types are passed through;
+// anything else (HTML, SVG, scripts) is served as an opaque binary type.
+// Types that a browser renders as an active document. Everything else (audio, video, images,
+// JSON, text, feeds, and other binary types) passes through unchanged so media keeps playing.
+const PROXY_ACTIVE_CONTENT_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml", "application/xml+xhtml"]);
+const PROXY_CSP = "default-src 'none'; sandbox";
+
+function proxySafeContentType(value: string | null): string {
+  const base = value?.split(";")[0].trim().toLowerCase() ?? "";
+  if (!value || PROXY_ACTIVE_CONTENT_TYPES.has(base)) return "application/octet-stream";
+  return value.trim();
+}
+
+// Headers for responses served from the app's static assets. CSP for the app itself is set in
+// index.html; frame-ancestors can only be expressed as an HTTP header, so it is added here.
+function withAppSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if ((headers.get("Content-Type") ?? "").toLowerCase().startsWith("text/html")) {
+    headers.set("X-Frame-Options", "DENY");
+    headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 function proxyCorsHeaders(): Headers {
   return new Headers({
@@ -500,6 +526,8 @@ async function handleProxy(request: Request, url: URL): Promise<Response> {
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
     }
+    headers.set("Content-Type", proxySafeContentType(upstream.headers.get("Content-Type")));
+    headers.set("Content-Security-Policy", PROXY_CSP);
     headers.set("Cache-Control", upstream.ok ? "public, max-age=300" : "no-store");
     headers.set("X-Content-Type-Options", "nosniff");
     if (request.method === "HEAD") return new Response(null, { status: upstream.status, headers });
@@ -792,6 +820,6 @@ export default {
 
     if (url.pathname === PROXY_PATH) return handleProxy(request, url);
 
-    return env.ASSETS.fetch(request);
+    return withAppSecurityHeaders(await env.ASSETS.fetch(request));
   },
 };
