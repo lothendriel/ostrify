@@ -3,10 +3,19 @@ const CACHE_NAME = `ostrify-app-${BUILD_ID}`;
 const APP_SHELL = ['/', '/manifest.webmanifest', '/ostrify-icon-192.png?v=opt-1', '/ostrify-logo-512.webp?v=opt-1', '/favicon.svg', '/pwa-192.svg', '/pwa-512.svg'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL)),
-  );
+  // Cache each shell file independently. cache.addAll() rejects if any one request fails,
+  // which would stop the worker from installing at all; a missing icon should not block it.
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.allSettled(APP_SHELL.map(async (url) => {
+      try {
+        const response = await fetch(url, { cache: 'reload' });
+        if (response.ok) await cache.put(url, response);
+      } catch {
+        // Offline or missing file: the fetch handler will fetch it on demand instead.
+      }
+    }));
+  })());
 });
 
 self.addEventListener('message', (event) => {
