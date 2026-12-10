@@ -61,7 +61,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 Something went wrong
               </h2>
               <p className="text-muted-foreground">
-                An unexpected error occurred. The error has been reported.
+                An unexpected error occurred. Try again, or reload the page.
               </p>
             </div>
 

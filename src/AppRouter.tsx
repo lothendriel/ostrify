@@ -1,6 +1,7 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { lazyWithRetry as lazy } from "./lib/lazyWithRetry";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { NavigationHistoryProvider } from "./components/NavigationHistory";
 import { PlayerProvider } from "./components/PlayerProvider";
@@ -53,6 +54,15 @@ const ListenPage = lazy(() => import("./pages/ListenPage"));
 const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 
+/**
+ * Isolates a crash to the page that caused it. The boundary is keyed by pathname, so
+ * navigating elsewhere remounts it and clears the error, while the layout and player stay up.
+ */
+function RouteErrorBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <ErrorBoundary key={pathname}>{children}</ErrorBoundary>;
+}
+
 export function AppRouter() {
   return (
     <BrowserRouter>
@@ -64,6 +74,7 @@ export function AppRouter() {
             <HolidayThemeSync />
             <NavigationHistoryProvider>
               <AppLayout>
+                <RouteErrorBoundary>
                 <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading page…</div>}>
                   <Routes>
                     <Route path="/" element={<Index />} />
@@ -124,6 +135,7 @@ export function AppRouter() {
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </Suspense>
+                </RouteErrorBoundary>
               </AppLayout>
             </NavigationHistoryProvider>
           </TunestrPlayerProvider>

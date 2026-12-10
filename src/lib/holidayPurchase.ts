@@ -17,12 +17,17 @@ export interface PendingPurchase {
 }
 
 /** Fetches a URL directly, falling back to the CORS proxy when the browser blocks the request. */
+const PURCHASE_REQUEST_TIMEOUT_MS = 15_000;
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const requestInit: RequestInit = { ...init, signal: AbortSignal.timeout(PURCHASE_REQUEST_TIMEOUT_MS) };
   let response: Response;
   try {
-    response = await fetch(url, init);
-  } catch {
-    response = await fetch(corsProxyUrl(url), init);
+    response = await fetch(url, requestInit);
+  } catch (error) {
+    // A timeout means the service is slow, not blocked; retrying through the proxy would just wait again.
+    if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('The payment service took too long to respond. Try again.');
+    response = await fetch(corsProxyUrl(url), requestInit);
   }
   if (!response.ok) throw new Error(`Request failed (${response.status}).`);
   return (await response.json()) as T;
