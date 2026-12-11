@@ -7,6 +7,16 @@
   "vars": {
     "AUDIO_SHARE_APP_ORIGINS": "https://ostrify.studio314.us"
   },
+  "unsafe": {
+    "bindings": [
+      {
+        "name": "PODCAST_INDEX_RATE_LIMITER",
+        "type": "ratelimit",
+        "namespace_id": "1001",
+        "simple": { "limit": 120, "period": 60 }
+      }
+    ]
+  },
   "kv_namespaces": [
     {
       "binding": "AUDIO_SHARE_LINKS",

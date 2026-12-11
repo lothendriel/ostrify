@@ -15,7 +15,12 @@ interface Env {
   AUDIO_SHARE_APP_ORIGINS?: string;
   PODCAST_INDEX_API_KEY?: string;
   PODCAST_INDEX_API_SECRET?: string;
+  /** Per-client budget for Podcast Index requests that reach upstream. Optional: unset means no limit. */
+  PODCAST_INDEX_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
+
+/** Podcast Index answers change slowly; caching them shares one upstream lookup across all users. */
+const PODCAST_INDEX_CACHE_SECONDS = 600;
 
 const PODCAST_INDEX_API = "https://api.podcastindex.org/api/1.0";
 const FOUNTAIN_API = "https://api.fountain.fm/v1";
@@ -236,6 +241,23 @@ async function podcastIndexHeaders(env: Env): Promise<Headers> {
     "X-Auth-Date": timestamp,
     "X-Auth-Key": key,
     Authorization: authorization,
+  });
+}
+
+/** Workers' per-data-center cache. Typed here because the local DOM typings omit `caches.default`. */
+function podcastIndexEdgeCache(): Cache {
+  return (caches as unknown as { default: Cache }).default;
+}
+
+/** Same headers as jsonResponse, for a body that is already serialized JSON. */
+function jsonTextResponse(text: string, status: number): Response {
+  return new Response(text, {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": status === 200 ? "public, max-age=14400, stale-while-revalidate=3600" : "no-store",
+    },
   });
 }
 
@@ -652,10 +674,21 @@ export default {
         else if (route === "podcasts/byguid") upstream.searchParams.set("guid", url.searchParams.get("guid")!.trim());
         else upstream.searchParams.set("max", url.searchParams.get("max") ?? "20");
         if (route === "episodes/byfeedid") upstream.searchParams.set("max", "50");
+        // Cache by the final upstream URL, which carries the query but never credentials.
+        // Cache hits don't count against the rate limit: they don't spend Podcast Index quota.
+        const cacheKey = new Request(upstream.toString());
+        const cached = await podcastIndexEdgeCache().match(cacheKey);
+        if (cached) return jsonTextResponse(await cached.text(), 200);
+        if (env.PODCAST_INDEX_RATE_LIMITER) {
+          const { success } = await env.PODCAST_INDEX_RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+          if (!success) return jsonResponse({ error: "Too many Podcast Index requests. Try again in a minute." }, 429);
+        }
         const headers = await podcastIndexHeaders(env);
         const response = await fetch(upstream, { headers, signal: AbortSignal.timeout(12000) });
         if (!response.ok) return jsonResponse({ error: `Podcast Index returned ${response.status}` }, response.status >= 400 && response.status < 500 ? response.status : 502);
-        return jsonResponse(await response.json() as unknown, 200);
+        const text = await response.text();
+        await podcastIndexEdgeCache().put(cacheKey, new Response(text, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `public, max-age=${PODCAST_INDEX_CACHE_SECONDS}` } }));
+        return jsonTextResponse(text, 200);
       } catch (error) {
         const message = error instanceof Error && error.message.includes("credentials") ? error.message : "Podcast Index is temporarily unavailable";
         return jsonResponse({ error: message }, message.includes("credentials") ? 503 : 502);
