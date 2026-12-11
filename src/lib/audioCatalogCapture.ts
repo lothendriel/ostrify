@@ -46,6 +46,33 @@ const SESSION_EVENT_IDS_KEY = `${AUDIO_CATALOG_CAPTURE_KEY_PREFIX}${SESSION_KEY}
 const MAX_CAPTURE_ATTEMPTS_PER_BATCH = 20;
 const capturedOrInFlight = new Set<string>();
 const captureQueue = new Map<string, Promise<void>>();
+let activeCatalogScans = 0;
+let captureResumers: Array<() => void> = [];
+
+/**
+ * Pause forwarding while a relay catalog scan runs, so scan pages and captured
+ * publishes do not compete on the Ostrify relay. Returns a function that ends the scan.
+ */
+export function beginAudioCatalogScan(): () => void {
+  activeCatalogScans++;
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    activeCatalogScans = Math.max(0, activeCatalogScans - 1);
+    if (activeCatalogScans === 0) {
+      const resumers = captureResumers;
+      captureResumers = [];
+      for (const resume of resumers) resume();
+    }
+  };
+}
+
+/** Resolves once no catalog scan is running. Checked before each publish, so the 8s publish timeout only starts after resuming. */
+function waitForCatalogScansToEnd(): Promise<void> {
+  if (activeCatalogScans === 0) return Promise.resolve();
+  return new Promise(resolve => captureResumers.push(resolve));
+}
 
 export function audioCatalogCaptureEnabledKey(pubkey: string): string {
   return `${AUDIO_CATALOG_CAPTURE_KEY_PREFIX}enabled:${pubkey.toLowerCase()}`;
@@ -191,6 +218,14 @@ export function captureDiscoveredAudioEvents(
   const processBatch = async () => {
     const skipped: NostrEvent[] = [];
     for (const [index, event] of freshEvents.entries()) {
+      if (activeCatalogScans > 0) {
+        const current = readAudioCatalogCaptureStatus();
+        writeAudioCatalogCaptureStatus(pubkey, {
+          ...current,
+          lastMessage: 'Capture paused while the Ostrify relay catalog is scanned.',
+        });
+        await waitForCatalogScansToEnd();
+      }
       if (!isAudioCatalogCaptureEnabled(pubkey)) {
         skipped.push(...freshEvents.slice(index));
         break;

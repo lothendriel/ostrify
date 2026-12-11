@@ -1,13 +1,16 @@
 import type { NostrEvent, NostrFilter, NPool } from '@nostrify/nostrify';
 import { eventToTrack, parsePodcastEpisodeTrack } from '@/lib/music';
 import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
+import { beginAudioCatalogScan } from '@/lib/audioCatalogCapture';
 
 // The relay returns fewer events than requested for large pages and stalls on
 // very large limits, so keep pages small. Short pages do not mean the end of data.
 const PAGE_SIZE = 100;
 const MAX_EVENTS_PER_KIND = 10_000;
 const CATALOG_EVENT_KINDS = [1, 54, 1063, 31337, 32123, 30440, 36787];
-const ATTEMPT_TIMEOUTS = [12_000, 20_000];
+/** Each attempt for the same page cursor gets a longer timeout, with a pause between attempts. */
+const ATTEMPT_TIMEOUTS = [15_000, 25_000, 40_000, 40_000];
+const ATTEMPT_BACKOFF_MS = [1_000, 2_000, 4_000];
 
 export interface AudioCatalogCount {
   total: number;
@@ -62,11 +65,28 @@ function isAudioCatalogEvent(event: NostrEvent): boolean {
   return !!track && track.visibility !== 'hidden' && !event.tags.some(([name, value]) => name === 'ostrify_visibility' && value === 'hidden');
 }
 
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /** Keep events received before a timeout, but only regard EOSE as a completed page. */
 async function readPage(nostr: NPool, filter: NostrFilter, signal: AbortSignal): Promise<{ events: NostrEvent[]; partialEvents: NostrEvent[]; complete: boolean }> {
   const partialEvents = new Map<string, NostrEvent>();
-  for (const timeout of ATTEMPT_TIMEOUTS) {
+  for (const [attempt, timeout] of ATTEMPT_TIMEOUTS.entries()) {
     if (signal.aborted) throw signal.reason;
+    // Retry the same cursor rather than skipping the page, so no part of the kind is lost.
+    if (attempt > 0) await sleep(ATTEMPT_BACKOFF_MS[Math.min(attempt - 1, ATTEMPT_BACKOFF_MS.length - 1)], signal);
     const events = new Map<string, NostrEvent>();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
@@ -98,6 +118,20 @@ async function readPage(nostr: NPool, filter: NostrFilter, signal: AbortSignal):
  * Short pages do not end the scan, because the relay can return fewer events than requested.
  */
 export async function countAudioCatalogEvents(
+  nostr: NPool,
+  signal: AbortSignal,
+  onProgress?: (progress: AudioCatalogProgress) => void,
+): Promise<AudioCatalogCount> {
+  // Pause capture for the whole scan so it does not compete with the scan on the relay.
+  const endScan = beginAudioCatalogScan();
+  try {
+    return await scanAudioCatalogEvents(nostr, signal, onProgress);
+  } finally {
+    endScan();
+  }
+}
+
+async function scanAudioCatalogEvents(
   nostr: NPool,
   signal: AbortSignal,
   onProgress?: (progress: AudioCatalogProgress) => void,
