@@ -8,6 +8,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, recentLibraryEvent, reconcileLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, nextLibraryTimestamp, libraryWriteWarning } from '@/lib/libraryQuery';
 import { useToast } from '@/hooks/useToast';
 import { getUserDataReadRelays } from '@/lib/appRelays';
+import { fetchWriteRelayLists, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
 
 const ID = 'ostrify-people';
 const MIGRATION_TAG = 'ostrify-migration';
@@ -44,8 +45,20 @@ export function useMutualPeople(owner: string | undefined, people: string[], ref
       const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), libraryReadRetryOptions(client, queryKey));
       saveLibraryCoverage(client, queryKey, result);
       if (!result.completedRelays.length) throw new Error('No read relay finished checking mutual follows.');
+      // Outbox step: each person's follow set is also checked on the write relays they publish to.
+      const lists = await client.fetchQuery({
+        queryKey: ['outbox-mutual-write-relays', authorsKey, relayKey],
+        staleTime: 10 * 60 * 1000,
+        queryFn: () => fetchWriteRelayLists(nostr, readRelays, authors, AbortSignal.timeout(8000)),
+      });
+      const extraRelays = outboxRelaysForCheck(lists, readRelays);
+      const outbox = extraRelays.length
+        ? await queryLibraryEvents(nostr, extraRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true })
+        : null;
+      for (const url of extraRelays) recordFriendRelayResult(url, outbox?.completedRelays.includes(url) ?? false);
+      const events = [...result.events, ...(outbox?.events ?? [])];
       return authors.filter(author => {
-        const event = reconcileLibraryEvent(client, author, 30000, ID, result.events);
+        const event = reconcileLibraryEvent(client, author, 30000, ID, events);
         return event?.tags.some(([name, value]) => name === 'p' && value === owner) ?? false;
       });
     },

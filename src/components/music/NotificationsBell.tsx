@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { Bell, Trash2, UserRoundPlus, X } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import type { NostrEvent } from '@nostrify/nostrify';
+import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls } from '@/lib/appRelays';
-import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
+import { isNewerReplaceableEvent, queryLibraryEvents } from '@/lib/libraryQuery';
+import { fetchWriteRelayLists, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
 import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { Button } from '@/components/ui/button';
@@ -74,6 +75,7 @@ function useNotificationsModel() {
   const { user } = useCurrentUser();
   const { nostr } = useNostr();
   const { config } = useAppContext();
+  const queryClient = useQueryClient();
   const [accountStore, setAccountStore] = useState<{ pubkey: string; store: NotificationStore } | null>(() =>
     user ? { pubkey: user.pubkey, store: readStore(user.pubkey) } : null,
   );
@@ -92,20 +94,39 @@ function useNotificationsModel() {
     queryFn: async ({ signal }) => {
       if (!user) return [];
       const querySignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
-      const candidateEvents = await nostr.query(
+      // Candidates are found on our read relays; we can't know in advance where an unknown follower publishes.
+      const candidateResult = await queryLibraryEvents(
+        nostr,
+        readRelays,
         [{ kinds: [30000], '#p': [user.pubkey], '#d': OSTRIFY_FOLLOW_SET_IDS, limit: 500 }],
-        { signal: querySignal },
+        querySignal,
+        { waitForAll: true },
       );
+      const candidateEvents = candidateResult.events;
       const candidateAuthors = [...new Set(candidateEvents
         .filter(event => event.kind === 30000 && event.pubkey !== user.pubkey &&
           OSTRIFY_FOLLOW_SET_IDS.some(id => event.tags.some(([name, value]) => name === 'd' && value === id)) &&
           event.tags.some(([name, value]) => name === 'p' && value === user.pubkey))
         .map(event => event.pubkey))];
       if (!candidateAuthors.length) return [];
-      const currentSets = await nostr.query(
-        candidateAuthors.map(author => ({ kinds: [30000], authors: [author], '#d': OSTRIFY_FOLLOW_SET_IDS, limit: 10 })),
-        { signal: querySignal },
-      );
+      // Each candidate's current follow sets are read from our read relays and from the write relays
+      // they publish to. Missing data is never treated as an unfollow.
+      const setFilters: NostrFilter[] = Array.from({ length: Math.ceil(candidateAuthors.length / 50) }, (_, index) => {
+        const batch = candidateAuthors.slice(index * 50, index * 50 + 50);
+        return { kinds: [30000], authors: batch, '#d': OSTRIFY_FOLLOW_SET_IDS, limit: batch.length * 10 };
+      });
+      const readSets = await queryLibraryEvents(nostr, readRelays, setFilters, querySignal, { waitForAll: true });
+      const lists = await queryClient.fetchQuery({
+        queryKey: ['outbox-notification-write-relays', candidateAuthors.join('|'), relayKey],
+        staleTime: 10 * 60 * 1000,
+        queryFn: () => fetchWriteRelayLists(nostr, readRelays, candidateAuthors, AbortSignal.timeout(8000)),
+      });
+      const extraRelays = outboxRelaysForCheck(lists, readRelays);
+      const outbox = extraRelays.length
+        ? await queryLibraryEvents(nostr, extraRelays, setFilters, AbortSignal.any([querySignal, AbortSignal.timeout(8000)]), { waitForAll: true })
+        : null;
+      for (const url of extraRelays) recordFriendRelayResult(url, outbox?.completedRelays.includes(url) ?? false);
+      const currentSets = [...readSets.events, ...(outbox?.events ?? [])];
       const latestSetsByAuthor = new Map<string, Map<string, NostrEvent>>();
       for (const event of currentSets) {
         if (event.kind !== 30000 || !candidateAuthors.includes(event.pubkey)) continue;
