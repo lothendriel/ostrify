@@ -11,11 +11,12 @@ import { isOstrifyMusicPlaylist, playlistTrackRefs } from '@/lib/musicPlaylists'
 import { eventToTrack } from '@/lib/music';
 import { parseSavedAlbums, SAVED_ALBUMS_ID } from '@/lib/savedAlbums';
 import { isNewerReplaceableEvent, newestEventForCoordinate, queryLibraryEvents, saveLibraryCoverage, useLibraryCoverage } from '@/lib/libraryQuery';
-import { recordFriendRelayResult, relaysForStatusCheck, writeRelaysFromRelayList } from '@/lib/friendRelays';
+import { outboxEventsForProfile, recordFriendRelayResult, relaysForStatusCheck, writeRelaysFromRelayList } from '@/lib/friendRelays';
 
 /** Public library content is always queried for the specific profile owner. */
 export function useFriendLibrary(pubkey: string | undefined) {
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
   const readRelays = useViewerReadRelays();
   const relayKey = readRelays.join('|');
   return useQuery({
@@ -28,7 +29,9 @@ export function useFriendLibrary(pubkey: string | undefined) {
         { kinds: [30003], authors: [pubkey], '#d': [SAVED_ALBUMS_ID], limit: 10 },
         { kinds: [30000], authors: [pubkey], '#d': ['ostrify-artists', 'ostrify-people'], limit: 20 },
       ], AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
-      const events = result.events;
+      // The profile's artist and following lists are also read from its own write relays.
+      const outbox = await outboxEventsForProfile(queryClient, nostr, readRelays, pubkey, [{ kinds: [30000], authors: [pubkey], '#d': ['ostrify-artists', 'ostrify-people'], limit: 20 }], signal);
+      const events = [...result.events, ...outbox];
       const byId = new Map<string, typeof events[number]>();
       for (const event of events.filter(e => e.pubkey === pubkey && e.kind === 30003)) {
         const d = event.tags.find(([n]) => n === 'd')?.[1];
@@ -65,7 +68,7 @@ export function useFriendLibrary(pubkey: string | undefined) {
       });
       const artistEvent = newestEventForCoordinate(events, pubkey, 30000, 'ostrify-artists');
       const artists = artistEvent?.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'artists') ? [] : (artistEvent?.tags ?? []).flatMap(([name, value]) => {
-        if (name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '')) return [value];
+        if (name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '')) return value === pubkey ? [] : [value];
         const artistId = name === 'i' && value ? wavlakeArtistId(value) : undefined;
         const feedId = name === 'i' && value ? tuniverseArtistId(value) : undefined;
         return artistId ? [`wavlake:${artistId}`] : feedId ? [`tuniverse:${feedId}`] : [];

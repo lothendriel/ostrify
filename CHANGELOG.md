@@ -10,6 +10,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - "Show all" on a profile's Followed artists section now opens that profile's full list of followed artists, instead of your own Followed Artists library. The list respects the profile's privacy settings.
 - The Shuffle button on a profile's published music now turns shuffle on, instead of switching it off when it was already on.
 - A profile's Followed artists and Following lists now show the same "Some relays could not be checked" notice and Try again button as Followers. Both lists are read from your read relays, and the full followed-artists page shows the notice too.
+- A profile's Followed artists and Following lists are also read from that person's own write relays, so lists published outside your read relays can appear. A profile no longer lists itself as a followed artist.
 
 ## Updates — 2026-12-06
 

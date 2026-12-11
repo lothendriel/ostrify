@@ -10,7 +10,8 @@
  */
 import { newestEventForCoordinate, queryLibraryEvents } from '@/lib/libraryQuery';
 import { normalizeRelayAddress } from '@/lib/appRelays';
-import type { NostrEvent } from '@nostrify/nostrify';
+import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import type { QueryClient } from '@tanstack/react-query';
 
 type LibraryNostr = Parameters<typeof queryLibraryEvents>[0];
 
@@ -84,6 +85,43 @@ export function outboxRelaysForCheck(lists: Record<string, string[]>, readRelays
     if (result.length >= MAX_TOTAL_FRIEND_RELAYS) break;
   }
   return result;
+}
+
+/**
+ * Extra relays for one profile: its own write relays (from its kind 10002 list), minus the relays
+ * already read. The relay list is cached for ten minutes.
+ */
+export async function outboxRelaysForProfile(client: QueryClient, nostr: LibraryNostr, readRelays: string[], pubkey: string): Promise<string[]> {
+  const lists = await client.fetchQuery({
+    queryKey: ['outbox-profile-write-relays', pubkey, readRelays.join('|')],
+    staleTime: 10 * 60 * 1000,
+    queryFn: () => fetchWriteRelayLists(nostr, readRelays, [pubkey], AbortSignal.timeout(8000)),
+  });
+  return outboxRelaysForCheck(lists, readRelays);
+}
+
+/**
+ * Events for one profile's lists, read from the profile's own write relays as well as ours.
+ * Best-effort: a failed outbox lookup adds nothing rather than failing the list.
+ */
+export async function outboxEventsForProfile(
+  client: QueryClient,
+  nostr: LibraryNostr,
+  readRelays: string[],
+  pubkey: string,
+  filters: NostrFilter[],
+  signal: AbortSignal,
+): Promise<NostrEvent[]> {
+  try {
+    const relays = await outboxRelaysForProfile(client, nostr, readRelays, pubkey);
+    if (!relays.length) return [];
+    const result = await queryLibraryEvents(nostr, relays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
+    for (const url of relays) recordFriendRelayResult(url, result.completedRelays.includes(url));
+    return result.events;
+  } catch {
+    if (signal.aborted) throw signal.reason;
+    return [];
+  }
 }
 
 /** Friend relays that failed to finish a read are skipped for a while, so one dead relay doesn't slow every check. */

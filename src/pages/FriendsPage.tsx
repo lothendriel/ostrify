@@ -1,4 +1,4 @@
-import type { NostrEvent } from '@nostrify/nostrify';
+import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { usePageParam } from '@/hooks/usePageParam';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -32,7 +32,7 @@ import { savedAlbumPath } from '@/lib/savedAlbums';
 import { useAppContext } from '@/hooks/useAppContext';
 import { queryLibraryEvents, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, reconcileLibraryEvent, useLibraryRevision } from '@/lib/libraryQuery';
 import { getUserRelayUrls } from '@/lib/appRelays';
-import { fetchWriteRelayLists, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
+import { fetchWriteRelayLists, outboxEventsForProfile, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
 import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 
 function Person({ pubkey, children }: { pubkey: string; children?: React.ReactNode }) {
@@ -160,8 +160,11 @@ function FollowedPeopleList({ pubkey }: { pubkey: string }) {
     queryKey: ['public-ostrify-followed-people', pubkey, readRelays.join('|')],
     enabled: readRelays.length > 0,
     queryFn: async ({ signal }) => {
-      const result = await queryLibraryEvents(nostr, readRelays, [{ kinds: [30000], authors: [pubkey], '#d': ['ostrify-people'], limit: 20 }], AbortSignal.any([signal, AbortSignal.timeout(6000)]), { waitForAll: true });
-      return { event: reconcileLibraryEvent(client, pubkey, 30000, 'ostrify-people', result.events) ?? null, incompleteRelays: result.incompleteRelays };
+      const filters: NostrFilter[] = [{ kinds: [30000], authors: [pubkey], '#d': ['ostrify-people'], limit: 20 }];
+      const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(6000)]), { waitForAll: true });
+      // The following list is also read from the profile's own write relays.
+      const outbox = await outboxEventsForProfile(client, nostr, readRelays, pubkey, filters, signal);
+      return { event: reconcileLibraryEvent(client, pubkey, 30000, 'ostrify-people', [...result.events, ...outbox]) ?? null, incompleteRelays: result.incompleteRelays };
     },
   });
   const followedPubkeys = [...new Set((revision?.tags ?? people.data?.event?.tags ?? []).filter(([name, value]) => name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '') && value !== pubkey).map(([, value]) => value))];
