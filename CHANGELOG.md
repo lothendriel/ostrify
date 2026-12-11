@@ -9,6 +9,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - "Try again" and "Retry" links on friends and profile pages now show a pointer cursor and hover and focus styles. The Followers "Try again" shows "Checking…" while it runs.
 - "Show all" on a profile's Followed artists section now opens that profile's full list of followed artists, instead of your own Followed Artists library. The list respects the profile's privacy settings.
 - The Shuffle button on a profile's published music now turns shuffle on, instead of switching it off when it was already on.
+- A profile's Followed artists and Following lists now show the same "Some relays could not be checked" notice and Try again button as Followers. Both lists are read from your read relays, and the full followed-artists page shows the notice too.
 
 ## Updates — 2026-12-06
 

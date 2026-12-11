@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { getUserDataReadRelays } from '@/lib/appRelays';
+import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 import { wavlakeTrackUrl, wavlakeArtistId } from '@/hooks/useWavlake';
 import { tuniverseArtistId } from '@/hooks/useFollowedArtists';
 import { isOstrifyMusicPlaylist, playlistTrackRefs } from '@/lib/musicPlaylists';
@@ -15,15 +16,19 @@ import { recordFriendRelayResult, relaysForStatusCheck, writeRelaysFromRelayList
 /** Public library content is always queried for the specific profile owner. */
 export function useFriendLibrary(pubkey: string | undefined) {
   const { nostr } = useNostr();
+  const readRelays = useViewerReadRelays();
+  const relayKey = readRelays.join('|');
   return useQuery({
-    queryKey: ['friend-library', pubkey], enabled: !!pubkey && /^[0-9a-f]{64}$/.test(pubkey),
+    queryKey: ['friend-library', pubkey, relayKey], enabled: !!pubkey && /^[0-9a-f]{64}$/.test(pubkey) && readRelays.length > 0,
     queryFn: async ({ signal }) => {
       if (!pubkey) throw new Error('Missing profile');
-      const events = await nostr.query([
+      // Read the profile's lists from the relays we read, and report which of them did not respond.
+      const result = await queryLibraryEvents(nostr, readRelays, [
         { kinds: [30003], authors: [pubkey], limit: 100 },
         { kinds: [30003], authors: [pubkey], '#d': [SAVED_ALBUMS_ID], limit: 10 },
         { kinds: [30000], authors: [pubkey], '#d': ['ostrify-artists', 'ostrify-people'], limit: 20 },
-      ], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      ], AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
+      const events = result.events;
       const byId = new Map<string, typeof events[number]>();
       for (const event of events.filter(e => e.pubkey === pubkey && e.kind === 30003)) {
         const d = event.tags.find(([n]) => n === 'd')?.[1];
@@ -67,7 +72,7 @@ export function useFriendLibrary(pubkey: string | undefined) {
       });
       const peopleEvent = newestEventForCoordinate(events, pubkey, 30000, 'ostrify-people');
       const people = peopleEvent?.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'people') ? [] : [...new Set((peopleEvent?.tags ?? []).filter(([name, value]) => name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '') && value !== pubkey).map(([, value]) => value))];
-      return { playlists, artists, people, albums, otherListsUnverified };
+      return { playlists, artists, people, albums, otherListsUnverified, incompleteRelays: result.incompleteRelays };
     },
   });
 }
