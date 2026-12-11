@@ -1,9 +1,10 @@
-import { useInfiniteQuery, useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NPool, NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { outboxRelaysForAuthors } from '@/lib/friendRelays';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { TUNESTR_PUBKEY, TUNESTR_STREAM_HOST_PUBKEY } from '@/lib/sources';
 import { getUserRelayUrls, normalizeRelayAddress, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
@@ -344,10 +345,31 @@ export function useTunestrLiveStreams(enabled = true) {
       queryFn: ({ signal }: { signal: AbortSignal }) => readLiveRelay(nostr, relay, revisionFilters, signal),
     })),
   });
+  // Stage 2: publishers often keep their latest revision on their own NIP-65 write relays.
+  // Look those up once discovery settles, then check the extra relays (best-effort, not coverage).
+  const authorKeys = authors.slice(0, 250).map(([pubkey]) => pubkey);
+  const outbox = useQuery({
+    queryKey: ['tunestr-live-outbox', authorKeys.join('|'), baseRelays.join('|')],
+    enabled: enabled && authorKeys.length > 0 && !discoveryFetching,
+    staleTime: 10 * 60 * 1000,
+    queryFn: ({ signal }) => outboxRelaysForAuthors(client, nostr, baseRelays, authorKeys, signal),
+  });
+  const outboxRelayList = (outbox.data ?? []).filter(url => !relays.some(known => normalizeRelayAddress(known) === normalizeRelayAddress(url)));
+  const outboxChecks = useQueries({
+    queries: outboxRelayList.map(relay => ({
+      queryKey: ['tunestr-live-revisions', relay, revisionKey],
+      enabled: enabled && revisionFilters.length > 0 && !discoveryFetching && outbox.isSuccess,
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+      refetchIntervalInBackground: false,
+      retry: false,
+      queryFn: ({ signal }: { signal: AbortSignal }) => readLiveRelay(nostr, relay, revisionFilters, signal),
+    })),
+  });
   const revisions = new Map<string, NostrEvent>();
   const n94 = new Map<string, NostrEvent>();
   const since = Math.floor(Date.now() / 1000) - LIVE_WINDOW_SECONDS;
-  for (const result of [...results, ...checks]) {
+  for (const result of [...results, ...checks, ...outboxChecks]) {
     for (const event of result.data?.events ?? []) {
       if (event.created_at < since) continue;
       if (event.kind === 1053) { n94.set(event.id, event); continue; }
@@ -375,8 +397,8 @@ export function useTunestrLiveStreams(enabled = true) {
   return {
     streams, completed, incomplete: incomplete + (revisionIncomplete ? 1 : 0), relayCount: relays.length,
     isLoading: enabled && results.some(result => result.isPending && result.isFetching),
-    isFetching: enabled && [...results, ...checks].some(result => result.isFetching),
-    refetch: () => Promise.all([...results, ...checks.filter(() => revisionFilters.length > 0)].map(result => result.refetch())),
+    isFetching: enabled && [...results, ...checks, ...outboxChecks].some(result => result.isFetching),
+    refetch: () => Promise.all([...results, ...checks.filter(() => revisionFilters.length > 0), ...outboxChecks.filter(() => revisionFilters.length > 0)].map(result => result.refetch())),
   };
 }
 
@@ -442,15 +464,22 @@ export function useTunestrStreams(enabled = true) {
       let unconfirmed = authors.length > selected.length;
       const checkedEvents: NostrEvent[] = [];
       if (filters.length) {
-        await Promise.all(responses.filter(response => response.ok && response.relay !== OSTRIFY_RELAY_URL).map(async ({ relay }) => {
+        const readCheckRelays = responses.filter(response => response.ok && response.relay !== OSTRIFY_RELAY_URL).map(response => response.relay);
+        const checkRelay = async (relay: string, counts: boolean) => {
           try {
             checkedEvents.push(...await nostr.relay(relay).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]) }));
           } catch (error) {
             if (signal.aborted) throw error;
+            // Only the read relays count toward coverage; outbox relays are best-effort extras.
+            if (!counts) return;
             unconfirmed = true;
             if (!failed.includes(relay)) failed.push(relay);
           }
-        }));
+        };
+        // Publishers' own write relays are looked up in parallel with the read-relay checks.
+        const outboxChecks = outboxRelaysForAuthors(client, nostr, relays, selected.map(([author]) => author), signal)
+          .then(extra => Promise.all(extra.filter(url => !readCheckRelays.some(read => normalizeRelayAddress(read) === normalizeRelayAddress(url))).map(relay => checkRelay(relay, false))));
+        await Promise.all([...readCheckRelays.map(relay => checkRelay(relay, true)), outboxChecks]);
       }
       const checkedCoordinates = new Set(checkedEvents.map(streamCoordinate).filter((value): value is string => !!value && coordinates.has(value)));
       if ([...coordinates.keys()].some(address => !checkedCoordinates.has(address))) unconfirmed = true;

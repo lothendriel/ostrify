@@ -124,6 +124,27 @@ export async function outboxEventsForProfile(
   }
 }
 
+/**
+ * Extra relays for a set of authors (e.g. stream publishers): the union of their write relays, minus
+ * relays already read, capped by `outboxRelaysForCheck`. The lookup is cached for ten minutes.
+ * Best-effort: failures add nothing.
+ */
+export async function outboxRelaysForAuthors(client: QueryClient, nostr: LibraryNostr, readRelays: string[], authors: string[], signal: AbortSignal): Promise<string[]> {
+  const sorted = [...new Set(authors)].sort();
+  if (!sorted.length || !readRelays.length) return [];
+  try {
+    const lists = await client.fetchQuery({
+      queryKey: ['outbox-author-write-relays', sorted.join('|'), readRelays.join('|')],
+      staleTime: 10 * 60 * 1000,
+      queryFn: () => fetchWriteRelayLists(nostr, readRelays, sorted, AbortSignal.timeout(8000)),
+    });
+    return outboxRelaysForCheck(lists, readRelays);
+  } catch {
+    if (signal.aborted) throw signal.reason;
+    return [];
+  }
+}
+
 /** Friend relays that failed to finish a read are skipped for a while, so one dead relay doesn't slow every check. */
 const FAILURE_COOLDOWN_MS = 10 * 60 * 1000;
 const FAILURE_THRESHOLD = 2;
