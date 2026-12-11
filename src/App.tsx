@@ -18,6 +18,7 @@ import { ServiceWorkerUpdateNotice } from '@/components/ServiceWorkerUpdateNotic
 import { AudiobookSyncProvider } from '@/hooks/useAudiobookLibrarySync';
 import { RadioFavoritesSyncProvider } from '@/hooks/useRadioFavoritesSync';
 import { restorePublicPageCache, watchPublicPageCache } from '@/lib/publicPageCache';
+import { shouldRetryQuery } from '@/lib/httpErrors';
 import AppRouter from './AppRouter';
 
 const head = createHead({
@@ -32,7 +33,7 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       staleTime: 60000,
       gcTime: Infinity,
-      retry: 2,
+      retry: shouldRetryQuery,
     },
   },
 });

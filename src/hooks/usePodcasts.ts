@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import type { NostrEvent, NostrFilter, NPool } from "@nostrify/nostrify";
 import { eventToTrack, fountainShowGuid, parsePodcastEpisodeTrack, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
+import { HttpStatusError } from "@/lib/httpErrors";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
@@ -92,7 +93,8 @@ export function usePodcastIndexMusic(term: string, enabled = true) {
   });
 }
 
-const HOME_MUSIC_FEED_LIMIT = 24;
+// Each feed is one Worker request, and the Worker's Podcast Index quota is shared by all users.
+const HOME_MUSIC_FEED_LIMIT = 12;
 const HOME_MUSIC_TRACKS_PER_FEED = 5;
 
 /** Small, diverse and bounded sample for Home; failed feeds don't hide successful ones. */
@@ -341,7 +343,8 @@ export function usePodcastIndexMusicTracks(release: PodcastIndexMusicRelease | u
 }
 
 function podcastIndexError(response: Response, operation: string): Error {
-  return new Error(`${operation} failed with HTTP ${response.status}. Check the Ostrify Worker configuration.`);
+  if (response.status === 429) return new HttpStatusError(`${operation} is busy right now (too many requests). Wait a minute and try again`, response.status);
+  return new HttpStatusError(`${operation} failed with HTTP ${response.status}. Check the Ostrify Worker configuration.`, response.status);
 }
 
 type FountainFailureCategory = "timeout" | "network" | "rate-limit" | "server" | "http" | "response" | "unknown";
