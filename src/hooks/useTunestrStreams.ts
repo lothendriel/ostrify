@@ -4,7 +4,7 @@ import type { NPool, NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { outboxRelaysForAuthors } from '@/lib/friendRelays';
+import { outboxRelaysForAuthors } from '@/lib/outboxRelays';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { TUNESTR_PUBKEY, TUNESTR_STREAM_HOST_PUBKEY } from '@/lib/sources';
 import { getUserRelayUrls, normalizeRelayAddress, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
@@ -352,7 +352,7 @@ export function useTunestrLiveStreams(enabled = true) {
     queryKey: ['tunestr-live-outbox', authorKeys.join('|'), baseRelays.join('|')],
     enabled: enabled && authorKeys.length > 0 && !discoveryFetching,
     staleTime: 10 * 60 * 1000,
-    queryFn: ({ signal }) => outboxRelaysForAuthors(client, nostr, baseRelays, authorKeys, signal),
+    queryFn: ({ signal }) => outboxRelaysForAuthors(nostr, baseRelays, authorKeys, signal),
   });
   const outboxRelayList = (outbox.data ?? []).filter(url => !relays.some(known => normalizeRelayAddress(known) === normalizeRelayAddress(url)));
   const outboxChecks = useQueries({
@@ -477,7 +477,7 @@ export function useTunestrStreams(enabled = true) {
           }
         };
         // Publishers' own write relays are looked up in parallel with the read-relay checks.
-        const outboxChecks = outboxRelaysForAuthors(client, nostr, relays, selected.map(([author]) => author), signal)
+        const outboxChecks = outboxRelaysForAuthors(nostr, relays, selected.map(([author]) => author), signal)
           .then(extra => Promise.all(extra.filter(url => !readCheckRelays.some(read => normalizeRelayAddress(read) === normalizeRelayAddress(url))).map(relay => checkRelay(relay, false))));
         await Promise.all([...readCheckRelays.map(relay => checkRelay(relay, true)), outboxChecks]);
       }

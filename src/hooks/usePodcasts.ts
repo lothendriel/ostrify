@@ -14,7 +14,7 @@ import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { getUserDataReadRelays, normalizeRelayAddress, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import type { AppConfig } from '@/contexts/AppContext';
 import { homeSessionQueryKey } from '@/lib/homeSession';
-import { outboxEventsForProfile } from '@/lib/friendRelays';
+import { outboxEventsForProfile } from '@/lib/outboxRelays';
 import { categoriesForTrack, CATEGORIES } from '@/lib/categories';
 
 export interface PodcastShow {
@@ -1013,7 +1013,6 @@ function fountainShowFromHit(hit: Record<string, unknown>, feedGuid?: string): P
 /** Load show metadata by its author's pubkey, independent of discovery pages. */
 export function useNostrPodcastShow(pubkey: string | undefined) {
   const { nostr } = useNostr();
-  const client = useQueryClient();
   const { config } = useAppContext();
   const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
   const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
@@ -1028,7 +1027,7 @@ export function useNostrPodcastShow(pubkey: string | undefined) {
       // The show may be published to the podcaster's own write relays; look those up in parallel.
       const [result, outbox] = await Promise.all([
         queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: true }),
-        outboxEventsForProfile(client, nostr, relays, pubkey, filters, signal),
+        outboxEventsForProfile(nostr, relays, pubkey, filters, signal),
       ]);
       if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking show details.');
       const event = newestEventForCoordinate([...result.events, ...outbox], pubkey, NOSTR_PODCAST_SHOW_KIND);
@@ -1042,7 +1041,6 @@ export function useNostrPodcastShow(pubkey: string | undefined) {
 export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const client = useQueryClient();
   const { config } = useAppContext();
   const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
   const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
@@ -1061,7 +1059,7 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
       // Episodes may be published to the podcaster's own write relays; look those up in parallel.
       const [result, outbox] = await Promise.all([
         queryLibraryEvents(nostr, relays, filters, querySignal, { waitForAll: true }),
-        outboxEventsForProfile(client, nostr, relays, pubkey, filters, querySignal),
+        outboxEventsForProfile(nostr, relays, pubkey, filters, querySignal),
       ]);
       if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking this show.');
       const discoveredEvents = [...result.events, ...outbox].filter(event => event.pubkey === pubkey);

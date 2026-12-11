@@ -13,7 +13,7 @@ import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { getUserRelayUrls } from '@/lib/appRelays';
 import { libraryReadRetryOptions, queryLibraryEvents, reconcileLibraryEvent, saveLibraryCoverage, useLibraryCoverage } from '@/lib/libraryQuery';
-import { fetchWriteRelayLists, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
+import { relayListsForAuthors, outboxRelaysForCheck } from '@/lib/outboxRelays';
 
 export function ProfilePersonCard({ pubkey, label = 'Profile' }: { pubkey: string; label?: string }) {
   const { data } = useAuthor(pubkey);
@@ -65,13 +65,12 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
       const authorRelays = await client.fetchQuery({
         queryKey: ['outbox-write-relays', authors.join('|')],
         staleTime: 10 * 60 * 1000,
-        queryFn: () => fetchWriteRelayLists(nostr, readRelays, authors, AbortSignal.timeout(8000)),
+        queryFn: () => relayListsForAuthors(nostr, readRelays, authors, AbortSignal.timeout(8000)),
       });
       const outboxRelays = outboxRelaysForCheck(authorRelays, readRelays);
       const outboxChecked = outboxRelays.length
         ? await queryLibraryEvents(nostr, outboxRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true })
         : null;
-      for (const url of outboxRelays) recordFriendRelayResult(url, outboxChecked?.completedRelays.includes(url) ?? false);
       const checkedEvents = [...checked.events, ...(outboxChecked?.events ?? [])];
       // Coverage describes only the read relays; outbox relays are best-effort extras.
       const incompleteRelays = [...new Set([...candidates.incompleteRelays, ...checked.incompleteRelays])];

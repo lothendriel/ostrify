@@ -1,7 +1,7 @@
 import { NSet, type NPool, type NostrEvent, type NostrFilter } from '@nostrify/nostrify';
 import { verifyEvent } from 'nostr-tools';
 import { useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query';
-import { normalizeRelayAddress } from '@/lib/appRelays';
+import { isRelayCoolingDown, recordRelayOutcome } from '@/lib/relayHealth';
 
 const LIBRARY_EOSE_GRACE_MS = 1600;
 const LIBRARY_READ_TIMEOUT_MS = 5000;
@@ -33,27 +33,6 @@ export function useLibraryCoverage(queryKey: QueryKey): LibraryCoverage | undefi
 export function libraryReadRetryOptions(client: QueryClient, queryKey: QueryKey): { waitForAll: boolean } {
   const previous = client.getQueryData<LibraryCoverage>(coverageKey(queryKey));
   return { waitForAll: previous?.complete === false && previous.incompleteRelays.some(url => !isRelayCoolingDown(url)) };
-}
-
-/** Relays that fail repeatedly are kept out of the wait for a while. They are still queried. */
-const RELAY_FAILURE_THRESHOLD = 2;
-const RELAY_COOLDOWN_MS = 5 * 60 * 1000;
-const relayHealth = new Map<string, { failures: number; until: number }>();
-
-export function isRelayCoolingDown(url: string, now = Date.now()): boolean {
-  const entry = relayHealth.get(normalizeRelayAddress(url));
-  return !!entry && entry.until > now;
-}
-
-/** Record whether a relay finished a read. Success clears its history. */
-export function recordRelayOutcome(url: string, ok: boolean, now = Date.now()): void {
-  const key = normalizeRelayAddress(url);
-  if (ok) {
-    relayHealth.delete(key);
-    return;
-  }
-  const failures = (relayHealth.get(key)?.failures ?? 0) + 1;
-  relayHealth.set(key, { failures, until: failures >= RELAY_FAILURE_THRESHOLD ? now + RELAY_COOLDOWN_MS : 0 });
 }
 
 export function saveLibraryCoverage(client: QueryClient, queryKey: QueryKey, result: LibraryCoverage): void {

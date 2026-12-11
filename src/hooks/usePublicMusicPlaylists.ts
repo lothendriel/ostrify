@@ -6,7 +6,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { isOstrifyMusicPlaylist, MUSIC_PLAYLIST_TOPIC } from '@/lib/musicPlaylists';
 import { getUserRelayUrls } from '@/lib/appRelays';
 import { clearPlaylistVisibilityOverride, parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, type PublicMusicPlaylist, type PublicMusicPlaylistDiscovery } from '@/lib/publicMusicPlaylists';
-import { isRelayCoolingDown, recordRelayOutcome } from '@/lib/libraryQuery';
+import { isRelayCoolingDown, recordRelayOutcome } from "@/lib/relayHealth";
 
 /** Relays return up to this many events per query; a full batch means older events may exist. */
 const RELAY_BATCH_LIMIT = 200;

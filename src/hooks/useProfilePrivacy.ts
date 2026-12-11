@@ -1,7 +1,7 @@
 import { useNostr } from '@nostrify/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { reconcileLibraryEvent, useLibraryRevision } from '@/lib/libraryQuery';
-import { outboxEventsForProfile } from '@/lib/friendRelays';
+import { outboxEventsForProfile } from '@/lib/outboxRelays';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 import { useFollowedPeople, PROFILE_SECTIONS, PROFILE_HIDDEN_TAG, type ProfileSection } from '@/hooks/useFollowedPeople';
@@ -26,7 +26,7 @@ export function useProfilePrivacy(pubkey?: string) {
       // The profile may publish its hidden-section list to its own write relays, not ours.
       const [events, outbox] = await Promise.all([
         nostr.query(filters, { signal: timeoutSignal }),
-        outboxEventsForProfile(client, nostr, readRelays, target, filters, timeoutSignal),
+        outboxEventsForProfile(nostr, readRelays, target, filters, timeoutSignal),
       ]);
       return reconcileLibraryEvent(client, target, 30000, 'ostrify-people', [...events, ...outbox]) ?? null;
     },

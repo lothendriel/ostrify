@@ -1,8 +1,8 @@
 import { useNostr } from "@nostrify/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { NostrFilter } from "@nostrify/nostrify";
 import { useAppContext } from "@/hooks/useAppContext";
-import { outboxRelaysForProfile } from "@/lib/friendRelays";
+import { outboxRelaysForProfile } from "@/lib/outboxRelays";
 import { eventToTrack, MUSIC_TRACK_KINDS, type Track } from "@/lib/music";
 import { DROPS_MUSIC_RELAY } from "@/lib/sources";
 import { getUserRelayUrls, OSTRIFY_RELAY_URL } from "@/lib/appRelays";
@@ -17,7 +17,6 @@ const MUSIC_TOPICS = ['music', 'tunestr', 'song', 'wavlake', 'v4v', 'value4value
 /** Fetch a broad, relay-by-relay set of audio published by an artist/publisher. */
 export function useArtistTracks(pubkey: string | undefined) {
   const { nostr } = useNostr();
-  const client = useQueryClient();
   const { config } = useAppContext();
   const { user } = useCurrentUser();
   const readRelays = [...new Set([
@@ -42,7 +41,7 @@ export function useArtistTracks(pubkey: string | undefined) {
       const readResultsPromise = Promise.allSettled(readRelays.map(queryReadRelay));
       // Artists often publish to their own NIP-65 write relays. Look those up in parallel with the
       // read-relay query, then query only the extra relays once the list is known (best-effort, cached).
-      const outboxResultsPromise = outboxRelaysForProfile(client, nostr, readRelays, pubkey)
+      const outboxResultsPromise = outboxRelaysForProfile(nostr, readRelays, pubkey)
         .then(outboxRelays => {
           const extra = outboxRelays.filter(url => !readRelays.includes(url));
           return extra.length ? Promise.allSettled(extra.map(queryReadRelay)) : [];

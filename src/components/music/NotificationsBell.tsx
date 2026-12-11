@@ -9,7 +9,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls } from '@/lib/appRelays';
 import { isNewerReplaceableEvent, queryLibraryEvents } from '@/lib/libraryQuery';
-import { fetchWriteRelayLists, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
+import { relayListsForAuthors, outboxRelaysForCheck } from '@/lib/outboxRelays';
 import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { Button } from '@/components/ui/button';
@@ -119,13 +119,12 @@ function useNotificationsModel() {
       const lists = await queryClient.fetchQuery({
         queryKey: ['outbox-notification-write-relays', candidateAuthors.join('|'), relayKey],
         staleTime: 10 * 60 * 1000,
-        queryFn: () => fetchWriteRelayLists(nostr, readRelays, candidateAuthors, AbortSignal.timeout(8000)),
+        queryFn: () => relayListsForAuthors(nostr, readRelays, candidateAuthors, AbortSignal.timeout(8000)),
       });
       const extraRelays = outboxRelaysForCheck(lists, readRelays);
       const outbox = extraRelays.length
         ? await queryLibraryEvents(nostr, extraRelays, setFilters, AbortSignal.any([querySignal, AbortSignal.timeout(8000)]), { waitForAll: true })
         : null;
-      for (const url of extraRelays) recordFriendRelayResult(url, outbox?.completedRelays.includes(url) ?? false);
       const currentSets = [...readSets.events, ...(outbox?.events ?? [])];
       const latestSetsByAuthor = new Map<string, Map<string, NostrEvent>>();
       for (const event of currentSets) {

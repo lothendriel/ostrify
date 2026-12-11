@@ -32,7 +32,7 @@ import { savedAlbumPath } from '@/lib/savedAlbums';
 import { useAppContext } from '@/hooks/useAppContext';
 import { queryLibraryEvents, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, reconcileLibraryEvent, useLibraryRevision } from '@/lib/libraryQuery';
 import { getUserRelayUrls } from '@/lib/appRelays';
-import { fetchWriteRelayLists, outboxEventsForProfile, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
+import { outboxEventsForProfile } from '@/lib/outboxRelays';
 import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 import { ProfileFollowers, ProfilePersonCard, retryButtonClass } from '@/components/music/ProfileFollowers';
 
@@ -75,7 +75,7 @@ function FollowedPeopleList({ pubkey }: { pubkey: string }) {
       const filters: NostrFilter[] = [{ kinds: [30000], authors: [pubkey], '#d': ['ostrify-people'], limit: 20 }];
       const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(6000)]), { waitForAll: true });
       // The following list is also read from the profile's own write relays.
-      const outbox = await outboxEventsForProfile(client, nostr, readRelays, pubkey, filters, signal);
+      const outbox = await outboxEventsForProfile(nostr, readRelays, pubkey, filters, signal);
       return { event: reconcileLibraryEvent(client, pubkey, 30000, 'ostrify-people', [...result.events, ...outbox]) ?? null, incompleteRelays: result.incompleteRelays };
     },
   });

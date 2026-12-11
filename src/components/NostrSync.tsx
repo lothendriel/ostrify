@@ -4,6 +4,8 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { parseBlossomServerList } from '@/lib/appBlossom';
 import { isNewerReplaceableEvent, newestEventForCoordinate } from '@/lib/libraryQuery';
+import { normalizeRelayUrl } from '@/lib/outboxRelays';
+import { relayKey } from '@/lib/relayHealth';
 
 /** Sync NIP-65 and BUD-03 without overwriting unsaved local server choices. */
 export function NostrSync() {
@@ -40,13 +42,13 @@ export function NostrSync() {
         );
         const event = newestEventForCoordinate(events, pubkey, 10002);
         if (!active || !event) return;
-        const relays = event.tags.filter(([name, url]) => name === 'r' && !!url)
-          .map(([, url, marker]) => ({ url, read: marker !== 'write', write: marker !== 'read' }))
-          .filter(relay => {
-            try { const url = new URL(relay.url); return (url.protocol === 'wss:' || url.protocol === 'ws:') && !!url.host; }
-            catch { return false; }
-          });
-        const deduplicated = [...new Map(relays.map(relay => [relay.url.trim().replace(/\/+$/, '').toLowerCase(), relay])).values()];
+        // Same validation as every other relay list: ws: or wss: only, no credentials.
+        const relays = event.tags.flatMap(([name, value, marker]) => {
+          if (name !== 'r') return [];
+          const url = normalizeRelayUrl(value);
+          return url ? [{ url, read: marker !== 'write', write: marker !== 'read' }] : [];
+        });
+        const deduplicated = [...new Map(relays.map(relay => [relayKey(relay.url), relay])).values()];
         updateConfig(current => {
           if (current.userRelayPubkey !== pubkey) return current;
           const previous = current.userRelayMetadata;
