@@ -13,6 +13,7 @@ import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { getUserDataReadRelays, normalizeRelayAddress, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import type { AppConfig } from '@/contexts/AppContext';
 import { homeSessionQueryKey } from '@/lib/homeSession';
+import { outboxEventsForProfile } from '@/lib/friendRelays';
 import { categoriesForTrack, CATEGORIES } from '@/lib/categories';
 
 export interface PodcastShow {
@@ -1009,6 +1010,7 @@ function fountainShowFromHit(hit: Record<string, unknown>, feedGuid?: string): P
 /** Load show metadata by its author's pubkey, independent of discovery pages. */
 export function useNostrPodcastShow(pubkey: string | undefined) {
   const { nostr } = useNostr();
+  const client = useQueryClient();
   const { config } = useAppContext();
   const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
   const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
@@ -1019,9 +1021,14 @@ export function useNostrPodcastShow(pubkey: string | undefined) {
     queryFn: async ({ signal }): Promise<PodcastShow | null> => {
       if (!pubkey || !/^[0-9a-f]{64}$/i.test(pubkey)) return null;
       const relays = [...new Set([...relayKey.split('|').filter(Boolean), OSTRIFY_RELAY_URL])];
-      const result = await queryLibraryEvents(nostr, relays, [{ kinds: [NOSTR_PODCAST_SHOW_KIND], authors: [pubkey], limit: 10 }], signal, { waitForAll: true });
+      const filters: NostrFilter[] = [{ kinds: [NOSTR_PODCAST_SHOW_KIND], authors: [pubkey], limit: 10 }];
+      // The show may be published to the podcaster's own write relays; look those up in parallel.
+      const [result, outbox] = await Promise.all([
+        queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: true }),
+        outboxEventsForProfile(client, nostr, relays, pubkey, filters, signal),
+      ]);
       if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking show details.');
-      const event = newestEventForCoordinate(result.events, pubkey, NOSTR_PODCAST_SHOW_KIND);
+      const event = newestEventForCoordinate([...result.events, ...outbox], pubkey, NOSTR_PODCAST_SHOW_KIND);
       if (!event) return null;
       return { id: `nostr:${pubkey}`, pubkey, title: text(event.tags.find(([name]) => name === 'title')?.[1]) ?? 'Podcast', image: sanitizeUrl(event.tags.find(([name]) => name === 'image')?.[1]), description: text(event.tags.find(([name]) => name === 'description')?.[1]), source: 'nostr', event };
     },
@@ -1032,6 +1039,7 @@ export function useNostrPodcastShow(pubkey: string | undefined) {
 export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
+  const client = useQueryClient();
   const { config } = useAppContext();
   const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
   const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
@@ -1047,9 +1055,13 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
       ];
       const querySignal = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
       const relays = [...new Set([...relayKey.split('|').filter(Boolean), OSTRIFY_RELAY_URL])];
-      const result = await queryLibraryEvents(nostr, relays, filters, querySignal, { waitForAll: true });
+      // Episodes may be published to the podcaster's own write relays; look those up in parallel.
+      const [result, outbox] = await Promise.all([
+        queryLibraryEvents(nostr, relays, filters, querySignal, { waitForAll: true }),
+        outboxEventsForProfile(client, nostr, relays, pubkey, filters, querySignal),
+      ]);
       if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking this show.');
-      const discoveredEvents = result.events.filter(event => event.pubkey === pubkey);
+      const discoveredEvents = [...result.events, ...outbox].filter(event => event.pubkey === pubkey);
       captureDiscoveredAudioEvents(nostr, discoveredEvents, user?.pubkey);
       const seen = new Set<string>();
       return discoveredEvents.sort((a, b) => b.created_at - a.created_at).flatMap(event => {
