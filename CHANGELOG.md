@@ -6,6 +6,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 - A profile's Followers list now counts the same follows as the notification bell. Someone who follows you through either their artists or people list appears in your Followers list, so a "followed you" notification no longer conflicts with the profile.
 - The Followers list also checks each candidate follower on the write relays they publish to, not only on your read relays. This is capped and skips relays that have recently failed, so a follow published outside your read relays can still appear.
+- "Try again" and "Retry" links on friends and profile pages now show a pointer cursor and hover and focus styles. The Followers "Try again" shows "Checking…" while it runs.
 
 ## Updates — 2026-12-06
 
