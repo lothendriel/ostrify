@@ -6,9 +6,12 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { isOstrifyMusicPlaylist, MUSIC_PLAYLIST_TOPIC } from '@/lib/musicPlaylists';
 import { getUserRelayUrls } from '@/lib/appRelays';
 import { clearPlaylistVisibilityOverride, parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, type PublicMusicPlaylist, type PublicMusicPlaylistDiscovery } from '@/lib/publicMusicPlaylists';
+import { isRelayCoolingDown, recordRelayOutcome } from '@/lib/libraryQuery';
 
 /** Relays return up to this many events per query; a full batch means older events may exist. */
 const RELAY_BATCH_LIMIT = 200;
+/** How long a cooling-down relay may still add to a page after the other relays have answered. */
+const DORMANT_RELAY_GRACE_MS = 1000;
 
 function isNewerPlaylistEvent(candidate: NostrEvent, current: NostrEvent): boolean {
   return candidate.created_at > current.created_at ||
@@ -61,7 +64,7 @@ async function buildDiscovery(
         : [];
     }))].slice(0, 100);
     const deletionResults = knownCoordinates.length && !allEvents.some(event => event.kind === 5 && event.pubkey === user.pubkey)
-      ? await Promise.allSettled(relays.map(url => nostr.relay(url).query(
+      ? await Promise.allSettled(relays.filter(url => !isRelayCoolingDown(url)).map(url => nostr.relay(url).query(
           [{ kinds: [5], authors: [user.pubkey], '#a': knownCoordinates, limit: 200 }],
           { signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) },
         )))
@@ -138,13 +141,27 @@ export function usePublicMusicPlaylists(enabled = true) {
             ...(user ? [{ kinds: [5], authors: [user.pubkey], limit: 200 }] : []),
           ]
         : [{ kinds: [30003], '#t': [MUSIC_PLAYLIST_TOPIC], until: pageParam.until, limit: RELAY_BATCH_LIMIT }];
-      const results = await Promise.allSettled(relays.map(url =>
-        nostr.relay(url).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) }),
+      const queryRelay = (url: string) => nostr.relay(url).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) });
+      // Relays in cooldown get only a brief extra window, so they can't hold up the page.
+      const activeRelays = relays.filter(url => !isRelayCoolingDown(url));
+      const dormantRelays = relays.filter(url => isRelayCoolingDown(url));
+      const dormantFetched: NostrEvent[][] = [];
+      const dormantPromises = dormantRelays.map(url => queryRelay(url).then(
+        value => {
+          dormantFetched.push(value);
+          recordRelayOutcome(url, true);
+        },
+        () => {
+          if (!signal.aborted) recordRelayOutcome(url, false);
+        },
       ));
+      const results = await Promise.allSettled(activeRelays.map(queryRelay));
+      await Promise.race([Promise.all(dormantPromises), new Promise<void>(resolve => setTimeout(resolve, DORMANT_RELAY_GRACE_MS))]);
       if (signal.aborted) throw signal.reason;
-      const failedRelayCount = results.filter(result => result.status === 'rejected').length;
-      if (results.every(result => result.status === 'rejected')) throw new Error('Could not query any read relays');
-      const fetched = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+      results.forEach((result, index) => recordRelayOutcome(activeRelays[index], result.status === 'fulfilled'));
+      const failedRelayCount = results.filter(result => result.status === 'rejected').length + dormantRelays.length - dormantFetched.length;
+      if (!results.some(result => result.status === 'fulfilled') && dormantFetched.length === 0) throw new Error('Could not query any read relays');
+      const fetched = [...results.flatMap(result => result.status === 'fulfilled' ? result.value : []), ...dormantFetched.flat()];
       const seenById = new Map([...pageParam.seen, ...fetched].map(event => [event.id, event]));
       const events = [...seenById.values()];
       const discovery = await buildDiscovery(events, relays, user, nostr, signal, failedRelayCount);

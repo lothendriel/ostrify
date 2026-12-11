@@ -1,6 +1,7 @@
 import { NSet, type NPool, type NostrEvent, type NostrFilter } from '@nostrify/nostrify';
 import { verifyEvent } from 'nostr-tools';
 import { useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { normalizeRelayAddress } from '@/lib/appRelays';
 
 const LIBRARY_EOSE_GRACE_MS = 1600;
 const LIBRARY_READ_TIMEOUT_MS = 5000;
@@ -25,8 +26,34 @@ export function useLibraryCoverage(queryKey: QueryKey): LibraryCoverage | undefi
   return useQuery<LibraryCoverage>({ queryKey: coverageKey(queryKey), enabled: false, staleTime: Infinity }).data;
 }
 
+/**
+ * Retries wait for every relay only when the last read missed a relay that isn't cooling down.
+ * A relay that keeps failing is already skipped, so it can't keep every later read at full length.
+ */
 export function libraryReadRetryOptions(client: QueryClient, queryKey: QueryKey): { waitForAll: boolean } {
-  return { waitForAll: client.getQueryData<LibraryCoverage>(coverageKey(queryKey))?.complete === false };
+  const previous = client.getQueryData<LibraryCoverage>(coverageKey(queryKey));
+  return { waitForAll: previous?.complete === false && previous.incompleteRelays.some(url => !isRelayCoolingDown(url)) };
+}
+
+/** Relays that fail repeatedly are kept out of the wait for a while. They are still queried. */
+const RELAY_FAILURE_THRESHOLD = 2;
+const RELAY_COOLDOWN_MS = 5 * 60 * 1000;
+const relayHealth = new Map<string, { failures: number; until: number }>();
+
+export function isRelayCoolingDown(url: string, now = Date.now()): boolean {
+  const entry = relayHealth.get(normalizeRelayAddress(url));
+  return !!entry && entry.until > now;
+}
+
+/** Record whether a relay finished a read. Success clears its history. */
+export function recordRelayOutcome(url: string, ok: boolean, now = Date.now()): void {
+  const key = normalizeRelayAddress(url);
+  if (ok) {
+    relayHealth.delete(key);
+    return;
+  }
+  const failures = (relayHealth.get(key)?.failures ?? 0) + 1;
+  relayHealth.set(key, { failures, until: failures >= RELAY_FAILURE_THRESHOLD ? now + RELAY_COOLDOWN_MS : 0 });
 }
 
 export function saveLibraryCoverage(client: QueryClient, queryKey: QueryKey, result: LibraryCoverage): void {
@@ -49,13 +76,22 @@ export async function queryLibraryEvents(
   if (!targets.length) return { events: [], eventsByRelay: {}, complete: false, completedRelays: [], incompleteRelays: [] };
   if (signal.aborted) throw signal.reason;
 
+  // Relays in cooldown are still queried, but they never hold up the result.
+  const active = targets.filter(url => !isRelayCoolingDown(url));
+  const allActiveDone = (completed: Set<string>) => active.length > 0 && active.every(url => completed.has(url));
+
   const controller = new AbortController();
   const relaySignal = AbortSignal.any([signal, controller.signal]);
   const events = new NSet();
   const eventsByRelay = new Map(targets.map(url => [url, new NSet()]));
   const completed = new Set<string>();
+  const errored = new Set<string>();
+  let deadlineHit = false;
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = setTimeout(() => controller.abort(), LIBRARY_READ_TIMEOUT_MS);
+  const deadline = setTimeout(() => {
+    deadlineHit = true;
+    controller.abort();
+  }, LIBRARY_READ_TIMEOUT_MS);
 
   try {
     await Promise.all(targets.map(async url => {
@@ -67,19 +103,30 @@ export async function queryLibraryEvents(
           }
           else if (message[0] === 'EOSE') {
             completed.add(url);
-            if (completed.size === targets.length) controller.abort();
-            else if (completed.size === 1 && !options.waitForAll) graceTimer = setTimeout(() => controller.abort(), LIBRARY_EOSE_GRACE_MS);
+            const activeDone = allActiveDone(completed);
+            if (completed.size === targets.length || (activeDone && options.waitForAll)) controller.abort();
+            // Short grace for slower relays. Without active relays, wait a grace period after the first answer.
+            else if (!graceTimer && (activeDone || !options.waitForAll || active.length === 0)) {
+              graceTimer = setTimeout(() => controller.abort(), LIBRARY_EOSE_GRACE_MS);
+            }
             break;
           }
         }
       } catch {
         // Events received before an interrupted subscription remain useful, but
         // without EOSE this relay is not counted as having finished the query.
+        if (!relaySignal.aborted) errored.add(url);
       }
     }));
     if (signal.aborted) throw signal.reason;
     const completedRelays = targets.filter(url => completed.has(url));
     const incompleteRelays = targets.filter(url => !completed.has(url));
+    // Only relays that failed on their own or were silent at the deadline count against their health.
+    // Relays we stopped early after the grace period are not penalized.
+    for (const url of targets) {
+      if (completed.has(url)) recordRelayOutcome(url, true);
+      else if (errored.has(url) || deadlineHit) recordRelayOutcome(url, false);
+    }
     return { events: [...events], eventsByRelay: Object.fromEntries([...eventsByRelay].map(([url, relayEvents]) => [url, [...relayEvents]])), complete: incompleteRelays.length === 0, completedRelays, incompleteRelays };
   } finally {
     clearTimeout(deadline);
