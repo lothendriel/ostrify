@@ -63,13 +63,26 @@ async function buildDiscovery(
         ? [`30003:${user.pubkey}:${playlistId}`]
         : [];
     }))].slice(0, 100);
-    const deletionResults = knownCoordinates.length && !allEvents.some(event => event.kind === 5 && event.pubkey === user.pubkey)
-      ? await Promise.allSettled(relays.filter(url => !isRelayCoolingDown(url)).map(url => nostr.relay(url).query(
-          [{ kinds: [5], authors: [user.pubkey], '#a': knownCoordinates, limit: 200 }],
-          { signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) },
-        )))
-      : [];
-    for (const deletion of deletionResults.flatMap(result => result.status === 'fulfilled' ? result.value : [])) {
+    const deletionFetched: NostrEvent[][] = [];
+    if (knownCoordinates.length && !allEvents.some(event => event.kind === 5 && event.pubkey === user.pubkey)) {
+      // Same pattern as the feed: healthy relays are awaited, and relays in cooldown get only a short grace period.
+      const queryDeletions = (url: string) => nostr.relay(url).query(
+        [{ kinds: [5], authors: [user.pubkey], '#a': knownCoordinates, limit: 200 }],
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) },
+      ).then(
+        value => {
+          deletionFetched.push(value);
+          recordRelayOutcome(url, true);
+        },
+        () => {
+          if (!signal.aborted) recordRelayOutcome(url, false);
+        },
+      );
+      const dormantDeletions = relays.filter(url => isRelayCoolingDown(url)).map(queryDeletions);
+      await Promise.all(relays.filter(url => !isRelayCoolingDown(url)).map(queryDeletions));
+      await Promise.race([Promise.all(dormantDeletions), new Promise<void>(resolve => setTimeout(resolve, DORMANT_RELAY_GRACE_MS))]);
+    }
+    for (const deletion of deletionFetched.flat()) {
       if (deletion.pubkey !== user.pubkey) continue;
       for (const [name, value] of deletion.tags) {
         const coordinate = name === 'a' && value.startsWith(`30003:${user.pubkey}:`)

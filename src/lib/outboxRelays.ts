@@ -2,17 +2,26 @@
  * Outbox routing for the whole app: finding where people publish, and which of those relays to query.
  *
  * An author's events are usually published to the relays in their NIP-65 kind 10002 list (their write
- * relays). This module looks those lists up once per author, caches them for the session, picks a
- * small bounded set of relays, and counts how often each relay was used.
+ * relays). This module looks those lists up, caches them per author, picks a small bounded set of
+ * relays, and counts how often each relay was used.
  *
- * Relay health (failures and cooldowns) lives in `relayHealth.ts`. Cooling-down relays are
- * de-prioritized here, never removed.
+ * Relay lists and relay health are saved on this device, so a reload doesn't start cold. Usage counts
+ * are session-only. Relay health (failures and cooldowns) lives in `relayHealth.ts`. Cooling-down
+ * relays are de-prioritized here, never removed.
  *
  * Relay URLs in relay lists are untrusted input. They are accepted only as plain `ws:` or `wss:`
  * addresses without credentials.
  */
 import { newestEventForCoordinate, queryLibraryEvents } from '@/lib/libraryQuery';
-import { orderRelaysByHealth, relayKey } from '@/lib/relayHealth';
+import {
+  onRelayHealthChange,
+  orderRelaysByHealth,
+  parseRelayHealth,
+  persistableRelayHealth,
+  relayKey,
+  restoreRelayHealth,
+} from '@/lib/relayHealth';
+import { OUTBOX_MAX_AGE_MS, readOutboxData, scheduleOutboxWrite } from '@/lib/outboxStorage';
 import type { NPool, NostrEvent, NostrFilter } from '@nostrify/nostrify';
 
 /** Most relays queried per author from their own list. Relay lists should stay small (NIP-65). */
@@ -21,9 +30,13 @@ export const MAX_RELAYS_PER_AUTHOR = 3;
 export const MAX_TOTAL_OUTBOX_RELAYS = 30;
 /** Relays stored per author. Selection happens at read time, so health can change the choice. */
 const MAX_STORED_RELAYS_PER_AUTHOR = 10;
+/** A list at most this old is used without waiting, and refreshed in the background. */
 const LIST_TTL_MS = 10 * 60 * 1000;
 const LOOKUP_BATCH_SIZE = 50;
 const LOOKUP_TIMEOUT_MS = 8000;
+const MAX_PERSISTED_LISTS = 2000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+const PUBKEY_PATTERN = /^[0-9a-f]{64}$/;
 
 /**
  * Accept only `ws:` and `wss:` URLs with no credentials. Returns the URL as written, so it can be
@@ -80,6 +93,12 @@ function freshList(pubkey: string, now: number): CachedList | undefined {
   return entry && now - entry.fetchedAt < LIST_TTL_MS ? entry : undefined;
 }
 
+/** A list that may be stale but is still good enough to use while it refreshes. */
+function usableList(pubkey: string, now: number): CachedList | undefined {
+  const entry = listCache.get(pubkey);
+  return entry && now - entry.fetchedAt < OUTBOX_MAX_AGE_MS ? entry : undefined;
+}
+
 async function lookupBatch(nostr: NPool, readRelays: string[], batch: string[]): Promise<void> {
   try {
     const result = await queryLibraryEvents(
@@ -94,8 +113,9 @@ async function lookupBatch(nostr: NPool, readRelays: string[], batch: string[]):
       // An author missing from a partial answer is not cached, so the next lookup asks again.
       if (urls.length || result.complete) listCache.set(author, { urls, fetchedAt });
     }
+    scheduleOutboxWrite('lists', persistableRelayLists);
   } catch {
-    // Leave these authors uncached. A later lookup will retry.
+    // Leave these authors as they were. A later lookup will retry.
   } finally {
     for (const author of batch) listLookups.delete(author);
   }
@@ -111,8 +131,9 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * Write relays for several authors, from the cache where fresh and otherwise from `readRelays`.
- * Authors without a usable list get an empty list. Failed lookups degrade to empty lists.
+ * Write relays for several authors. Fresh cached lists are used as they are. Stale lists are used
+ * at once and refreshed in the background. Authors with nothing cached wait for a lookup on
+ * `readRelays`. Authors without a usable list get an empty list. Failed lookups degrade to empty lists.
  */
 export async function relayListsForAuthors(
   nostr: NPool,
@@ -120,6 +141,7 @@ export async function relayListsForAuthors(
   authors: string[],
   signal: AbortSignal,
 ): Promise<Record<string, string[]>> {
+  await restored;
   const unique = [...new Set(authors)];
   const now = Date.now();
   const toFetch = unique.filter(author => !freshList(author, now) && !listLookups.has(author));
@@ -128,14 +150,14 @@ export async function relayListsForAuthors(
     const lookup = lookupBatch(nostr, readRelays, batch);
     for (const author of batch) listLookups.set(author, lookup);
   }
-  const pending = new Set<Promise<void>>();
+  const waitFor = new Set<Promise<void>>();
   for (const author of unique) {
     const lookup = listLookups.get(author);
-    if (lookup && !freshList(author, now)) pending.add(lookup);
+    if (lookup && !usableList(author, now)) waitFor.add(lookup);
   }
-  if (pending.size) await abortable(Promise.all(pending), signal);
+  if (waitFor.size) await abortable(Promise.all(waitFor), signal);
   const done = Date.now();
-  return Object.fromEntries(unique.map(author => [author, freshList(author, done)?.urls ?? []]));
+  return Object.fromEntries(unique.map(author => [author, usableList(author, done)?.urls ?? []]));
 }
 
 /** Usage per relay for this session, shown in settings. Counts only, never authors. */
@@ -161,8 +183,8 @@ export function outboxUsageSnapshot(): ReadonlyMap<string, OutboxUsage> {
 }
 
 /**
- * Extra relays to query for a set of authors: their selected write relays, minus relays already
- * read, healthy relays first, capped at `MAX_TOTAL_OUTBOX_RELAYS`.
+ * Extra relays to query for a set of authors: their selected write relays, minus relays already read,
+ * healthy relays first, capped at `MAX_TOTAL_OUTBOX_RELAYS`.
  */
 export function outboxRelaysForCheck(lists: Record<string, string[]>, readRelays: string[], now = Date.now()): string[] {
   const read = new Set(readRelays.map(relayKey));
@@ -245,3 +267,52 @@ export function relaysForStatusCheck(readRelays: string[], friendRelayUrls: stri
   }
   return result;
 }
+
+/* ---------- Saving and loading ---------- */
+
+/** The most recent usable lists, for saving. */
+function persistableRelayLists(): [string, CachedList][] {
+  const now = Date.now();
+  return [...listCache]
+    .filter(([, entry]) => now - entry.fetchedAt < OUTBOX_MAX_AGE_MS)
+    .sort(([, a], [, b]) => b.fetchedAt - a.fetchedAt)
+    .slice(0, MAX_PERSISTED_LISTS)
+    .map(([pubkey, entry]) => [pubkey, { urls: [...entry.urls], fetchedAt: entry.fetchedAt }]);
+}
+
+/** Validate stored lists. Anything malformed, too old, or from the future is dropped. */
+function parseRelayLists(value: unknown, now = Date.now()): [string, CachedList][] {
+  if (!Array.isArray(value)) return [];
+  const result: [string, CachedList][] = [];
+  for (const item of value.slice(0, MAX_PERSISTED_LISTS)) {
+    if (!Array.isArray(item) || item.length !== 2) continue;
+    const [pubkey, raw] = item as unknown[];
+    if (typeof pubkey !== 'string' || !PUBKEY_PATTERN.test(pubkey) || typeof raw !== 'object' || raw === null) continue;
+    const { urls, fetchedAt } = raw as Record<string, unknown>;
+    if (!Array.isArray(urls) || typeof fetchedAt !== 'number' || !Number.isFinite(fetchedAt)) continue;
+    if (fetchedAt > now + CLOCK_SKEW_MS || now - fetchedAt >= OUTBOX_MAX_AGE_MS) continue;
+    const cleanUrls = urls.flatMap(url => {
+      const relay = typeof url === 'string' ? normalizeRelayUrl(url) : undefined;
+      return relay ? [relay] : [];
+    }).slice(0, MAX_STORED_RELAYS_PER_AUTHOR);
+    result.push([pubkey, { urls: cleanUrls, fetchedAt }]);
+  }
+  return result;
+}
+
+/** Load saved state once. Lists already fetched this session are kept, since they're newer. */
+const restored: Promise<void> = Promise.all([readOutboxData('lists'), readOutboxData('health')])
+  .then(([lists, health]) => {
+    restoreRelayHealth(parseRelayHealth(health));
+    for (const [pubkey, entry] of parseRelayLists(lists)) {
+      if (!listCache.has(pubkey)) listCache.set(pubkey, entry);
+    }
+  })
+  .catch(() => {
+    // Storage problems leave the app working from memory.
+  })
+  .then(() => {
+    // Only start saving once loading has finished, so a partial session can't overwrite saved data.
+    onRelayHealthChange(() => scheduleOutboxWrite('health', persistableRelayHealth));
+  });
+

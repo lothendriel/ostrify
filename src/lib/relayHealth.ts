@@ -5,14 +5,19 @@
  * Cooling-down relays are never removed from a query. They are de-prioritized: queried last and not
  * waited for, so one slow or failing relay can't hold up a result.
  *
- * State lives in memory for this tab and resets on reload. Persistence is a later step.
+ * Health is kept in memory and saved on this device (see `outboxRelays.ts`). It is not synced.
  */
 import { normalizeRelayAddress } from '@/lib/appRelays';
+import { OUTBOX_MAX_AGE_MS } from '@/lib/outboxStorage';
 
 /** Failures in a row before a relay starts cooling down. */
 export const RELAY_FAILURE_THRESHOLD = 2;
 const BASE_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_COOLDOWN_MS = 30 * 60 * 1000;
+/** Most relays kept when saving or loading health. */
+const MAX_PERSISTED_RELAYS = 500;
+/** Stored timestamps further in the future than this are treated as invalid. */
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export interface RelayHealthEntry {
   /** Consecutive failures. Reset by any success. */
@@ -24,6 +29,7 @@ export interface RelayHealthEntry {
 }
 
 const health = new Map<string, RelayHealthEntry>();
+const listeners = new Set<() => void>();
 
 /**
  * Key for comparing relay URLs. It is lowercased, so use it only for comparisons. Connect using the
@@ -45,15 +51,24 @@ export function recordRelayOutcome(url: string, ok: boolean, now = Date.now()): 
   const previous = health.get(key);
   if (ok) {
     health.set(key, { failures: 0, cooldownUntil: 0, lastOkAt: now, lastFailureAt: previous?.lastFailureAt });
-    return;
+  } else {
+    const failures = (previous?.failures ?? 0) + 1;
+    health.set(key, {
+      failures,
+      cooldownUntil: now + cooldownForFailures(failures),
+      lastOkAt: previous?.lastOkAt,
+      lastFailureAt: now,
+    });
   }
-  const failures = (previous?.failures ?? 0) + 1;
-  health.set(key, {
-    failures,
-    cooldownUntil: now + cooldownForFailures(failures),
-    lastOkAt: previous?.lastOkAt,
-    lastFailureAt: now,
-  });
+  for (const listener of listeners) listener();
+}
+
+/** Run `listener` after each recorded outcome. Returns a function that stops listening. */
+export function onRelayHealthChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export function isRelayCoolingDown(url: string, now = Date.now()): boolean {
@@ -72,4 +87,61 @@ export function orderRelaysByHealth(urls: string[], now = Date.now()): string[] 
 /** A copy of the current health table, for the settings view. */
 export function relayHealthSnapshot(): ReadonlyMap<string, RelayHealthEntry> {
   return new Map(health);
+}
+
+function latestActivity(entry: RelayHealthEntry): number {
+  return Math.max(entry.lastOkAt ?? 0, entry.lastFailureAt ?? 0, entry.cooldownUntil);
+}
+
+/** The most recent health entries, for saving. */
+export function persistableRelayHealth(): [string, RelayHealthEntry][] {
+  return [...health]
+    .sort(([, a], [, b]) => latestActivity(b) - latestActivity(a))
+    .slice(0, MAX_PERSISTED_RELAYS)
+    .map(([key, entry]) => [key, { ...entry }]);
+}
+
+function isRelayKey(key: string): boolean {
+  try {
+    const url = new URL(key);
+    return (url.protocol === 'wss:' || url.protocol === 'ws:') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function timeOrUndefined(value: unknown, now: number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value <= now + CLOCK_SKEW_MS ? value : undefined;
+}
+
+/**
+ * Validate stored health. Anything malformed, too old, or from the future is dropped.
+ * Storage is not trusted as input.
+ */
+export function parseRelayHealth(value: unknown, now = Date.now()): [string, RelayHealthEntry][] {
+  if (!Array.isArray(value)) return [];
+  const result: [string, RelayHealthEntry][] = [];
+  for (const item of value.slice(0, MAX_PERSISTED_RELAYS)) {
+    if (!Array.isArray(item) || item.length !== 2) continue;
+    const [key, raw] = item as unknown[];
+    if (typeof key !== 'string' || !isRelayKey(key) || typeof raw !== 'object' || raw === null) continue;
+    const { failures, cooldownUntil, lastOkAt, lastFailureAt } = raw as Record<string, unknown>;
+    const cooldown = timeOrUndefined(cooldownUntil, now);
+    const ok = timeOrUndefined(lastOkAt, now);
+    const failed = timeOrUndefined(lastFailureAt, now);
+    if (typeof failures !== 'number' || !Number.isInteger(failures) || failures < 0 || failures > 1000 || cooldown === undefined) continue;
+    if (latestActivity({ failures, cooldownUntil: cooldown, lastOkAt: ok, lastFailureAt: failed }) < now - OUTBOX_MAX_AGE_MS) continue;
+    result.push([key, { failures, cooldownUntil: cooldown, lastOkAt: ok, lastFailureAt: failed }]);
+  }
+  return result;
+}
+
+/**
+ * Load saved health. Relays already changed in this session keep their in-memory state, which is
+ * newer than anything saved.
+ */
+export function restoreRelayHealth(entries: [string, RelayHealthEntry][]): void {
+  for (const [key, entry] of entries) {
+    if (!health.has(key)) health.set(key, entry);
+  }
 }
