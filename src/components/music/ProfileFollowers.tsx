@@ -91,12 +91,17 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
       return { pubkeys: followers, unconfirmed: authors.some(author => !checkedAuthors.has(author)) };
     },
   });
-  if (followers.isLoading) return <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="aspect-square w-full rounded-full" />)}</div>;
-  if (followers.isError) return <p role="status" className="text-sm text-muted-foreground">Followers aren’t available from your relays right now.</p>;
-  return <div className="space-y-3">
+  const pubkeys = followers.data?.pubkeys ?? [];
+  // Header row: title on the left, See all on the right, like the other profile sections.
+  const canToggle = !followers.isLoading && !followers.isError && pubkeys.length > 6;
+  const header = <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Followers</h2>{canToggle && <button type="button" aria-expanded={showAll} aria-controls="public-followers-list" onClick={() => setShowAll(value => !value)} className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">{showAll ? 'Show less' : 'See all'}</button>}</div>;
+  const section = (children: React.ReactNode) => <section className="space-y-4 border-t border-border/80 py-5">{header}{children}</section>;
+  if (followers.isLoading) return section(<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="aspect-square w-full rounded-full" />)}</div>);
+  if (followers.isError) return section(<p role="status" className="text-sm text-muted-foreground">Followers aren’t available from your relays right now.</p>);
+  return section(<div className="space-y-3">
     {!readRelays.length && <p role="status" className="text-sm text-muted-foreground">Enable a read relay to check followers.</p>}
     {(coverage && !coverage.complete || followers.data?.unconfirmed) && <p role="status" className="text-sm text-muted-foreground">Some relays or current follow lists could not be checked; followers may be incomplete or out of date. <button type="button" className={retryButtonClass} disabled={followers.isFetching} onClick={() => void followers.refetch()}>{followers.isFetching ? 'Checking…' : 'Try again'}</button></p>}
-    {!followers.data?.pubkeys.length ? <p className="text-sm text-muted-foreground">No Ostrify followers found in the relay responses received.</p> : <div className="space-y-3"><div id="public-followers-list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{(showAll ? followers.data.pubkeys : followers.data.pubkeys.slice(0, 6)).map(follower => <ProfilePersonCard key={follower} pubkey={follower} />)}</div>{followers.data.pubkeys.length > 6 && <button type="button" aria-expanded={showAll} aria-controls="public-followers-list" onClick={() => setShowAll(value => !value)} className="text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">{showAll ? 'Show less' : 'See all'}</button>}</div>}
-  </div>;
+    {!followers.data?.pubkeys.length ? <p className="text-sm text-muted-foreground">No Ostrify followers found in the relay responses received.</p> : <div id="public-followers-list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{(showAll ? pubkeys : pubkeys.slice(0, 6)).map(follower => <ProfilePersonCard key={follower} pubkey={follower} />)}</div>}
+  </div>);
 }
 
