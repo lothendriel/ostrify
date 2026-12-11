@@ -177,7 +177,7 @@ function FriendProfile({ pubkey }: { pubkey: string }) {
         {publisherAlbums.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Discography</h2><span className="text-xs text-muted-foreground">{publisherAlbums.length} releases</span></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{publisherAlbums.slice(0, 6).map(album => <Link key={album.title} to={`/artist/${nip19.npubEncode(pubkey)}/album?title=${encodeURIComponent(album.title ?? '')}`} className="group min-w-0 rounded-lg bg-white/[0.04] p-3 focus-visible:outline-2 focus-visible:outline-primary"><span className="block aspect-square overflow-hidden rounded-md bg-secondary">{sanitizeUrl(album.image) ? <img src={sanitizeUrl(album.image)} alt="" loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-9 text-white/70" /></span>}</span><span className="mt-3 block truncate text-sm font-semibold group-hover:underline">{album.title}</span><span className="mt-1 block text-xs text-muted-foreground">Album · {album.tracks.length} tracks</span></Link>)}</div></section>}
         {publisherOtherAudio.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Other published audio</h2><TrackList tracks={publisherOtherAudio.slice(0, 5)} /></section>}
         {!privacy.isHidden('people') && <><ProfileFollowers pubkey={pubkey} /><FollowedPeopleList pubkey={pubkey} /></>}
-        {!privacy.isHidden('playlists') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Playlists</h2><span className="shrink-0 text-xs font-semibold text-muted-foreground">{regular.length} playlists</span></div>{regular.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{regular.map(playlist => <Link key={playlist.id} to={`/friends/${nip19.npubEncode(pubkey)}/playlists/${encodeURIComponent(playlist.id)}`} className="min-w-0 rounded-lg bg-white/[0.04] p-3 transition-colors hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{playlist.image ? <img src={playlist.image} alt="" loading="lazy" decoding="async" className="aspect-square w-full rounded-md object-cover" /> : <span className="flex aspect-square items-center justify-center rounded-md bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-10 text-white/70" aria-hidden="true" /></span>}<span className="mt-3 block truncate text-sm font-semibold">{playlist.title}</span><span className="mt-1 block text-xs text-muted-foreground">{playlist.tracks.length} tracks</span></Link>)}</div> : <p className="text-sm text-muted-foreground">No public playlists found.</p>}{library.data?.otherListsUnverified && <p className="text-sm text-muted-foreground">Some public lists couldn’t be checked because their referenced events weren’t available on your relays.</p>}</section>}
+        {!privacy.isHidden('playlists') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Playlists</h2><span className="shrink-0 text-xs font-semibold text-muted-foreground">{regular.length} playlists</span></div>{regular.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{regular.map(playlist => <Link key={playlist.id} to={`/ostrify-playlist/${nip19.npubEncode(pubkey)}?d=${encodeURIComponent(playlist.id)}`} className="min-w-0 rounded-lg bg-white/[0.04] p-3 transition-colors hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{playlist.image ? <img src={playlist.image} alt="" loading="lazy" decoding="async" className="aspect-square w-full rounded-md object-cover" /> : <span className="flex aspect-square items-center justify-center rounded-md bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-10 text-white/70" aria-hidden="true" /></span>}<span className="mt-3 block truncate text-sm font-semibold">{playlist.title}</span><span className="mt-1 block text-xs text-muted-foreground">{playlist.tracks.length} tracks</span></Link>)}</div> : <p className="text-sm text-muted-foreground">No public playlists found.</p>}{library.data?.otherListsUnverified && <p className="text-sm text-muted-foreground">Some public lists couldn’t be checked because their referenced events weren’t available on your relays.</p>}</section>}
         {!privacy.isHidden('liked') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Liked songs</h2><span className="shrink-0 text-xs font-semibold text-muted-foreground">{allTracks.length} tracks</span></div>{likedTracks.isLoading ? <TrackList tracks={[]} isLoading emptyMessage="Loading liked songs…" /> : likedTracks.isError ? <p role="alert" className="text-sm text-muted-foreground">Couldn’t load liked songs. <button className={retryButtonClass} onClick={() => void likedTracks.refetch()}>Try again</button></p> : allTracks.length ? <TrackList tracks={allTracks} page={likedPage} onPageChange={setLikedPage} emptyMessage="No playable liked songs were found." /> : <p className="text-sm text-muted-foreground">{liked ? 'No playable liked songs were found.' : 'This person has no public liked songs.'}</p>}{!!likedTracks.data?.unavailable && <p className="text-sm text-muted-foreground">{likedTracks.data.unavailable} saved track(s) weren’t available from your relays.</p>}</section>}
       </>}
 
@@ -331,46 +331,5 @@ export function ProfileArtistsPage() {
       : library.isError ? <p role="alert" className="text-sm text-destructive">Couldn’t load followed artists. <button type="button" className={retryButtonClass} onClick={() => void library.refetch()}>Try again</button></p>
       : library.data?.artists.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">{library.data.artists.map(reference => <Artist key={reference} reference={reference} />)}</div>
       : <p className="text-sm text-muted-foreground">No public followed artists found.</p>}
-  </div>;
-}
-
-/** One playlist from a profile's public lists. Reads that profile's lists, never the viewer's own playlists. */
-export function ProfilePlaylistPage() {
-  const { nip19: identifier, playlistId } = useParams<{ nip19: string; playlistId: string }>();
-  let pubkey: string | undefined;
-  try {
-    const decoded = identifier ? nip19.decode(identifier) : undefined;
-    if (decoded?.type === 'npub') pubkey = decoded.data;
-    else if (decoded?.type === 'nprofile') pubkey = decoded.data.pubkey;
-  } catch { /* invalid identifier */ }
-  const library = useFriendLibrary(pubkey);
-  const privacy = useProfilePrivacy(pubkey ?? '');
-  const { data: author } = useAuthor(pubkey);
-  const metadata = author?.metadata;
-  const name = metadata?.display_name || metadata?.name || (pubkey ? genUserName(pubkey) : 'Profile');
-  const list = library.data?.playlists.find(item => item.id === playlistId && item.id !== 'nostr-tunes-liked');
-  const tracksQuery = useTracksByIds(privacy.isHidden('playlists') ? undefined : list?.tracks);
-  useSeoMeta({ title: `${list?.title ?? 'Playlist'} — ${name} — Ostrify` });
-
-  if (!pubkey) return <div className="p-4 sm:p-6"><p>Profile not found.</p></div>;
-  const profilePath = `/${nip19.npubEncode(pubkey)}`;
-  let body: React.ReactNode;
-  if (privacy.isLoading || library.isLoading) body = <Skeleton className="h-56 w-full" />;
-  else if (privacy.isHidden('playlists')) body = <p className="text-sm text-muted-foreground">{name} doesn’t show playlists on their profile.</p>;
-  else if (library.isError) body = <p role="alert" className="text-sm text-destructive">Couldn’t load this playlist. <button type="button" className={retryButtonClass} onClick={() => void library.refetch()}>Try again</button></p>;
-  else if (!list) body = <p className="text-sm text-muted-foreground">This playlist isn’t on {name}’s public lists.</p>;
-  else body = <TrackList tracks={tracksQuery.data?.tracks ?? []} isLoading={tracksQuery.isLoading} emptyMessage="No playable tracks could be loaded from this playlist." />;
-
-  return <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-    <Link to={profilePath} className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><ArrowLeft className="size-4" aria-hidden="true" />Back to {name}</Link>
-    <div className="flex items-end gap-5">
-      {list?.image && <img src={list.image} alt="" decoding="async" className="size-32 shrink-0 rounded-lg object-cover shadow-lg sm:size-44" />}
-      <div className="min-w-0">
-      <p className="text-sm font-medium text-muted-foreground">Playlist by {name}</p>
-      <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{list?.title ?? 'Playlist'}</h1>
-      {list && <p className="mt-1 text-sm text-muted-foreground">{list.tracks.length} tracks</p>}
-      </div>
-    </div>
-    {body}
   </div>;
 }

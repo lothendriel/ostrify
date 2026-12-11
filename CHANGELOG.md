@@ -12,7 +12,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - A profile's Followed artists and Following lists now show the same "Some relays could not be checked" notice and Try again button as Followers. Both lists are read from your read relays, and the full followed-artists page shows the notice too.
 - A profile's Followed artists and Following lists are also read from that person's own write relays, so lists published outside your read relays can appear. A profile no longer lists itself as a followed artist.
 - "Ostrify friend" labels on a profile's following list now also check each person's follow list on their own write relays, so a follow-back published outside your read relays can be recognized.
-- Playlists on a profile are now cards that open that playlist's own page, like on your profile. Before, they expanded in place with a View button. The page shows that profile's playlist, not yours. Playlist cards on profiles show the playlist's cover art, with a placeholder when it has none.
+- Playlists on a profile are now cards that open the same public playlist page as the Music page. Before, they expanded in place with a View button. Playlist cards on profiles show the playlist's cover art, with a placeholder when it has none.
 - The Followers section shows six people at first, with a See all button to show the rest, like Following.
 - Your own profile now has a Followers section, matching the one on other people's profiles, placed above Following.
 - Follow notifications find new followers on your read relays, and then check each follower's follow lists on their own write relays too. A follow published outside your read relays can now produce a notification.
