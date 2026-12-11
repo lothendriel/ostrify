@@ -1,7 +1,8 @@
 import { useNostr } from "@nostrify/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NostrFilter } from "@nostrify/nostrify";
 import { useAppContext } from "@/hooks/useAppContext";
+import { outboxRelaysForProfile } from "@/lib/friendRelays";
 import { eventToTrack, MUSIC_TRACK_KINDS, type Track } from "@/lib/music";
 import { DROPS_MUSIC_RELAY } from "@/lib/sources";
 import { getUserRelayUrls, OSTRIFY_RELAY_URL } from "@/lib/appRelays";
@@ -16,6 +17,7 @@ const MUSIC_TOPICS = ['music', 'tunestr', 'song', 'wavlake', 'v4v', 'value4value
 /** Fetch a broad, relay-by-relay set of audio published by an artist/publisher. */
 export function useArtistTracks(pubkey: string | undefined) {
   const { nostr } = useNostr();
+  const client = useQueryClient();
   const { config } = useAppContext();
   const { user } = useCurrentUser();
   const readRelays = [...new Set([
@@ -35,7 +37,10 @@ export function useArtistTracks(pubkey: string | undefined) {
       // `useMusicDiscovery` also finds kind-1 audio notes through music topic tags;
       // query that same discovery path here so publisher pages do not miss them.
       filters.push({ kinds: [1], authors: [pubkey], '#t': MUSIC_TOPICS, limit: ARTIST_TRACK_LIMIT });
-      const relayResultsPromise = Promise.allSettled(readRelays.map(url =>
+      // Artists often publish to their own NIP-65 write relays; include those too (best-effort, cached).
+      const outboxRelays = await outboxRelaysForProfile(client, nostr, readRelays, pubkey).catch(() => [] as string[]);
+      const queryRelays = [...readRelays, ...outboxRelays.filter(url => !readRelays.includes(url))];
+      const relayResultsPromise = Promise.allSettled(queryRelays.map(url =>
         nostr.relay(url).query(url === DROPS_MUSIC_RELAY ? [{ kinds: [36787], authors: [pubkey], limit: ARTIST_TRACK_LIMIT }] : filters, { signal: timeoutSignal }),
       ));
       const catalogResultsPromise = nostr.relay(OSTRIFY_RELAY_URL).query([...ARTIST_TRACK_KINDS, 54, 1063, 1].map(kind => ({ kinds: [kind], authors: [pubkey], limit: ARTIST_TRACK_LIMIT })), { signal: timeoutSignal }).catch(() => null);
