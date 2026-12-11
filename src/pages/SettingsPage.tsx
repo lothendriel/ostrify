@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { X, RotateCcw } from "lucide-react";
 import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
 import { RelayListManager } from "@/components/RelayListManager";
+import { RelayHealthPanel } from "@/components/RelayHealthPanel";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
@@ -147,6 +148,7 @@ const SettingsPage = () => {
         </CardHeader>
         <CardContent className="space-y-4">
           <RelayListManager />
+          <RelayHealthPanel />
           <div className="space-y-2 border-t pt-4">
             <div className="flex items-start gap-3">
               <Switch

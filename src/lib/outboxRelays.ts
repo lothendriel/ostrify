@@ -162,6 +162,7 @@ export async function relayListsForAuthors(
 
 /** Usage per relay for this session, shown in settings. Counts only, never authors. */
 export interface OutboxUsage {
+  url: string;
   /** Times the relay was chosen for an outbox lookup. */
   selections: number;
   /** Events returned by outbox lookups on this relay. */
@@ -172,9 +173,77 @@ const usage = new Map<string, OutboxUsage>();
 
 function usageEntry(url: string): OutboxUsage {
   const key = relayKey(url);
-  const entry = usage.get(key) ?? { selections: 0, events: 0, lastUsedAt: 0 };
+  const entry = usage.get(key) ?? { url, selections: 0, events: 0, lastUsedAt: 0 };
   usage.set(key, entry);
   return entry;
+}
+
+/* ---------- Listeners and blocking ---------- */
+
+const outboxListeners = new Set<() => void>();
+
+function notifyOutboxChange(): void {
+  for (const listener of outboxListeners) listener();
+}
+
+/** Run `listener` when usage or blocks change. Returns a function that stops listening. */
+export function onOutboxChange(listener: () => void): () => void {
+  outboxListeners.add(listener);
+  return () => {
+    outboxListeners.delete(listener);
+  };
+}
+
+/**
+ * Relays the user has blocked for outbox lookups on this device. Blocks apply only to lookups for
+ * where people publish. They never affect our own read relays or the Ostrify relay list.
+ */
+const BLOCKED_STORAGE_KEY = 'ostrify-outbox-blocked-relays';
+const MAX_BLOCKED_RELAYS = 200;
+const blockedOutboxRelays = new Map<string, string>();
+
+function loadBlockedOutboxRelays(): void {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(BLOCKED_STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(value)) return;
+    for (const item of value.slice(0, MAX_BLOCKED_RELAYS)) {
+      const url = typeof item === 'string' ? normalizeRelayUrl(item) : undefined;
+      if (url) blockedOutboxRelays.set(relayKey(url), url);
+    }
+  } catch {
+    // Unreadable storage means no saved blocks.
+  }
+}
+loadBlockedOutboxRelays();
+
+function saveBlockedOutboxRelays(): void {
+  try {
+    localStorage.setItem(BLOCKED_STORAGE_KEY, JSON.stringify([...blockedOutboxRelays.values()]));
+  } catch {
+    // Blocks still apply for this session.
+  }
+}
+
+export function isOutboxRelayBlocked(url: string): boolean {
+  return blockedOutboxRelays.has(relayKey(url));
+}
+
+export function outboxBlockedRelays(): string[] {
+  return [...blockedOutboxRelays.values()];
+}
+
+export function blockOutboxRelay(url: string): void {
+  const normalized = normalizeRelayUrl(url);
+  if (!normalized) return;
+  blockedOutboxRelays.set(relayKey(normalized), normalized);
+  saveBlockedOutboxRelays();
+  notifyOutboxChange();
+}
+
+export function unblockOutboxRelay(url: string): void {
+  blockedOutboxRelays.delete(relayKey(url));
+  saveBlockedOutboxRelays();
+  notifyOutboxChange();
 }
 
 /** A copy of the session's usage table. */
@@ -188,7 +257,8 @@ export function outboxUsageSnapshot(): ReadonlyMap<string, OutboxUsage> {
  */
 export function outboxRelaysForCheck(lists: Record<string, string[]>, readRelays: string[], now = Date.now()): string[] {
   const read = new Set(readRelays.map(relayKey));
-  const candidates = [...new Set(Object.values(lists).flatMap(urls => selectWriteRelays(urls, MAX_RELAYS_PER_AUTHOR, now)))];
+  const candidates = [...new Set(Object.values(lists).flatMap(urls => selectWriteRelays(urls, MAX_RELAYS_PER_AUTHOR, now)))]
+    .filter(url => !isOutboxRelayBlocked(url));
   const seen = new Set<string>();
   const result: string[] = [];
   for (const url of orderRelaysByHealth(candidates, now)) {
@@ -203,6 +273,7 @@ export function outboxRelaysForCheck(lists: Record<string, string[]>, readRelays
     entry.selections += 1;
     entry.lastUsedAt = now;
   }
+  if (result.length) notifyOutboxChange();
   return result;
 }
 
@@ -231,6 +302,7 @@ export async function outboxEventsForProfile(
       const entry = usageEntry(url);
       entry.events += result.eventsByRelay[url]?.length ?? 0;
     }
+    notifyOutboxChange();
     return result.events;
   } catch {
     if (signal.aborted) throw signal.reason;
@@ -258,7 +330,7 @@ export async function outboxRelaysForAuthors(nostr: NPool, readRelays: string[],
 export function relaysForStatusCheck(readRelays: string[], friendRelayUrls: string[], now = Date.now()): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
-  for (const url of [...readRelays, ...orderRelaysByHealth(friendRelayUrls, now)]) {
+  for (const url of [...readRelays, ...orderRelaysByHealth(friendRelayUrls.filter(url => !isOutboxRelayBlocked(url)), now)]) {
     const key = relayKey(url);
     if (seen.has(key)) continue;
     seen.add(key);

@@ -63,6 +63,12 @@ export function recordRelayOutcome(url: string, ok: boolean, now = Date.now()): 
   for (const listener of listeners) listener();
 }
 
+/** Forget a relay's failures and cooldown, so it is tried normally again. Usage is not affected. */
+export function resetRelayHealth(url: string): void {
+  health.delete(relayKey(url));
+  for (const listener of listeners) listener();
+}
+
 /** Run `listener` after each recorded outcome. Returns a function that stops listening. */
 export function onRelayHealthChange(listener: () => void): () => void {
   listeners.add(listener);
