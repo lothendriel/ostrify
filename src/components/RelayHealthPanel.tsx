@@ -107,9 +107,8 @@ export function RelayHealthPanel() {
   const rows = buildRows(now, appRelayKeys);
 
   return (
-    <div className="space-y-3 border-t pt-4">
+    <div className="space-y-3">
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold">Relay health and outbox usage</h3>
         <p className="text-xs text-muted-foreground">
           Shows relays Ostrify has recently read from on this device. Cooling-down relays are queried last and never hold up results.
           Blocking a relay stops Ostrify from querying it when it looks up where people publish. It does not change your Ostrify relay list, your NIP-65 list, or the relays Ostrify reads from directly.

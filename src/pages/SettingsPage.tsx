@@ -9,6 +9,7 @@ import { X, RotateCcw } from "lucide-react";
 import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
 import { RelayListManager } from "@/components/RelayListManager";
 import { RelayHealthPanel } from "@/components/RelayHealthPanel";
+import { CollapsibleSection, CollapsibleSectionControls } from "@/components/CollapsibleSection";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
@@ -24,6 +25,9 @@ import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COLOR_THEMES, DEFAULT_COLOR_THEME, hasFreeHolidayThemes, isHolidayTheme, type ColorTheme } from "@/lib/colorThemes";
+
+/** Collapsible sections on the Relays tab, used by Expand all and Collapse all. */
+const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'blossom-servers'];
 
 interface UserRelayStatusListProps {
   relays: { url: string; read: boolean; write: boolean }[];
@@ -136,6 +140,7 @@ const SettingsPage = () => {
           <TabsTrigger value="relays">Relays</TabsTrigger>
         </TabsList>
         <TabsContent value="relays" className="mt-0 space-y-6">
+      <CollapsibleSectionControls ids={RELAY_SECTION_IDS} />
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -147,9 +152,14 @@ const SettingsPage = () => {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <RelayListManager />
-          <RelayHealthPanel />
-          <div className="space-y-2 border-t pt-4">
+          <CollapsibleSection id="ostrify-relays" title="Ostrify relays">
+            <RelayListManager />
+          </CollapsibleSection>
+          <CollapsibleSection id="relay-health" title="Relay health and outbox usage">
+            <RelayHealthPanel />
+          </CollapsibleSection>
+          <CollapsibleSection id="nip65-relays" title="NIP-65 relays">
+          <div className="space-y-2">
             <div className="flex items-start gap-3">
               <Switch
                 id="include-user-relays"
@@ -188,6 +198,7 @@ const SettingsPage = () => {
               />
             )}
           </div>
+          </CollapsibleSection>
         </CardContent>
       </Card>
 
@@ -202,7 +213,9 @@ const SettingsPage = () => {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <BlossomServerManager />
+          <CollapsibleSection id="blossom-servers" title="Server list">
+            <BlossomServerManager />
+          </CollapsibleSection>
         </CardContent>
       </Card>
 
