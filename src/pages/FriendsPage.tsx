@@ -6,7 +6,7 @@ import { nip19 } from 'nostr-tools';
 import { useSeoMeta } from '@unhead/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import { Users, UserPlus, Radio, Disc3, X, Check, CheckCircle2, Copy, Play, Shuffle } from 'lucide-react';
+import { Users, UserPlus, Radio, Disc3, X, Check, CheckCircle2, Copy, Play, Shuffle, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -248,7 +248,7 @@ function FriendProfile({ pubkey }: { pubkey: string }) {
       {privacy.isError && <p role="status" className="mb-6 text-sm text-muted-foreground">Profile privacy settings couldn’t be checked, so public sections are hidden for now. <button className={retryButtonClass} onClick={() => void privacy.refetch()}>Try again</button></p>}
       {privacy.isLoading || privacy.isError ? <div className="space-y-3 pb-8"><Skeleton className="h-8 w-48" /><Skeleton className="h-56 w-full" /></div> : library.isLoading ? <div className="space-y-4 pb-8"><Skeleton className="h-8 w-48" /><Skeleton className="h-56 w-full" /></div> : library.isError ? <p role="alert" className="pb-8 text-sm text-destructive">Could not load this library. <button className={retryButtonClass} onClick={() => void library.refetch()}>Try again</button></p> : <>
         {publisherQuery.isLoading && !publisherTracks.length ? <section className="space-y-4 border-t border-border/80 py-5"><Skeleton className="h-7 w-40" /><div className="space-y-2">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-14 w-full" />)}</div></section> : publisherMusic.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Popular</h2><p className="mt-1 text-xs text-muted-foreground">Music published by {name}</p></div><span className="text-xs text-muted-foreground">{publisherMusic.length} tracks</span></div><TrackList tracks={publisherMusic} page={publisherPage} onPageChange={setPublisherPage} /></section>}
-        {!privacy.isHidden('artists') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Followed artists</h2><Link to="/artists" className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-foreground">Show all</Link></div>{library.data?.artists.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{library.data.artists.slice(0, 6).map(reference => <Artist key={reference} reference={reference} />)}</div> : <p className="text-sm text-muted-foreground">No public followed artists found.</p>}</section>}
+        {!privacy.isHidden('artists') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Followed artists</h2><Link to={`/friends/${nip19.npubEncode(pubkey)}/artists`} className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-foreground">Show all</Link></div>{library.data?.artists.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{library.data.artists.slice(0, 6).map(reference => <Artist key={reference} reference={reference} />)}</div> : <p className="text-sm text-muted-foreground">No public followed artists found.</p>}</section>}
         {!privacy.isHidden('albums') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Saved albums</h2><span className="text-xs text-muted-foreground">{library.data?.albums.length ?? 0} albums</span></div>{library.data?.albums.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">{library.data.albums.slice(0, 6).map(album => <Link key={album.id} to={savedAlbumPath(album)} className="group min-w-0 rounded-lg bg-white/[0.04] p-3"><span className="block aspect-square overflow-hidden rounded-md bg-secondary">{sanitizeUrl(album.image) ? <img src={sanitizeUrl(album.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-9 text-white/70" /></span>}</span><span className="mt-3 block truncate text-sm font-semibold group-hover:underline">{album.title}</span><span className="mt-1 block truncate text-xs text-muted-foreground">{album.artist ?? 'Nostr album'}</span></Link>)}</div> : <p className="text-sm text-muted-foreground">No public saved albums found.</p>}</section>}
         {publisherAlbums.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Discography</h2><span className="text-xs text-muted-foreground">{publisherAlbums.length} releases</span></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{publisherAlbums.slice(0, 6).map(album => <Link key={album.title} to={`/artist/${nip19.npubEncode(pubkey)}/album?title=${encodeURIComponent(album.title ?? '')}`} className="group min-w-0 rounded-lg bg-white/[0.04] p-3 focus-visible:outline-2 focus-visible:outline-primary"><span className="block aspect-square overflow-hidden rounded-md bg-secondary">{sanitizeUrl(album.image) ? <img src={sanitizeUrl(album.image)} alt="" loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-9 text-white/70" /></span>}</span><span className="mt-3 block truncate text-sm font-semibold group-hover:underline">{album.title}</span><span className="mt-1 block text-xs text-muted-foreground">Album · {album.tracks.length} tracks</span></Link>)}</div></section>}
         {publisherOtherAudio.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Other published audio</h2><TrackList tracks={publisherOtherAudio.slice(0, 5)} /></section>}
@@ -377,4 +377,34 @@ export default function FriendsPage({ profilePubkey }: { profilePubkey?: string 
   let pubkey: string | undefined = profilePubkey;
   if (!pubkey && identifier) { try { const d = nip19.decode(identifier); if (d.type === 'npub') pubkey = d.data; else if (d.type === 'nprofile') pubkey = d.data.pubkey; } catch { /* invalid */ } }
   return <div className={pubkey ? '' : 'p-4 sm:p-6 max-w-4xl mx-auto'}>{pubkey ? <FriendProfile pubkey={pubkey} /> : identifier ? <p>Profile not found.</p> : <FriendsHome />}</div>;
+}
+
+/** Every followed artist on a profile, as shown publicly. Unlike the library page, this reads that profile's list. */
+export function ProfileArtistsPage() {
+  const { nip19: identifier } = useParams<{ nip19: string }>();
+  let pubkey: string | undefined;
+  try {
+    const decoded = identifier ? nip19.decode(identifier) : undefined;
+    if (decoded?.type === 'npub') pubkey = decoded.data;
+    else if (decoded?.type === 'nprofile') pubkey = decoded.data.pubkey;
+  } catch { /* invalid identifier */ }
+  const library = useFriendLibrary(pubkey);
+  const privacy = useProfilePrivacy(pubkey ?? '');
+  const { data: author } = useAuthor(pubkey);
+  const metadata = author?.metadata;
+  const name = metadata?.display_name || metadata?.name || (pubkey ? genUserName(pubkey) : 'Profile');
+  useSeoMeta({ title: `Followed artists — ${name} — Ostrify` });
+
+  if (!pubkey) return <div className="p-4 sm:p-6"><p>Profile not found.</p></div>;
+  const profilePath = `/${nip19.npubEncode(pubkey)}`;
+  return <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+    <Link to={profilePath} className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><ArrowLeft className="size-4" aria-hidden="true" />Back to {name}</Link>
+    <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Followed artists</h1>
+    {privacy.isLoading ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"><Skeleton className="h-40 w-full" /><Skeleton className="h-40 w-full" /></div>
+      : privacy.isHidden('artists') ? <p className="text-sm text-muted-foreground">{name} doesn’t show followed artists on their profile.</p>
+      : library.isLoading ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"><Skeleton className="h-40 w-full" /><Skeleton className="h-40 w-full" /></div>
+      : library.isError ? <p role="alert" className="text-sm text-destructive">Couldn’t load followed artists. <button type="button" className={retryButtonClass} onClick={() => void library.refetch()}>Try again</button></p>
+      : library.data?.artists.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">{library.data.artists.map(reference => <Artist key={reference} reference={reference} />)}</div>
+      : <p className="text-sm text-muted-foreground">No public followed artists found.</p>}
+  </div>;
 }

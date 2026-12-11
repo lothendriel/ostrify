@@ -42,6 +42,7 @@ const CategoryCollectionsPage = lazy(() => import("./components/music/NostrColle
 const PublicMusicPlaylists = lazy(() => import("./components/music/PublicMusicPlaylists").then(module => ({ default: module.PublicMusicPlaylists })));
 const FollowedArtists = lazy(() => import("./pages/FollowedArtists"));
 const FriendsPage = lazy(() => import("./pages/FriendsPage"));
+const ProfileArtistsPage = lazy(() => import("./pages/FriendsPage").then((module) => ({ default: module.ProfileArtistsPage })));
 const MyProfile = lazy(() => import("./pages/MyProfile"));
 const MyUploadsManager = lazy(() => import("./components/music/MyUploadsManager").then(module => ({ default: module.MyUploadsManager })));
 const AudiobooksPage = lazy(() => import("./pages/AudiobooksPage"));
@@ -126,6 +127,7 @@ export function AppRouter() {
                     <Route path="/my-uploads" element={<MyUploadsManager />} />
                     <Route path="/artist/:nip19/album" element={<ArtistAlbumPage />} />
                     <Route path="/artist/:nip19" element={<ArtistPage />} />
+                    <Route path="/friends/:nip19/artists" element={<ProfileArtistsPage />} />
                     <Route path="/friends/:nip19" element={<FriendsPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
