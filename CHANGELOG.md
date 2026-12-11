@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-11
+
+- A profile's Followers list now counts the same follows as the notification bell. Someone who follows you through either their artists or people list appears in your Followers list, so a "followed you" notification no longer conflicts with the profile.
+
 ## Updates — 2026-12-06
 
 - Events that arrive from several relays are signature-checked once instead of each time they arrive, which reduces the work the page does before it can update.

@@ -1,3 +1,4 @@
+import type { NostrEvent } from '@nostrify/nostrify';
 import { usePageParam } from '@/hooks/usePageParam';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -64,6 +65,9 @@ function ProfilePersonCard({ pubkey, label = 'Profile' }: { pubkey: string; labe
   return <Link to={`/${nip19.npubEncode(pubkey)}`} className="group block min-w-0 rounded-lg p-2 text-left transition-colors hover:bg-white/[0.08] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><span className="ostrify-avatar-ring block aspect-square w-full rounded-full shadow-lg motion-safe:transition-transform motion-safe:group-hover:scale-105"><span className="block size-full overflow-hidden rounded-full">{picture ? <img src={picture} alt={name} loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center rounded-full bg-gradient-to-br from-emerald-900 to-slate-800 text-2xl text-white"><Users className="size-8" /></span>}</span></span><span className="mt-3 block truncate text-sm font-medium">{name}</span><span className="mt-1 block text-xs text-muted-foreground">{label}</span></Link>;
 }
 
+// Must match the follow sets the notification bell counts as a follow of you.
+const FOLLOWER_SET_IDS = ['ostrify-artists', 'ostrify-people'];
+
 function ProfileFollowers({ pubkey }: { pubkey: string }) {
   const client = useQueryClient();
   const { nostr } = useNostr();
@@ -73,7 +77,7 @@ function ProfileFollowers({ pubkey }: { pubkey: string }) {
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
     ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
   ])].sort();
-  const key = ['public-ostrify-followers-v2', pubkey, readRelays.join('|')];
+  const key = ['public-ostrify-followers-v3', pubkey, readRelays.join('|')];
   const coverage = useLibraryCoverage(key);
   const followers = useQuery({
     queryKey: key,
@@ -82,8 +86,8 @@ function ProfileFollowers({ pubkey }: { pubkey: string }) {
     queryFn: async ({ signal }) => {
       const options = libraryReadRetryOptions(client, key);
       // The #p query only finds candidates: an unfollow no longer matches it.
-      const candidates = await queryLibraryEvents(nostr, readRelays, [{ kinds: [30000], '#d': ['ostrify-people'], '#p': [pubkey], limit: 500 }], AbortSignal.any([signal, AbortSignal.timeout(8000)]), options);
-      const matching = candidates.events.filter(event => event.kind === 30000 && event.pubkey !== pubkey && /^[0-9a-f]{64}$/.test(event.pubkey) && event.tags.find(([name]) => name === 'd')?.[1] === 'ostrify-people' && event.tags.some(([name, value]) => name === 'p' && value === pubkey));
+      const candidates = await queryLibraryEvents(nostr, readRelays, [{ kinds: [30000], '#d': FOLLOWER_SET_IDS, '#p': [pubkey], limit: 500 }], AbortSignal.any([signal, AbortSignal.timeout(8000)]), options);
+      const matching = candidates.events.filter(event => event.kind === 30000 && event.pubkey !== pubkey && /^[0-9a-f]{64}$/.test(event.pubkey) && FOLLOWER_SET_IDS.includes(event.tags.find(([name]) => name === 'd')?.[1] ?? '') && event.tags.some(([name, value]) => name === 'p' && value === pubkey));
       const previous = client.getQueryData<{ pubkeys: string[]; unconfirmed: boolean }>(key)?.pubkeys ?? [];
       const authors = [...new Set([...matching.map(event => event.pubkey), ...previous])];
       if (!authors.length) {
@@ -93,16 +97,22 @@ function ProfileFollowers({ pubkey }: { pubkey: string }) {
       // Batch author-constrained follow-set reads, without #p, so unfollows can be seen.
       const filters = Array.from({ length: Math.ceil(authors.length / 50) }, (_, index) => {
         const batch = authors.slice(index * 50, index * 50 + 50);
-        return { kinds: [30000], authors: batch, '#d': ['ostrify-people'], limit: batch.length * 10 };
+        return { kinds: [30000], authors: batch, '#d': FOLLOWER_SET_IDS, limit: batch.length * 20 };
       });
       const checked = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), options);
       const incompleteRelays = [...new Set([...candidates.incompleteRelays, ...checked.incompleteRelays])];
       saveLibraryCoverage(client, key, { complete: incompleteRelays.length === 0, incompleteRelays, completedRelays: readRelays.filter(relay => !incompleteRelays.includes(relay)) });
-      const checkedAuthors = new Set(checked.events.filter(event => event.kind === 30000 && authors.includes(event.pubkey) && event.tags.find(([name]) => name === 'd')?.[1] === 'ostrify-people').map(event => event.pubkey));
+      const setIdOf = (event: NostrEvent) => event.tags.find(([name]) => name === 'd')?.[1] ?? '';
+      const checkedAuthors = new Set(checked.events.filter(event => event.kind === 30000 && authors.includes(event.pubkey) && FOLLOWER_SET_IDS.includes(setIdOf(event))).map(event => event.pubkey));
       const followers = authors.filter(author => {
-        const event = reconcileLibraryEvent(client, author, 30000, 'ostrify-people', [...matching.filter(item => item.pubkey === author), ...checked.events.filter(item => item.pubkey === author)]);
-        // Missing data is not evidence of an unfollow.
-        return event ? event.tags.some(([name, value]) => name === 'p' && value === pubkey) : previous.includes(author);
+        const candidatesForAuthor = [...matching.filter(item => item.pubkey === author), ...checked.events.filter(item => item.pubkey === author)];
+        // Any follow set that still lists you counts. Missing data is not evidence of an unfollow.
+        const verdicts = FOLLOWER_SET_IDS.map(setId => {
+          const event = reconcileLibraryEvent(client, author, 30000, setId, candidatesForAuthor.filter(item => setIdOf(item) === setId));
+          return event ? event.tags.some(([name, value]) => name === 'p' && value === pubkey) : undefined;
+        });
+        if (verdicts.some(verdict => verdict === true)) return true;
+        return verdicts.every(verdict => verdict === undefined) ? previous.includes(author) : false;
       });
       return { pubkeys: followers, unconfirmed: authors.some(author => !checkedAuthors.has(author)) };
     },
