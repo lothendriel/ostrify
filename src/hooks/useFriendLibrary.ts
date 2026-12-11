@@ -5,6 +5,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { getUserDataReadRelays } from '@/lib/appRelays';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { parsePublicMusicPlaylist } from '@/lib/publicMusicPlaylists';
 import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 import { wavlakeTrackUrl, wavlakeArtistId } from '@/hooks/useWavlake';
 import { tuniverseArtistId } from '@/hooks/useFollowedArtists';
@@ -61,8 +62,9 @@ export function useFriendLibrary(pubkey: string | undefined) {
       const playlists = candidates.flatMap(([id, event]) => {
         if (event.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'playlists')) return [];
         if (id === 'nostr-tunes-liked' && privacyHideLiked) return [];
-        const refs = playlistTrackRefs(event);
         const known = isOstrifyMusicPlaylist(event);
+        // Use the same reference parsing as the public playlist page, so track counts match it.
+        const refs = known ? (parsePublicMusicPlaylist(event)?.trackIds ?? playlistTrackRefs(event)) : playlistTrackRefs(event);
         const tracks = known ? refs : refs.filter(ref => !!wavlakeTrackUrl(ref) || audioIds.has(ref));
         if (!known && !tracks.length) return [];
         const image = sanitizeUrl(event.tags.find(([n]) => n === 'image')?.[1]);
