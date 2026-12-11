@@ -32,6 +32,7 @@ import { savedAlbumPath } from '@/lib/savedAlbums';
 import { useAppContext } from '@/hooks/useAppContext';
 import { queryLibraryEvents, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, reconcileLibraryEvent, useLibraryRevision } from '@/lib/libraryQuery';
 import { getUserRelayUrls } from '@/lib/appRelays';
+import { fetchWriteRelayLists, outboxRelaysForCheck, recordFriendRelayResult } from '@/lib/friendRelays';
 
 function Person({ pubkey, children }: { pubkey: string; children?: React.ReactNode }) {
   const { data } = useAuthor(pubkey);
@@ -100,12 +101,25 @@ function ProfileFollowers({ pubkey }: { pubkey: string }) {
         return { kinds: [30000], authors: batch, '#d': FOLLOWER_SET_IDS, limit: batch.length * 20 };
       });
       const checked = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), options);
+      // Outbox step: also check each author on the write relays they publish to (kind 10002).
+      const authorRelays = await client.fetchQuery({
+        queryKey: ['outbox-write-relays', authors.join('|')],
+        staleTime: 10 * 60 * 1000,
+        queryFn: () => fetchWriteRelayLists(nostr, readRelays, authors, AbortSignal.timeout(8000)),
+      });
+      const outboxRelays = outboxRelaysForCheck(authorRelays, readRelays);
+      const outboxChecked = outboxRelays.length
+        ? await queryLibraryEvents(nostr, outboxRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true })
+        : null;
+      for (const url of outboxRelays) recordFriendRelayResult(url, outboxChecked?.completedRelays.includes(url) ?? false);
+      const checkedEvents = [...checked.events, ...(outboxChecked?.events ?? [])];
+      // Coverage describes only the read relays; outbox relays are best-effort extras.
       const incompleteRelays = [...new Set([...candidates.incompleteRelays, ...checked.incompleteRelays])];
       saveLibraryCoverage(client, key, { complete: incompleteRelays.length === 0, incompleteRelays, completedRelays: readRelays.filter(relay => !incompleteRelays.includes(relay)) });
       const setIdOf = (event: NostrEvent) => event.tags.find(([name]) => name === 'd')?.[1] ?? '';
-      const checkedAuthors = new Set(checked.events.filter(event => event.kind === 30000 && authors.includes(event.pubkey) && FOLLOWER_SET_IDS.includes(setIdOf(event))).map(event => event.pubkey));
+      const checkedAuthors = new Set(checkedEvents.filter(event => event.kind === 30000 && authors.includes(event.pubkey) && FOLLOWER_SET_IDS.includes(setIdOf(event))).map(event => event.pubkey));
       const followers = authors.filter(author => {
-        const candidatesForAuthor = [...matching.filter(item => item.pubkey === author), ...checked.events.filter(item => item.pubkey === author)];
+        const candidatesForAuthor = [...matching.filter(item => item.pubkey === author), ...checkedEvents.filter(item => item.pubkey === author)];
         // Any follow set that still lists you counts. Missing data is not evidence of an unfollow.
         const verdicts = FOLLOWER_SET_IDS.map(setId => {
           const event = reconcileLibraryEvent(client, author, 30000, setId, candidatesForAuthor.filter(item => setIdOf(item) === setId));

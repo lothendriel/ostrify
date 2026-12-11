@@ -8,9 +8,11 @@
  * Relay lists come from the friend's own kind 10002 event. The URLs are untrusted input, so they
  * are accepted only as plain `wss:` addresses without credentials.
  */
-import { newestEventForCoordinate } from '@/lib/libraryQuery';
+import { newestEventForCoordinate, queryLibraryEvents } from '@/lib/libraryQuery';
 import { normalizeRelayAddress } from '@/lib/appRelays';
 import type { NostrEvent } from '@nostrify/nostrify';
+
+type LibraryNostr = Parameters<typeof queryLibraryEvents>[0];
 
 /** Most write relays read per friend. Keeps the connection count bounded. */
 export const MAX_FRIEND_RELAYS = 3;
@@ -41,6 +43,47 @@ export function writeRelaysFromRelayList(events: NostrEvent[], pubkey: string): 
     return relay ? [relay] : [];
   });
   return [...new Set(urls)].slice(0, MAX_FRIEND_RELAYS);
+}
+
+/**
+ * Write relays for several authors, read from the given relays. Authors without a usable relay list
+ * get an empty list. Failed lookups degrade to empty lists rather than throwing.
+ */
+export async function fetchWriteRelayLists(
+  nostr: LibraryNostr,
+  readRelays: string[],
+  authors: string[],
+  signal: AbortSignal,
+): Promise<Record<string, string[]>> {
+  const lists: Record<string, string[]> = Object.fromEntries(authors.map(author => [author, []]));
+  for (let index = 0; index < authors.length; index += 50) {
+    const batch = authors.slice(index, index + 50);
+    try {
+      const result = await queryLibraryEvents(nostr, readRelays, [{ kinds: [10002], authors: batch, limit: Math.max(50, batch.length * 2) }], signal);
+      for (const author of batch) lists[author] = writeRelaysFromRelayList(result.events, author);
+    } catch {
+      // Leave this batch on the read relays only.
+    }
+  }
+  return lists;
+}
+
+/**
+ * Extra relays to check for an author set: the union of their write relays, excluding relays already
+ * read and relays cooling down, capped so the connection count stays bounded.
+ */
+export function outboxRelaysForCheck(lists: Record<string, string[]>, readRelays: string[], now = Date.now()): string[] {
+  const read = new Set(readRelays.map(normalizeRelayAddress));
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const url of Object.values(lists).flat()) {
+    const key = normalizeRelayAddress(url);
+    if (read.has(key) || seen.has(key) || isFriendRelayCoolingDown(url, now)) continue;
+    seen.add(key);
+    result.push(url);
+    if (result.length >= MAX_TOTAL_FRIEND_RELAYS) break;
+  }
+  return result;
 }
 
 /** Friend relays that failed to finish a read are skipped for a while, so one dead relay doesn't slow every check. */
