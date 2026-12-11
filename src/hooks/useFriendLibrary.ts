@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { getUserDataReadRelays } from '@/lib/appRelays';
+import { sanitizeUrl } from '@/lib/sanitize';
 import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 import { wavlakeTrackUrl, wavlakeArtistId } from '@/hooks/useWavlake';
 import { tuniverseArtistId } from '@/hooks/useFollowedArtists';
@@ -64,7 +65,8 @@ export function useFriendLibrary(pubkey: string | undefined) {
         const known = isOstrifyMusicPlaylist(event);
         const tracks = known ? refs : refs.filter(ref => !!wavlakeTrackUrl(ref) || audioIds.has(ref));
         if (!known && !tracks.length) return [];
-        return [{ id, title: event.tags.find(([n]) => n === 'title')?.[1] || (id === 'nostr-tunes-liked' ? 'Liked Songs' : 'Playlist'), tracks }];
+        const image = sanitizeUrl(event.tags.find(([n]) => n === 'image')?.[1]);
+        return [{ id, title: event.tags.find(([n]) => n === 'title')?.[1] || (id === 'nostr-tunes-liked' ? 'Liked Songs' : 'Playlist'), image, tracks }];
       });
       const artistEvent = newestEventForCoordinate(events, pubkey, 30000, 'ostrify-artists');
       const artists = artistEvent?.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'artists') ? [] : (artistEvent?.tags ?? []).flatMap(([name, value]) => {
