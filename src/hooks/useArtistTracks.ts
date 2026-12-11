@@ -37,17 +37,24 @@ export function useArtistTracks(pubkey: string | undefined) {
       // `useMusicDiscovery` also finds kind-1 audio notes through music topic tags;
       // query that same discovery path here so publisher pages do not miss them.
       filters.push({ kinds: [1], authors: [pubkey], '#t': MUSIC_TOPICS, limit: ARTIST_TRACK_LIMIT });
-      // Artists often publish to their own NIP-65 write relays; include those too (best-effort, cached).
-      const outboxRelays = await outboxRelaysForProfile(client, nostr, readRelays, pubkey).catch(() => [] as string[]);
-      const queryRelays = [...readRelays, ...outboxRelays.filter(url => !readRelays.includes(url))];
-      const relayResultsPromise = Promise.allSettled(queryRelays.map(url =>
-        nostr.relay(url).query(url === DROPS_MUSIC_RELAY ? [{ kinds: [36787], authors: [pubkey], limit: ARTIST_TRACK_LIMIT }] : filters, { signal: timeoutSignal }),
-      ));
+      const queryReadRelay = (url: string) =>
+        nostr.relay(url).query(url === DROPS_MUSIC_RELAY ? [{ kinds: [36787], authors: [pubkey], limit: ARTIST_TRACK_LIMIT }] : filters, { signal: timeoutSignal });
+      const readResultsPromise = Promise.allSettled(readRelays.map(queryReadRelay));
+      // Artists often publish to their own NIP-65 write relays. Look those up in parallel with the
+      // read-relay query, then query only the extra relays once the list is known (best-effort, cached).
+      const outboxResultsPromise = outboxRelaysForProfile(client, nostr, readRelays, pubkey)
+        .then(outboxRelays => {
+          const extra = outboxRelays.filter(url => !readRelays.includes(url));
+          return extra.length ? Promise.allSettled(extra.map(queryReadRelay)) : [];
+        })
+        .catch(() => []);
       const catalogResultsPromise = nostr.relay(OSTRIFY_RELAY_URL).query([...ARTIST_TRACK_KINDS, 54, 1063, 1].map(kind => ({ kinds: [kind], authors: [pubkey], limit: ARTIST_TRACK_LIMIT })), { signal: timeoutSignal }).catch(() => null);
-      const [relayResults, catalogResults] = await Promise.all([
-        relayResultsPromise,
+      const [readResults, outboxResults, catalogResults] = await Promise.all([
+        readResultsPromise,
+        outboxResultsPromise,
         Promise.race([catalogResultsPromise, new Promise<null>(resolve => setTimeout(() => resolve(null), 1000))]),
       ]);
+      const relayResults = [...readResults, ...outboxResults];
       const relayEvents = relayResults.flatMap(result => result.status === 'fulfilled' ? result.value : []);
       const discoveredEvents = [...new Map([...relayEvents, ...(catalogResults ?? [])].map(event => [event.id, event])).values()];
       if (relayResults.every(result => result.status === "rejected") && !catalogResults?.length) {
