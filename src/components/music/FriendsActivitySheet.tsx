@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { AlertCircle, CheckCircle2, Headphones, Info, RefreshCw, Users, X } from 'lucide-react';
@@ -18,6 +18,8 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { wavlakeTrackId } from '@/hooks/useWavlake';
 import { podcastIndexTrackId } from '@/hooks/usePodcasts';
+import { useRadioSearch } from '@/hooks/useRadioSearch';
+import type { RadioStation } from '@/hooks/useRadioFavorites';
 
 /**
  * Listening statuses are free text. Ostrify publishes "Artist — Title", but other clients use
@@ -26,15 +28,29 @@ import { podcastIndexTrackId } from '@/hooks/usePodcasts';
  */
 const STATUS_SEPARATOR = /\s+[—–-]\s+/g;
 
-function parseListeningStatus(status: string | undefined): { title: string; artist?: string } | undefined {
+/**
+ * Parsed listening status. Some clients publish a radio or show format, `Station: Artist — Track`,
+ * which would otherwise read as one long artist name and match nothing.
+ */
+type ListeningStatus = { title: string; artist?: string; station?: string };
+
+function parseListeningStatus(status: string | undefined): ListeningStatus | undefined {
   if (!status) return undefined;
   const trimmed = status.trim();
   // Split on the last separator; artists are less likely than titles to contain a spaced dash.
   const last = [...trimmed.matchAll(STATUS_SEPARATOR)].at(-1);
   if (!last || last.index === undefined) return { title: trimmed };
-  const artist = trimmed.slice(0, last.index).trim();
+  const left = trimmed.slice(0, last.index).trim();
   const title = trimmed.slice(last.index + last[0].length).trim();
-  return title ? { title, artist: artist || undefined } : { title: trimmed };
+  if (!title) return { title: trimmed };
+  // `Station: Artist` — the part before the first colon names the station or show.
+  const colon = left.indexOf(':');
+  if (colon > 0) {
+    const station = left.slice(0, colon).trim();
+    const artist = left.slice(colon + 1).trim();
+    if (station) return { title, artist: artist || undefined, station };
+  }
+  return { title, artist: left || undefined };
 }
 
 /** Statuses older than this are shown as possibly out of date; the friend's client may have stopped without clearing. */
@@ -45,6 +61,29 @@ function formatAge(seconds: number): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
   return `${Math.floor(seconds / 86400)} d ago`;
+}
+
+/** Normalized station name, ignoring a trailing quality suffix such as "(320kbps)". */
+function normalizeStationName(value: string): string {
+  return value.toLocaleLowerCase().replace(/\s*\([^)]*\)\s*$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/**
+ * Resolve a station name from a listening status to a playable station, so the link opens the
+ * station page rather than a search list. Many stations share a name with different bitrates, so
+ * prefer an exact name match, then a prefix. Requiring a real match keeps a colon inside an artist
+ * name from sending the link to an unrelated station.
+ */
+function useResolvedStation(station: string | undefined): RadioStation | undefined {
+  // A station name is only known for the `Station: Artist — Track` format; otherwise this is idle.
+  const search = useRadioSearch(station ?? '');
+  return useMemo(() => {
+    if (!station || !search.data?.length) return undefined;
+    const wanted = normalizeStationName(station);
+    if (!wanted) return undefined;
+    return search.data.find(item => normalizeStationName(item.name) === wanted)
+      ?? search.data.find(item => normalizeStationName(item.name).startsWith(wanted));
+  }, [station, search.data]);
 }
 
 /** Radio Browser station endpoints resolve back to a station UUID, which `/audio?radio=` accepts. */
@@ -75,7 +114,9 @@ function listeningStatusTrackPath(tags: string[][] | undefined): string | undefi
  * appears only in some catalog titles drops the results to zero. Search by artist alone when there
  * is one, and fall back to a few title words otherwise.
  */
-function listeningStatusSearchQuery(listening: { title: string; artist?: string }): string {
+function listeningStatusSearchQuery(listening: ListeningStatus): string {
+  // A station name identifies live radio; the artist after it is whatever is playing right now.
+  if (listening.station) return listening.station;
   if (listening.artist) return listening.artist;
   const stripped = listening.title.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim();
   return (stripped || listening.title).split(' ').filter(Boolean).slice(0, 4).join(' ');
@@ -87,9 +128,13 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   const avatar = sanitizeUrl(data?.metadata?.picture);
   const listening = parseListeningStatus(status);
   const trackReference = listeningStatusTrackPath(tags);
-  // Without a track reference (older statuses, other apps), search Ostrify for the song instead.
+  const station = useResolvedStation(trackReference ? undefined : listening?.station);
+  // Without a track reference (older statuses, other apps), open the live station or search Ostrify.
   const searchQuery = listening ? listeningStatusSearchQuery(listening) : '';
-  const trackPath = trackReference ?? (searchQuery ? `/search?q=${encodeURIComponent(searchQuery)}` : undefined);
+  // A resolved station opens its own page; otherwise a station search lands on the radio tab.
+  const searchPath = searchQuery ? `/search?q=${encodeURIComponent(searchQuery)}${listening?.station ? '&type=radio' : ''}` : undefined;
+  const stationPath = station ? `/audio?radio=${station.id.toLowerCase()}` : undefined;
+  const trackPath = trackReference ?? stationPath ?? searchPath;
   const ageSeconds = updatedAt === undefined ? undefined : Math.max(0, Math.floor(Date.now() / 1000) - updatedAt);
   // A status can linger if the friend's app closed without clearing it. Say so instead of presenting it as live.
   const stale = !!listening && ageSeconds !== undefined && ageSeconds > STALE_STATUS_SECONDS;
@@ -101,7 +146,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
         {listening ? <div className="min-w-0 flex-1">
           <p className="min-w-0 truncate">{trackPath
-            ? <Link to={trackPath} onClick={close} title={trackReference ? `Open ${listening.title}` : `Search Ostrify for “${searchQuery}”`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
+            ? <Link to={trackPath} onClick={close} title={stationPath ? `Open ${station?.name ?? 'the live station'}` : trackReference ? `Open ${listening.title}` : `Search Ostrify for “${searchQuery}”`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
             : <span className="font-medium text-foreground">{listening.title}</span>}{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p>
           {stale ? <p className="truncate text-amber-700 dark:text-amber-400" title="This status hasn’t been updated in a while and may be out of date.">Possibly out of date · updated {formatAge(ageSeconds!)}</p> : ageSeconds !== undefined && <p className="truncate text-muted-foreground">Updated {formatAge(ageSeconds)}</p>}
         </div> : <>
