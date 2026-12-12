@@ -3,6 +3,7 @@ import { useSeoMeta } from '@unhead/react';
 import { ArrowRightLeft, Heart, Trash2, TriangleAlert, Video } from 'lucide-react';
 import { LoginArea } from '@/components/auth/LoginArea';
 import { LikeButton } from '@/components/music/LikeButton';
+import { ShareTrackButton } from '@/components/music/ShareTrackButton';
 import { LibrarySyncStatus } from '@/components/music/CollectionHeader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
@@ -102,6 +103,6 @@ function SavedStreamCard({ stream, onOpen }: { stream: TunestrStream; onOpen: (s
       <span className="absolute right-3 top-3 rounded-full bg-black/70 px-2 py-1 text-xs font-bold">{stream.isLive ? 'Live' : 'Recording'}</span>
       <span className="absolute bottom-3 left-3 inline-flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-sm font-semibold"><Video className="size-4" /> Watch in Ostrify</span>
     </button>
-    <div className="flex items-start justify-between gap-2 p-4"><div className="min-w-0"><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}</div><LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} /></div>
+    <div className="flex items-start justify-between gap-2 p-4"><div className="min-w-0"><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}</div><div className="flex shrink-0 items-center gap-1"><LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} /><ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
   </article>;
 }

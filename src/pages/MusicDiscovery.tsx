@@ -26,6 +26,7 @@ import { usePodcastIndexMusic, usePodcastIndexMusicTracks, useFountainAlbumForRe
 import { CATEGORIES, categoriesForTrack } from '@/lib/categories';
 import type { Track } from '@/lib/music';
 import { SharePageButton } from '@/components/music/SharePageButton';
+import { ShareTrackButton } from '@/components/music/ShareTrackButton';
 import { SaveAlbumButton } from '@/components/music/SaveAlbumButton';
 import { usePlayer } from '@/hooks/usePlayer';
 import { usePageParam } from '@/hooks/usePageParam';
@@ -154,7 +155,7 @@ function TunestrStreamCard({ stream, onSelect }: { stream: TunestrStream; onSele
     <button type="button" className="group block w-full text-left focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onSelect(stream)} aria-label={`${stream.isLive ? 'Watch live stream' : 'Watch recording'}: ${stream.title}`}>
       <div className="relative aspect-video bg-black/80">{thumbnail && !imageFailed ? <img src={thumbnail} alt="" loading="lazy" onError={() => setImageFailed(true)} className="size-full object-cover transition group-hover:scale-[1.02]" /> : <div className="flex size-full items-center justify-center text-white/70"><Video className="size-10" /></div>}<span className="absolute right-3 top-3 rounded-full bg-black/70 px-2 py-1 text-xs font-bold text-white">{stream.isLive ? 'LIVE' : 'Recording'}{stream.format === 'n94' ? ' · N94' : ''}</span></div>
     </button>
-    <div className="flex items-start justify-between gap-2 p-4"><button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(stream)}><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}<span className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-primary"><Video className="size-4" /> Watch in Ostrify</span></button>{!stream.isLive && <LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />}</div>
+    <div className="flex items-start justify-between gap-2 p-4"><button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(stream)}><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}<span className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-primary"><Video className="size-4" /> Watch in Ostrify</span></button><div className="flex shrink-0 items-center gap-1">{!stream.isLive && <LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />}<ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
   </article>;
 }
 

@@ -18,6 +18,14 @@ const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 const AUDIO_SHARE_API_URL = '/api/audio-shares';
 
 function compactAudioDetailUrl(track: Track): URL | undefined {
+  // A TuneStr stream is a replaceable event addressed by its id, not a catalog track. Share the
+  // stream route so the recipient lands in the video player instead of an audio track page.
+  const streamEventId = track.source === 'tunestr' && /^[0-9a-f]{64}$/i.test(track.id) ? track.id.toLowerCase() : undefined;
+  if (streamEventId) {
+    const streamUrl = new URL('/stream', PUBLIC_APP_ORIGIN);
+    streamUrl.searchParams.set('id', streamEventId);
+    return streamUrl;
+  }
   const isResolvableId = /^wavlake:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(track.id)
     || /^fountain:episode:id:[A-Za-z0-9]{20}$/.test(track.id)
     || /^fountain-rss:(?:fountain:(?:show:id:)?)?[^:\s]{1,512}:\S{1,512}$/.test(track.id)

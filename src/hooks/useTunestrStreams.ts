@@ -336,8 +336,14 @@ export function useTunestrStreamById(id: string | undefined, enabled = true) {
           return [];
         }
       }));
-      const newest = responses.flat().filter(event => event.kind === 30311).sort((a, b) => b.created_at - a.created_at)[0];
-      return newest ? parseTunestrStreamEvent(newest) : null;
+      const newest = responses.flat()
+        .filter(event => event.kind === 30311 || event.kind === 1053)
+        .sort((a, b) => b.created_at - a.created_at);
+      for (const event of newest) {
+        const stream = event.kind === 1053 ? parseN94Stream(event) : parseTunestrStreamEvent(event);
+        if (stream) return stream;
+      }
+      return null;
     },
   });
 }
