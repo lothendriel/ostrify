@@ -4,7 +4,7 @@ import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import { useCurrentUser } from "./useCurrentUser";
 import { useAppContext } from "./useAppContext";
 import { useToast } from "./useToast";
-import { normalizeRelayAddress } from "@/lib/appRelays";
+import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
 import { withMentionTags } from "@/lib/mentions";
 
 import type { NostrEvent } from "@nostrify/nostrify";
@@ -67,7 +67,10 @@ export function useLibraryPublish() {
   const publish = async (template: EventTemplate): Promise<NostrEvent> => {
     if (!user) throw new Error('Log in to change your library.');
     const excluded = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
-    const relays = [...new Set(config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))];
+    // App write relays, plus the account's own NIP-65 write relays (NIP-65: publish to the author's write relays).
+    const appWriteRelays = config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url);
+    const userWriteRelays = getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user.pubkey, 'write', config.excludedUserRelays, 'write');
+    const relays = [...new Set([...appWriteRelays, ...userWriteRelays])];
     if (!relays.length) throw new Error('Enable a write relay before changing your library.');
     const tags = (template.tags ?? []).map(tag => [...tag]);
     const { hostname, protocol } = location;
