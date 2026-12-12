@@ -8,7 +8,7 @@ import { wavlakeTrackId, wavlakeTrackUrl } from "./useWavlake";
 import { fountainTrackId, fountainTrackUrl, podcastIndexTrackId, podcastIndexTrackUrl } from "./usePodcasts";
 import { isOstrifyMusicPlaylist, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG } from '@/lib/musicPlaylists';
 import { useToast } from './useToast';
-import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, newestLibraryEvent, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, nextLibraryTimestamp, libraryWriteWarning } from '@/lib/libraryQuery';
+import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, newestLibraryEvent, saveLibraryCoverage, useLibraryCoverage, nextLibraryTimestamp, libraryWriteWarning } from '@/lib/libraryQuery';
 import { parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, rememberPlaylistVisibility, type PublicMusicPlaylistDiscovery } from '@/lib/publicMusicPlaylists';
 import { getUserDataReadRelays } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
@@ -137,7 +137,9 @@ export function usePlaylists(enabled = true, sessionScope?: string) {
           { kinds: [5], authors: [user.pubkey], limit: 200 },
         ],
         signal,
-        libraryReadRetryOptions(queryClient, queryKey),
+        // Liked songs must reflect the newest revision on any read relay, so wait for every
+        // read relay (up to the library read deadline) instead of stopping after the first answers.
+        { waitForAll: true },
       );
       saveLibraryCoverage(queryClient, queryKey, result);
       const tombstones = readPlaylistDeletionTombstones(user.pubkey);
