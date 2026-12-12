@@ -19,13 +19,22 @@ import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { wavlakeTrackId } from '@/hooks/useWavlake';
 import { podcastIndexTrackId } from '@/hooks/usePodcasts';
 
+/**
+ * Listening statuses are free text. Ostrify publishes "Artist — Title", but other clients use
+ * hyphen separators, so accept an em dash, en dash, or spaced hyphen. Require spaces around a
+ * hyphen so names like "Jay-Z" and titles like "Summer 91 - Looking Back" keep their own dashes.
+ */
+const STATUS_SEPARATOR = /\s+[—–-]\s+/g;
+
 function parseListeningStatus(status: string | undefined): { title: string; artist?: string } | undefined {
   if (!status) return undefined;
-  const separator = status.lastIndexOf(' — ');
-  if (separator < 0) return { title: status.trim() };
-  const artist = status.slice(0, separator).trim();
-  const title = status.slice(separator + 3).trim();
-  return title ? { title, artist: artist || undefined } : { title: status.trim() };
+  const trimmed = status.trim();
+  // Split on the last separator; artists are less likely than titles to contain a spaced dash.
+  const last = [...trimmed.matchAll(STATUS_SEPARATOR)].at(-1);
+  if (!last || last.index === undefined) return { title: trimmed };
+  const artist = trimmed.slice(0, last.index).trim();
+  const title = trimmed.slice(last.index + last[0].length).trim();
+  return title ? { title, artist: artist || undefined } : { title: trimmed };
 }
 
 /** Statuses older than this are shown as possibly out of date; the friend's client may have stopped without clearing. */
@@ -52,13 +61,27 @@ function listeningStatusTrackPath(tags: string[][] | undefined): string | undefi
   return undefined;
 }
 
+/**
+ * Build a search query from a status with no track reference. Ostrify's search requires every term
+ * to match the same item, so a long query finds nothing: adding a title word to an artist that
+ * appears only in some catalog titles drops the results to zero. Search by artist alone when there
+ * is one, and fall back to a few title words otherwise.
+ */
+function listeningStatusSearchQuery(listening: { title: string; artist?: string }): string {
+  if (listening.artist) return listening.artist;
+  const stripped = listening.title.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  return (stripped || listening.title).split(' ').filter(Boolean).slice(0, 4).join(' ');
+}
+
 function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; tags?: string[][]; updatedAt?: number; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
   const listening = parseListeningStatus(status);
+  const trackReference = listeningStatusTrackPath(tags);
   // Without a track reference (older statuses, other apps), search Ostrify for the song instead.
-  const trackPath = listeningStatusTrackPath(tags) ?? (listening ? `/search?q=${encodeURIComponent([listening.artist, listening.title].filter(Boolean).join(' '))}` : undefined);
+  const searchQuery = listening ? listeningStatusSearchQuery(listening) : '';
+  const trackPath = trackReference ?? (searchQuery ? `/search?q=${encodeURIComponent(searchQuery)}` : undefined);
   const ageSeconds = updatedAt === undefined ? undefined : Math.max(0, Math.floor(Date.now() / 1000) - updatedAt);
   // A status can linger if the friend's app closed without clearing it. Say so instead of presenting it as live.
   const stale = !!listening && ageSeconds !== undefined && ageSeconds > STALE_STATUS_SECONDS;
@@ -70,7 +93,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
         {listening ? <div className="min-w-0 flex-1">
           <p className="min-w-0 truncate">{trackPath
-            ? <Link to={trackPath} onClick={close} title={`Open ${listening.title}`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
+            ? <Link to={trackPath} onClick={close} title={trackReference ? `Open ${listening.title}` : `Search Ostrify for “${searchQuery}”`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
             : <span className="font-medium text-foreground">{listening.title}</span>}{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p>
           {stale ? <p className="truncate text-amber-700 dark:text-amber-400" title="This status hasn’t been updated in a while and may be out of date.">Possibly out of date · updated {formatAge(ageSeconds!)}</p> : ageSeconds !== undefined && <p className="truncate text-muted-foreground">Updated {formatAge(ageSeconds)}</p>}
         </div> : <>
