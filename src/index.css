@@ -1841,8 +1841,11 @@
    at the bottom so the greeting and headings stay readable. The art fades into the dungeon stone. */
 :root.palette-dnd .ostrify-atmosphere {
   height: 460px;
-  background: linear-gradient(to bottom, hsl(18 30% 6% / 0.25), hsl(18 30% 6% / 0.85) 85%, hsl(18 30% 6%)),
+  background: linear-gradient(to bottom, hsl(18 30% 6% / 0.25), hsl(18 30% 6% / 0.85) 75%, var(--card)),
     var(--palette-header-art) center top / cover no-repeat;
+  /* A short fade at the very bottom so the art dissolves into the content background. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent 100%);
 }
 @media (max-width: 767px) {
   :root.palette-dnd .ostrify-atmosphere { height: 360px; }
