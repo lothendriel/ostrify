@@ -29,6 +29,7 @@ import {
   savePendingPurchase,
   type PendingPurchase,
 } from '@/lib/holidayPurchase';
+import { celebratePayment } from '@/lib/zapCelebration';
 
 const SEASON_MONTHS: Record<string, string> = {
   october: 'October',
@@ -94,6 +95,7 @@ export default function HolidayThemesPage() {
       try {
         await grantTheme(pending.themeId);
         toast({ title: 'Holiday theme unlocked', description: 'It now appears in your Color theme menu.' });
+        celebratePayment({ key: pending.invoice, sats: pending.sats });
       } catch (saveFailure) {
         toast({
           title: 'Unlocked on this device only',

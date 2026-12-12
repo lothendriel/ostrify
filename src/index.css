@@ -1901,3 +1901,16 @@
     animation: none;
   }
 }
+
+/* Payment celebration: "+N sats" float and confetti. The layer skips these for reduced motion. */
+@keyframes zap-sats-float {
+  0% { opacity: 0; transform: translate(-50%, -60%) scale(0.8); }
+  15% { opacity: 1; transform: translate(-50%, -100%) scale(1.05); }
+  100% { opacity: 0; transform: translate(-50%, -260%) scale(1); }
+}
+.zap-sats-float { animation: zap-sats-float 1.8s ease-out both; }
+@keyframes zap-confetti {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); }
+}
+.zap-confetti { animation: zap-confetti 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) both; }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNostr } from "@nostrify/react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import { fetchLightningService, lnurlToUrl, resolveLnurlPay, type LnurlPayParams
 import type { Track } from "@/lib/music";
 import { useWavlakeLightningAddress } from "@/hooks/useWavlake";
 import { cn } from "@/lib/utils";
+import { celebratePayment } from "@/lib/zapCelebration";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -86,6 +87,17 @@ function usePaymentMethod(pubkey: string | undefined) {
 }
 
 /** A Wavlake artist page: the same payment rules as a Wavlake track, without a track. */
+/** A LUD-21 verify URL from a Lightning service. Only HTTPS URLs without credentials are used. */
+function httpsUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface WavlakeArtistTip {
   artistId: string;
   name: string;
@@ -100,6 +112,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const [invoice, setInvoice] = useState<string | null>(null);
   const [noteSent, setNoteSent] = useState(false);
   const [receiptWatch, setReceiptWatch] = useState<ReceiptWatch | null>(null);
+  const [verifyUrl, setVerifyUrl] = useState<string | null>(null);
   const [lockedRecipient, setLockedRecipient] = useState<Recipient | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [retryNote, setRetryNote] = useState<string | null>(null);
@@ -109,10 +122,19 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const [copied, setCopied] = useState(false);
   const dialogSession = useRef(0);
   const paymentPending = useRef(false);
+  // The amount each invoice was created for, so a confirmed payment can be celebrated with it.
+  const invoiceSats = useRef<{ invoice: string; sats: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const { user } = useCurrentUser();
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const { toast } = useToast();
+
+  /** Celebrate a confirmed payment for this invoice. The shared celebration ignores repeats. */
+  const confirmPayment = useCallback((invoice: string) => {
+    if (invoiceSats.current?.invoice !== invoice) return;
+    celebratePayment({ key: invoice, sats: invoiceSats.current.sats, origin: triggerRef.current?.getBoundingClientRect() });
+  }, []);
 
   // Wavlake tracks: Wavlake's Nostr key can belong to an unrelated account, so pay the artist's
   // Wavlake wallet and never the Nostr key. Other tracks keep the Nostr artist/publisher lookup.
@@ -202,6 +224,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           setPaymentUncertain(false);
           setLockedRecipient(null);
           toast({ title: "Zap receipt received", description: "The recipient’s Lightning provider reported your zap." });
+          confirmPayment(receiptWatch.invoice);
           break;
         }
       } catch {
@@ -210,12 +233,58 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     };
     for (const url of receiptWatch.relays) void watchRelay(url);
     return () => controller.abort();
-  }, [nostr, open, receiptWatch, toast]);
+  }, [nostr, open, receiptWatch, toast, confirmPayment]);
+
+  // Some Lightning services (LUD-21) publish a verify URL that reports whether an invoice has been paid.
+  // This confirms payments made from any wallet, not only the browser wallet or Nostr zap receipts.
+  useEffect(() => {
+    if (!open || !invoice || !verifyUrl) return;
+    const controller = new AbortController();
+    let checking = false;
+    let confirmed = false;
+    const check = async () => {
+      if (checking || confirmed) return;
+      checking = true;
+      try {
+        const response = await fetch(verifyUrl, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+          cache: "no-store",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+        });
+        const body: unknown = response.ok ? await response.json() : undefined;
+        const settled = typeof body === "object" && body !== null && (body as { settled?: unknown }).settled === true;
+        if (settled && !confirmed) {
+          confirmed = true;
+          controller.abort();
+          dialogSession.current++;
+          setOpen(false);
+          setInvoice(null);
+          setReceiptWatch(null);
+          setVerifyUrl(null);
+          setCopied(false);
+          setPaymentUncertain(false);
+          setLockedRecipient(null);
+          toast({ title: "Payment received", description: "The Lightning service confirmed your payment." });
+          confirmPayment(invoice);
+        }
+      } catch {
+        // Temporary failures are retried on the next check.
+      } finally {
+        checking = false;
+      }
+    };
+    const interval = window.setInterval(() => void check(), 3000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
+  }, [open, invoice, verifyUrl, toast, confirmPayment]);
 
   const close = (nextOpen: boolean) => {
     if (!nextOpen && paymentPending.current) return;
     setOpen(nextOpen);
-    if (!nextOpen) { dialogSession.current++; setInvoice(null); setNoteSent(false); setReceiptWatch(null); setCopied(false); setPaymentUncertain(false); setLockedRecipient(null); }
+    if (!nextOpen) { dialogSession.current++; setInvoice(null); setVerifyUrl(null); setNoteSent(false); setReceiptWatch(null); setCopied(false); setPaymentUncertain(false); setLockedRecipient(null); }
   };
 
   const createInvoice = async () => {
@@ -285,10 +354,10 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         const response = await fetchLightningService(callback.toString(), { onRetry, shouldContinue });
         // Services often answer errors (e.g. rate limits) with plain text, so parse defensively.
         const raw = await response.text();
-        let body: { pr?: unknown; reason?: unknown } = {};
+        let body: { pr?: unknown; reason?: unknown; verify?: unknown } = {};
         try {
           const parsed: unknown = JSON.parse(raw);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as { pr?: unknown; reason?: unknown };
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as { pr?: unknown; reason?: unknown; verify?: unknown };
         } catch {
           body = {};
         }
@@ -297,7 +366,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : reason || `Lightning service returned HTTP ${response.status}.`);
         }
         const decoded = assertInvoiceAmount(body.pr, amountMsat);
-        return { pr: body.pr, decoded, commitments, watch, attachedNote };
+        return { pr: body.pr, decoded, commitments, watch, attachedNote, verifyUrl: httpsUrl(body.verify) };
       };
 
       let result = await requestInvoice(true);
@@ -312,6 +381,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       }
       if (session === dialogSession.current) {
         setInvoice(result.pr);
+        invoiceSats.current = { invoice: result.pr, sats };
+        setVerifyUrl(result.verifyUrl ?? null);
         setNoteSent(result.attachedNote);
         setReceiptWatch(result.watch ? { ...result.watch, invoice: result.pr } : null);
         if (plainFallback) toast({ title: "Sent as a plain Lightning payment", description: "This service could not attach your Nostr zap request, so the payment won’t show as a Nostr zap." });
@@ -349,6 +420,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         throw new Error("The wallet did not return a valid payment confirmation.");
       }
       paymentPending.current = false;
+      confirmPayment(invoice);
       if (session === dialogSession.current) close(false);
       toast({ title: "Payment sent", description: "Your Lightning wallet confirmed the payment." });
     } catch (error) {
@@ -386,7 +458,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   // Never offer to tip yourself from your own profile page.
   if (profileKey && profileKey === user?.pubkey) return null;
   return <>
-    <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon" className={cn("size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground", className)} aria-label={`Zap ${recipient.name}`} onClick={() => { setLockedRecipient(recipient); setOpen(true); }}><Zap className={cn("size-4 fill-yellow-400 text-yellow-400", iconClassName)} /></Button></TooltipTrigger><TooltipContent>Zap {recipient.role.toLowerCase()}</TooltipContent></Tooltip>
+    <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon" className={cn("size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground", className)} aria-label={`Zap ${recipient.name}`} ref={triggerRef} onClick={() => { setLockedRecipient(recipient); setOpen(true); }}><Zap className={cn("size-4 fill-yellow-400 text-yellow-400", iconClassName)} /></Button></TooltipTrigger><TooltipContent>Zap {recipient.role.toLowerCase()}</TooltipContent></Tooltip>
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-sm", video && "z-[80]")}>
         <DialogHeader>

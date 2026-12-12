@@ -8,6 +8,7 @@ import { Suspense, useEffect, type ReactNode } from 'react';
 import NostrProvider from '@/components/NostrProvider';
 import { NostrSync } from '@/components/NostrSync';
 import { Toaster } from "@/components/ui/toaster";
+import { ZapCelebrationLayer } from "@/components/ZapCelebrationLayer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NostrLoginProvider, useNostrLogin } from '@nostrify/react/login';
 import { accountStorageKey } from '@/lib/utils';
@@ -83,6 +84,7 @@ function AccountApp() {
           <NostrSync />
           <TooltipProvider>
             <Toaster />
+            <ZapCelebrationLayer />
             <ServiceWorkerUpdateNotice />
             <AudiobookSyncProvider>
               <RadioFavoritesSyncProvider>
