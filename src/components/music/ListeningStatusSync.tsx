@@ -133,6 +133,11 @@ export function ListeningStatusSync() {
           tags.push(['expiration', String(Math.floor(Date.now() / 1000 + seconds))]);
           if (track.event?.id) tags.push(['e', track.event.id]);
           else if (track.source === 'wavlake' && track.id.startsWith('wavlake:')) tags.push(['r', `https://wavlake.com/track/${track.id.slice(8)}`]);
+          else if (track.source === 'podcast-index' && track.kind === 'music') {
+            // Tuniverse tracks are Podcast Index episodes; share the episode endpoint so friends can open the track.
+            const episodeId = track.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:(\d{1,12})$/.exec(track.id)?.[1]);
+            if (Number.isSafeInteger(episodeId) && episodeId > 0) tags.push(['r', `https://api.podcastindex.org/api/1.0/episodes/byid?id=${episodeId}`]);
+          }
         }
         await publishStatus(content, tags, seq);
       } catch (error) {

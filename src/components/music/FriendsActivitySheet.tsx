@@ -17,6 +17,7 @@ import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { wavlakeTrackId } from '@/hooks/useWavlake';
+import { podcastIndexTrackId } from '@/hooks/usePodcasts';
 
 function parseListeningStatus(status: string | undefined): { title: string; artist?: string } | undefined {
   if (!status) return undefined;
@@ -42,9 +43,12 @@ function listeningStatusTrackPath(tags: string[][] | undefined): string | undefi
   if (!tags) return undefined;
   const eventId = tags.find(([name, value]) => name === 'e' && /^[0-9a-f]{64}$/i.test(value ?? ''))?.[1];
   if (eventId) return `/audio?track=${encodeURIComponent(eventId.toLowerCase())}`;
-  const wavlakeUrl = tags.find(([name]) => name === 'r')?.[1];
-  const wavlakeId = wavlakeUrl ? wavlakeTrackId(wavlakeUrl) : undefined;
-  if (wavlakeId) return `/audio?track=${encodeURIComponent(wavlakeId)}`;
+  // `r` tags carry a catalog URL: Wavlake tracks, or Podcast Index episodes (Tuniverse).
+  for (const [name, value] of tags) {
+    if (name !== 'r' || !value) continue;
+    const trackId = wavlakeTrackId(value) ?? podcastIndexTrackId(value);
+    if (trackId) return `/audio?track=${encodeURIComponent(trackId)}`;
+  }
   return undefined;
 }
 
