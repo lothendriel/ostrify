@@ -2,6 +2,26 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-12
+
+- Track titles in the friends activity panel are now links. Selecting one opens the track's page for Nostr tracks, Wavlake tracks, and Tuniverse releases. A status with no track reference falls back to an Ostrify search for that song, so the title is always selectable.
+- A friend listening to live radio opens the station page. Statuses that name a station, such as `BBC Radio 1 Dance: Artist — Track`, are recognized, and the station name is matched to a real station in the Radio Browser directory. When no station matches closely enough, the link opens radio search results instead of an unrelated station.
+- A friend watching a TuneStr live stream opens in Ostrify's video player, instead of an audio-only track page. Odysee video statuses open the same way.
+- Listening statuses that separate artist and title with a hyphen or en dash, as some other clients publish, now display the artist separately instead of treating the whole line as the title.
+- Share buttons were added to TuneStr live streams and recordings, on the Music page's Streams tab and in the Saved Streams library. The shared link opens Ostrify and starts the video player for that stream.
+
+- Relay settings offer separate read and write switches for each NIP-65 relay.
+- Relay settings sections can be collapsed, with Expand all and Collapse all controls.
+- Added a relay health panel showing which relays respond, along with outbox usage, where relays can be blocked and reset.
+- Slow relays no longer delay library reads and public playlist pages. Results from relays that respond are shown, and the pages report which relays did not answer.
+- Podcast Index responses are cached and upstream lookups are rate limited in the Worker, so the Home page sends fewer requests and stops retrying rate-limited lookups.
+- Artist lookups run alongside the read-relay track query instead of after it.
+- Podcast show and episode lookups, TuneStr stream revisions, and public playlist discovery also use the NIP-65 write relays of the people who published them, so content published outside your read relays can appear.
+- Profile playlists are cards that open the same public playlist page as the Music page, with cover art and track counts that match the playlist page.
+- A confirmed Lightning payment shows a sats float and confetti.
+- Removed the duplicate pagination at the bottom of public playlists.
+- The Dungeons & Dragons theme uses tabletop art as the content header on every page, not only on Home.
+
 ## Updates — 2026-12-11
 
 - A profile's Followers list now counts the same follows as the notification bell. Someone who follows you through either their artists or people list appears in your Followers list, so a "followed you" notification no longer conflicts with the profile.
