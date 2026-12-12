@@ -20,6 +20,9 @@ import { wavlakeTrackId } from '@/hooks/useWavlake';
 import { podcastIndexTrackId } from '@/hooks/usePodcasts';
 import { useRadioSearch } from '@/hooks/useRadioSearch';
 import type { RadioStation } from '@/hooks/useRadioFavorites';
+import { useTunestrStreamById } from '@/hooks/useTunestrStreams';
+import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
+import type { OdyseeVideo } from '@/components/music/TunestrPlayer';
 
 /**
  * Listening statuses are free text. Ostrify publishes "Artist — Title", but other clients use
@@ -51,6 +54,20 @@ function parseListeningStatus(status: string | undefined): ListeningStatus | und
     if (station) return { title, artist: artist || undefined, station };
   }
   return { title, artist: left || undefined };
+}
+
+/** An Odysee video referenced by a status, from its `r` tag on an odysee.com claim URL. */
+function odyseeVideoFromTags(tags: string[][] | undefined): OdyseeVideo | undefined {
+  const url = tags?.find(([name, value]) => name === 'r' && /^https:\/\/odysee\.com\//i.test(value ?? ''))?.[1];
+  const claim = url ? /^https:\/\/odysee\.com\/([^/:@#?]+):([a-f0-9]{40})/i.exec(url) : null;
+  if (!claim) return undefined;
+  let name: string;
+  try {
+    name = decodeURIComponent(claim[1]);
+  } catch {
+    return undefined;
+  }
+  return { format: 'odysee', id: `odysee:${claim[2]}`, name, claimId: claim[2], title: name, creator: 'Odysee' };
 }
 
 /** Statuses older than this are shown as possibly out of date; the friend's client may have stopped without clearing. */
@@ -129,12 +146,27 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   const listening = parseListeningStatus(status);
   const trackReference = listeningStatusTrackPath(tags);
   const station = useResolvedStation(trackReference ? undefined : listening?.station);
+  // A status can point at a TuneStr stream (`e` tag on a kind 30311 event) or an Odysee claim.
+  const odyseeVideo = odyseeVideoFromTags(tags);
+  const streamEventId = odyseeVideo ? undefined : tags?.find(([name, value]) => name === 'e' && /^[0-9a-f]{64}$/i.test(value ?? ''))?.[1]?.toLowerCase();
+  // A referenced event may be a stream or a plain music track, so resolve it before choosing a link.
+  const streamQuery = useTunestrStreamById(streamEventId, !!streamEventId);
+  const videoStream = odyseeVideo ?? streamQuery.data ?? undefined;
+  const { openStream, openOdysee } = useTunestrPlayer();
   // Without a track reference (older statuses, other apps), open the live station or search Ostrify.
   const searchQuery = listening ? listeningStatusSearchQuery(listening) : '';
   // A resolved station opens its own page; otherwise a station search lands on the radio tab.
   const searchPath = searchQuery ? `/search?q=${encodeURIComponent(searchQuery)}${listening?.station ? '&type=radio' : ''}` : undefined;
   const stationPath = station ? `/audio?radio=${station.id.toLowerCase()}` : undefined;
   const trackPath = trackReference ?? stationPath ?? searchPath;
+  // A referenced event may still turn out to be a stream; do not offer the track page meanwhile.
+  const awaitingStream = !!streamEventId && !videoStream && streamQuery.isLoading;
+  const openVideo = () => {
+    if (!videoStream) return;
+    if (videoStream.format === 'odysee') openOdysee(videoStream);
+    else openStream(videoStream);
+    close();
+  };
   const ageSeconds = updatedAt === undefined ? undefined : Math.max(0, Math.floor(Date.now() / 1000) - updatedAt);
   // A status can linger if the friend's app closed without clearing it. Say so instead of presenting it as live.
   const stale = !!listening && ageSeconds !== undefined && ageSeconds > STALE_STATUS_SECONDS;
@@ -145,9 +177,13 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
         {listening ? <div className="min-w-0 flex-1">
-          <p className="min-w-0 truncate">{trackPath
-            ? <Link to={trackPath} onClick={close} title={stationPath ? `Open ${station?.name ?? 'the live station'}` : trackReference ? `Open ${listening.title}` : `Search Ostrify for “${searchQuery}”`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
-            : <span className="font-medium text-foreground">{listening.title}</span>}{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p>
+          <p className="min-w-0 truncate">{videoStream
+            ? <button type="button" onClick={openVideo} title={`Watch ${videoStream.title} in Ostrify`} className="rounded-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary">{listening.title}</button>
+            : awaitingStream
+              ? <span className="font-medium text-foreground">{listening.title}</span>
+              : trackPath
+                ? <Link to={trackPath} onClick={close} title={stationPath ? `Open ${station?.name ?? 'the live station'}` : trackReference ? `Open ${listening.title}` : `Search Ostrify for “${searchQuery}”`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
+                : <span className="font-medium text-foreground">{listening.title}</span>}{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p>
           {stale ? <p className="truncate text-amber-700 dark:text-amber-400" title="This status hasn’t been updated in a while and may be out of date.">Possibly out of date · updated {formatAge(ageSeconds!)}</p> : ageSeconds !== undefined && <p className="truncate text-muted-foreground">Updated {formatAge(ageSeconds)}</p>}
         </div> : <>
           <p className="min-w-0 truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found' : 'Not listening right now'}</p>

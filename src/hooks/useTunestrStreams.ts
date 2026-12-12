@@ -311,6 +311,37 @@ function liveRelayQuery(nostr: NPool, client: QueryClient, relay: string, enable
   };
 }
 
+/**
+ * Resolve one stream by event id, for links that reference a specific stream such as a listening
+ * status. Queries the same relays as discovery, so a stream found there resolves here too.
+ */
+export function useTunestrStreamById(id: string | undefined, enabled = true) {
+  const { nostr } = useNostr();
+  const relays = useTunestrRelayUrls();
+  const relayKey = relays.join('|');
+  const valid = !!id && /^[0-9a-f]{64}$/i.test(id);
+
+  return useQuery({
+    queryKey: ['tunestr-stream-by-id', valid ? id!.toLowerCase() : '', relayKey],
+    enabled: enabled && valid && relays.length > 0,
+    retry: false,
+    staleTime: 60 * 1000,
+    queryFn: async ({ signal }): Promise<TunestrStream | null> => {
+      const filters = [{ ids: [id!.toLowerCase()] }];
+      const responses = await Promise.all(relays.map(async relay => {
+        try {
+          return await nostr.relay(relay).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]) });
+        } catch (error) {
+          if (signal.aborted) throw error;
+          return [];
+        }
+      }));
+      const newest = responses.flat().filter(event => event.kind === 30311).sort((a, b) => b.created_at - a.created_at)[0];
+      return newest ? parseTunestrStreamEvent(newest) : null;
+    },
+  });
+}
+
 /** Live discovery is independent of the paginated recording feed. */
 export function useTunestrLiveStreams(enabled = true) {
   const { nostr } = useNostr();
