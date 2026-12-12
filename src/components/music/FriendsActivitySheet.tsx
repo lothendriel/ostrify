@@ -47,14 +47,22 @@ function formatAge(seconds: number): string {
   return `${Math.floor(seconds / 86400)} d ago`;
 }
 
+/** Radio Browser station endpoints resolve back to a station UUID, which `/audio?radio=` accepts. */
+function radioStationPath(url: string): string | undefined {
+  const stationId = /^https:\/\/[\w.-]*(?:radio-browser\.info|radio-browser\.net)\/json\/stations\/byuuid\/([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})/i.exec(url)?.[1];
+  return stationId ? `/audio?radio=${stationId.toLowerCase()}` : undefined;
+}
+
 /** Build an Ostrify track route from the tags of a NIP-38 music status, when the track can be resolved. */
 function listeningStatusTrackPath(tags: string[][] | undefined): string | undefined {
   if (!tags) return undefined;
   const eventId = tags.find(([name, value]) => name === 'e' && /^[0-9a-f]{64}$/i.test(value ?? ''))?.[1];
   if (eventId) return `/audio?track=${encodeURIComponent(eventId.toLowerCase())}`;
-  // `r` tags carry a catalog URL: Wavlake tracks, or Podcast Index episodes (Tuniverse).
+  // `r` tags carry a catalog URL: Wavlake tracks, Podcast Index episodes (Tuniverse), or Radio Browser stations.
   for (const [name, value] of tags) {
     if (name !== 'r' || !value) continue;
+    const radioStation = radioStationPath(value);
+    if (radioStation) return radioStation;
     const trackId = wavlakeTrackId(value) ?? podcastIndexTrackId(value);
     if (trackId) return `/audio?track=${encodeURIComponent(trackId)}`;
   }

@@ -137,6 +137,10 @@ export function ListeningStatusSync() {
             // Tuniverse tracks are Podcast Index episodes; share the episode endpoint so friends can open the track.
             const episodeId = track.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:(\d{1,12})$/.exec(track.id)?.[1]);
             if (Number.isSafeInteger(episodeId) && episodeId > 0) tags.push(['r', `https://api.podcastindex.org/api/1.0/episodes/byid?id=${episodeId}`]);
+          } else if (track.source === 'radio-browser') {
+            // Radio Browser identifies a station by UUID; the station endpoint resolves back to it.
+            const stationId = /^radio-browser:([\da-f-]{36})$/i.exec(track.id)?.[1];
+            if (stationId) tags.push(['r', `https://de1.api.radio-browser.info/json/stations/byuuid/${stationId.toLowerCase()}`]);
           }
         }
         await publishStatus(content, tags, seq);
