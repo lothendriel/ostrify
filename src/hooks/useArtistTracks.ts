@@ -1,3 +1,4 @@
+import { nip19 } from "nostr-tools";
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
 import type { NostrFilter } from "@nostrify/nostrify";
@@ -123,4 +124,35 @@ export function groupIntoAlbums(tracks: Track[]): { albums: AlbumGroup[]; single
     });
 
   return { albums, singles };
+}
+
+/**
+ * Tracks that name this pubkey as the artist, even when another account published them.
+ * Read from the shared catalog relay and the viewer's read relays, filtered to Ostrify-visible tracks.
+ */
+export function useCreditedTracks(pubkey: string | undefined) {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  return useQuery({
+    queryKey: ["artist-credited-tracks", pubkey ?? "", user?.pubkey ?? "public"],
+    enabled: !!pubkey,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      if (!pubkey) return [] as Track[];
+      const kinds = [...MUSIC_TRACK_KINDS, 1063, 54, 1];
+      const npub = nip19.npubEncode(pubkey);
+      const events = await nostr.query([
+        { kinds, "#p": [pubkey], limit: ARTIST_TRACK_LIMIT },
+        { kinds, "#artist": [npub], limit: ARTIST_TRACK_LIMIT },
+        { kinds, "#artist_pubkey": [pubkey], limit: ARTIST_TRACK_LIMIT },
+        { kinds, "#artist_npub": [npub], limit: ARTIST_TRACK_LIMIT },
+      ], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      captureDiscoveredAudioEvents(nostr, events, user?.pubkey);
+      const tracks = events
+        .map(eventToTrack)
+        .filter((track): track is Track => !!track && track.artistPubkey === pubkey && track.pubkey !== pubkey)
+        .filter(track => track.kind !== "music" || isTrackVisibleInOstrify(track, user?.pubkey, pubkey));
+      return [...new Map(tracks.map((track) => [track.url, track])).values()].sort((a, b) => b.createdAt - a.createdAt);
+    },
+  });
 }

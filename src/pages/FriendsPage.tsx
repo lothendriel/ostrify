@@ -6,7 +6,7 @@ import { nip19 } from 'nostr-tools';
 import { useSeoMeta } from '@unhead/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import { Users, UserPlus, Radio, Disc3, X, Check, CheckCircle2, Copy, Play, Shuffle, ArrowLeft } from 'lucide-react';
+import { Users, UserPlus, Radio, Disc3, X, Check, CheckCircle2, Copy, Play, Shuffle, ArrowLeft, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -18,7 +18,10 @@ import { useFriendLibrary, useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useTracksByIds } from '@/hooks/useTracksByIds';
 import { useWavlakeRelease } from '@/hooks/useWavlake';
 import { usePodcastIndexMusicRelease } from '@/hooks/usePodcasts';
-import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
+import { useArtistTracks, useCreditedTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
+import { useRadio } from '@/hooks/useRadio';
+import { PublishMusicPanel } from '@/components/music/PublishMusicPanel';
+import { SharePageButton } from '@/components/music/SharePageButton';
 import { TrackList } from '@/components/music/TrackList';
 import { MessageFriendButton } from '@/components/music/MessageFriendButton';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
@@ -123,10 +126,24 @@ function ProfileFriendAction({ pubkey, compact = false }: { pubkey: string; comp
   })}>{isFriend ? <CheckCircle2 className="size-4" /> : <UserPlus className="size-4" />} {follows.toggle.isPending ? 'Saving…' : isFriend ? 'Following' : 'Follow'}</Button>{reciprocalFollow.data && <span className="text-sm text-muted-foreground">(Follows you)</span>}{isFriend && reciprocalFollow.data && <MessageFriendButton pubkey={pubkey} />}</div>{!compact && <p className="text-sm text-muted-foreground">Following is one-way and immediately adds this person to your Ostrify friends. This relationship is public on Nostr.</p>}</div>;
 }
 
-function FriendProfile({ pubkey }: { pubkey: string }) {
+/**
+ * The one profile page for every npub/nprofile. Visitors see follow and friend actions;
+ * the account owner sees their own publishing controls. Music sections appear only when
+ * the account has something to show.
+ */
+export function ProfilePage({ pubkey }: { pubkey: string }) {
   const player = usePlayer();
+  const radio = useRadio();
   const { toast } = useToast();
+  const { user } = useCurrentUser();
+  const isOwner = user?.pubkey === pubkey;
+  const [publishOpen, setPublishOpen] = useState(false);
+  const profileAuthor = useAuthor(pubkey);
+  const profileName = profileAuthor.data?.metadata?.display_name || profileAuthor.data?.metadata?.name || genUserName(pubkey);
+  useSeoMeta({ title: `${profileName} — Ostrify` });
   const publisherQuery = useArtistTracks(pubkey);
+  const creditedQuery = useCreditedTracks(pubkey);
+  const creditedTracks = creditedQuery.data ?? [];
 
   const library = useFriendLibrary(pubkey);
   const privacy = useProfilePrivacy(pubkey);
@@ -140,8 +157,11 @@ function FriendProfile({ pubkey }: { pubkey: string }) {
   const likedTracks = useTracksByIds(privacy.isHidden('liked') ? undefined : liked?.tracks);
   const allTracks = likedTracks.data?.tracks ?? [];
   const publisherTracks = publisherQuery.data ?? [];
-  const publisherMusic = publisherTracks.filter(track => track.kind === 'music');
+  // Tracks this account published, plus tracks other accounts published under this artist's name.
+  const artistCredited = creditedTracks.filter(track => !publisherTracks.some(published => published.url === track.url));
+  const publisherMusic = [...publisherTracks.filter(track => track.kind === 'music'), ...artistCredited.filter(track => track.kind === 'music')].sort((a, b) => b.createdAt - a.createdAt);
   const publisherOtherAudio = publisherTracks.filter(track => track.kind !== 'music');
+  const radioTracks = publisherMusic;
   const publisherAlbums = groupIntoAlbums(publisherMusic).albums;
   const [publisherPage, setPublisherPage] = usePageParam('ppage');
   const [likedPage, setLikedPage] = usePageParam('lpage');
@@ -167,7 +187,8 @@ function FriendProfile({ pubkey }: { pubkey: string }) {
       </div>
     </header>
     <div className="min-h-[calc(100vh-9rem)] ostrify-profile-body px-4 sm:px-6 lg:px-7">
-      <div className="flex flex-wrap items-center gap-4 py-4 sm:py-5">{publisherMusic.length > 0 && <><Button type="button" size="icon" aria-label="Play published music" className="size-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => player.playQueue(publisherMusic)}><Play className="size-6 fill-current" /></Button><Button type="button" variant="ghost" size="icon" aria-label="Shuffle published music" className="size-11 rounded-full text-muted-foreground hover:text-foreground" onClick={() => { if (!player.shuffle) player.toggleShuffle(); player.playQueue(publisherMusic); }}><Shuffle className="size-5" /></Button></>}{allTracks.length > 0 && publisherMusic.length === 0 && <Button type="button" size="icon" aria-label="Play liked songs" className="size-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => player.playQueue(allTracks)}><Play className="size-6 fill-current" /></Button>}<ProfileFriendAction pubkey={pubkey} compact /><PlayerZapButton profilePubkey={pubkey} className="size-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" iconClassName="size-4" /><Button type="button" variant="outline" size="icon" aria-label="Copy npub" title="Copy npub" className="rounded-full" onClick={() => void copyNpub()}><Copy className="size-4" /></Button></div>
+      <div className="flex flex-wrap items-center gap-4 py-4 sm:py-5">{publisherMusic.length > 0 && <><Button type="button" size="icon" aria-label="Play published music" className="size-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => player.playQueue(publisherMusic)}><Play className="size-6 fill-current" /></Button><Button type="button" variant="ghost" size="icon" aria-label="Shuffle published music" className="size-11 rounded-full text-muted-foreground hover:text-foreground" onClick={() => { if (!player.shuffle) player.toggleShuffle(); player.playQueue(publisherMusic); }}><Shuffle className="size-5" /></Button></>}{allTracks.length > 0 && publisherMusic.length === 0 && <Button type="button" size="icon" aria-label="Play liked songs" className="size-14 rounded-full bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => player.playQueue(allTracks)}><Play className="size-6 fill-current" /></Button>}{publisherMusic.length > 0 && <Button type="button" variant="outline" className="rounded-full gap-2" onClick={() => radio.startArtistRadio(pubkey, radioTracks)}><Radio className="size-4" /> Start artist radio</Button>}<ProfileFriendAction pubkey={pubkey} compact /><PlayerZapButton profilePubkey={pubkey} className="size-10 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" iconClassName="size-4" /><SharePageButton title={name} pagePath={`/${nip19.npubEncode(pubkey)}`} pageType="artist" referenceTags={[['p', pubkey]]} /><Button type="button" variant="outline" size="icon" aria-label="Copy npub" title="Copy npub" className="rounded-full" onClick={() => void copyNpub()}><Copy className="size-4" /></Button>{isOwner && <Button type="button" aria-label={publishOpen ? 'Close publishing' : 'Publish'} aria-expanded={publishOpen} aria-controls="publish-music-panel" onClick={() => setPublishOpen(open => !open)} className="rounded-full gap-2"><Upload className="size-4" />{publishOpen ? 'Close publishing' : 'Publish'}</Button>}</div>
+      {isOwner && <div id="publish-music-panel" hidden={!publishOpen}><PublishMusicPanel artist={name} artistPubkey={pubkey} /></div>}
       {metadata?.about && <p className="mb-5 max-w-4xl whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground">{metadata.about.trim().replace(/\n[ \t]*\n+/g, '\n')}</p>}
       {privacy.isError && <p role="status" className="mb-6 text-sm text-muted-foreground">Profile privacy settings couldn’t be checked, so public sections are hidden for now. <button className={retryButtonClass} onClick={() => void privacy.refetch()}>Try again</button></p>}
       {privacy.isLoading || privacy.isError ? <div className="space-y-3 pb-8"><Skeleton className="h-8 w-48" /><Skeleton className="h-56 w-full" /></div> : library.isLoading ? <div className="space-y-4 pb-8"><Skeleton className="h-8 w-48" /><Skeleton className="h-56 w-full" /></div> : library.isError ? <p role="alert" className="pb-8 text-sm text-destructive">Could not load this library. <button className={retryButtonClass} onClick={() => void library.refetch()}>Try again</button></p> : <>
@@ -295,12 +316,10 @@ function FriendsHome() {
   </div>;
 }
 
-export default function FriendsPage({ profilePubkey }: { profilePubkey?: string }) {
+export default function FriendsPage() {
   useSeoMeta({ title: 'Friends — Ostrify' });
-  const { nip19: identifier } = useParams<{ nip19: string }>();
-  let pubkey: string | undefined = profilePubkey;
-  if (!pubkey && identifier) { try { const d = nip19.decode(identifier); if (d.type === 'npub') pubkey = d.data; else if (d.type === 'nprofile') pubkey = d.data.pubkey; } catch { /* invalid */ } }
-  return <div className={pubkey ? '' : 'p-4 sm:p-6 max-w-4xl mx-auto'}>{pubkey ? <FriendProfile pubkey={pubkey} /> : identifier ? <p>Profile not found.</p> : <FriendsHome />}</div>;
+  // Profiles are rendered by `ProfilePage` at `/:nip19`; this page is only the friends home.
+  return <div className="p-4 sm:p-6 max-w-4xl mx-auto"><FriendsHome /></div>;
 }
 
 /** Every followed artist on a profile, as shown publicly. Unlike the library page, this reads that profile's list. */
@@ -318,6 +337,7 @@ export function ProfileArtistsPage() {
   const metadata = author?.metadata;
   const name = metadata?.display_name || metadata?.name || (pubkey ? genUserName(pubkey) : 'Profile');
   useSeoMeta({ title: `Followed artists — ${name} — Ostrify` });
+
 
   if (!pubkey) return <div className="p-4 sm:p-6"><p>Profile not found.</p></div>;
   const profilePath = `/${nip19.npubEncode(pubkey)}`;
