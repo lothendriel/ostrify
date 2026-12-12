@@ -99,7 +99,7 @@ function ProfileFriendAction({ pubkey, compact = false }: { pubkey: string; comp
   const { toast } = useToast();
   const readRelays = [...new Set([
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
   ])].sort();
   const hasReadRelays = readRelays.length > 0;
   const reciprocalFollow = useQuery({

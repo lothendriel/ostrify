@@ -99,16 +99,14 @@ function useAudiobookSyncCoordinator() {
   const previousEnabled = useRef(enabled);
   // Private library events are published to write relays, not music-only read relays.
   // Checking unrelated catalog relays can prevent sync forever when one is offline.
-  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+  // Syncing both reads and publishes, so a relay switched off for either reading or writing is left out.
+  const offRelays = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
   const relays = [...new Set([
-    ...config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'write', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...config.relayMetadata.relays.filter(relay => relay.write && !offRelays.has(normalizeRelayAddress(relay.url))).map(relay => relay.url),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'write', config.excludedUserRelays, 'both'),
   ])].sort();
   const relayKey = relays.join('|');
-  const writeRelayKey = [...new Set([
-    ...config.relayMetadata.relays.filter(relay => relay.write && !config.excludedUserRelayUrls.some(url => url.trim().replace(/\/+$/, '').toLowerCase() === relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'write', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
-  ])].sort().join('|');
+  const writeRelayKey = relayKey;
   const queryKey = ['audiobook-library-remote', user?.pubkey ?? '', relayKey];
   const query = useQuery({
     queryKey,

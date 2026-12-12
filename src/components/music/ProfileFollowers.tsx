@@ -36,7 +36,7 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
   const { config } = useAppContext();
   const readRelays = [...new Set([
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
   ])].sort();
   const key = ['public-ostrify-followers-v3', pubkey, readRelays.join('|')];
   const coverage = useLibraryCoverage(key);

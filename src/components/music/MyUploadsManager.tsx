@@ -26,7 +26,7 @@ export function MyUploadsManager() {
   const publish = usePublishMusicEvent();
   const [message, setMessage] = useState<string>();
   const authorTracks = useArtistTracks(user?.pubkey);
-  const ownReadRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+  const ownReadRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays);
   const identifiedTracks = useQuery({
     queryKey: ["my-upload-identified-tracks", user?.pubkey ?? "", ownReadRelays.join("|")],
     enabled: !!user,

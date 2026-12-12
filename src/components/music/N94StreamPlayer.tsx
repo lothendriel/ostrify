@@ -209,7 +209,7 @@ export function N94StreamPlayer({ event, variant, initialPlaying = true, onPlayb
   }).slice(0, 10);
   const relays = [...new Set([
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
     ...TUNESTR_RELAYS,
     ...eventRelays,
   ])].sort();

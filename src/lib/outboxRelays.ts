@@ -103,7 +103,7 @@ async function lookupBatch(nostr: NPool, readRelays: string[], batch: string[]):
   try {
     const result = await queryLibraryEvents(
       nostr,
-      readRelays,
+      readRelays.filter(url => !isReadSwitchedOff(url)),
       [{ kinds: [10002], authors: batch, limit: Math.max(50, batch.length * 2) }],
       AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
     );
@@ -224,6 +224,20 @@ function saveBlockedOutboxRelays(): void {
   }
 }
 
+/**
+ * The user's NIP-65 relays switched off for reading. Outbox lookups and friend status checks never
+ * query them. The set is kept in step with the account's settings (see NostrProvider).
+ */
+let readSwitchedOff = new Set<string>();
+
+export function setReadSwitchedOffRelays(urls: string[]): void {
+  readSwitchedOff = new Set(urls.map(relayKey));
+}
+
+export function isReadSwitchedOff(url: string): boolean {
+  return readSwitchedOff.has(relayKey(url));
+}
+
 export function isOutboxRelayBlocked(url: string): boolean {
   return blockedOutboxRelays.has(relayKey(url));
 }
@@ -258,7 +272,7 @@ export function outboxUsageSnapshot(): ReadonlyMap<string, OutboxUsage> {
 export function outboxRelaysForCheck(lists: Record<string, string[]>, readRelays: string[], now = Date.now()): string[] {
   const read = new Set(readRelays.map(relayKey));
   const candidates = [...new Set(Object.values(lists).flatMap(urls => selectWriteRelays(urls, MAX_RELAYS_PER_AUTHOR, now)))]
-    .filter(url => !isOutboxRelayBlocked(url));
+    .filter(url => !isOutboxRelayBlocked(url) && !isReadSwitchedOff(url));
   const seen = new Set<string>();
   const result: string[] = [];
   for (const url of orderRelaysByHealth(candidates, now)) {
@@ -330,7 +344,7 @@ export async function outboxRelaysForAuthors(nostr: NPool, readRelays: string[],
 export function relaysForStatusCheck(readRelays: string[], friendRelayUrls: string[], now = Date.now()): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
-  for (const url of [...readRelays, ...orderRelaysByHealth(friendRelayUrls.filter(url => !isOutboxRelayBlocked(url)), now)]) {
+  for (const url of [...readRelays, ...orderRelaysByHealth(friendRelayUrls.filter(url => !isOutboxRelayBlocked(url) && !isReadSwitchedOff(url)), now)]) {
     const key = relayKey(url);
     if (seen.has(key)) continue;
     seen.add(key);

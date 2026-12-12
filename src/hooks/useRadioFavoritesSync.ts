@@ -39,9 +39,9 @@ function useCoordinator() {
   useEffect(() => { activeIdentity.current = user?.pubkey; }, [user?.pubkey]);
   const latest = useRef({ user, nostr });
   latest.current = { user, nostr };
-  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+  const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
   const writeRelays = [...new Set(config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))];
-  const relays = [...new Set([...writeRelays, ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'write', config.excludedUserRelayUrls, config.excludedUserRelayPubkey)])].sort();
+  const relays = [...new Set([...writeRelays, ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'write', config.excludedUserRelays, 'both')])].sort();
   const relayKey = relays.join('|');
   const writeKey = writeRelays.sort().join('|');
   useEffect(() => {

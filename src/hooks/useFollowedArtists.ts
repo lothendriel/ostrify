@@ -37,7 +37,7 @@ export function useFollowedArtists(enabled = true, sessionScope?: string) {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const queryClient = useQueryClient();
-  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).join("|");
+  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays).join("|");
   const queryKey = homeSessionQueryKey(
     sessionScope ? `${sessionScope}:${user?.pubkey ?? 'public'}` : undefined,
     ["followed-artists", user?.pubkey ?? "", readRelayKey],
@@ -115,7 +115,7 @@ export function useFollowArtistActions() {
     mutationFn: async (input: { pubkey: string; follow: boolean }) => {
       if (!user) throw new Error('Log in to follow artists.');
       return withLibraryWrite(user.pubkey, FOLLOW_SET_KIND, FOLLOWED_ARTISTS_ID, async () => {
-        const relays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user.pubkey, config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+        const relays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user.pubkey, config.excludedUserRelays);
         const result = await readLibraryForWrite(nostr, relays, user.pubkey, FOLLOW_SET_KIND, FOLLOWED_ARTISTS_ID);
         const existing = result.event;
         const current = artistRefs(existing);

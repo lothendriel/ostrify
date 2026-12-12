@@ -66,7 +66,7 @@ export default function MusicEventDetailPage({ address }: { address: Address }) 
   const { config } = useAppContext();
   const location = useLocation();
   const initial = savedEvent(location.state, address);
-  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+  const excluded = new Set(config.excludedUserRelays.read.map(normalizeRelayAddress));
   // Relay hints are untrusted; only use the user's configured read or write relays.
   const relays = [...new Set(config.relayMetadata.relays.filter(relay => (relay.read || relay.write) && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))].sort();
   const hinted = new Set((address.relays ?? []).map(normalizeRelayAddress));

@@ -3,6 +3,16 @@ import type { ColorTheme } from "@/lib/colorThemes";
 
 export type Theme = "dark" | "light" | "system";
 
+/** Per-permission local switches for the user's NIP-65 relays. */
+export interface UserRelayExclusions {
+  /** Public key whose relay URLs these switches apply to. */
+  pubkey: string;
+  /** Relays Ostrify must not read from: queries, outbox lookups, and friend status checks. */
+  read: string[];
+  /** Relays Ostrify must not publish to. */
+  write: string[];
+}
+
 export interface RelayMetadata {
   /** List of relays with read/write permissions */
   relays: { url: string; read: boolean; write: boolean }[];
@@ -47,10 +57,8 @@ export interface AppConfig {
   userRelayPubkey: string;
   /** Whether to include the user's NIP-65 read relays for broader Ostrify discovery. */
   includeUserRelays: boolean;
-  /** NIP-65 relays locally excluded from Ostrify; this never edits the published NIP-65 list. */
-  excludedUserRelayUrls: string[];
-  /** Public key whose relay URLs are locally excluded. */
-  excludedUserRelayPubkey: string;
+  /** NIP-65 relays locally switched off for reading or writing. This never edits the published NIP-65 list. */
+  excludedUserRelays: UserRelayExclusions;
   /** User's kind 10063 Blossom server list. */
   blossomServerMetadata: BlossomServerMetadata;
   /**

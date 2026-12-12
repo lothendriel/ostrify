@@ -1,4 +1,4 @@
-import type { RelayMetadata } from '@/contexts/AppContext';
+import type { RelayMetadata, UserRelayExclusions } from '@/contexts/AppContext';
 
 /**
  * Ostrify's recommended relay defaults. These initialize the app-specific
@@ -14,34 +14,50 @@ export function isRequiredAppRelay(url: string): boolean {
   return normalizeRelayAddress(url) === normalizeRelayAddress(OSTRIFY_RELAY_URL);
 }
 
-/** Get current-account relay URLs for one NIP-65 permission, omitting local Ostrify exclusions. */
+/** No local switches are off. */
+export const NO_USER_RELAY_EXCLUSIONS: UserRelayExclusions = { pubkey: '', read: [], write: [] };
+
+/** Normalized URLs switched off for `purpose`, or none when the switches belong to another account. */
+function switchedOff(exclusions: UserRelayExclusions, userPubkey: string, purpose: 'read' | 'write'): Set<string> {
+  return new Set(exclusions.pubkey === userPubkey ? exclusions[purpose].map(normalizeRelayAddress) : []);
+}
+
+/**
+ * Relay URLs from the account's NIP-65 list that carry `permission` (the list's marker), minus relays
+ * switched off for `purpose`. Reads use `purpose: 'read'`, and publishing uses `purpose: 'write'`.
+ * Syncing a library both reads and publishes, so it passes `purpose: 'both'` to honor either switch.
+ */
 export function getUserRelayUrls(
   userRelays: RelayMetadata,
   relayListPubkey: string,
   userPubkey: string,
   permission: 'read' | 'write',
-  excludedRelayUrls: string[] = [],
-  exclusionPubkey = relayListPubkey,
+  exclusions: UserRelayExclusions = NO_USER_RELAY_EXCLUSIONS,
+  purpose: 'read' | 'write' | 'both' = permission,
 ): string[] {
   if (!userPubkey || relayListPubkey !== userPubkey) return [];
-  const excluded = new Set(exclusionPubkey === userPubkey ? excludedRelayUrls.map(normalizeRelayAddress) : []);
+  const excluded = purpose === 'both'
+    ? new Set([...switchedOff(exclusions, userPubkey, 'read'), ...switchedOff(exclusions, userPubkey, 'write')])
+    : switchedOff(exclusions, userPubkey, purpose);
   return userRelays.relays
     .filter(relay => relay[permission] && !excluded.has(normalizeRelayAddress(relay.url)))
     .map(relay => relay.url);
 }
 
-/** Read locations for the current user's authored data: app-readable relays plus their NIP-65 write relays. */
+/**
+ * Read locations for the current user's authored data: app-readable relays plus their NIP-65 write
+ * relays. Those write relays are read from, so the read switch applies to them.
+ */
 export function getUserDataReadRelays(
   appRelays: RelayMetadata,
   userRelays: RelayMetadata,
   relayListPubkey: string,
   userPubkey: string,
-  excludedRelayUrls: string[] = [],
-  exclusionPubkey = relayListPubkey,
+  exclusions: UserRelayExclusions = NO_USER_RELAY_EXCLUSIONS,
 ): string[] {
   return [...new Set([
     ...appRelays.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(userRelays, relayListPubkey, userPubkey, 'write', excludedRelayUrls, exclusionPubkey),
+    ...getUserRelayUrls(userRelays, relayListPubkey, userPubkey, 'write', exclusions, 'read'),
   ])].sort();
 }
 

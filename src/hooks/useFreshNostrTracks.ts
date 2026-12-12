@@ -19,7 +19,7 @@ export function useFreshNostrTracks(enabled = true, sessionScope?: string) {
   const { user } = useCurrentUser();
   const relays = [...new Set([
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
     DROPS_MUSIC_RELAY,
     OSTRIFY_RELAY_URL,
   ])].sort();

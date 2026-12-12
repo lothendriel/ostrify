@@ -485,7 +485,7 @@ const EPISODE_GUID_RE = /^[^\s]{1,512}$/;
 const NOSTR_SHOW_PAGE_SIZE = 120;
 
 function podcastReadRelays(config: AppConfig): string[] {
-  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+  const excluded = new Set(config.excludedUserRelays.read.map(normalizeRelayAddress));
   const urls = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url);
   // The shared catalog is a discovery source, independently of the pool's read router.
   if (!urls.some(url => normalizeRelayAddress(url) === normalizeRelayAddress(OSTRIFY_RELAY_URL))) urls.push(OSTRIFY_RELAY_URL);
@@ -1014,7 +1014,7 @@ function fountainShowFromHit(hit: Record<string, unknown>, feedGuid?: string): P
 export function useNostrPodcastShow(pubkey: string | undefined) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
-  const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
+  const excluded = new Set(config.excludedUserRelays.read.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
   const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
   return useQuery({
     queryKey: ['nostr-podcast-show', pubkey ?? '', relayKey],
@@ -1042,7 +1042,7 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const excluded = new Set(config.excludedUserRelayUrls.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
+  const excluded = new Set(config.excludedUserRelays.read.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
   const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
   return useQuery({
     queryKey: ["podcast-show-episodes", pubkey ?? "", relayKey],
@@ -1680,7 +1680,7 @@ export function usePodcastFavorites() {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const queryClient = useQueryClient();
-  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).join("|");
+  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays).join("|");
   const queryKey = [PODCAST_LIBRARY_QUERY_KEY, user?.pubkey ?? "", readRelayKey];
   const coverage = useLibraryCoverage(queryKey);
   useLibraryRevision(user?.pubkey ?? '', PODCAST_FAVORITES_KIND, 'favorite-podcasts');
@@ -1758,7 +1758,7 @@ export function usePodcastFavoriteActions() {
   const { config } = useAppContext();
   const { mutateAsync: publish } = useLibraryPublish();
   const queryClient = useQueryClient();
-  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).join("|");
+  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays).join("|");
   const queryKey = [PODCAST_LIBRARY_QUERY_KEY, user?.pubkey ?? "", readRelayKey];
 
   const toggleFavorite = useMutation({

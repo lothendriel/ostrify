@@ -112,7 +112,7 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
   const { config } = useAppContext();
   const client = useQueryClient();
   const upload = useUploadFile();
-  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, pubkey, config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, pubkey, config.excludedUserRelays);
   const relayKey = readRelays.join('|');
   const showQuery = useQuery({
     queryKey: ['publish-podcast-show', pubkey, relayKey],
@@ -158,7 +158,7 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [progress, setProgress] = useState('');
-  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+  const excluded = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
   const writeRelays = [...new Set(config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))];
 
   async function send(event: NostrEvent): Promise<string> {

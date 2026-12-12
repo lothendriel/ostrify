@@ -96,7 +96,7 @@ export default function ListMusicEventPage() {
     setError("");
     setBusy(true);
     try {
-      const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+      const excluded = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
       const relays = [...new Set(config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))];
       if (!relays.length) throw new Error("Enable a write relay in Settings before publishing.");
       const title = text(data, "title");

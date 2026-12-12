@@ -19,7 +19,7 @@ export function useSavedAlbums() {
   const client = useQueryClient();
   const { toast } = useToast();
   const { mutateAsync: publish } = useLibraryPublish();
-  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays);
   const relayKey = readRelays.join('|');
   const queryKey = ['saved-wavlake-albums', user?.pubkey ?? '', relayKey];
 

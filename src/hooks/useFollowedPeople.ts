@@ -27,7 +27,7 @@ export function useMutualPeople(owner: string | undefined, people: string[], ref
   const client = useQueryClient();
   const authorsKey = [...new Set(people.filter(pubkey => HEX.test(pubkey) && pubkey !== owner))].sort().join('|');
   const authors = useMemo(() => authorsKey ? authorsKey.split('|') : [], [authorsKey]);
-  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays);
   const relayKey = readRelays.join('|');
   const queryKey = ['ostrify-mutual-people', owner ?? '', authorsKey, relayKey];
   const coverage = useLibraryCoverage(queryKey);
@@ -73,7 +73,7 @@ export function useFollowedPeople() {
   const { mutateAsync: publish } = useLibraryPublish();
   const client = useQueryClient();
   const { toast } = useToast();
-  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays);
   const relayKey = readRelays.join('|');
   const key = ['ostrify-followed-people', user?.pubkey ?? '', relayKey];
   const coverage = useLibraryCoverage(key);

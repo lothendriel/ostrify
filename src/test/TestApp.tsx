@@ -37,8 +37,7 @@ export function TestApp({ children }: TestAppProps) {
     userRelayMetadata: { relays: [], updatedAt: 0 },
     userRelayPubkey: '',
     includeUserRelays: false,
-    excludedUserRelayUrls: [],
-    excludedUserRelayPubkey: '',
+    excludedUserRelays: { pubkey: '', read: [], write: [] },
     blossomServerMetadata: {
       servers: ['https://blossom.primal.net/'],
       updatedAt: 0,

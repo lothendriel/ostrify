@@ -5,8 +5,8 @@ import { useNostr } from "@nostrify/react";
 import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { X, RotateCcw } from "lucide-react";
-import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
+import { getUserRelayUrls, NO_USER_RELAY_EXCLUSIONS, normalizeRelayAddress } from "@/lib/appRelays";
+import type { UserRelayExclusions } from "@/contexts/AppContext";
 import { RelayListManager } from "@/components/RelayListManager";
 import { RelayHealthPanel } from "@/components/RelayHealthPanel";
 import { CollapsibleSection, CollapsibleSectionControls } from "@/components/CollapsibleSection";
@@ -31,16 +31,17 @@ const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'bl
 
 interface UserRelayStatusListProps {
   relays: { url: string; read: boolean; write: boolean }[];
-  excludedRelayUrls: string[];
+  exclusions: UserRelayExclusions;
   nostr: NPool;
-  onRemove: (url: string) => void;
-  onRestore: (url: string) => void;
+  /** Turn a relay's read or write switch on or off for this device. */
+  onSwitch: (url: string, purpose: 'read' | 'write', on: boolean) => void;
 }
 
 type RelayHealth = 'checking' | 'reachable' | 'unreachable';
 
-function UserRelayStatusList({ relays, excludedRelayUrls, nostr, onRemove, onRestore }: UserRelayStatusListProps) {
-  const excluded = new Set(excludedRelayUrls.map(normalizeRelayAddress));
+function UserRelayStatusList({ relays, exclusions, nostr, onSwitch }: UserRelayStatusListProps) {
+  const readOff = new Set(exclusions.read.map(normalizeRelayAddress));
+  const writeOff = new Set(exclusions.write.map(normalizeRelayAddress));
   const [health, setHealth] = useState<Record<string, RelayHealth>>({});
   const relayKey = relays.map(relay => relay.url).join('|');
 
@@ -79,7 +80,7 @@ function UserRelayStatusList({ relays, excludedRelayUrls, nostr, onRemove, onRes
   }, [nostr, relayKey]);
 
   if (relays.length === 0) {
-    return <p className="pt-2 text-xs text-muted-foreground">All NIP-65 relays are currently removed from Ostrify. Their published NIP-65 list is unchanged.</p>;
+    return <p className="pt-2 text-xs text-muted-foreground">Your NIP-65 list has no relays.</p>;
   }
 
   return (
@@ -87,26 +88,35 @@ function UserRelayStatusList({ relays, excludedRelayUrls, nostr, onRemove, onRes
       <ul aria-label="Your NIP-65 read and write relays" className="space-y-2 pt-2">
       {relays.map(relay => {
         const status = health[relay.url] ?? 'checking';
-        const isExcluded = excluded.has(normalizeRelayAddress(relay.url));
+        const key = normalizeRelayAddress(relay.url);
+        const readOn = !readOff.has(key);
+        const writeOn = !writeOff.has(key);
         const label = status === 'reachable' ? 'Read connection reachable' : status === 'unreachable' ? 'Read connection unavailable' : 'Checking read connection';
         return (
-          <li key={relay.url} className="flex min-w-0 items-center gap-3 rounded-md border bg-muted/20 px-3 py-2">
+          <li key={relay.url} className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border bg-muted/20 px-3 py-2">
             <span role="status" aria-label={`${relay.url}: ${label}`} title={`${label}; publishing is not tested`} className="inline-flex size-3 shrink-0 items-center justify-center rounded-full">
               <span className={`size-2.5 rounded-full shadow-[0_0_8px_currentColor] ${status === 'reachable' ? 'bg-emerald-500 text-emerald-500' : status === 'unreachable' ? 'bg-red-500 text-red-500' : 'animate-pulse bg-amber-400 text-amber-400'}`} />
             </span>
             <span className="min-w-0 flex-1 truncate font-mono text-xs" title={relay.url}>{relay.url}</span>
-            <span className="flex shrink-0 gap-2 text-[11px] text-muted-foreground">
-              {relay.read && <span>{isExcluded ? 'Read off' : 'Read'}</span>}
-              {relay.write && <span>{isExcluded ? 'Write off' : 'Write'}</span>}
-            </span>
-            <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground hover:text-primary" onClick={() => isExcluded ? onRestore(relay.url) : onRemove(relay.url)} aria-label={isExcluded ? `Restore ${relay.url} in Ostrify` : `Remove ${relay.url} from Ostrify`} title={isExcluded ? 'Restore in Ostrify' : 'Remove from Ostrify only'}>
-              {isExcluded ? <RotateCcw className="size-4" /> : <X className="size-4" />}
-            </Button>
+            <div className="flex shrink-0 items-center gap-4">
+              {relay.read && (
+                <span className="flex items-center gap-2 text-xs">
+                  <Switch id={`relay-read-${key}`} checked={readOn} onCheckedChange={(on) => onSwitch(relay.url, 'read', on)} aria-label={`Read from ${relay.url}`} />
+                  <label htmlFor={`relay-read-${key}`} className="text-muted-foreground">Read</label>
+                </span>
+              )}
+              {relay.write && (
+                <span className="flex items-center gap-2 text-xs">
+                  <Switch id={`relay-write-${key}`} checked={writeOn} onCheckedChange={(on) => onSwitch(relay.url, 'write', on)} aria-label={`Write to ${relay.url}`} />
+                  <label htmlFor={`relay-write-${key}`} className="text-muted-foreground">Write</label>
+                </span>
+              )}
+            </div>
           </li>
         );
       })}
       </ul>
-      <p className="text-xs text-muted-foreground">Remove only disables a relay in Ostrify. It does not alter your published NIP-65 relay list. Restore brings it back for Ostrify.</p>
+      <p className="text-xs text-muted-foreground">Switches only change how Ostrify uses each relay on this device. Read off stops reads, outbox lookups, and friend status checks from that relay. Write off stops Ostrify from publishing to it. Your published NIP-65 list is unchanged.</p>
     </>
   );
 }
@@ -164,7 +174,7 @@ const SettingsPage = () => {
               <Switch
                 id="include-user-relays"
                 checked={config.includeUserRelays}
-                disabled={!user || config.userRelayPubkey !== user.pubkey || getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user.pubkey, 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).length === 0}
+                disabled={!user || config.userRelayPubkey !== user.pubkey || getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user.pubkey, 'read', config.excludedUserRelays).length === 0}
                 onCheckedChange={(enabled) => updateConfig(current => ({ ...current, includeUserRelays: enabled }))}
               />
               <div className="space-y-1">
@@ -180,21 +190,19 @@ const SettingsPage = () => {
             {user && config.userRelayPubkey === user.pubkey && config.userRelayMetadata.relays.length > 0 && (
               <UserRelayStatusList
                 relays={config.userRelayMetadata.relays}
-                excludedRelayUrls={config.excludedUserRelayPubkey === user.pubkey ? config.excludedUserRelayUrls : []}
+                exclusions={config.excludedUserRelays.pubkey === user.pubkey ? config.excludedUserRelays : NO_USER_RELAY_EXCLUSIONS}
                 nostr={nostr}
-                onRemove={(url) => updateConfig(current => ({
-                  ...current,
-                  excludedUserRelayPubkey: user.pubkey,
-                  excludedUserRelayUrls: [...new Set([
-                    ...(current.excludedUserRelayPubkey === user.pubkey ? current.excludedUserRelayUrls ?? [] : []),
-                    url,
-                  ])],
-                }))}
-                onRestore={(url) => updateConfig(current => ({
-                  ...current,
-                  excludedUserRelayPubkey: user.pubkey,
-                  excludedUserRelayUrls: (current.excludedUserRelayPubkey === user.pubkey ? current.excludedUserRelayUrls ?? [] : []).filter(excluded => normalizeRelayAddress(excluded) !== normalizeRelayAddress(url)),
-                }))}
+                onSwitch={(url, purpose, on) => updateConfig(current => {
+                  const owned = current.excludedUserRelays?.pubkey === user.pubkey
+                    ? current.excludedUserRelays
+                    : { pubkey: user.pubkey, read: [], write: [] };
+                  const key = normalizeRelayAddress(url);
+                  const others = owned[purpose].filter(item => normalizeRelayAddress(item) !== key);
+                  return {
+                    ...current,
+                    excludedUserRelays: { ...owned, pubkey: user.pubkey, [purpose]: on ? others : [...others, url] },
+                  };
+                })}
               />
             )}
           </div>

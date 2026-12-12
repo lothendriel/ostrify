@@ -217,7 +217,7 @@ function useTunestrRelayUrls(): string[] {
   const { user } = useCurrentUser();
   const urls = [
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
     ...TUNESTR_RELAYS,
     ...ZAP_STREAM_RELAYS,
   ];

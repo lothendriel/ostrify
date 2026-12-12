@@ -13,7 +13,7 @@ export function NostrSync() {
   const { user } = useCurrentUser();
   const { config, updateConfig } = useAppContext();
   const pubkey = user?.pubkey;
-  const readRelayKey = config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url).sort().join('|') + '|' + [...config.excludedUserRelayUrls].sort().join('|');
+  const readRelayKey = config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url).sort().join('|') + '|' + [...config.excludedUserRelays.read].sort().join('|') + '|' + [...config.excludedUserRelays.write].sort().join('|');
 
   useEffect(() => {
     if (!pubkey) {
@@ -21,7 +21,7 @@ export function NostrSync() {
         ...current,
         userRelayMetadata: { relays: [], updatedAt: 0 },
         userRelayPubkey: '', includeUserRelays: false,
-        excludedUserRelayUrls: [], excludedUserRelayPubkey: '',
+        excludedUserRelays: { pubkey: '', read: [], write: [] },
       }));
       return;
     }
@@ -31,7 +31,7 @@ export function NostrSync() {
       ...current,
       userRelayMetadata: { relays: [], updatedAt: 0 },
       userRelayPubkey: pubkey, includeUserRelays: false,
-      excludedUserRelayUrls: [], excludedUserRelayPubkey: pubkey,
+      excludedUserRelays: { pubkey, read: [], write: [] },
     }));
 
     void (async () => {

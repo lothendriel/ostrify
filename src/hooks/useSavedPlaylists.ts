@@ -44,7 +44,7 @@ export function useSavedPlaylists(enabled = true, sessionScope?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelayUrls, config.excludedUserRelayPubkey).join("|");
+  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays).join("|");
   const queryKey = homeSessionQueryKey(
     sessionScope ? `${sessionScope}:${user?.pubkey ?? "public"}` : undefined,
     ["saved-playlists", user?.pubkey ?? "", readRelayKey],
@@ -116,7 +116,7 @@ export function useSavedPlaylistActions() {
   const queryClient = useQueryClient();
   const { mutateAsync: publish } = useLibraryPublish();
   const { toast } = useToast();
-  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["saved-playlists"] });

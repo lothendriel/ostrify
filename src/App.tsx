@@ -46,8 +46,7 @@ const defaultConfig: AppConfig = {
   userRelayMetadata: { relays: [], updatedAt: 0 },
   userRelayPubkey: '',
   includeUserRelays: false,
-  excludedUserRelayUrls: [],
-  excludedUserRelayPubkey: '',
+  excludedUserRelays: { pubkey: '', read: [], write: [] },
   blossomServerMetadata: {
     servers: [],
     updatedAt: 0,

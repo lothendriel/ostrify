@@ -66,7 +66,7 @@ export function useLibraryPublish() {
 
   const publish = async (template: EventTemplate): Promise<NostrEvent> => {
     if (!user) throw new Error('Log in to change your library.');
-    const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+    const excluded = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
     const relays = [...new Set(config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url))];
     if (!relays.length) throw new Error('Enable a write relay before changing your library.');
     const tags = (template.tags ?? []).map(tag => [...tag]);

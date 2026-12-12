@@ -41,7 +41,7 @@ export function useDirectoryEnrollment() {
   const { mutateAsync: publish } = useNostrPublish();
   const client = useQueryClient();
   const { config } = useAppContext();
-  const relayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).join('|');
+  const relayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays).join('|');
   const key = ['ostrify-directory-enrollment', user?.pubkey ?? '', relayKey];
   const query = useQuery({
     queryKey: key,

@@ -124,7 +124,7 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
   const authorsKey = authors.join('|');
   const readRelays = [...new Set([
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays),
   ])].sort();
   const friendRelays = useFriendWriteRelays(authors, readRelays);
   // Friends' relays come from a lookup that may still be loading; the status check runs on our read

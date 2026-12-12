@@ -49,8 +49,8 @@ export type MusicNewsPage = {
 };
 
 /** Read relays used for music news and the calendar. */
-export function readRelayUrls(config: { relayMetadata: { relays: { url: string; read: boolean }[] }; excludedUserRelayUrls: string[] }): string[] {
-  const excluded = new Set(config.excludedUserRelayUrls.map(normalizeRelayAddress));
+export function readRelayUrls(config: { relayMetadata: { relays: { url: string; read: boolean }[] }; excludedUserRelays: { read: string[] } }): string[] {
+  const excluded = new Set(config.excludedUserRelays.read.map(normalizeRelayAddress));
   return [...new Set(config.relayMetadata.relays
     .filter((relay) => relay.read && !excluded.has(normalizeRelayAddress(relay.url)))
     .map((relay) => relay.url))].sort();

@@ -1,7 +1,7 @@
 import { ReactNode, useEffect } from 'react';
 import { z } from 'zod';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
-import { AppContext, type AppConfig, type AppContextType, type Theme, type RelayMetadata, type BlossomServerMetadata } from '@/contexts/AppContext';
+import { AppContext, type AppConfig, type AppContextType, type Theme, type RelayMetadata, type BlossomServerMetadata, type UserRelayExclusions } from '@/contexts/AppContext';
 import { APP_RELAYS, isRequiredAppRelay } from '@/lib/appRelays';
 import { useOctober } from '@/hooks/useOctober';
 import { useCalendarMonth } from '@/hooks/useCalendarMonth';
@@ -58,6 +58,12 @@ const BlossomServerMetadataSchema = z.object({
   isLocal: z.boolean().optional(),
 }) satisfies z.ZodType<BlossomServerMetadata>;
 
+const UserRelayExclusionsSchema = z.object({
+  pubkey: z.string(),
+  read: z.array(z.url()),
+  write: z.array(z.url()),
+});
+
 // Zod schema for AppConfig validation
 const AppConfigSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']),
@@ -69,8 +75,10 @@ const AppConfigSchema = z.object({
   userRelayMetadata: RelayMetadataSchema,
   userRelayPubkey: z.string(),
   includeUserRelays: z.boolean(),
-  excludedUserRelayUrls: z.array(z.url()),
-  excludedUserRelayPubkey: z.string(),
+  excludedUserRelays: UserRelayExclusionsSchema,
+  // Single-list switches saved before read and write could be set separately. Read once to migrate.
+  excludedUserRelayUrls: z.array(z.url()).optional(),
+  excludedUserRelayPubkey: z.string().optional(),
   blossomServerMetadata: BlossomServerMetadataSchema,
   useAppBlossomServers: z.boolean(),
   primaryBlossomServer: z.url().optional(),
@@ -150,30 +158,42 @@ export function AppProvider(props: AppProviderProps) {
   const userRelayMetadata = rawConfig.userRelayMetadata ?? defaultConfig.userRelayMetadata;
   const userRelayPubkey = rawConfig.userRelayPubkey ?? defaultConfig.userRelayPubkey;
   const includeUserRelays = rawConfig.includeUserRelays ?? defaultConfig.includeUserRelays;
-  const excludedUserRelayPubkey = rawConfig.excludedUserRelayPubkey ?? defaultConfig.excludedUserRelayPubkey;
-  const excludedUserRelayUrls = excludedUserRelayPubkey === userRelayPubkey && userRelayPubkey
-    ? rawConfig.excludedUserRelayUrls ?? defaultConfig.excludedUserRelayUrls
-    : defaultConfig.excludedUserRelayUrls;
-  const effectiveIncludeUserRelays = includeUserRelays && !!userRelayPubkey && userRelayPubkey === excludedUserRelayPubkey;
+  // Saved switches win. Otherwise a single-list setting from before read and write were separate is
+  // applied to both, so nothing changes for anyone who already removed a relay.
+  const legacy = rawConfig as Partial<AppConfig> & { excludedUserRelayUrls?: string[]; excludedUserRelayPubkey?: string };
+  const savedExclusions = rawConfig.excludedUserRelays ?? (legacy.excludedUserRelayUrls || legacy.excludedUserRelayPubkey !== undefined
+    ? { pubkey: legacy.excludedUserRelayPubkey ?? '', read: legacy.excludedUserRelayUrls ?? [], write: legacy.excludedUserRelayUrls ?? [] }
+    : undefined);
+  const savedPubkey = savedExclusions?.pubkey ?? defaultConfig.excludedUserRelays.pubkey;
+  // Switches only apply to the account they were saved for.
+  const ownsSwitches = !!userRelayPubkey && savedPubkey === userRelayPubkey;
+  const excludedUserRelays: UserRelayExclusions = {
+    pubkey: savedPubkey,
+    read: ownsSwitches ? savedExclusions?.read ?? [] : [],
+    write: ownsSwitches ? savedExclusions?.write ?? [] : [],
+  };
+  // Reading from the NIP-65 read relays is controlled by the read switch, and publishing by the write switch.
+  const effectiveIncludeUserRelays = includeUserRelays && !!userRelayPubkey && userRelayPubkey === excludedUserRelays.pubkey;
   const requiredRelay = APP_RELAYS.relays.find(relay => isRequiredAppRelay(relay.url));
   const appRelays = appRelayMetadata.relays;
   const normalizedAppRelays = [
     ...(requiredRelay && !appRelays.some(relay => isRequiredAppRelay(relay.url)) ? [requiredRelay] : []),
     ...appRelays.map(relay => isRequiredAppRelay(relay.url) && requiredRelay ? { ...relay, url: requiredRelay.url, read: true, write: true } : relay),
   ];
-  const excludedForUser = excludedUserRelayPubkey === userRelayPubkey && userRelayPubkey
-    ? new Set(excludedUserRelayUrls.map(normalizeRelayUrl))
-    : new Set<string>();
+  const readSwitchedOff = new Set(excludedUserRelays.read.map(normalizeRelayUrl));
+  const writeSwitchedOff = new Set(excludedUserRelays.write.map(normalizeRelayUrl));
   const appRelayMap = new Map(normalizedAppRelays.map(relay => [normalizeRelayUrl(relay.url), { ...relay }]));
   for (const relay of userRelayMetadata.relays) {
-    if (!userRelayPubkey || excludedForUser.has(normalizeRelayUrl(relay.url))) continue;
-    if (!relay.write && !(effectiveIncludeUserRelays && relay.read)) continue;
+    if (!userRelayPubkey) continue;
     const key = normalizeRelayUrl(relay.url);
+    const readOn = effectiveIncludeUserRelays && relay.read && !readSwitchedOff.has(key);
+    const writeOn = relay.write && !writeSwitchedOff.has(key);
+    if (!readOn && !writeOn) continue;
     const existing = appRelayMap.get(key);
     appRelayMap.set(key, {
       url: existing?.url ?? relay.url,
-      read: (existing?.read ?? false) || (effectiveIncludeUserRelays && relay.read),
-      write: (existing?.write ?? false) || relay.write,
+      read: (existing?.read ?? false) || readOn,
+      write: (existing?.write ?? false) || writeOn,
     });
   }
   const relays = [...appRelayMap.values()];
@@ -184,8 +204,7 @@ export function AppProvider(props: AppProviderProps) {
     userRelayMetadata,
     userRelayPubkey,
     includeUserRelays,
-    excludedUserRelayUrls,
-    excludedUserRelayPubkey,
+    excludedUserRelays,
     relayMetadata: {
       ...defaultConfig.relayMetadata,
       updatedAt: Math.max(appRelayMetadata.updatedAt, effectiveIncludeUserRelays ? userRelayMetadata.updatedAt : 0),

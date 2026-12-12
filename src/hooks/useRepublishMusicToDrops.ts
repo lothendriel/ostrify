@@ -12,7 +12,7 @@ export function useRepublishMusicToDrops() {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const queryClient = useQueryClient();
-  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).filter(url => url !== DROPS_MUSIC_RELAY);
+  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays).filter(url => url !== DROPS_MUSIC_RELAY);
 
   const tracks = useQuery({
     queryKey: ["republish-music-to-drops", user?.pubkey ?? "", readRelays.join("|"), DROPS_MUSIC_RELAY],

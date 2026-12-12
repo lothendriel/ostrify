@@ -95,7 +95,7 @@ export function usePlaylists(enabled = true, sessionScope?: string) {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const queryClient = useQueryClient();
-  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).join("|");
+  const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays).join("|");
   const queryKey = homeSessionQueryKey(
     sessionScope ? `${sessionScope}:${user?.pubkey ?? 'public'}` : undefined,
     ["playlists", user?.pubkey ?? "", readRelayKey],
@@ -265,7 +265,7 @@ export function usePlaylistActions() {
 
   const publishPlaylist = async (template: { kind: number; content: string; tags: string[][] }, previousCreatedAt = 0) => {
     if (!user) throw new Error('User is not logged in');
-    const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelayUrls, config.excludedUserRelayPubkey).join('|');
+    const readRelayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays).join('|');
     const cacheKey = ['playlists', user.pubkey, readRelayKey];
     const cachedPlaylists = queryClient.getQueryData<Playlist[]>(cacheKey);
     const id = template.tags.find(([name]) => name === 'd')?.[1];
@@ -304,7 +304,7 @@ export function usePlaylistActions() {
   async function withPlaylistWrite<T>(id: string, action: (existing: Playlist | undefined) => Promise<T>): Promise<T> {
     if (!user) throw new Error('Log in to change your library.');
     return withLibraryWrite(user.pubkey, PLAYLIST_KIND, id, async () => {
-      const relays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user.pubkey, config.excludedUserRelayUrls, config.excludedUserRelayPubkey);
+      const relays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user.pubkey, config.excludedUserRelays);
       const cached = queryClient.getQueryData<Playlist[]>(['playlists', user.pubkey, relays.join('|')])?.find(item => item.id === id);
       const result = await readLibraryForWrite(nostr, relays, user.pubkey, PLAYLIST_KIND, id, cached?.event);
       const deletedAt = readPlaylistDeletionTombstones(user.pubkey)[playlistCoordinate(user.pubkey, id)];

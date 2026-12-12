@@ -21,7 +21,7 @@ export function useArtistTracks(pubkey: string | undefined) {
   const { user } = useCurrentUser();
   const readRelays = [...new Set([
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelayUrls, config.excludedUserRelayPubkey),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
     DROPS_MUSIC_RELAY,
   ])].sort();
 
