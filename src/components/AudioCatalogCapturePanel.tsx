@@ -7,6 +7,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useLibraryPublish } from '@/hooks/useNostrPublish';
+import {
+  CAPTURE_LIMIT_KIND,
+  fetchSharedCaptureLimit,
+  readCachedSharedLimit,
+  sharedLimitTemplate,
+  writeCachedSharedLimit,
+} from '@/lib/captureLimitSettings';
 import {
   countAudioCatalogEvents,
   readLastCompleteAudioCatalogCount,
@@ -26,7 +34,8 @@ import {
   isAudioCatalogCaptureEnabled,
   readAudioCatalogCaptureStatus,
   readAudioCatalogCaptureLimit,
-  writeAudioCatalogCaptureLimit,
+  loadCachedSharedCaptureLimit,
+  setSharedCaptureLimit,
   type AudioCatalogCaptureStatus,
   type AudioCatalogCaptureStatusDetail,
 } from '@/lib/audioCatalogCapture';
@@ -57,7 +66,29 @@ export function AudioCatalogCapturePanel() {
   const [catalogScanRequested, setCatalogScanRequested] = useState(false);
   const [progress, setProgress] = useState<AudioCatalogProgress | null>(null);
   const [savedCount, setSavedCount] = useState<SavedAudioCatalogCount | null>(() => readLastCompleteAudioCatalogCount());
+  const [limitNotice, setLimitNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const { mutateAsync: publishLimit } = useLibraryPublish();
   const isAllowed = isAllowedAudioCatalogCaptureUser(user?.pubkey);
+
+  // Everyone reads the shared limit: seed from the IndexedDB cache, then refresh from the relay.
+  useEffect(() => {
+    let active = true;
+    void readCachedSharedLimit().then(cached => {
+      if (active) loadCachedSharedCaptureLimit(cached);
+    });
+    const controller = new AbortController();
+    void fetchSharedCaptureLimit(nostr, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
+      .then(limit => {
+        if (active && limit !== undefined) setSharedCaptureLimit(limit);
+      })
+      .catch(() => {
+        // Keep the cached or default limit when the relay doesn't answer.
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [nostr]);
   const catalog = useQuery({
     queryKey: ['audio-catalog-relay-count', OSTRIFY_RELAY_URL],
     queryFn: ({ signal }) => countAudioCatalogEvents(nostr, signal, setProgress),
@@ -80,7 +111,8 @@ export function AudioCatalogCapturePanel() {
     if (!isAllowed || !user) return;
     const pubkey = user.pubkey.toLowerCase();
     const refresh = (event?: Event) => {
-      if (event instanceof CustomEvent && event.detail !== pubkey) return;
+      // The shared limit is announced with an empty detail, because it applies to everyone.
+      if (event instanceof CustomEvent && event.detail !== '' && event.detail !== pubkey) return;
       setEnabled(isAudioCatalogCaptureEnabled(pubkey));
       setCaptureLimit(readAudioCatalogCaptureLimit(pubkey));
       setStatus(readAudioCatalogCaptureStatus(pubkey));
@@ -113,10 +145,19 @@ export function AudioCatalogCapturePanel() {
     }
   };
 
-  const handleLimitChange = (value: string) => {
+  const handleLimitChange = async (value: string) => {
     const limit = value === 'unlimited' ? null : Number(value);
-    writeAudioCatalogCaptureLimit(user.pubkey, limit);
+    // Apply and cache locally first, so the change takes effect at once even if publishing fails.
+    setSharedCaptureLimit(limit);
     setCaptureLimit(limit);
+    void writeCachedSharedLimit(limit);
+    setLimitNotice(null);
+    try {
+      await publishLimit({ kind: CAPTURE_LIMIT_KIND, content: JSON.stringify({ limit }), tags: sharedLimitTemplate(limit).tags, created_at: Math.floor(Date.now() / 1000) });
+      setLimitNotice({ text: 'Shared limit updated for everyone.' });
+    } catch {
+      setLimitNotice({ text: 'Applied on this browser, but the shared limit could not be published. Try again.', error: true });
+    }
   };
 
   const remaining = captureLimit === null ? null : Math.max(0, captureLimit - status.attempted);
@@ -187,6 +228,9 @@ export function AudioCatalogCapturePanel() {
             </SelectContent>
           </Select>
           <p className="mt-1 text-xs text-muted-foreground">{limitDescription}</p>
+          <p role="status" className={`mt-2 text-xs ${limitNotice?.error ? 'text-destructive' : 'text-muted-foreground'}`}>
+            {limitNotice?.text ?? 'This limit applies to everyone who browses Ostrify.'}
+          </p>
         </article>
       </div>
 

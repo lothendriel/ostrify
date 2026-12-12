@@ -91,29 +91,30 @@ export function isAudioCatalogCaptureEnabled(pubkey: string | undefined): boolea
   }
 }
 
-export function readAudioCatalogCaptureLimit(pubkey: string | undefined): number | null {
-  if (!isAllowedAudioCatalogCaptureUser(pubkey)) return DEFAULT_AUDIO_CATALOG_CAPTURE_LIMIT;
-  try {
-    const raw = window.sessionStorage.getItem(`${AUDIO_CATALOG_CAPTURE_LIMIT_KEY_PREFIX}${SESSION_KEY}`);
-    if (raw === 'unlimited') return null;
-    if (!raw) return DEFAULT_AUDIO_CATALOG_CAPTURE_LIMIT;
-    const parsed = Number(raw);
-    if (!Number.isSafeInteger(parsed) || parsed < 1) return DEFAULT_AUDIO_CATALOG_CAPTURE_LIMIT;
-    return Math.min(parsed, 1_000_000);
-  } catch {
-    return DEFAULT_AUDIO_CATALOG_CAPTURE_LIMIT;
-  }
+/**
+ * The shared browser-session limit, in memory. It starts from the last value cached in IndexedDB and is
+ * replaced when the relay reports a newer value from a trusted setter. Everyone, including setters, uses it.
+ */
+let sharedLimit: number | null = DEFAULT_AUDIO_CATALOG_CAPTURE_LIMIT;
+let sharedLimitLoaded = false;
+
+/** Seed the in-memory limit from the IndexedDB cache. Until this finishes, the default applies. */
+export function loadCachedSharedCaptureLimit(cached: number | null | undefined): void {
+  if (sharedLimitLoaded) return;
+  sharedLimitLoaded = true;
+  if (cached !== undefined) sharedLimit = cached;
+  window.dispatchEvent(new CustomEvent(AUDIO_CATALOG_CAPTURE_LIMIT_EVENT, { detail: '' }));
 }
 
-export function writeAudioCatalogCaptureLimit(pubkey: string, limit: number | null): void {
-  if (!isAllowedAudioCatalogCaptureUser(pubkey)) return;
-  const safeLimit = limit === null ? null : Number.isSafeInteger(limit) && limit >= 1 ? Math.min(limit, 1_000_000) : DEFAULT_AUDIO_CATALOG_CAPTURE_LIMIT;
-  try {
-    window.sessionStorage.setItem(`${AUDIO_CATALOG_CAPTURE_LIMIT_KEY_PREFIX}${SESSION_KEY}`, safeLimit === null ? 'unlimited' : String(safeLimit));
-  } catch {
-    // The default limit remains in effect if preferences cannot be stored.
-  }
-  window.dispatchEvent(new CustomEvent(AUDIO_CATALOG_CAPTURE_LIMIT_EVENT, { detail: pubkey.toLowerCase() }));
+/** Set the shared limit in memory and tell open panels about it. */
+export function setSharedCaptureLimit(limit: number | null): void {
+  sharedLimit = limit;
+  sharedLimitLoaded = true;
+  window.dispatchEvent(new CustomEvent(AUDIO_CATALOG_CAPTURE_LIMIT_EVENT, { detail: '' }));
+}
+
+export function readAudioCatalogCaptureLimit(_pubkey?: string): number | null {
+  return sharedLimit;
 }
 
 export function readAudioCatalogCaptureStatus(_pubkey?: string): AudioCatalogCaptureStatus {

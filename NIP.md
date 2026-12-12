@@ -239,6 +239,19 @@ video is open because playback and pauses cannot reliably be detected.
 Deleting a playlist publishes a deletion request referencing the addressable
 coordinate `30003:<pubkey>:<d>` and the latest event id.
 
+### Shared relay capture limit — NIP-78 application data (kind `30078`)
+
+Allowlisted setters publish the browser-session limit for relay catalog capture as a public, replaceable kind `30078` event. Every visitor reads it, and the newest event from an allowlisted setter applies to everyone.
+
+| Field | Value |
+| --- | --- |
+| `kind` | `30078` |
+| `d` tag | `ostrify-capture-limit-v1` |
+| `alt` tag | `Ostrify shared relay capture limit` |
+| `content` | `{"limit": <positive integer up to 1000000>}` or `{"limit": null}` for unlimited |
+
+Ostrify trusts only events signed by its allowlisted setter pubkeys. Events from anyone else are ignored, and a malformed `content` is ignored. When no trusted event exists, the default of 5,000 applies. The last value read is cached in the browser's IndexedDB, so the limit is known before the relay answers. Attempt counts stay per browser session.
+
 ## Discovery notes
 
 - **Shared audio catalog forwarding.** During normal browsing, Ostrify may forward eligible playable public audio Nostr events unchanged to `wss://relay.studio314.us/nostrrelay/ostrify`. The original signature, event data, and author are preserved: forwarding creates no signature, user-authored event, or separate index record, and goes only to this relay. Explicitly hidden Ostrify tracks and external-catalog-only items are excluded. Relay rejection or connection failure does not block browsing; acceptance does not guarantee retention. The controls and session status are shown only to allowlisted accounts; forwarding is automatic for other visitors as they browse.
