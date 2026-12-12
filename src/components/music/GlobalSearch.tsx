@@ -172,7 +172,7 @@ export function GlobalSearch() {
         const href = track.artistId
           ? `/wavlake/artist/${encodeURIComponent(track.artistId)}`
           : track.artistPubkey
-            ? `/artist/${asNpub(track.artistPubkey)}`
+            ? `/${asNpub(track.artistPubkey)}`
             : `/search?q=${encodeURIComponent(track.artist)}`;
         if (!href.includes('/undefined')) artists.set(key, {
           id: `artist:${key}`, title: track.artist, subtitle: track.artistId ? 'Wavlake artist' : 'Artist in loaded audio',
@@ -185,7 +185,7 @@ export function GlobalSearch() {
         const profileEntry = client.getQueryCache().find({ queryKey: ['nostr', 'author', key] });
         const name = cachedProfileName(profileEntry?.state.data) ?? `User ${key.slice(0, 8)}`;
         const npub = asNpub(key);
-        publishers.set(key, { id: `publisher:${key}`, title: name, subtitle: 'Publisher of loaded audio', kind: 'Publisher', searchText: key, href: npub ? `/artist/${npub}` : undefined });
+        publishers.set(key, { id: `publisher:${key}`, title: name, subtitle: 'Publisher of loaded audio', kind: 'Publisher', searchText: key, href: npub ? `/${npub}` : undefined });
         candidates.push({ id: `user:${key}`, title: name, subtitle: 'Known publisher profile', kind: 'User', href: npub ? `/${npub}` : undefined, searchText: key });
       }
     }
@@ -352,7 +352,7 @@ export function GlobalSearch() {
 
 /** Publisher suggestions open the publisher's artist page when a Nostr identity is known, otherwise a name search. */
 function publisherHref(name: string, npub?: string): string {
-  return npub ? `/artist/${npub}` : `/search?q=${encodeURIComponent(name)}`;
+  return npub ? `/${npub}` : `/search?q=${encodeURIComponent(name)}`;
 }
 
 function cachedShowResults(value: unknown): Record<string, unknown>[] {

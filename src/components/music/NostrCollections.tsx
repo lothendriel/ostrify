@@ -25,7 +25,7 @@ function PublisherCard({ pubkey, podcast, compact = false }: { pubkey: string; p
   const metadata = data?.metadata;
   const name = metadata?.display_name || metadata?.name || genUserName(pubkey);
   const image = sanitizeUrl(metadata?.picture);
-  return <Link to={`/artist/${nip19.npubEncode(pubkey)}`} className={`ostrify-audio-card group relative block min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${compact ? 'p-2' : 'p-3'}`}>
+  return <Link to={`/${nip19.npubEncode(pubkey)}`} className={`ostrify-audio-card group relative block min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${compact ? 'p-2' : 'p-3'}`}>
     <div className={`relative ${compact ? 'mb-2' : 'mb-3'}`}><div className={`aspect-square ${compact ? 'w-11/12 mx-auto' : 'w-full'} rounded-full overflow-hidden bg-muted flex items-center justify-center`}>
       {image ? <img src={image} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <TrackArtwork track={{ id: pubkey, title: name, kind: 'music' }} className="size-full" rounded="rounded-full" />}
     </div><span className="ostrify-card-label">{podcast ? 'Publisher' : 'Artist'}</span></div>

@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { lazyWithRetry as lazy } from "./lib/lazyWithRetry";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { nip19 } from "nostr-tools";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { NavigationHistoryProvider } from "./components/NavigationHistory";
@@ -49,12 +50,30 @@ const MyUploadsManager = lazy(() => import("./components/music/MyUploadsManager"
 const AudiobooksPage = lazy(() => import("./pages/AudiobooksPage"));
 const AudiobookLibraryPage = lazy(() => import("./pages/AudiobookLibraryPage"));
 const NIP19Page = lazy(() => import("./pages/NIP19Page").then(module => ({ default: module.NIP19Page })));
-const ArtistPage = lazy(() => import("./pages/ArtistPage").then(module => ({ default: module.ArtistPage })));
 const ArtistAlbumPage = lazy(() => import("./pages/ArtistAlbumPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const ListenPage = lazy(() => import("./pages/ListenPage"));
 const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
+
+/**
+ * Profiles now live at the root (`/:nip19`). Older `/artist/:id` and `/friends/:id` links
+ * redirect there, keeping any query string and hash. Anything that isn't a profile
+ * identifier gets the standard 404.
+ */
+function LegacyProfileRedirect({ prefix }: { prefix: "artist" | "friends" }) {
+  const { nip19: identifier } = useParams<{ nip19: string }>();
+  const { search, hash } = useLocation();
+  let isProfile = false;
+  try {
+    const decoded = identifier ? nip19.decode(identifier) : undefined;
+    isProfile = decoded?.type === "npub" || decoded?.type === "nprofile";
+  } catch {
+    isProfile = false;
+  }
+  if (!identifier || !isProfile) return <NotFound />;
+  return <Navigate to={`/${identifier}${search}${hash}`} replace state={{ from: prefix }} />;
+}
 
 /**
  * Isolates a crash to the page that caused it. The boundary is keyed by pathname, so
@@ -128,9 +147,9 @@ export function AppRouter() {
                     <Route path="/my-profile" element={<MyProfile />} />
                     <Route path="/my-uploads" element={<MyUploadsManager />} />
                     <Route path="/artist/:nip19/album" element={<ArtistAlbumPage />} />
-                    <Route path="/artist/:nip19" element={<ArtistPage />} />
+                    <Route path="/artist/:nip19" element={<LegacyProfileRedirect prefix="artist" />} />
                     <Route path="/friends/:nip19/artists" element={<ProfileArtistsPage />} />
-                    <Route path="/friends/:nip19" element={<FriendsPage />} />
+                    <Route path="/friends/:nip19" element={<LegacyProfileRedirect prefix="friends" />} />
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
                     {/* NIP-19 route for npub1, note1, naddr1, nevent1, nprofile1 */}

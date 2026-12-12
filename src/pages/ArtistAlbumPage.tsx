@@ -40,7 +40,7 @@ export default function ArtistAlbumPage() {
 
   if (!pubkey || !title) return <div className="p-6"><h1 className="text-2xl font-bold">Album not found</h1></div>;
 
-  const artistPath = `/artist/${identifier}`;
+  const artistPath = `/${identifier}`;
 
   if (query.isLoading) return <div className="space-y-6 p-4 sm:p-6"><Skeleton className="h-48 w-full rounded-xl" /><Skeleton className="h-72 w-full rounded-xl" /></div>;
   if (query.isError) return <div className="space-y-4 p-6"><p role="alert" className="text-sm text-destructive">Couldn’t load this album’s tracks from your selected relays. <button className="underline" onClick={() => void query.refetch()}>Try again</button></p></div>;

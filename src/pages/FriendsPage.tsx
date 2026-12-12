@@ -203,7 +203,7 @@ function DirectoryResult({ person, onFollow, isFriend, pending }: { person: Dire
   return (
     <div className="flex items-center gap-3 rounded-xl bg-secondary/50 p-3 min-w-0">
       <Link
-        to={`/friends/${nip19.npubEncode(person.pubkey)}`}
+        to={`/${nip19.npubEncode(person.pubkey)}`}
         aria-label={`View ${person.name}'s Ostrify profile`}
         className="group flex flex-1 min-w-0 items-center gap-3 rounded-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >

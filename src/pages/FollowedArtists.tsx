@@ -28,7 +28,7 @@ function ArtistTile({ pubkey }: { pubkey: string }) {
 
   return (
     <Link
-      to={`/artist/${npub}`}
+      to={`/${npub}`}
       className="ostrify-audio-card group relative flex min-w-0 flex-col items-center rounded-xl p-4 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
       <span className="ostrify-card-label">Artist</span>

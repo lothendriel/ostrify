@@ -54,7 +54,7 @@ export function ArtistLink({ pubkey, artistId, artistPubkey, podcastIndexFeedId,
     try {
       const artist = nip19.npubEncode(artistPubkey);
       const publisher = pubkey && pubkey !== artistPubkey && isUnverifiedArtist ? nip19.npubEncode(pubkey) : undefined;
-      return <span className={className}><Link to={`/artist/${artist}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="hover:underline hover:text-foreground focus-visible:underline" title="Open the identified artist’s page">{name}</Link>{publisher && <> <Link to={`/artist/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></>}</span>;
+      return <span className={className}><Link to={`/${artist}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="hover:underline hover:text-foreground focus-visible:underline" title="Open the identified artist’s page">{name}</Link>{publisher && <> <Link to={`/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></>}</span>;
     } catch {
       return <span className={className}>{name}</span>;
     }
@@ -63,7 +63,7 @@ export function ArtistLink({ pubkey, artistId, artistPubkey, podcastIndexFeedId,
   if (isUnverifiedArtist) {
     try {
       const publisher = nip19.npubEncode(pubkey);
-      return <span className={className}>{name} <Link to={`/artist/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></span>;
+      return <span className={className}>{name} <Link to={`/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></span>;
     } catch {
       return <span className={className}>{name}</span>;
     }
@@ -78,7 +78,7 @@ export function ArtistLink({ pubkey, artistId, artistPubkey, podcastIndexFeedId,
 
   return (
     <Link
-      to={`/artist/${npub}`}
+      to={`/${npub}`}
       onClick={(e) => {
         if (stopPropagation) e.stopPropagation();
       }}

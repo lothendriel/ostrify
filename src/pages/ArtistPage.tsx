@@ -209,7 +209,7 @@ function ArtistProfile({ pubkey }: { pubkey: string }) {
             <TooltipContent>No way to send tips has been published for this artist yet.</TooltipContent>
           </Tooltip>
         )}
-        <SharePageButton title={name} pagePath={`/artist/${nip19.npubEncode(pubkey)}`} pageType="artist" referenceTags={[["p", pubkey]]} />
+        <SharePageButton title={name} pagePath={`/${nip19.npubEncode(pubkey)}`} pageType="artist" referenceTags={[["p", pubkey]]} />
         <Button type="button" variant="outline" size="icon" aria-label="Copy npub" title="Copy npub" className="rounded-full" onClick={() => void copyNpub()}>
           <Copy className="size-4" />
         </Button>

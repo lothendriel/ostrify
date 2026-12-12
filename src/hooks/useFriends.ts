@@ -251,7 +251,7 @@ export function useFriends() {
       const requestToken = token ?? crypto.randomUUID().replaceAll('-', '');
       if (!/^[0-9a-f]{32}$/.test(requestToken)) throw new Error('Invalid invitation.');
       const appUrl = 'https://ostrify.studio314.us';
-      const profileUrl = `${appUrl}/friends/${nip19.npubEncode(user.pubkey)}?invite=1`;
+      const profileUrl = `${appUrl}/${nip19.npubEncode(user.pubkey)}?invite=1`;
       const content = action === 'request' ? `I’d like to connect with you on Ostrify! Visit my profile to review my friend request: ${profileUrl}` : action === 'accept' ? `I accepted your Ostrify friend request! Visit ${appUrl}/friends` : action === 'decline' ? 'I declined your Ostrify friend request.' : 'I removed our Ostrify friendship.';
       const unsigned = { kind: 14, pubkey: user.pubkey, created_at: Math.floor(Date.now() / 1000), content, tags: [['p', peer], [APP_TAG, action, requestToken]] };
       const rumor: Rumor = { ...unsigned, id: getEventHash(unsigned) };
