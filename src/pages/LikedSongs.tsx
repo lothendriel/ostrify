@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { LIKED_SONGS_ID, usePlaylist, usePlaylistActions } from "@/hooks/usePlaylists";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
+import { useViewerReadRelays } from "@/hooks/useViewerReadRelays";
 import { useToast } from "@/hooks/useToast";
 import { CollectionHeader, LibrarySyncStatus } from "@/components/music/CollectionHeader";
 import { TrackList } from "@/components/music/TrackList";
@@ -21,7 +22,10 @@ type PlaylistSort = "original" | "title" | "artist";
 const LikedSongs = () => {
   const { user } = useCurrentUser();
   const { data: playlist, isPartial, isFetching: isFetchingLibrary, isError: isLibraryError, hasReadRelays, refetch: refetchLibrary } = usePlaylist(LIKED_SONGS_ID);
-  const { data, isLoading, isFetching, refetch } = useTracksByIds(playlist?.trackIds);
+  // Track events often live on the account's own NIP-65 relays, which the default pool doesn't query
+  // for ID lookups. Pass them in so the same read set the playlist uses also resolves the songs.
+  const readRelays = useViewerReadRelays();
+  const { data, isLoading, isFetching, refetch } = useTracksByIds(playlist?.trackIds, true, readRelays);
   const tracks = data?.tracks ?? [];
   const { reorderPlaylist, removeFromPlaylist } = usePlaylistActions();
   const { toast } = useToast();
