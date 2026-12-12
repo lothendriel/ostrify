@@ -57,7 +57,8 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
   const listening = parseListeningStatus(status);
-  const trackPath = listeningStatusTrackPath(tags);
+  // Without a track reference (older statuses, other apps), search Ostrify for the song instead.
+  const trackPath = listeningStatusTrackPath(tags) ?? (listening ? `/search?q=${encodeURIComponent([listening.artist, listening.title].filter(Boolean).join(' '))}` : undefined);
   const ageSeconds = updatedAt === undefined ? undefined : Math.max(0, Math.floor(Date.now() / 1000) - updatedAt);
   // A status can linger if the friend's app closed without clearing it. Say so instead of presenting it as live.
   const stale = !!listening && ageSeconds !== undefined && ageSeconds > STALE_STATUS_SECONDS;
