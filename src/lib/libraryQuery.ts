@@ -15,6 +15,12 @@ export interface LibraryCoverage {
 export interface LibraryQueryResult extends LibraryCoverage {
   events: NostrEvent[];
   eventsByRelay: Record<string, NostrEvent[]>;
+  /**
+   * Relays that actually failed: they errored, or stayed silent until the hard deadline.
+   * A relay that was merely still answering when the grace period ended is in
+   * `incompleteRelays` but not here. Use this for user-facing "couldn't check" notices.
+   */
+  failedRelays: string[];
 }
 
 function coverageKey(queryKey: QueryKey): QueryKey {
@@ -52,7 +58,7 @@ export async function queryLibraryEvents(
   options: { waitForAll?: boolean } = {},
 ): Promise<LibraryQueryResult> {
   const targets = [...new Set(relays)];
-  if (!targets.length) return { events: [], eventsByRelay: {}, complete: false, completedRelays: [], incompleteRelays: [] };
+  if (!targets.length) return { events: [], eventsByRelay: {}, complete: false, completedRelays: [], incompleteRelays: [], failedRelays: [] };
   if (signal.aborted) throw signal.reason;
 
   // Relays in cooldown are still queried, but they never hold up the result.
@@ -106,7 +112,9 @@ export async function queryLibraryEvents(
       if (completed.has(url)) recordRelayOutcome(url, true);
       else if (errored.has(url) || deadlineHit) recordRelayOutcome(url, false);
     }
-    return { events: [...events], eventsByRelay: Object.fromEntries([...eventsByRelay].map(([url, relayEvents]) => [url, [...relayEvents]])), complete: incompleteRelays.length === 0, completedRelays, incompleteRelays };
+    // Silent relays count as failed only when the hard deadline ended the query, or when they errored.
+    const failedRelays = incompleteRelays.filter(url => errored.has(url) || deadlineHit);
+    return { events: [...events], eventsByRelay: Object.fromEntries([...eventsByRelay].map(([url, relayEvents]) => [url, [...relayEvents]])), complete: incompleteRelays.length === 0, completedRelays, incompleteRelays, failedRelays };
   } finally {
     clearTimeout(deadline);
     if (graceTimer) clearTimeout(graceTimer);

@@ -78,7 +78,7 @@ export function useFriendLibrary(pubkey: string | undefined) {
       });
       const peopleEvent = newestEventForCoordinate(events, pubkey, 30000, 'ostrify-people');
       const people = peopleEvent?.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'people') ? [] : [...new Set((peopleEvent?.tags ?? []).filter(([name, value]) => name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '') && value !== pubkey).map(([, value]) => value))];
-      return { playlists, artists, people, albums, otherListsUnverified, incompleteRelays: result.incompleteRelays };
+      return { playlists, artists, people, albums, otherListsUnverified, incompleteRelays: result.incompleteRelays, failedRelays: result.failedRelays };
     },
   });
 }

@@ -53,7 +53,7 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
       const authors = [...new Set([...matching.map(event => event.pubkey), ...previous])];
       if (!authors.length) {
         saveLibraryCoverage(client, key, candidates);
-        return { pubkeys: [], unconfirmed: false };
+        return { pubkeys: [], unconfirmed: false, failedRelays: candidates.failedRelays };
       }
       // Batch author-constrained follow-set reads, without #p, so unfollows can be seen.
       const filters = Array.from({ length: Math.ceil(authors.length / 50) }, (_, index) => {
@@ -74,6 +74,7 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
       const checkedEvents = [...checked.events, ...(outboxChecked?.events ?? [])];
       // Coverage describes only the read relays; outbox relays are best-effort extras.
       const incompleteRelays = [...new Set([...candidates.incompleteRelays, ...checked.incompleteRelays])];
+      const failedRelays = [...new Set([...candidates.failedRelays, ...checked.failedRelays])];
       saveLibraryCoverage(client, key, { complete: incompleteRelays.length === 0, incompleteRelays, completedRelays: readRelays.filter(relay => !incompleteRelays.includes(relay)) });
       const setIdOf = (event: NostrEvent) => event.tags.find(([name]) => name === 'd')?.[1] ?? '';
       const checkedAuthors = new Set(checkedEvents.filter(event => event.kind === 30000 && authors.includes(event.pubkey) && FOLLOWER_SET_IDS.includes(setIdOf(event))).map(event => event.pubkey));
@@ -87,7 +88,7 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
         if (verdicts.some(verdict => verdict === true)) return true;
         return verdicts.every(verdict => verdict === undefined) ? previous.includes(author) : false;
       });
-      return { pubkeys: followers, unconfirmed: authors.some(author => !checkedAuthors.has(author)) };
+      return { pubkeys: followers, unconfirmed: authors.some(author => !checkedAuthors.has(author)), failedRelays };
     },
   });
   const pubkeys = followers.data?.pubkeys ?? [];
@@ -99,7 +100,7 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
   if (followers.isError) return section(<p role="status" className="text-sm text-muted-foreground">Followers aren’t available from your relays right now.</p>);
   return section(<div className="space-y-3">
     {!readRelays.length && <p role="status" className="text-sm text-muted-foreground">Enable a read relay to check followers.</p>}
-    {(coverage && !coverage.complete || followers.data?.unconfirmed) && <p role="status" className="text-sm text-muted-foreground">Some relays or current follow lists could not be checked; followers may be incomplete or out of date. <button type="button" className={retryButtonClass} disabled={followers.isFetching} onClick={() => void followers.refetch()}>{followers.isFetching ? 'Checking…' : 'Try again'}</button></p>}
+    {(followers.data?.failedRelays.length || followers.data?.unconfirmed) ? <p role="status" className="text-sm text-muted-foreground">Some relays or current follow lists could not be checked; followers may be incomplete or out of date. <button type="button" className={retryButtonClass} disabled={followers.isFetching} onClick={() => void followers.refetch()}>{followers.isFetching ? 'Checking…' : 'Try again'}</button></p> : null}
     {!followers.data?.pubkeys.length ? <p className="text-sm text-muted-foreground">No Ostrify followers found in the relay responses received.</p> : <div id="public-followers-list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{(showAll ? pubkeys : pubkeys.slice(0, 6)).map(follower => <ProfilePersonCard key={follower} pubkey={follower} />)}</div>}
   </div>);
 }
