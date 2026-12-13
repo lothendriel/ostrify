@@ -63,7 +63,9 @@ export function CollectionHeader({
   // A cover that fails to load (dead host, removed file) falls back to the default icon.
   const showImage = !!safeImage && safeImage !== failedImage;
   const [failedBanner, setFailedBanner] = useState(false);
-  const safeBanner = !failedBanner ? sanitizeUrl(banner) : undefined;
+  // Banners are bundled app artwork (e.g. "/genres/rock.webp"), not event data, so accept
+  // only that local path shape; sanitizeUrl would reject relative paths.
+  const safeBanner = !failedBanner && banner && /^\/genres\/[a-z0-9-]+\.webp$/.test(banner) ? banner : undefined;
   const onBanner = !!safeBanner;
   const accent = useAccentColor(showImage ? safeImage : undefined);
   // Prefer a color sampled from the cover; fall back to the page's fixed gradient.
