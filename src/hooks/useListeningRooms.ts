@@ -7,7 +7,7 @@ import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
 import { newestEventForCoordinate } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
-import { getUserRelayUrls } from "@/lib/appRelays";
+import { getUserDataReadRelays } from "@/lib/appRelays";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { Track } from "@/lib/music";
 
@@ -99,10 +99,8 @@ export function useListeningRooms() {
   const { config } = useAppContext();
   const queryClient = useQueryClient();
   const key = ["listening-rooms", user?.pubkey ?? ""];
-  const readRelayUrls = [
-    ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", "read", config.excludedUserRelays),
-  ];
+  // Your own rooms are published to your write relays, so read authoured data from read + write relays.
+  const relayUrls = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
 
   const query = useQuery({
     queryKey: key,
@@ -118,11 +116,13 @@ export function useListeningRooms() {
       const inviteKeys = new Map(invites.map(invite => [invite.roomId, invite.key]));
       const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
 
-      const hostedEvents = await nostr.query([{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 50 }], { signal: timeout });
+      const hostedEvents = await (relayUrls.length
+        ? nostr.group(relayUrls).query([{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout })
+        : nostr.query([{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout }));
       // Invited rooms live on the host's write relays, which may not be among this user's read relays.
       const hostPubkeys = [...new Set(invites.map(invite => invite.host))];
       const hostWriteRelays = hostPubkeys.length
-        ? await outboxRelaysForAuthors(nostr, readRelayUrls, hostPubkeys, timeout)
+        ? await outboxRelaysForAuthors(nostr, relayUrls, hostPubkeys, timeout)
         : [];
       const invitedEvents = hostPubkeys.length
         ? await (hostWriteRelays.length
