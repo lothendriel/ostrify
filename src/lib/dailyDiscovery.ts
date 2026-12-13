@@ -197,6 +197,15 @@ export function buildDailyDiscovery({
   const dislikedArtists = new Set(feedback.discouragedArtists);
   const dislikedTopics = new Set(feedback.discouragedTopics);
   const likedArtists = new Set(liked.flatMap(discoveryArtistKeys));
+  // Map each artist key to one liked track title, for "Because you liked X" labels.
+  const likedByArtist = new Map<string, string>();
+  for (const likedTrack of liked) {
+    const title = likedTrack.title?.trim();
+    if (!title) continue;
+    for (const key of discoveryArtistKeys(likedTrack)) {
+      if (!likedByArtist.has(key)) likedByArtist.set(key, title);
+    }
+  }
   const followed = new Set(followedArtists.flatMap(value => value.startsWith("wavlake:") ? [value.toLowerCase(), `wavlake:${value.slice(8).toLowerCase()}`] : [`pubkey:${value.toLowerCase()}`, value.toLowerCase()]));
   const likedTopics = new Set(liked.flatMap(discoveryTopics));
   const recentTopics = new Set(history.slice(0, 30).flatMap(discoveryTopics));
@@ -222,8 +231,12 @@ export function buildDailyDiscovery({
       - (artistDown ? 1.5 : 0) - topicDownCount * 0.5;
     let reason = track.source === "wavlake" ? "New on Wavlake" : "New from Nostr";
     if (artistBoost || topicBoost) reason = "Because you asked for more like this";
+    else if (likedArtistMatch) {
+      // Name the specific liked track that shares this artist, when we can.
+      const source = likedByArtist.get(artists.find(key => likedArtists.has(key)) ?? "");
+      reason = source ? `Because you liked ${source}` : "From an artist you like";
+    }
     else if (followedMatch) reason = "From an artist you follow";
-    else if (likedArtistMatch) reason = "From an artist you like";
     else if (genreMatch) reason = "A sound you enjoy";
     return [{ track, artists, score, dailyOrder: stableHash(track, seed), reason }];
   });

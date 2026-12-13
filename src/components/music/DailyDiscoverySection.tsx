@@ -146,7 +146,7 @@ export function DailyDiscoverySection({ candidates, isLoading, excludeTrackIds =
           {discoveries.map(({ track, reason }) => (
             <article key={track.id} className="min-w-0 snap-start max-w-full overflow-hidden rounded-lg border border-border/50 bg-card/60 p-1.5">
               <TrackCard track={track} showLikeAction showPlaylistAction compact />
-              <p className="px-2 pb-1 text-[11px] leading-tight text-emerald-200/80">{reason}</p>
+              <p className="line-clamp-2 break-words px-2 pb-1 text-[11px] leading-tight text-emerald-200/80" title={reason}>{reason}</p>
               <div className="grid grid-cols-1 gap-0 px-1 pb-1">
                 <Button type="button" variant="ghost" size="sm" className="h-6 justify-start gap-1.5 px-1.5 text-[11px]" onClick={() => applyFeedback(track, 'more')}>
                   <Heart className="size-3" /> More like this
