@@ -53,6 +53,11 @@ export interface PlayerState {
 
   /** Replace the queue and start at a given index. */
   playQueue: (tracks: Track[], startIndex?: number) => void;
+  /**
+   * Load a queue at a track and position, paused unless `autoplay` is set. Used by synced rooms, so a
+   * member can join partway through the host's track. Follows the same path as restoring a saved session.
+   */
+  cueQueue: (tracks: Track[], startIndex: number, positionSeconds: number, autoplay: boolean) => void;
   /** Tune in without discarding the existing queue. */
   playStation: (station: Track) => void;
   /** Play a track immediately, inserting it after the current track without discarding the queue. */

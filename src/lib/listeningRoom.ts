@@ -4,6 +4,8 @@ import { nip44 } from "nostr-tools";
 export const ROOM_KIND = 30311;
 /** NIP-53 live chat message kind. */
 export const ROOM_CHAT_KIND = 1311;
+/** Ephemeral kind for a host's live playback state. Relays forward it to listeners and do not store it. */
+export const ROOM_PLAYBACK_KIND = 27391;
 /** Application tag marking room events so other clients can ignore them. */
 export const ROOM_APP_TAG = "ostrify-listening-room-v1";
 

@@ -1318,6 +1318,18 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     if (smartShuffleRef.current) void refreshSmartShuffle();
   }, [commitQueue, playAudio, selectQueueIndex, refreshSmartShuffle]);
 
+  const cueQueue = useCallback((tracks: Track[], startIndex: number, positionSeconds: number, autoplay: boolean) => {
+    if (videoActiveRef.current || tracks.length === 0) return;
+    const target = Math.max(0, Math.min(Number.isFinite(startIndex) ? Math.floor(startIndex) : 0, tracks.length - 1));
+    const position = Number.isFinite(positionSeconds) ? Math.max(0, positionSeconds) : 0;
+    // A change of track goes through the normal source load. The restore flags then apply the position
+    // once metadata is ready and start playback only when asked, exactly as a reloaded session does.
+    selectQueueIndex([...tracks], target);
+    restoredStateRef.current = true;
+    pendingSeekRef.current = position;
+    pendingAutoplayRef.current = autoplay;
+  }, [selectQueueIndex]);
+
   const playTrack = useCallback((track: Track) => {
     if (videoActiveRef.current) return;
     const currentQueue = queueRef.current;
@@ -1618,6 +1630,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       sleepTimer,
       setSleepTimer,
       playQueue,
+      cueQueue,
       playStation,
       playTrack,
       addToQueue,
@@ -1667,6 +1680,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       sleepTimer,
       setSleepTimer,
       playQueue,
+      cueQueue,
       playStation,
       playTrack,
       addToQueue,

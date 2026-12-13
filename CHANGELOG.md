@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Party rooms can sync playback. When the host plays, pauses, seeks, or changes track, members who follow them move to the same track and position. The host controls playback, and each member can stop following at any time. Following starts on a member's Play press, and it replaces their queue with the room's. Only music tracks in the room's queue are synced. Hosts can turn sharing off, and sharing stops when the host leaves the room page.
+
 - A party room's queue follows the host. When the host opens a room or changes their queue while on the room page, the queue is shared automatically about 3 seconds later, and an "Update room queue" button shares it at once. Members see the newest queue the next time they press Play, and the room page refreshes every 45 seconds.
 - A member who is playing a track from the room sees "Update after this track" when the host's queue changes. It replaces only the upcoming tracks, so the song they are playing finishes first. Members who are not playing get the new list on Play.
 - Smart Shuffle recommendations are not shared, so the room does not republish when Ostrify adds them.

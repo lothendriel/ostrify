@@ -24,6 +24,7 @@ import {
   type ListeningRoom,
 } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
+import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, usePublishRoomPlayback, useRoomPlaybackFeed } from "@/hooks/useListeningRoomPlayback";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
 import { ROOM_KIND } from "@/lib/listeningRoom";
@@ -145,6 +146,24 @@ function RoomView({ room }: { room: ListeningRoom }) {
   const queueChanged = !isHost && !!applied && version > applied.version;
   const isPlayingThis = player.isPlaying && player.current?.id === track.id;
 
+  // --- Playback sync. The host shares its track and position; members who follow it stay in step. ---
+  const [sharing, setSharing] = useState(true);
+  const [following, setFollowingState] = useState(() => user && !isHost ? readFollowing(user.pubkey, room.id) : false);
+  const setFollowing = (value: boolean) => {
+    setFollowingState(value);
+    if (user) saveFollowing(user.pubkey, room.id, value);
+  };
+  const syncActive = isHost && !room.closed && sharing && player.current?.kind === "music";
+  usePublishRoomPlayback(room, syncActive, { trackKey: roomTrackKey(player.current), playing: player.isPlaying, progress: player.progress });
+  const feed = useRoomPlaybackFeed(room, !isHost && !!user);
+  const follow = useFollowRoomPlayback(room, feed, following && !isHost);
+  const syncStatus = followStatus(following && !isHost, feed, sharedQueue, Date.now());
+
+  // Following replaces the member's queue with the room's, so a newer queue is taken up at once.
+  useEffect(() => {
+    if (following && queueChanged && !isHost) applyQueueAfterCurrent();
+  }, [following, queueChanged, isHost]);
+
   // --- Host: publish the queue the host has loaded, so members get it. ---
   // Recommended (Smart Shuffle) tracks are left out, so top-ups do not republish the room.
   const hostQueue = isHost && !room.closed
@@ -209,6 +228,14 @@ function RoomView({ room }: { room: ListeningRoom }) {
 
   const togglePlay = () => {
     if (!track.url) return;
+    if (!isHost) {
+      // Following: Play joins the host's playback. Stop following returns to independent playback.
+      if (following && !player.playbackError) { setFollowing(false); return; }
+      setFollowing(true);
+      follow.join();
+      rememberApplied(sharedKeys);
+      return;
+    }
     if (isPlayingThis && !queueChanged) {
       player.togglePlay();
     } else {
@@ -238,11 +265,29 @@ function RoomView({ room }: { room: ListeningRoom }) {
     });
   };
 
-  const playLabel = isPlayingThis && !queueChanged
-    ? "Pause"
-    : queueChanged
-      ? "Play new queue"
-      : sharedQueue.length > 1 ? `Play together · ${sharedQueue.length}` : "Play together";
+  const followingNow = following && !isHost;
+  const retryJoin = followingNow && !!player.playbackError;
+  const playLabel = followingNow && !retryJoin
+    ? "Stop following"
+    : retryJoin
+      ? "Join playback"
+      : isPlayingThis && !queueChanged
+        ? "Pause"
+        : queueChanged
+          ? "Play new queue"
+          : sharedQueue.length > 1 ? `Play together · ${sharedQueue.length}` : "Play together";
+  const showPauseIcon = !followingNow && isPlayingThis && !queueChanged;
+
+  const syncMessage = (() => {
+    switch (syncStatus.state) {
+      case "waiting": return "Waiting for the host to start playing.";
+      case "stopped": return "The host stopped sharing playback. Your player keeps its current track.";
+      case "stale": return "No update from the host for a while. Playback continues on your device.";
+      case "outside": return "The host is playing a track that is not in this room's queue, so your player keeps its own track.";
+      case "following": return syncStatus.playing ? "Following the host's playback." : "Following the host. The host is paused.";
+      default: return undefined;
+    }
+  })();
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
@@ -290,25 +335,43 @@ function RoomView({ room }: { room: ListeningRoom }) {
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <section className="space-y-4 rounded-xl border border-border/60 p-5">
           <p className="text-sm text-muted-foreground">
-            {sharedQueue.length > 1
-              ? `Press play to start the host's queue of ${sharedQueue.length} tracks. Everyone in the room plays the same list. Playback is not synced between listeners.`
-              : "Press play to start this track. Everyone in the room can press play to listen along. Playback is not synced between listeners."}
+            {isHost
+              ? sharedQueue.length > 1
+                ? `Press play to start your queue of ${sharedQueue.length} tracks. Members who follow you stay in step with your play, pause, and seeks.`
+                : "Press play to start this track. Members who follow you stay in step with your play, pause, and seeks."
+              : followingNow
+                ? "You are following the host. Your queue is replaced by the room's while you follow. Stop following to play on your own."
+                : sharedQueue.length > 1
+                  ? `Press play to follow the host. Your queue of ${sharedQueue.length} tracks is the host's queue, and it stays in step with the host.`
+                  : "Press play to follow the host's playback."}
           </p>
+
+          {syncMessage && (
+            <p role="status" className="rounded-lg bg-secondary/30 p-3 text-sm text-muted-foreground">{syncMessage}</p>
+          )}
+          {followingNow && player.playbackError && (
+            <p role="alert" className="text-sm text-destructive">{player.playbackError} Press Join playback to try again.</p>
+          )}
 
           {isHost && !room.closed && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg bg-secondary/30 p-3 text-sm">
               <p className="text-muted-foreground" role="status">
-                {hostNeedsUpdate
-                  ? "Your queue has changed. Members will get it within a few seconds, or update now."
-                  : "Your queue is shared with the room."}
+                {!sharing
+                  ? "Playback sharing is off. Members are not following your playback."
+                  : hostNeedsUpdate
+                    ? "Your queue has changed. Members will get it within a few seconds, or update now."
+                    : "Members who follow you stay in step with your playback."}
               </p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setSharing(value => !value)}>
+                {sharing ? "Stop sharing playback" : "Share playback"}
+              </Button>
               <Button type="button" variant="outline" size="sm" disabled={!hostNeedsUpdate || updateQueue.isPending} onClick={() => publishNowRef.current(true)}>
                 {updateQueue.isPending ? "Updating…" : "Update room queue"}
               </Button>
             </div>
           )}
 
-          {queueChanged && (
+          {queueChanged && !followingNow && (
             <div role="status" className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
               {playingRoomTrack ? (
                 <>
@@ -321,8 +384,8 @@ function RoomView({ room }: { room: ListeningRoom }) {
             </div>
           )}
 
-          <Button size="lg" onClick={togglePlay} disabled={!track.url} title={track.url ? undefined : "Waiting for the room's track"} className="rounded-full px-6" aria-label={isPlayingThis && !queueChanged ? "Pause" : "Play track"}>
-            {isPlayingThis && !queueChanged ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
+          <Button size="lg" onClick={togglePlay} disabled={!track.url} title={track.url ? undefined : "Waiting for the room's track"} className="rounded-full px-6" aria-label={playLabel}>
+            {showPauseIcon || (followingNow && !retryJoin) ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
             {playLabel}
           </Button>
         </section>
