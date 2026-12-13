@@ -64,9 +64,9 @@ export function roomTrackFrom(track: Track): RoomTrack {
   };
 }
 
-/** Rebuild a playable track from a room. */
+/** Rebuild a playable track from a room. Defaults keep the player safe for older rooms. */
 export function trackFromRoomTrack(track: RoomTrack): Track {
-  return { ...track };
+  return { ...track, topics: track.topics ?? [], kind: track.kind ?? "music", pubkey: track.pubkey ?? "", createdAt: track.createdAt ?? 0 };
 }
 
 export interface ListeningRoom {
@@ -116,14 +116,41 @@ function randomTime(): number {
   return Math.floor(Date.now() / 1000) - Math.floor(Math.random() * 172800);
 }
 
+/** Normalize a stored track, including rooms and invites written before the full track was kept. */
+export function normalizeRoomTrack(value: unknown): RoomTrack | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const track = value as Record<string, unknown>;
+  if (typeof track.title !== "string" || typeof track.url !== "string" || typeof track.id !== "string") return undefined;
+  const strings = (input: unknown, limit: number) => Array.isArray(input)
+    ? input.filter((item): item is string => typeof item === "string").slice(0, limit)
+    : [];
+  return {
+    id: track.id.slice(0, 2048),
+    url: track.url.slice(0, 2048),
+    title: track.title.slice(0, 500),
+    artist: typeof track.artist === "string" ? track.artist.slice(0, 300) : undefined,
+    artistId: typeof track.artistId === "string" ? track.artistId.slice(0, 200) : undefined,
+    artistPubkey: typeof track.artistPubkey === "string" && HEX.test(track.artistPubkey) ? track.artistPubkey : undefined,
+    album: typeof track.album === "string" ? track.album.slice(0, 300) : undefined,
+    image: typeof track.image === "string" ? track.image.slice(0, 2048) : undefined,
+    duration: typeof track.duration === "number" && Number.isFinite(track.duration) && track.duration > 0 ? track.duration : undefined,
+    mimeType: typeof track.mimeType === "string" ? track.mimeType.slice(0, 120) : undefined,
+    source: typeof track.source === "string" ? track.source as RoomTrack["source"] : undefined,
+    kind: track.kind === "podcast" || track.kind === "audiobook" ? track.kind : "music",
+    pubkey: typeof track.pubkey === "string" && HEX.test(track.pubkey) ? track.pubkey : "",
+    topics: strings(track.topics, 12),
+    createdAt: typeof track.createdAt === "number" && Number.isFinite(track.createdAt) ? track.createdAt : 0,
+    fallbackUrls: strings(track.fallbackUrls, 5),
+  };
+}
+
 function isRoomDetails(value: unknown): value is RoomDetails {
   if (!value || typeof value !== "object") return false;
   const details = value as Record<string, unknown>;
-  const track = details.track as Record<string, unknown> | undefined;
   return typeof details.title === "string"
     && typeof details.host === "string"
     && Array.isArray(details.members) && details.members.every(member => typeof member === "string")
-    && !!track && typeof track.title === "string" && typeof track.url === "string" && typeof track.id === "string";
+    && !!normalizeRoomTrack(details.track);
 }
 
 /** Read the room's identifier and whether it is closed from its public tags. */
@@ -135,12 +162,14 @@ function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): Listen
   const status = event.tags.find(([name]) => name === "status")?.[1];
   const details = decryptForRoom<unknown>(key, event.content);
   if (!isRoomDetails(details)) return undefined;
+  const track = normalizeRoomTrack(details.track);
+  if (!track) return undefined;
   return {
     id,
     host: event.pubkey,
     createdAt: event.created_at,
     closed: status === "ended",
-    details,
+    details: { title: details.title, host: details.host, members: details.members, track },
     key,
   };
 }
@@ -385,21 +414,11 @@ function parseInvitePayload(value: string | undefined): InvitePayload | undefine
   if (!value) return undefined;
   try {
     const parsed = JSON.parse(value) as Partial<InvitePayload>;
-    const track = parsed.track as Partial<RoomTrack> | undefined;
-    if (!track || typeof track !== "object" || typeof track.title !== "string" || typeof track.url !== "string" || typeof track.id !== "string") return undefined;
+    const track = normalizeRoomTrack(parsed.track);
+    if (!track) return undefined;
     if (typeof parsed.title !== "string") return undefined;
     const members = Array.isArray(parsed.members) ? parsed.members.filter((member): member is string => typeof member === "string" && HEX.test(member)) : [];
-    const roomTrack: RoomTrack = {
-      ...track,
-      id: track.id,
-      url: track.url,
-      title: track.title,
-      kind: "music",
-      pubkey: typeof track.pubkey === "string" && HEX.test(track.pubkey) ? track.pubkey : "",
-      topics: Array.isArray(track.topics) ? track.topics.filter((topic): topic is string => typeof topic === "string").slice(0, 12) : [],
-      createdAt: typeof track.createdAt === "number" ? track.createdAt : 0,
-    };
-    return { title: parsed.title.slice(0, 200), track: roomTrack, members };
+    return { title: parsed.title.slice(0, 200), track, members };
   } catch {
     return undefined;
   }
