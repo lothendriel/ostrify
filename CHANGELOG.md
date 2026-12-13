@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- Listening rooms open at /rooms/:id. Press play together starts the room's track for each member (playback is not synced). The room chat sidebar sends and reads messages encrypted with the room key, so only invited members can read them.
 - New Listening rooms page at /rooms. Start a room around the track that is playing and invite friends. Invites arrive as private messages, and only invited friends get the room key. Rooms are not yet joinable or chatty; the room page, chat, and close and delete controls come next.
 - Home shows a "Your weekly picks" card once a week with five Daily Discovery picks, a Play picks button, and a dismiss button. Dismissing hides it until the next week. It uses the picks you already see in Discover, so it makes no extra requests.
 - Daily Discovery picks that come from an artist you like now name the liked track, for example "Because you liked Early Tombs – Fail Again". Other reasons are unchanged.

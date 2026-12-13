@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Headphones, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,12 +90,14 @@ function RoomList({ heading, rooms, empty }: { heading: string; rooms: Listening
       ) : (
         <ul className="space-y-2">
           {rooms.map(room => (
-            <li key={room.id} className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-              <div className="min-w-0">
-                <p className="truncate font-semibold">{room.details.title}</p>
-                <p className="truncate text-sm text-muted-foreground">{room.details.track.title}</p>
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Users className="size-3.5" /> {room.details.members.length}</span>
+            <li key={room.id}>
+              <Link to={`/rooms/${room.id}`} className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3 hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{room.details.title}</p>
+                  <p className="truncate text-sm text-muted-foreground">{room.details.track.title}</p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Users className="size-3.5" /> {room.details.members.length}</span>
+              </Link>
             </li>
           ))}
         </ul>
