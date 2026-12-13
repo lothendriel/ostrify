@@ -40,6 +40,8 @@ interface CollectionHeaderProps {
   tracks: Track[];
   actions?: React.ReactNode;
   headingLevel?: 1 | 2;
+  /** Optional wide artwork painted behind the header, with the gradient fading over it. */
+  banner?: string;
 }
 
 export function CollectionHeader({
@@ -52,6 +54,7 @@ export function CollectionHeader({
   tracks,
   actions,
   headingLevel = 1,
+  banner,
 }: CollectionHeaderProps) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const player = usePlayer();
@@ -59,6 +62,9 @@ export function CollectionHeader({
   const safeImage = sanitizeUrl(image);
   // A cover that fails to load (dead host, removed file) falls back to the default icon.
   const showImage = !!safeImage && safeImage !== failedImage;
+  const [failedBanner, setFailedBanner] = useState(false);
+  const safeBanner = !failedBanner ? sanitizeUrl(banner) : undefined;
+  const onBanner = !!safeBanner;
   const accent = useAccentColor(showImage ? safeImage : undefined);
   // Prefer a color sampled from the cover; fall back to the page's fixed gradient.
   const headerGradient = accent
@@ -81,12 +87,19 @@ export function CollectionHeader({
   return (
     <div>
       <div
-        className="flex flex-col sm:flex-row items-center sm:items-end gap-5 p-6 pt-10"
+        className="relative flex flex-col sm:flex-row items-center sm:items-end gap-5 p-6 pt-10 overflow-hidden"
         style={{
           background: headerGradient ?? "linear-gradient(to bottom, hsl(var(--muted)), transparent)",
           transition: "background 400ms ease",
         }}
       >
+        {safeBanner && (
+          <>
+            <img src={safeBanner} alt="" aria-hidden="true" loading="eager" decoding="async" onError={() => setFailedBanner(true)} className="pointer-events-none absolute inset-0 size-full object-cover object-right" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-black/20" />
+          </>
+        )}
+        <div className="relative flex flex-col sm:flex-row items-center sm:items-end gap-5 w-full">
         <div className="size-44 rounded-md shadow-2xl overflow-hidden shrink-0 bg-black/20 flex items-center justify-center">
           {showImage ? (
             <img src={safeImage} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(safeImage)} className="w-full h-full object-cover" />
@@ -94,13 +107,14 @@ export function CollectionHeader({
             icon
           )}
         </div>
-        <div className="text-center sm:text-left min-w-0">
+        <div className={cn("text-center sm:text-left min-w-0", onBanner && "text-white [text-shadow:0_2px_12px_rgb(0_0_0/0.5)]")}>
           {subtitle && <p className="text-sm font-semibold uppercase tracking-wide">{subtitle}</p>}
           <Heading className="text-4xl sm:text-6xl font-extrabold tracking-tight break-words my-2">
             {title}
           </Heading>
-          {description && <p className="text-muted-foreground mt-1 line-clamp-2">{description}</p>}
-          <p className="text-sm text-muted-foreground mt-2">{tracks.length} tracks</p>
+          {description && <p className={cn("mt-1 line-clamp-2", onBanner ? "text-white/85" : "text-muted-foreground")}>{description}</p>}
+          <p className={cn("text-sm mt-2", onBanner ? "text-white/85" : "text-muted-foreground")}>{tracks.length} tracks</p>
+        </div>
         </div>
       </div>
 

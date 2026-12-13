@@ -41,10 +41,10 @@ const BROWSE_STYLES: Record<string, { icon: LucideIcon; caption: string; color: 
   general: { icon: Music2, caption: 'More to explore', color: '#42466d', position: '40% 80%' },
 };
 
-function BrowseTile({ id, label, to }: { id: string; label: string; to: string }) {
+function BrowseTile({ id, label, to, artwork }: { id: string; label: string; to: string; artwork?: string }) {
   const { icon: Icon, caption, color, position } = BROWSE_STYLES[id] ?? BROWSE_STYLES.general;
   return <Link to={to} aria-label={label} className="group relative flex min-h-36 min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-white/15 p-4 text-white shadow-sm transition-shadow hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-40 sm:p-5" style={{ backgroundColor: color }}>
-    <span aria-hidden="true" className="absolute inset-0 bg-cover opacity-60 transition-transform duration-500 motion-safe:group-hover:scale-105 motion-reduce:transition-none" style={{ backgroundImage: "url('/browse-texture.webp')", backgroundPosition: position }} />
+    <span aria-hidden="true" className="absolute inset-0 bg-cover opacity-60 transition-transform duration-500 motion-safe:group-hover:scale-105 motion-reduce:transition-none" style={{ backgroundImage: `url('${artwork ?? '/browse-texture.webp'}')`, backgroundPosition: artwork ? 'center' : position }} />
     <span aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/40 to-black/30" />
     <span aria-hidden="true" className="absolute -right-3 -top-3 flex size-24 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white/80 sm:size-28"><Icon className="size-11 sm:size-12" strokeWidth={1.25} /></span>
     <span className="relative text-[10px] font-semibold uppercase tracking-[0.14em] text-white">{caption}</span>
@@ -173,9 +173,9 @@ const SearchPage = () => {
     {query.length < 2 ? <section className="space-y-5" aria-labelledby="browse-heading">
       <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-violet">Find your frequency</p><h1 id="browse-heading" className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Browse all</h1><p className="mt-1 text-sm text-muted-foreground">Discover sounds and stories for every mood.</p></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <BrowseTile id="audiobooks" label="Audiobooks" to="/audiobooks" />
-        <BrowseTile id="podcasts" label="Podcasts" to="/podcasts" />
-        {CATEGORIES.map(category => <BrowseTile key={category.id} id={category.id} label={category.label} to={`/category/${category.id}`} />)}
+        <BrowseTile id="audiobooks" label="Audiobooks" to="/audiobooks" artwork="/genres/audiobooks.webp" />
+        <BrowseTile id="podcasts" label="Podcasts" to="/podcasts" artwork="/genres/podcasts.webp" />
+        {CATEGORIES.map(category => <BrowseTile key={category.id} id={category.id} label={category.label} to={`/category/${category.id}`} artwork={category.artwork} />)}
       </div>
     </section> : <>
       <header className="space-y-2">

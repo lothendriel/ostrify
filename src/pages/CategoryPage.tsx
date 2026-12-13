@@ -89,6 +89,7 @@ const CategoryPage = () => {
         subtitle="Genre"
         title={category.label}
         gradient={categoryColor(category.id)}
+        banner={category.artwork}
         icon={<Music className="size-16 text-white/80" />}
         tracks={visibleTracks}
       />
