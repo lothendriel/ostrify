@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- Every genre shelf on Home has an illustrated banner above its title, including Rock, Electronic, Hip-Hop, Jazz & Blues, Classical, Folk & Acoustic, Pop, Ambient & Chill, Bitcoin & Nostr, and General. If a banner fails to load, the shelf falls back to its plain title.
 - Track titles in the friends activity panel are now links. Selecting one opens the track's page for Nostr tracks, Wavlake tracks, and Tuniverse releases. A status with no track reference falls back to an Ostrify search for that song, so the title is always selectable.
 - A friend listening to live radio opens the station page. Statuses that name a station, such as `BBC Radio 1 Dance: Artist — Track`, are recognized, and the station name is matched to a real station in the Radio Browser directory. When no station matches closely enough, the link opens radio search results instead of an unrelated station.
 - A friend watching a TuneStr live stream opens in Ostrify's video player, instead of an audio-only track page. Odysee video statuses open the same way.
