@@ -126,17 +126,17 @@ function listeningStatusTrackPath(tags: string[][] | undefined): string | undefi
 }
 
 /**
- * Build a search query from a status with no track reference. Ostrify's search requires every term
- * to match the same item, so a long query finds nothing: adding a title word to an artist that
- * appears only in some catalog titles drops the results to zero. Search by artist alone when there
- * is one, and fall back to a few title words otherwise.
+ * Build a search query from a status with no track reference. The title comes first so the link
+ * lands on the song itself; the artist narrows it to the right song when titles repeat. Search
+ * matches terms across title and artist, so both can be in one query.
  */
 function listeningStatusSearchQuery(listening: ListeningStatus): string {
   // A station name identifies live radio; the artist after it is whatever is playing right now.
   if (listening.station) return listening.station;
-  if (listening.artist) return listening.artist;
   const stripped = listening.title.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim();
-  return (stripped || listening.title).split(' ').filter(Boolean).slice(0, 4).join(' ');
+  const title = stripped || listening.title;
+  const words = `${title} ${listening.artist ?? ''}`.split(' ').filter(Boolean);
+  return words.slice(0, 8).join(' ');
 }
 
 function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; tags?: string[][]; updatedAt?: number; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
