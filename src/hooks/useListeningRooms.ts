@@ -122,7 +122,7 @@ export function useListeningRooms() {
     staleTime: 15_000,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
-      if (!user?.signer.nip44) return { hosted: [] as ListeningRoom[], invited: [] as ListeningRoom[], invites: [] as RoomInvite[] };
+      if (!user?.signer.nip44) return { hosted: [] as ListeningRoom[], invited: [] as ListeningRoom[], invites: [] as RoomInvite[], deletions: { total: 0, unconfirmed: 0 } };
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
 
       // Keys for rooms this user hosts are stored on this device, keyed by room id.
@@ -141,6 +141,22 @@ export function useListeningRooms() {
       const invitedEvents = hostPubkeys.length
         ? (await queryLibraryEvents(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false })).events
         : [];
+
+      // A host's deletion request is the authority for hiding an invited room, even while relays keep the record.
+      const invitedAddresses = invites
+        .filter(invite => invite.host !== user.pubkey)
+        .map(invite => `${ROOM_KIND}:${invite.host}:${invite.roomId}`);
+      const deletionRequests = invitedAddresses.length
+        ? (await queryLibraryEvents(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [5], authors: hostPubkeys, '#a': invitedAddresses, limit: 200 }], timeout, { waitForAll: false })).events
+        : [];
+      const hostDeleted = new Set(deletionRequests.flatMap(event =>
+        event.tags.filter(([name, value]) => name === "a" && !!value && value.startsWith(`${ROOM_KIND}:${event.pubkey}:`))
+          .map(([, value]) => roomMarkKey(event.pubkey, value.split(":")[2] ?? ""))));
+      for (const address of hostDeleted) {
+        const [, host, roomId] = address.split(":");
+        const invite = invites.find(item => item.host === host && item.roomId === roomId);
+        addDeletedRoom(user.pubkey, { id: roomId, host, details: { title: invite?.title ?? "Party room" } });
+      }
 
       const rooms = [...hostedEvents, ...invitedEvents]
         .map(event => roomFromEvent(event, roomKeys))
@@ -163,23 +179,100 @@ export function useListeningRooms() {
         });
       }
       const all = [...newest.values()];
+      // Rooms whose deletion was requested stay hidden while relays catch up, and are marked confirmed
+      // once the relays we can reach no longer return them.
+      const marks = readDeletedRooms(user.pubkey);
+      const presentKeys = new Set(all.map(room => roomMarkKey(room.host, room.id)));
+      const unconfirmed = marks.filter(mark => !mark.confirmedAt);
+      if (unconfirmed.length) {
+        confirmDeletedRooms(user.pubkey, new Set(unconfirmed.filter(mark => !presentKeys.has(mark.key)).map(mark => mark.key)));
+      }
+      const visible = (room: { host: string; id: string }) => !isDeletedRoom(user.pubkey, room.host, room.id);
+
+      const all2 = all.filter(visible);
       // Rooms created on this device stay listed even when their relay record cannot be read right now.
       const hosted = new Map<string, ListeningRoom>();
-      for (const room of all.filter(item => item.host === user.pubkey)) hosted.set(room.id, room);
+      for (const room of all2.filter(item => item.host === user.pubkey)) hosted.set(room.id, room);
       for (const local of readHostedRooms(user.pubkey)) {
+        if (!visible(local)) continue;
         const existing = hosted.get(local.id);
         // The relay copy wins when it is newer (for example after a close from another device).
         if (!existing || local.createdAt > existing.createdAt) hosted.set(local.id, local);
       }
+      const deletionMarks = readDeletedRooms(user.pubkey);
       return {
         hosted: [...hosted.values()].sort((left, right) => right.createdAt - left.createdAt),
-        invited: all.filter(room => room.host !== user.pubkey && inviteKeys.has(room.id)),
-        invites,
+        invited: all2.filter(room => room.host !== user.pubkey && inviteKeys.has(room.id)),
+        invites: invites.filter(invite => visible({ id: invite.roomId, host: invite.host } as ListeningRoom)),
+        deletions: {
+          total: deletionMarks.length,
+          unconfirmed: deletionMarks.filter(mark => !mark.confirmedAt).length,
+        },
       };
     },
   });
 
   return { ...query, queryClient, key };
+}
+
+/** Deleted rooms are remembered so they never reappear while relays still hold copies. */
+function deletedRoomsKey(pubkey: string) {
+  return `ostrify-party-rooms-deleted-v1:${pubkey}`;
+}
+
+export interface DeletedRoomMark {
+  /** "<host>:<roomId>" */
+  key: string;
+  roomId: string;
+  host: string;
+  title: string;
+  requestedAt: number;
+  /** Set once relays no longer return the room record. */
+  confirmedAt?: number;
+}
+
+export function roomMarkKey(host: string, roomId: string): string {
+  return `${host}:${roomId}`;
+}
+
+export function readDeletedRooms(pubkey: string): DeletedRoomMark[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(deletedRoomsKey(pubkey)) ?? "[]") as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((mark): mark is DeletedRoomMark => !!mark && typeof mark === "object"
+      && typeof (mark as DeletedRoomMark).key === "string"
+      && typeof (mark as DeletedRoomMark).roomId === "string"
+      && typeof (mark as DeletedRoomMark).host === "string");
+  } catch {
+    return [];
+  }
+}
+
+function saveDeletedRooms(pubkey: string, marks: DeletedRoomMark[]): void {
+  try {
+    localStorage.setItem(deletedRoomsKey(pubkey), JSON.stringify(marks.slice(-200)));
+  } catch {
+    // Storage unavailable: the room may reappear on this device.
+  }
+}
+
+function addDeletedRoom(pubkey: string, room: { id: string; host: string; details: { title: string } }): void {
+  const marks = readDeletedRooms(pubkey).filter(mark => mark.key !== roomMarkKey(room.host, room.id));
+  marks.push({ key: roomMarkKey(room.host, room.id), roomId: room.id, host: room.host, title: room.details.title, requestedAt: Math.floor(Date.now() / 1000) });
+  saveDeletedRooms(pubkey, marks);
+}
+
+function isDeletedRoom(pubkey: string, host: string, roomId: string): boolean {
+  const key = roomMarkKey(host, roomId);
+  return readDeletedRooms(pubkey).some(mark => mark.key === key);
+}
+
+/** Record that relays no longer hold these rooms, so the UI can stop saying the check is pending. */
+function confirmDeletedRooms(pubkey: string, confirmedKeys: Set<string>): void {
+  if (confirmedKeys.size === 0) return;
+  const now = Math.floor(Date.now() / 1000);
+  saveDeletedRooms(pubkey, readDeletedRooms(pubkey).map(mark =>
+    confirmedKeys.has(mark.key) && !mark.confirmedAt ? { ...mark, confirmedAt: now } : mark));
 }
 
 /**
@@ -353,20 +446,27 @@ export function useDeleteListeningRoom() {
     mutationFn: async (room: ListeningRoom) => {
       if (!user || user.pubkey !== room.host) throw new Error("Only the host can delete this room.");
       const address = `${ROOM_KIND}:${room.host}:${room.id}`;
+      // Remove it from Ostrify straight away, then ask relays to drop their copies. Waiting for
+      // relays before hiding the room would make deletion look broken when a relay never complies.
+      forgetHostedKey(user.pubkey, room.id);
+      addDeletedRoom(user.pubkey, room);
+      void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] });
       // Only the host's own chat messages can be requested; relays ignore requests for other authors.
       const ownMessages = await nostr.query([{ kinds: [ROOM_CHAT_KIND], authors: [user.pubkey], '#a': [address], limit: 500 }], { signal: AbortSignal.timeout(8000) });
-      await publish({
-        kind: 5,
-        content: "Ostrify Party Room deleted by the host.",
-        tags: [
-          ["a", address],
-          ["k", String(ROOM_KIND)],
-          ...ownMessages.map(event => ["e", event.id]),
-          ...(ownMessages.length ? [["k", String(ROOM_CHAT_KIND)]] : []),
-        ],
-      });
-      // Forget the room key on this device so the room no longer appears for the host.
-      forgetHostedKey(user.pubkey, room.id);
+      try {
+        await publish({
+          kind: 5,
+          content: "Ostrify Party Room deleted by the host.",
+          tags: [
+            ["a", address],
+            ["k", String(ROOM_KIND)],
+            ...ownMessages.map(event => ["e", event.id]),
+            ...(ownMessages.length ? [["k", String(ROOM_CHAT_KIND)]] : []),
+          ],
+        });
+      } catch (error) {
+        throw new Error(`Removed from Ostrify, but relays were not told: ${error instanceof Error ? error.message : "unknown error"}`);
+      }
       return { deletedMessages: ownMessages.length };
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] }),
@@ -375,6 +475,15 @@ export function useDeleteListeningRoom() {
 
 function forgetHostedKey(pubkey: string, roomId: string): void {
   forgetHostedRoom(pubkey, roomId);
+  // Also drop the key-only entry used by rooms created before local room records existed.
+  try {
+    const legacyKey = `ostrify-listening-room-keys:${pubkey}`;
+    const parsed = JSON.parse(localStorage.getItem(legacyKey) ?? "{}") as Record<string, unknown>;
+    delete parsed[roomId];
+    localStorage.setItem(legacyKey, JSON.stringify(parsed));
+  } catch {
+    // Storage unavailable: nothing to clean up.
+  }
 }
 
 /** Create a room for a track and invite friends. Only invited friends receive the room key. */

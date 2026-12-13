@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Headphones, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -84,6 +84,12 @@ export function ListeningRoomsPanel() {
 
       <RoomList heading="Rooms you host" rooms={rooms.data?.hosted ?? []} empty="You are not hosting any rooms yet." />
       <RoomList heading="Rooms you were invited to" rooms={rooms.data?.invited ?? []} empty="No invitations yet." />
+      <DeletionStatus
+        total={rooms.data?.deletions.total ?? 0}
+        unconfirmed={rooms.data?.deletions.unconfirmed ?? 0}
+        checking={rooms.isFetching}
+        onCheck={() => void rooms.refetch()}
+      />
     </div>
   );
 }
@@ -93,6 +99,35 @@ function FriendName({ pubkey }: { pubkey: string }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name;
   return <span>{name ?? `${pubkey.slice(0, 8)}…`}</span>;
+}
+
+/**
+ * Deleted rooms disappear from Ostrify at once. This reports whether the relays we can reach
+ * have dropped their copies too, and keeps checking while any are outstanding.
+ */
+function DeletionStatus({ total, unconfirmed, checking, onCheck }: { total: number; unconfirmed: number; checking: boolean; onCheck: () => void }) {
+  useEffect(() => {
+    if (unconfirmed <= 0) return;
+    const timer = setInterval(onCheck, 30_000);
+    return () => clearInterval(timer);
+  }, [unconfirmed, onCheck]);
+
+  if (total === 0) return null;
+  return (
+    <section aria-live="polite" className="space-y-2 rounded-xl border border-border/60 p-4 text-sm">
+      <h2 className="font-semibold">Deleted rooms</h2>
+      {unconfirmed > 0 ? (
+        <p className="text-muted-foreground">
+          {unconfirmed} deleted room{unconfirmed === 1 ? "" : "s"} may still be stored on relays we cannot confirm. Ostrify keeps {unconfirmed === 1 ? "it" : "them"} hidden while it checks again automatically.
+        </p>
+      ) : (
+        <p className="text-muted-foreground">Relays we can reach no longer return your deleted rooms.</p>
+      )}
+      <Button type="button" variant="outline" size="sm" onClick={onCheck} disabled={checking}>
+        {checking ? "Checking…" : "Check relays now"}
+      </Button>
+    </section>
+  );
 }
 
 function RoomList({ heading, rooms, empty }: { heading: string; rooms: ListeningRoom[]; empty: string }) {
