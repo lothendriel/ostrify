@@ -23,6 +23,7 @@ import { HomePodcastsSection } from "@/components/music/HomePodcastsSection";
 import { FeaturedAudiobooks } from "@/components/music/FeaturedAudiobooks";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { HomeHero } from "@/components/music/HomeHero";
+import { WeeklyDigest } from "@/components/music/WeeklyDigest";
 import { CATEGORIES, categoriesForTrack, groupTracksByCategory } from "@/lib/categories";
 import { buildVariedHomeShelf } from "@/lib/homeRecommendations";
 import { readHomeShelfHistory, writeHomeShelfHistory } from "@/lib/homeShelfHistory";
@@ -287,6 +288,7 @@ const Index = () => {
       </div>
 
       <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
+      <WeeklyDigest />
       <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <Shelf title="Jump back in" subtitle="Your recent listening" tracks={player.history.slice(0, 10)} dense compactCards />
       <div ref={featuredAudiobooksRef}>

@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- Home shows a "Your weekly picks" card once a week with five Daily Discovery picks, a Play picks button, and a dismiss button. Dismissing hides it until the next week. It uses the picks you already see in Discover, so it makes no extra requests.
 - Daily Discovery picks that come from an artist you like now name the liked track, for example "Because you liked Early Tombs – Fail Again". Other reasons are unchanged.
 - Logged-out visitors see a welcome hero at the top of Home with the tagline "Open-protocol audio. One player. Your Nostr identity.", a slowly moving genre artwork background (still under reduced motion), a Start listening button that plays trending tracks, and a Join with Nostr button that opens the sign-up dialog. Signed-in users do not see the hero.
 - The Audiobooks and Podcasts pages use their illustrations as header banners.
