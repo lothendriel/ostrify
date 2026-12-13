@@ -6,6 +6,7 @@ import { useRadio } from '@/hooks/useRadio';
 import type { Track } from '@/lib/music';
 import { audioDetailPath } from '@/lib/audioDetail';
 import { Link } from 'react-router-dom';
+import { SuggestToRoomMenuItem } from './SuggestToRoomMenuItem';
 
 export function QueueActionsMenu({ track }: { track: Track }) {
   const player = usePlayer();
@@ -48,6 +49,7 @@ export function QueueActionsMenu({ track }: { track: Track }) {
       >
         <ListPlus className="size-4" /> {alreadyQueued ? 'Add again to queue' : 'Add to queue'}
       </DropdownMenuItem>
+      <SuggestToRoomMenuItem track={track} />
       <DropdownMenuItem asChild data-queue-action="true">
         <Link to={audioDetailPath(track)}>View audio details</Link>
       </DropdownMenuItem>

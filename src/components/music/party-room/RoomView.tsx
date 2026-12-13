@@ -33,10 +33,10 @@ import { MemberSyncStatus } from "@/components/music/party-room/MemberSyncStatus
 import { RoomTrackCard } from "@/components/music/party-room/RoomTrackCard";
 import { RoomChatPanel } from "@/components/music/party-room/RoomChatPanel";
 import { RoomReactions } from "@/components/music/party-room/RoomReactions";
-import { HostSuggestions, SuggestTrackButton } from "@/components/music/party-room/RoomSuggestions";
+import { HostSuggestions } from "@/components/music/party-room/RoomSuggestions";
 import { InviteMore } from "@/components/music/party-room/InviteMore";
 import { useRoomReactions } from "@/hooks/useRoomReactions";
-import { useRoomSuggestions, useSuggestTrack, type RoomSuggestion } from "@/hooks/useRoomSuggestions";
+import { useRoomSuggestions, type RoomSuggestion } from "@/hooks/useRoomSuggestions";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { trackFromRoomTrack, useInviteToListeningRoom } from "@/hooks/useListeningRooms";
 
@@ -63,7 +63,6 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
   const deleteRoom = useDeleteListeningRoom();
   const updateQueue = useUpdateRoomQueue();
   const inviteMore = useInviteToListeningRoom();
-  const suggestTrack = useSuggestTrack(room);
   const suggestions = useRoomSuggestions(room, !room.closed);
   // Reactions and suggestions follow the track the room is playing, or the first track it starts with.
   const reactions = useRoomReactions(room, roomTrackKey(track), !room.closed);
@@ -280,14 +279,6 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
     suggestions.decide(suggestion.id);
   };
 
-  const sendSuggestion = () => {
-    if (!track.url) return;
-    suggestTrack.mutate({ track: player.current ?? track }, {
-      onSuccess: () => toast({ title: "Suggestion sent", description: "The host will see it in the room." }),
-      onError: error => toast({ title: "Could not suggest", description: error.message, variant: "destructive" }),
-    });
-  };
-
   const inviteFriends = (pubkeys: string[]) => {
     inviteMore.mutate({ room, pubkeys }, {
       onSuccess: ({ failures }) => {
@@ -414,12 +405,10 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
           />
 
           {!isHost && (
-            <div className="flex flex-wrap items-center gap-3">
-              <SuggestTrackButton
-                disabled={room.closed || !track.url || !user}
-                pending={suggestTrack.isPending}
-                onSuggest={sendSuggestion}
-              />
+            <div className="space-y-1">
+              <p className="text-xs text-muted-foreground">
+                To suggest a track, open its queue menu (the list icon on any track) and choose Suggest to this room.
+              </p>
               {suggestions.mine.length > 0 && (
                 <p className="text-xs text-muted-foreground" role="status">You suggested {suggestions.mine.length} track{suggestions.mine.length === 1 ? "" : "s"}. The host decides which to add.</p>
               )}

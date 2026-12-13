@@ -1,22 +1,9 @@
-import { Check, Lightbulb, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { useAuthor } from "@/hooks/useAuthor";
 import type { RoomSuggestion } from "@/hooks/useRoomSuggestions";
 import { sanitizeUrl, genUserName } from "@/lib/sanitize";
-
-/** Member side: suggest the track playing in the room, and see that it was received. */
-export function SuggestTrackButton({ disabled, pending, onSuggest }: {
-  disabled: boolean;
-  pending: boolean;
-  onSuggest: () => void;
-}) {
-  return (
-    <Button type="button" variant="outline" size="sm" onClick={onSuggest} disabled={disabled || pending}>
-      <Lightbulb className="size-4" /> {pending ? "Suggesting…" : "Suggest this track"}
-    </Button>
-  );
-}
 
 /**
  * Host side: suggestions from members, with accept and dismiss. Accepting adds the track to the end of
@@ -39,7 +26,7 @@ export function HostSuggestions({ suggestions, failed, onRetry, onAccept, onDism
     );
   }
   if (suggestions.length === 0) {
-    return <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No suggestions right now. Members can suggest the track playing in the room.</p>;
+    return <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No suggestions right now. Members can suggest tracks from the queue menu.</p>;
   }
   return (
     <section aria-label="Track suggestions" className="space-y-2">

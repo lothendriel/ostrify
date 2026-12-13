@@ -4,6 +4,10 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Party room members suggest tracks from the queue menu. Any music track in Ostrify has a "Suggest to <room>" item for the room the member follows, so suggestions can come from anywhere in the app. The in-room "Suggest this track" button, which only offered the room's own playing track, has been removed. Hosts and members who are not following a room do not see the item.
+- Suggestions are limited to one every 10 seconds and five every 30 minutes per room, so a room is not flooded. The menu shows the countdown, and a track already in the room's queue or already suggested is shown as disabled with the reason.
+- A closed room is remembered on the device, so the suggestion item is disabled for it while following.
+
 - Party rooms keep working on slow or unreliable connections. A relay that stalls or times out no longer empties the room list, the chat, or the suggestions, and anything that did arrive is kept. The chat shows what it received, and says when it could not load the rest.
 - Track suggestions report a failed check with Try again, instead of looking as though nobody has suggested anything.
 - A room page no longer reads the whole invitation inbox every 45 seconds. The scan is cached for a few minutes, which cuts relay and signer work while you listen. The Party Rooms page still finds a new invitation within seconds.

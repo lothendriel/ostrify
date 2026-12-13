@@ -411,7 +411,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
           id: room.id,
           host: room.host,
           createdAt: room.joinedAt,
-          closed: false,
+          closed: room.closed === true,
           key: room.key,
           details: { title: room.title, track: room.track, host: room.host, members: room.members, queue: room.queue, queueVersion: room.queueVersion },
         });
@@ -495,6 +495,8 @@ export interface JoinedRoom {
   queue: RoomTrack[];
   queueVersion?: number;
   members: string[];
+  /** Whether the host had closed the room when this copy was last refreshed. Missing counts as open. */
+  closed?: boolean;
   joinedAt: number;
 }
 
@@ -525,6 +527,7 @@ export function readJoinedRooms(pubkey: string): JoinedRoom[] {
         members: Array.isArray(value.members)
           ? value.members.filter((member): member is string => typeof member === "string" && HEX.test(member)).slice(0, 200)
           : [],
+        closed: value.closed === true,
         joinedAt: typeof value.joinedAt === "number" && Number.isFinite(value.joinedAt) ? value.joinedAt : 0,
       });
     }
@@ -576,7 +579,7 @@ export function roomFromJoined(room: JoinedRoom): ListeningRoom {
     id: room.id,
     host: room.host,
     createdAt: room.joinedAt,
-    closed: false,
+    closed: room.closed === true,
     key: room.key,
     details: { title: room.title, track: room.track, host: room.host, members: room.members, queue: room.queue, queueVersion: room.queueVersion },
   };
@@ -602,6 +605,7 @@ export function rememberRoomOnDevice(pubkey: string, room: ListeningRoom): void 
     queue: room.details.queue,
     queueVersion: room.details.queueVersion,
     members: room.details.members,
+    closed: room.closed,
     joinedAt: room.createdAt,
   });
 }
@@ -979,6 +983,8 @@ export function useInvitedRoom(invite: RoomInvite | null | undefined, options: {
         queue: newest?.details.queue ?? invite.queue,
         queueVersion: newest?.details.queueVersion ?? invite.queueVersion,
         members: newest?.details.members ?? invite.members,
+        // Without a readable record, keep the closed state this device already knows.
+        closed: newest ? newest.closed : (readJoinedRooms(user.pubkey).find(item => item.id === invite.roomId && item.host === invite.host)?.closed === true),
         joinedAt: newest?.createdAt ?? invite.createdAt,
       });
       return { room: newest ?? null, deleted: false };
