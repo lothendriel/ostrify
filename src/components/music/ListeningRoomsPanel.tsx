@@ -4,16 +4,19 @@ import { Headphones, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useFriends } from "@/hooks/useFriends";
+import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
 import { useCreateListeningRoom, useListeningRooms, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { useAuthor } from "@/hooks/useAuthor";
 
 /** Create listening rooms for the current track and see rooms you host or were invited to. */
 export function ListeningRoomsPanel() {
   const { user } = useCurrentUser();
   const player = usePlayer();
-  const friends = useFriends();
+  // Friends are people you follow who follow you back, the same list the Friends page shows.
+  const followedPeople = useFollowedPeople();
+  const mutual = useMutualPeople(user?.pubkey, followedPeople.people);
   const rooms = useListeningRooms();
   const create = useCreateListeningRoom();
   const { toast } = useToast();
@@ -25,7 +28,9 @@ export function ListeningRoomsPanel() {
   }
 
   const track = player.current;
-  const friendPubkeys = friends.data?.friends.map(friend => friend.pubkey) ?? [];
+  const mutualKeys = new Set(mutual.data ?? []);
+  const friendPubkeys = mutual.data ? followedPeople.people.filter(pubkey => mutualKeys.has(pubkey)) : [];
+  const friendsLoading = followedPeople.isLoading || mutual.isLoading;
   const toggle = (pubkey: string) => setSelected(current => current.includes(pubkey) ? current.filter(item => item !== pubkey) : [...current, pubkey]);
 
   const createRoom = () => {
@@ -35,9 +40,11 @@ export function ListeningRoomsPanel() {
         setTitle("");
         setSelected([]);
         void rooms.refetch();
+        const names = failures.map(failure => `${failure.pubkey.slice(0, 8)}…: ${failure.reason}`).join(" ");
         toast({
-          title: "Room created",
-          description: failures.length ? `${failures.length} invite(s) could not be delivered. Check their DM relays.` : "Your friends have been invited.",
+          title: failures.length ? "Room created, some invites failed" : "Room created",
+          description: failures.length ? names : "Your friends have been invited.",
+          variant: failures.length ? "destructive" : undefined,
         });
       },
       onError: error => toast({ title: "Could not create room", description: error.message, variant: "destructive" }),
@@ -59,13 +66,13 @@ export function ListeningRoomsPanel() {
         <Input value={title} onChange={event => setTitle(event.target.value)} placeholder="Room name (optional)" maxLength={120} aria-label="Room name" />
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Invite friends</legend>
-          {friends.isLoading && <p className="text-sm text-muted-foreground">Loading friends…</p>}
-          {!friends.isLoading && friendPubkeys.length === 0 && <p className="text-sm text-muted-foreground">Add friends first to invite them.</p>}
+          {friendsLoading && <p className="text-sm text-muted-foreground">Loading friends…</p>}
+          {!friendsLoading && friendPubkeys.length === 0 && <p className="text-sm text-muted-foreground">No friends yet. Friends are people you follow who follow you back.</p>}
           <div className="flex flex-wrap gap-2">
             {friendPubkeys.map(pubkey => (
               <label key={pubkey} className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">
                 <input type="checkbox" checked={selected.includes(pubkey)} onChange={() => toggle(pubkey)} />
-                <span className="font-mono">{pubkey.slice(0, 8)}…</span>
+                <FriendName pubkey={pubkey} />
               </label>
             ))}
           </div>
@@ -79,6 +86,13 @@ export function ListeningRoomsPanel() {
       <RoomList heading="Rooms you were invited to" rooms={rooms.data?.invited ?? []} empty="No invitations yet." />
     </div>
   );
+}
+
+/** Shows a friend's profile name, falling back to a short key while it loads. */
+function FriendName({ pubkey }: { pubkey: string }) {
+  const { data } = useAuthor(pubkey);
+  const name = data?.metadata?.display_name || data?.metadata?.name;
+  return <span>{name ?? `${pubkey.slice(0, 8)}…`}</span>;
 }
 
 function RoomList({ heading, rooms, empty }: { heading: string; rooms: ListeningRoom[]; empty: string }) {

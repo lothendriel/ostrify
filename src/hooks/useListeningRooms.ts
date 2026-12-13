@@ -154,7 +154,14 @@ async function readInvites(
   signal: AbortSignal,
 ): Promise<RoomInvite[]> {
   if (!user.signer.nip44) return [];
-  const wraps = await nostr.query([{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], { signal });
+  // Invites are stored on the user's own NIP-17 DM relays (kind 10050), not the app's default relays.
+  const dmEvents = await nostr.query([{ kinds: [10050], authors: [user.pubkey], limit: 10 }], { signal });
+  const dmRelays = [...new Set((dmEvents.sort((a, b) => b.created_at - a.created_at)[0]?.tags ?? [])
+    .filter(([name]) => name === "relay")
+    .map(([, url]) => url)
+    .filter((url): url is string => typeof url === "string" && url.startsWith("wss://")))].slice(0, 5);
+  if (dmRelays.length === 0) return [];
+  const wraps = await nostr.group(dmRelays).query([{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], { signal });
   const invites: RoomInvite[] = [];
   for (const wrap of wraps) {
     if (!verifyEvent(wrap)) continue;
@@ -210,12 +217,12 @@ export function useCreateListeningRoom() {
       saveHostedKey(user.pubkey, roomId, roomKey);
 
       // Invites go as NIP-17 private messages, so only the invitee can read the room key.
-      const failures: string[] = [];
+      const failures: { pubkey: string; reason: string }[] = [];
       for (const invitee of members.filter(pubkey => pubkey !== user.pubkey)) {
         try {
           await sendInvite(user, nostr, invitee, { roomId, roomKey, title: details.title, host: user.pubkey });
-        } catch {
-          failures.push(invitee);
+        } catch (error) {
+          failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "Unknown error" });
         }
       }
       return { roomId, failures };
@@ -246,5 +253,14 @@ async function sendInvite(
   const wrapKey = generateSecretKey();
   const ciphertext = nip44.v2.encrypt(JSON.stringify(seal), nip44.v2.utils.getConversationKey(wrapKey, recipient));
   const wrap = finalizeEvent({ kind: 1059, created_at: randomTime(), tags: [["p", recipient]], content: ciphertext }, wrapKey);
-  await nostr.event(wrap, { signal: AbortSignal.timeout(8000) });
+  // Deliver to the recipient's NIP-17 DM relays (kind 10050), where their inbox is read.
+  const relayEvents = await nostr.query([{ kinds: [10050], authors: [recipient], limit: 10 }], { signal: AbortSignal.timeout(6000) });
+  const relayUrls = [...new Set((relayEvents.sort((a, b) => b.created_at - a.created_at)[0]?.tags ?? [])
+    .filter(([name]) => name === "relay")
+    .map(([, url]) => url)
+    .filter((url): url is string => typeof url === "string" && url.startsWith("wss://")))].slice(0, 5);
+  if (relayUrls.length === 0) throw new Error("This friend has not published DM relays, so the invite cannot be delivered.");
+  const delivered = await Promise.any(relayUrls.map(url => nostr.relay(url).event(wrap, { signal: AbortSignal.timeout(8000) })))
+    .then(() => true, () => false);
+  if (!delivered) throw new Error("Their DM relays did not accept the invite.");
 }
