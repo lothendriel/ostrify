@@ -120,6 +120,14 @@ export function ListeningRoomsPanel() {
         </Button>
       </section>
 
+      {rooms.isError && (
+        <div role="status" className="space-y-2 rounded-xl border border-dashed p-4 text-sm">
+          <p className="text-muted-foreground">Ostrify could not check your rooms on your relays just now. Rooms kept on this device are listed here anyway.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void rooms.refetch()} disabled={rooms.isFetching}>
+            {rooms.isFetching ? "Checking…" : "Check again"}
+          </Button>
+        </div>
+      )}
       <RoomListSection heading="Rooms you host" rooms={hosted} empty="You are not hosting any rooms yet." statuses={statuses} />
       <RoomListSection heading="Rooms you were invited to" rooms={invited} empty="No invitations yet." statuses={statuses} />
       <DeviceRoomsDebug pubkey={user.pubkey} />
@@ -178,7 +186,8 @@ function DeletionStatus({ total, unconfirmed, checking, onCheck, hidden, onResto
     return () => clearInterval(timer);
   }, [unconfirmed, onCheck]);
 
-  if (total === 0) return null;
+  // Read straight from this device, so the list of hidden rooms is available even when relays are slow.
+  if (total === 0 && hidden.length === 0) return null;
   return (
     <section aria-live="polite" className="space-y-2 rounded-xl border border-border/60 p-4 text-sm">
       <h2 className="font-semibold">Hidden rooms on this device</h2>

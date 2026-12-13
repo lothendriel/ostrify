@@ -5,7 +5,7 @@ import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
-import { newestEventForCoordinate, queryLibraryEvents } from "@/lib/libraryQuery";
+import { newestEventForCoordinate, queryLibraryEvents, type LibraryQueryResult } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
@@ -281,6 +281,22 @@ function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): Listen
   };
 }
 
+/** The room list as this device already knows it, so the page paints before any relay answers. */
+function localRoomSnapshot(pubkey: string): { hosted: ListeningRoom[]; invited: ListeningRoom[]; invites: RoomInvite[]; deletions: { total: number; unconfirmed: number } } {
+  const marks = readDeletedRooms(pubkey);
+  const hidden = new Set(marks.map(mark => mark.key));
+  const hosted = readHostedRooms(pubkey)
+    .filter(room => !hidden.has(roomMarkKey(room.host, room.id)))
+    .sort((left, right) => right.createdAt - left.createdAt);
+  const joined = readJoinedRooms(pubkey).filter(room => room.host !== pubkey && !hidden.has(roomMarkKey(room.host, room.id)));
+  return {
+    hosted,
+    invited: joined.map(roomFromJoined),
+    invites: joined.map(joinedRoomToInvite),
+    deletions: { total: marks.length, unconfirmed: marks.filter(mark => !mark.confirmedAt).length },
+  };
+}
+
 /**
  * Listening rooms for the signed-in user: rooms they host, and rooms they were invited to.
  * A room's contents are encrypted with its room key, which is only shared through invites.
@@ -306,6 +322,8 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
     enabled: !!user?.signer.nip44,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
+    // Rooms kept on this device show at once, rather than after the inbox scan and relay reads finish.
+    placeholderData: user ? localRoomSnapshot(user.pubkey) : undefined,
     // A room page polls so members see the host's queue updates while they listen.
     refetchInterval: options.pollMs,
     queryFn: async ({ signal }) => {
@@ -314,7 +332,9 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
 
       // Keys for rooms this user hosts are stored on this device, keyed by room id.
       const hostedKeys = readHostedKeys(user.pubkey);
-      const invites = scanInbox ? await readInvites(user, nostr, timeout) : [];
+      // A scan that times out is a slow inbox, not a failure of the whole page: the rooms kept on this
+      // device are still listed below.
+      const invites = scanInbox ? await readInvites(user, nostr, timeout).catch(() => [] as RoomInvite[]) : [];
       // Every readable invite is remembered on this device. A scan sees only the newest messages, and
       // relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
       for (const invite of invites) rememberJoined(user, invite);
@@ -325,7 +345,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
       ]);
       const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
 
-      const hostedResult = await queryLibraryEvents(nostr, selfRelayUrls, [{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false });
+      const hostedResult = await readOrEmpty(nostr, selfRelayUrls, [{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], timeout);
       const hostedEvents = hostedResult.events;
       // Invited rooms live on the host's write relays, which may not be among this user's read relays.
       const hostPubkeys = [...new Set([...invites.map(invite => invite.host), ...joined.map(room => room.host)])];
@@ -333,7 +353,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         ? await outboxRelaysForAuthors(nostr, relayUrls, hostPubkeys, timeout)
         : [];
       const invitedEvents = hostPubkeys.length
-        ? (await queryLibraryEvents(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false })).events
+        ? (await readOrEmpty(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], timeout)).events
         : [];
 
       // A host's deletion request is the authority for hiding an invited room, even while relays keep the record.
@@ -342,7 +362,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         ...joined.map(room => `${ROOM_KIND}:${room.host}:${room.id}`),
       ])];
       const deletionRequests = invitedAddresses.length
-        ? (await queryLibraryEvents(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [5], authors: hostPubkeys, '#a': invitedAddresses, limit: 200 }], timeout, { waitForAll: false })).events
+        ? (await readOrEmpty(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [5], authors: hostPubkeys, '#a': invitedAddresses, limit: 200 }], timeout)).events
         : [];
       // Relays can return events that do not match a filter, so each request is checked before it may hide
       // anything: it must verify, come from the host, and name this room's address.
@@ -841,6 +861,23 @@ async function scanInvites(
   return invites.sort((left, right) => right.createdAt - left.createdAt);
 }
 
+/**
+ * A relay read that never throws. A slow or refused relay must not empty the whole room list: the rooms
+ * saved on this device are exactly what has to keep working when relays are slow.
+ */
+async function readOrEmpty(
+  nostr: ReturnType<typeof useNostr>["nostr"],
+  relays: string[],
+  filters: Parameters<typeof queryLibraryEvents>[2],
+  signal: AbortSignal,
+): Promise<LibraryQueryResult> {
+  try {
+    return await queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: false });
+  } catch {
+    return { events: [], eventsByRelay: {}, complete: false, completedRelays: [], incompleteRelays: [], failedRelays: [] };
+  }
+}
+
 /** Read room invites addressed to the user. */
 async function readInvites(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
@@ -865,14 +902,14 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
       const matches = (invite: RoomInvite) => invite.roomId === roomId && (!host || invite.host === host);
       // A link that names its invite needs one fetch and one decrypt, so no inbox scan is required.
       if (wrap) {
-        const direct = await readInviteByWrap(user, nostr, wrap, timeout);
+        const direct = await readInviteByWrap(user, nostr, wrap, timeout).catch(() => null);
         if (direct && matches(direct)) {
           rememberJoined(user, direct);
           return direct;
         }
       }
       // Older links, or a message the relays did not return, fall back to scanning the newest messages.
-      const invites = await scanInvites(user, nostr, timeout, { stopWhen: matches });
+      const invites = await scanInvites(user, nostr, timeout, { stopWhen: matches }).catch(() => [] as RoomInvite[]);
       const found = invites.find(matches) ?? null;
       // Opening a join link is often the only time an invite is read. Keeping it means the room stays
       // listed and openable after the message has scrolled out of the scan.
@@ -910,8 +947,8 @@ export function useInvitedRoom(invite: RoomInvite | null | undefined, options: {
       const hostRelays = await outboxRelaysForAuthors(nostr, relayUrls, [invite.host], timeout);
       const relays = [...new Set([...relayUrls, ...hostRelays])];
       const [records, deletions] = await Promise.all([
-        queryLibraryEvents(nostr, relays, [{ kinds: [ROOM_KIND], authors: [invite.host], "#d": [invite.roomId], limit: 5 }], timeout, { waitForAll: false }),
-        queryLibraryEvents(nostr, relays, [{ kinds: [5], authors: [invite.host], "#a": [address], limit: 20 }], timeout, { waitForAll: false }),
+        readOrEmpty(nostr, relays, [{ kinds: [ROOM_KIND], authors: [invite.host], "#d": [invite.roomId], limit: 5 }], timeout),
+        readOrEmpty(nostr, relays, [{ kinds: [5], authors: [invite.host], "#a": [address], limit: 20 }], timeout),
       ]);
       const keys = new Map([[invite.roomId, invite.key]]);
       const newest = records.events
