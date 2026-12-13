@@ -403,7 +403,7 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
         <p role="status" className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">This room is closed. The host can reopen it; chat is paused until then.</p>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="space-y-4 rounded-xl border border-border/60 p-5">
           <p className="text-sm text-muted-foreground">
             {isHost
@@ -466,7 +466,7 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
           />
         </section>
 
-        <aside aria-label="Room chat" className="flex min-h-[420px] flex-col rounded-xl border border-border/60 bg-card">
+        <aside aria-label="Room chat" className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-card">
           <header className="border-b px-4 py-3 font-semibold">Chat</header>
           <PartyRoomChat
             messages={chat.data ?? []}

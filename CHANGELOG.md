@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Party room chat fits narrow screens. The message field shrinks to make room, so the emoji, image, and send buttons stay on screen while typing on a phone.
+
 - A party room shows the track under its Play together button: cover art, title, artist, album, and length. It shows the track playing from the room, or the first track the room starts with.
 
 - Party room queues reach members in seconds. The host sends the queue over a live channel whenever it changes, and again on entry and every minute, so members no longer wait for the room record to refresh. The newest version wins, so an old copy from a relay or an invite cannot replace a newer queue.

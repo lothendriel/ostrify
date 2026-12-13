@@ -163,14 +163,14 @@ export function PartyRoomChat({
       )}
 
       {imageMode === "url" && !image && (
-        <div className="flex gap-2 border-t p-3">
-          <Input value={imageUrl} onChange={event => setImageUrl(event.target.value)} placeholder="https://… image or GIF link" aria-label="Image or GIF link" />
+        <div className="flex min-w-0 gap-2 border-t p-3">
+          <Input value={imageUrl} onChange={event => setImageUrl(event.target.value)} placeholder="https://… image or GIF link" aria-label="Image or GIF link" className="min-w-0 flex-1" />
           <Button type="button" variant="secondary" onClick={attachUrl}>Attach</Button>
           <Button type="button" variant="ghost" size="icon" onClick={() => setImageMode("none")} aria-label="Cancel image link"><X className="size-4" /></Button>
         </div>
       )}
 
-      <form className="flex items-center gap-1 border-t p-3" onSubmit={event => void submit(event)}>
+      <form className="flex min-w-0 items-center gap-1 border-t p-3" onSubmit={event => void submit(event)}>
         <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
           <PopoverTrigger asChild>
             <Button type="button" variant="ghost" size="icon" disabled={closed} aria-label="Insert emoji"><Smile className="size-4" /></Button>
@@ -190,7 +190,7 @@ export function PartyRoomChat({
           <LinkIcon className="size-4" />
         </Button>
 
-        <Input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={MAX_MESSAGE_LENGTH} placeholder={closed ? "Room is closed" : "Message the room"} aria-label="Message the room" disabled={closed} className="flex-1" />
+        <Input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={MAX_MESSAGE_LENGTH} placeholder={closed ? "Room is closed" : "Message the room"} aria-label="Message the room" disabled={closed} className="min-w-0 flex-1" />
         <Button type="submit" size="icon" disabled={closed || pending || upload.isPending || (!draft.trim() && !image)} aria-label="Send message"><Send className="size-4" /></Button>
       </form>
     </>
