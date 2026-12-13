@@ -18,16 +18,25 @@ interface ShelfProps {
   carouselClassName?: string;
   onRefresh?: () => void;
   refreshDisabled?: boolean;
+  /** Optional banner image shown above the shelf title. Omit for the plain shelf. */
+  artwork?: string;
 }
 
-export function Shelf({ title, subtitle, tracks, isLoading, dense = false, compactCards = false, seeAllHref, emptyMessage, carouselRows = 1, carouselClassName, onRefresh, refreshDisabled = false }: ShelfProps) {
+export function Shelf({ title, subtitle, tracks, isLoading, dense = false, compactCards = false, seeAllHref, emptyMessage, carouselRows = 1, carouselClassName, onRefresh, refreshDisabled = false, artwork }: ShelfProps) {
   if (!isLoading && tracks.length === 0 && !emptyMessage) return null;
 
   return (
     <section className="w-full min-w-0 max-w-full space-y-3 overflow-hidden">
+      {artwork && (
+        <div className="relative h-28 overflow-hidden rounded-xl border sm:h-36">
+          <img src={artwork} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover object-right" onError={event => { event.currentTarget.style.display = 'none'; }} />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" aria-hidden="true" />
+          <h2 className="absolute bottom-3 left-4 text-2xl font-bold tracking-tight text-white drop-shadow sm:text-3xl">{title}</h2>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
+          {!artwork && <h2 className="text-2xl font-bold tracking-tight">{title}</h2>}
           {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">

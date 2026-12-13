@@ -303,7 +303,7 @@ const Index = () => {
       <section aria-label="Browse music by genre" className="grid grid-cols-1 gap-6 sm:grid-cols-2 2xl:grid-cols-3">
         {orderedCategoryShelves.map(({ category, tracks: categoryTracks }) => (
           <DeferredHomeSection key={category.id} title={category.label} rootMargin="600px 0px">
-            <Shelf title={category.label} tracks={categoryTracks} dense compactCards carouselRows={2} seeAllHref={`/category/${category.id}`} carouselClassName="grid-rows-2" onRefresh={() => refreshGenreShelf(category.id)} />
+            <Shelf title={category.label} artwork={category.artwork} tracks={categoryTracks} dense compactCards carouselRows={2} seeAllHref={`/category/${category.id}`} carouselClassName="grid-rows-2" onRefresh={() => refreshGenreShelf(category.id)} />
           </DeferredHomeSection>
         ))}
       </section>

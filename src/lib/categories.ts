@@ -1,10 +1,11 @@
 import type { Track } from "./music";
 
 /** Curated genre hashtag aliases used for strict, tag-driven shelf membership. */
-export const CATEGORIES: { id: string; label: string; match: string[]; wavlakeGenres?: string[] }[] = [
+export const CATEGORIES: { id: string; label: string; match: string[]; wavlakeGenres?: string[]; artwork?: string }[] = [
   {
     id: "rock",
     label: "Rock",
+    artwork: "/genres/rock.webp",
     wavlakeGenres: ["Rock", "Alternative"],
     match: [
       "rock", "alternative", "altrock", "indierock", "classicrock", "hardrock", "softrock", "bluesrock", "southernrock", "countryrock", "folkrock", "psychedelicrock", "psychrock", "progressiverock", "progrock", "postrock", "mathrock", "stonerrock", "spacerock", "garagerock", "surfrock", "glamrock", "artrock", "noiserock", "postgrunge", "grunge", "punk", "punkrock", "poppunk", "hardcore", "hardcorepunk", "posthardcore", "emo", "screamo", "metal", "heavymetal", "metalcore", "deathcore", "deathmetal", "blackmetal", "thrashmetal", "doommetal", "stonermetal", "numetal", "industrialrock", "industrialmetal", "gothicrock", "gothicmetal", "shoegaze", "britpop", "indie", "rocknroll", "rockandroll", "acousticrock", "arenarock", "christianrock", "christianmetal", "grindcore", "power metal", "powermetal", "symphonicmetal", "folkmetal", "vikingmetal", "sludge metal", "sludgemetal", "postmetal", "metalpunk", "skatepunk", "ska punk", "skapunk", "noise rock", "indie rock", "hard rock", "classic rock", "industrial metal", "alternative rock", "progressive metal", "progressivemetal", "death metal", "deathmetal", "black metal", "blackmetal", "thrash metal", "thrashmetal", "doom metal", "doommetal", "post punk", "postpunk", "new wave", "newwave", "coldwave", "darkwave", "dream pop", "dreampop", "industrial", "industrial music", "industrialmusic",
@@ -13,6 +14,7 @@ export const CATEGORIES: { id: string; label: string; match: string[]; wavlakeGe
   {
     id: "electronic",
     label: "Electronic",
+    artwork: "/genres/electronic.webp",
     wavlakeGenres: ["Electronic", "Dance/EDM"],
     match: [
       "electronic", "electronica", "electro", "edm", "dance", "dance music", "danceedm", "techno", "house", "deep house", "deephouse", "techhouse", "progressivehouse", "minimaltechno", "trance", "psytrance", "trance music", "dnb", "drumandbass", "jungle", "dubstep", "brostep", "garage", "ukgarage", "ukg", "breakbeat", "bigbeat", "hardstyle", "hardcoretechno", "rave", "synth", "synthpop", "synthwave", "retrowave", "electropop", "idm", "glitch", "downtempo", "trip hop", "triphop", "futurebass", "bassmusic", "chiptune", "electronicmusic", "electrohouse", "electroclash", "technohouse", "progressivetrance", "vocaltrance", "hardtrance", "liquid dnb", "liquiddnb", "neurofunk", "jungle music", "ukbass", "bassline", "speedgarage", "2step", "garagehouse", "italodisco", "synth wave", "electronic dance music", "leftfield", "experimental electronic", "vaporwave", "vaporwave music",
@@ -27,6 +29,7 @@ export const CATEGORIES: { id: string; label: string; match: string[]; wavlakeGe
   {
     id: "jazz",
     label: "Jazz & Blues",
+    artwork: "/genres/jazz.webp",
     wavlakeGenres: ["Jazz", "Blues", "R&B/Soul"],
     match: ["jazz", "blues", "soul", "rnb", "r&b", "funk", "neo-soul", "neosoul", "rhythm and blues", "rhythmandblues", "smoothjazz", "bebop", "swing", "bigband", "fusion", "jazzfusion", "freejazz", "acidjazz", "gospel", "motown", "delta blues", "deltablues", "chicagoblues", "countryblues", "electricblues", "bluesrock", "jazzblues", "afrobeat", "afrobeats", "neo soul", "smooth jazz", "big band", "jazz fusion", "free jazz", "acid jazz", "chicago blues", "country blues", "electric blues", "jazz blues"],
   },
