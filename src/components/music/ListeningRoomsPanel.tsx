@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Headphones, Users } from "lucide-react";
+import { ChevronDown, Headphones, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
-import { clearDeletedRoom, readDeletedRooms, readJoinedRooms, useCreateListeningRoom, useListeningRooms, type DeletedRoomMark, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { clearDeletedRoom, readDeletedRooms, useCreateListeningRoom, useListeningRooms, type DeletedRoomMark, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useRoomListStatus, type RoomListStatus } from "@/hooks/useRoomListStatus";
 import { useAuthor } from "@/hooks/useAuthor";
 import { cn } from "@/lib/utils";
@@ -130,8 +130,7 @@ export function ListeningRoomsPanel() {
       )}
       <RoomListSection heading="Rooms you host" rooms={hosted} empty="You are not hosting any rooms yet." statuses={statuses} />
       <RoomListSection heading="Rooms you were invited to" rooms={invited} empty="No invitations yet." statuses={statuses} />
-      <DeviceRoomsDebug pubkey={user.pubkey} />
-      <DeletionStatus
+      <HiddenRooms
         total={rooms.data?.deletions.total ?? 0}
         unconfirmed={rooms.data?.deletions.unconfirmed ?? 0}
         checking={rooms.isFetching}
@@ -150,29 +149,12 @@ function FriendName({ pubkey }: { pubkey: string }) {
   return <span>{name ?? `${pubkey.slice(0, 8)}…`}</span>;
 }
 
-/** Temporary: shows what this device has saved for party rooms, to find out why a room is missing. */
-function DeviceRoomsDebug({ pubkey }: { pubkey: string }) {
-  const joined = readJoinedRooms(pubkey);
-  const marks = readDeletedRooms(pubkey);
-  return (
-    <details className="rounded-xl border border-border/60 p-4 text-xs">
-      <summary className="cursor-pointer font-semibold">Device room data (debug)</summary>
-      <dl className="mt-2 space-y-1 break-all">
-        <dt className="font-semibold">Joined rooms saved on this device: {joined.length}</dt>
-        {joined.map(room => <dd key={`${room.host}:${room.id}`}>{room.title} · {room.id} · host {room.host.slice(0, 8)}…</dd>)}
-        <dt className="font-semibold">Deletion marks on this device: {marks.length}</dt>
-        {marks.map(mark => <dd key={mark.key}>{mark.title} · {mark.roomId} · requested {mark.requestedAt}</dd>)}
-      </dl>
-    </details>
-  );
-}
-
 /**
- * Deleted rooms disappear from Ostrify at once. This reports whether the relays we can reach
- * have dropped their copies too, keeps checking while any are outstanding, and lists the rooms
- * hidden on this device so one hidden by mistake can be shown again.
+ * Rooms hidden on this device because a host's deletion request named them, kept collapsed until asked for.
+ * This also reports whether the relays we can reach have dropped their copies, keeps checking while any
+ * are outstanding, and lets a room hidden by mistake be shown again.
  */
-function DeletionStatus({ total, unconfirmed, checking, onCheck, hidden, onRestore }: {
+function HiddenRooms({ total, unconfirmed, checking, onCheck, hidden, onRestore }: {
   total: number;
   unconfirmed: number;
   checking: boolean;
@@ -185,33 +167,49 @@ function DeletionStatus({ total, unconfirmed, checking, onCheck, hidden, onResto
     const timer = setInterval(onCheck, 30_000);
     return () => clearInterval(timer);
   }, [unconfirmed, onCheck]);
+  const [open, setOpen] = useState(false);
 
   // Read straight from this device, so the list of hidden rooms is available even when relays are slow.
   if (total === 0 && hidden.length === 0) return null;
   return (
-    <section aria-live="polite" className="space-y-2 rounded-xl border border-border/60 p-4 text-sm">
-      <h2 className="font-semibold">Hidden rooms on this device</h2>
-      {unconfirmed > 0 ? (
-        <p className="text-muted-foreground">
-          {unconfirmed} deleted room{unconfirmed === 1 ? "" : "s"} may still be stored on relays we cannot confirm. Ostrify keeps {unconfirmed === 1 ? "it" : "them"} hidden while it checks again automatically.
-        </p>
-      ) : (
-        <p className="text-muted-foreground">Relays we can reach no longer return your deleted rooms.</p>
+    <section className="rounded-xl border border-border/60 text-sm">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="hidden-rooms-panel"
+          onClick={() => setOpen(value => !value)}
+          className="flex w-full items-center justify-between gap-2 rounded-xl p-4 text-left font-semibold focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          <span>Hidden rooms on this device{hidden.length > 0 ? ` · ${hidden.length}` : ""}</span>
+          <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-180")} />
+        </button>
+      </h2>
+      {open && (
+        <div id="hidden-rooms-panel" aria-live="polite" className="space-y-2 border-t border-border/60 p-4">
+          {unconfirmed > 0 ? (
+            <p className="text-muted-foreground">
+              {unconfirmed} deleted room{unconfirmed === 1 ? "" : "s"} may still be stored on relays we cannot confirm. Ostrify keeps {unconfirmed === 1 ? "it" : "them"} hidden while it checks again automatically.
+            </p>
+          ) : (
+            <p className="text-muted-foreground">Relays we can reach no longer return your deleted rooms.</p>
+          )}
+          {hidden.length > 0 && (
+            <ul className="space-y-2">
+              {hidden.map(mark => (
+                <li key={mark.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 p-2">
+                  <span className="min-w-0 truncate">{mark.title}</span>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => onRestore(mark)}>Show again</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-muted-foreground">If a room is hidden here but its host has not deleted it, use Show again to bring it back. Ostrify only hides these on this device.</p>
+          <Button type="button" variant="outline" size="sm" onClick={onCheck} disabled={checking}>
+            {checking ? "Checking…" : "Check relays now"}
+          </Button>
+        </div>
       )}
-      {hidden.length > 0 && (
-        <ul className="space-y-2">
-          {hidden.map(mark => (
-            <li key={mark.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 p-2">
-              <span className="min-w-0 truncate">{mark.title}</span>
-              <Button type="button" variant="ghost" size="sm" onClick={() => onRestore(mark)}>Show again</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="text-muted-foreground">If a room is hidden here but its host has not deleted it, use Show again to bring it back. Ostrify only hides these on this device.</p>
-      <Button type="button" variant="outline" size="sm" onClick={onCheck} disabled={checking}>
-        {checking ? "Checking…" : "Check relays now"}
-      </Button>
     </section>
   );
 }

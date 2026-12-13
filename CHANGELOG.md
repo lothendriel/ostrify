@@ -4,6 +4,9 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- The list of rooms hidden on this device is collapsed by default. Its heading shows how many there are, and it opens and closes from that heading, so it no longer takes space at the bottom of the Party Rooms page.
+- The temporary device room data readout has been removed from the Party Rooms page.
+
 - A party room's chat history loads for members who joined from an invite. Messages are read from the host's relays as well as the member's own, so history appears even when the member's relays do not hold it. The relay lookup and the message read each have their own time limit, so a slow lookup no longer starves the read.
 - The chat no longer says "No messages yet" when the history could not be loaded. It shows that the load failed, with Try again. Messages already on screen stay visible if a refresh fails.
 
