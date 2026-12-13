@@ -473,7 +473,7 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
             isLoading={chat.isLoading}
             closed={room.closed}
             pending={chat.send.isPending}
-            onSend={payload => chat.send.mutateAsync(payload)}
+            onSend={async payload => { await chat.send.mutateAsync(payload); }}
           />
         </aside>
       </div>

@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Party room chat delivers messages as they are posted, instead of on an 8-second poll. A message you send appears at once and is confirmed when your relays accept it. The members' relays are looked up once every ten minutes, not on every refresh.
+
 - Party room chat fits narrow screens. The message field shrinks to make room, so the emoji, image, and send buttons stay on screen while typing on a phone.
 
 - A party room shows the track under its Play together button: cover art, title, artist, album, and length. It shows the track playing from the room, or the first track the room starts with.
