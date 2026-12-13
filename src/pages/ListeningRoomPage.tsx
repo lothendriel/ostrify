@@ -21,11 +21,12 @@ import {
   useInvitedRoom,
   useListeningRoomInvite,
   useListeningRooms,
+  useLiveRoomQueueSender,
   useUpdateRoomQueue,
   type ListeningRoom,
 } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
-import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, usePublishRoomPlayback, useRoomPlaybackFeed } from "@/hooks/useListeningRoomPlayback";
+import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, usePublishRoomPlayback, useRoomPlaybackFeed, type LiveRoomQueue, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
 import { ROOM_KIND } from "@/lib/listeningRoom";
@@ -35,6 +36,8 @@ import type { Track } from "@/lib/music";
 const QUEUE_SYNC_DELAY_MS = 3_000;
 /** Members' rooms refresh this often, so a host's queue update arrives without a reload. */
 const ROOM_POLL_MS = 45_000;
+/** The host re-sends the live queue this often, so members who join later get it without a change. */
+const QUEUE_RESEND_MS = 60_000;
 
 /** Build the NIP-53 address for a room, used by the chat tags. */
 function roomAddress(room: ListeningRoom): string {
@@ -90,11 +93,14 @@ export default function ListeningRoomPage() {
   const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam)) ?? directInvite.data ?? undefined;
   // The invite's room record may be newer than the copy in the room list, or the list may not show it yet.
   const invitedState = useInvitedRoom(invite, { pollMs: ROOM_POLL_MS });
-  const roomOrInvite = newestRoom([
+  const recordRoom = newestRoom([
     room,
     invitedState.data?.room ?? undefined,
     invite && !invitedState.data?.deleted ? roomFromInvite(invite) : undefined,
   ]);
+  // Live playback and queue updates from the host. Members only; the host publishes these itself.
+  const live = useRoomPlaybackFeed(recordRoom, !!user);
+  const roomOrInvite = withLiveQueue(recordRoom, live.queue);
   const [waited, setWaited] = useState(false);
 
   useEffect(() => {
@@ -131,10 +137,22 @@ export default function ListeningRoomPage() {
   }
 
   // Keyed by room so a different room never inherits this one's queue state.
-  return <RoomView key={roomOrInvite.id} room={roomOrInvite} />;
+  return <RoomView key={roomOrInvite.id} room={roomOrInvite} playback={live.playback} />;
 }
 
-function RoomView({ room }: { room: ListeningRoom }) {
+/**
+ * The room with the host's live queue, when that queue is newer than the record's. Versions decide,
+ * so an older live message can never roll back a queue the record already has.
+ */
+function withLiveQueue(room: ListeningRoom | undefined, queue: LiveRoomQueue | undefined): ListeningRoom | undefined {
+  if (!room || !queue || queue.version <= roomQueueVersion(room.details)) return room;
+  return {
+    ...room,
+    details: { ...room.details, queue: queue.queue, queueVersion: queue.version, queueUpdatedAt: queue.updatedAt },
+  };
+}
+
+function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedRoomPlayback | undefined }) {
   const player = usePlayer();
   const { user } = useCurrentUser();
   const { toast } = useToast();
@@ -173,9 +191,8 @@ function RoomView({ room }: { room: ListeningRoom }) {
   };
   const syncActive = isHost && !room.closed && sharing && player.current?.kind === "music";
   usePublishRoomPlayback(room, syncActive, { trackKey: roomTrackKey(player.current), playing: player.isPlaying, progress: player.progress });
-  const feed = useRoomPlaybackFeed(room, !isHost && !!user);
-  const follow = useFollowRoomPlayback(room, feed, following && !isHost);
-  const syncStatus = followStatus(following && !isHost, feed, sharedQueue, Date.now());
+  const follow = useFollowRoomPlayback(room, playback, following && !isHost);
+  const syncStatus = followStatus(following && !isHost, playback, sharedQueue, Date.now());
 
   // Following replaces the member's queue with the room's, so a newer queue is taken up at once.
   useEffect(() => {
@@ -218,6 +235,16 @@ function RoomView({ room }: { room: ListeningRoom }) {
       onSettled: () => { inFlight.current = false; },
     });
   };
+
+  // Members who join later, or whose subscription dropped, get the current queue from the next resend.
+  // The host also sends it on entry, so a member sees the queue without waiting for a change.
+  const sendLive = useLiveRoomQueueSender();
+  useEffect(() => {
+    if (!isHost || room.closed || roomRef.current.details.queue.length === 0) return;
+    sendLive(roomRef.current, roomRef.current.details);
+    const timer = window.setInterval(() => sendLive(roomRef.current, roomRef.current.details), QUEUE_RESEND_MS);
+    return () => window.clearInterval(timer);
+  }, [isHost, room.closed]);
 
   useEffect(() => {
     if (!hostNeedsUpdate) return;

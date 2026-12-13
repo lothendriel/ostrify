@@ -8,6 +8,7 @@ import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, RO
 import { newestEventForCoordinate, queryLibraryEvents } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
+import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { Track } from "@/lib/music";
 
@@ -832,13 +833,39 @@ function knownQueueVersion(pubkey: string, room: ListeningRoom): number {
 }
 
 /**
+ * Send a room's queue over the live channel, so members have it within seconds. The room record stays
+ * the durable copy. Sends are best effort, and a failure is covered by the record.
+ */
+export function useLiveRoomQueueSender() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  return (room: ListeningRoom, details: RoomDetails) => {
+    if (!user?.signer.nip44 || user.pubkey !== room.host || details.queue.length === 0) return;
+    void sendLiveRoomEvent({
+      nostr,
+      relays: hostWriteRelays(config, user.pubkey),
+      signEvent: template => user.signer.signEvent(template),
+      roomKey: room.key,
+      host: room.host,
+      roomId: room.id,
+      kind: ROOM_QUEUE_KIND,
+      payload: { version: roomQueueVersion(details), queue: details.queue, updatedAt: details.queueUpdatedAt ?? 0 },
+      alt: "Ostrify Party Room queue",
+    }).catch(() => { /* The room record carries the same queue. */ });
+  };
+}
+
+/**
  * Replace the room's queue with the host's current queue. Each change gets the next version, so members
  * apply only the newest list. Callers should skip the publish when the queue has not changed.
+ * The queue is sent over the live channel first, so members see it in seconds; the record follows.
  */
 export function useUpdateRoomQueue() {
   const { user } = useCurrentUser();
   const { mutateAsync: publish } = useLibraryPublish();
   const queryClient = useQueryClient();
+  const sendLive = useLiveRoomQueueSender();
 
   return useMutation({
     mutationFn: async ({ room, queue }: { room: ListeningRoom; queue: RoomTrack[] }) => {
@@ -854,6 +881,7 @@ export function useUpdateRoomQueue() {
         queueUpdatedAt: now,
         host: user.pubkey,
       };
+      sendLive(room, details);
       const createdAt = await publishRoomRecord(publish, user, room.id, room.key, details, true, room.createdAt);
       saveHostedRoom(user.pubkey, { ...room, closed: false, createdAt, details });
       return details;

@@ -5,10 +5,11 @@ import { verifyEvent } from "nostr-tools";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayer } from "@/hooks/usePlayer";
-import { roomQueue, roomTrackKey, type ListeningRoom } from "@/hooks/useListeningRooms";
-import { getUserDataReadRelays, getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
+import { normalizeRoomQueue, roomQueue, roomTrackKey, type ListeningRoom, type RoomTrack } from "@/hooks/useListeningRooms";
+import { getUserDataReadRelays } from "@/lib/appRelays";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
-import { decryptForRoom, encryptForRoom, ROOM_APP_TAG, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
+import { decryptForRoom, ROOM_APP_TAG, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
+import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
 
 /**
  * Host playback state, encrypted with the room key. Positions are seconds into the track at `sentAt`.
@@ -28,6 +29,13 @@ export interface RoomPlaybackPayload {
 export interface ReceivedRoomPlayback extends RoomPlaybackPayload {
   /** Member clock when the update arrived. */
   receivedAt: number;
+}
+
+/** The host's queue as sent over the live channel. Applied only when its version is newer than the record's. */
+export interface LiveRoomQueue {
+  version: number;
+  queue: RoomTrack[];
+  updatedAt: number;
 }
 
 /** Host sends a state at least this often while sharing, so late joiners and quiet listeners catch up. */
@@ -57,23 +65,25 @@ function parsePlayback(value: unknown): RoomPlaybackPayload | undefined {
   };
 }
 
+function parseLiveQueue(value: unknown): LiveRoomQueue | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const payload = value as Record<string, unknown>;
+  if (typeof payload.version !== "number" || !Number.isSafeInteger(payload.version) || payload.version < 1) return undefined;
+  const queue = normalizeRoomQueue(payload.queue);
+  if (queue.length === 0) return undefined;
+  const updatedAt = typeof payload.updatedAt === "number" && Number.isFinite(payload.updatedAt) ? payload.updatedAt : 0;
+  return { version: payload.version, queue, updatedAt };
+}
+
 /** Where the host should be now, predicted from the last update this member received. */
 export function expectedPosition(state: Pick<ReceivedRoomPlayback, "position" | "playing" | "receivedAt">, now: number): number {
   return state.position + (state.playing ? Math.max(0, now - state.receivedAt) / 1000 : 0);
 }
 
-/** Relays a host publishes playback to: the app's write relays plus the host's own write relays. */
-function hostWriteRelays(config: ReturnType<typeof useAppContext>["config"], pubkey: string): string[] {
-  const excluded = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
-  const appWrite = config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url);
-  const userWrite = getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, pubkey, "write", config.excludedUserRelays, "write");
-  return [...new Set([...appWrite, ...userWrite])];
-}
-
 /**
  * Host side: publish the host's playback state while sharing. Updates go out when the track or
- * play state changes, when the position jumps (a seek), and as a heartbeat. The room's own
- * relays are not used for this, because the state is ephemeral and never stored.
+ * play state changes, when the position jumps (a seek), and as a heartbeat. The state is ephemeral
+ * and never stored, so it is sent to the host's relays rather than the room's record.
  */
 export function usePublishRoomPlayback(
   room: ListeningRoom,
@@ -98,17 +108,18 @@ export function usePublishRoomPlayback(
       ? { active: true, trackKey: state.trackKey, position: Math.max(0, state.progress), playing: state.playing, sentAt }
       : { active: false, trackKey: "", position: 0, playing: false, sentAt };
     last.current = payload;
-    const relays = hostWriteRelays(appConfig, signedIn.pubkey);
-    const address = `${ROOM_KIND}:${current.host}:${current.id}`;
-    void (async () => {
-      const event = await signedIn.signer.signEvent({
-        kind: ROOM_PLAYBACK_KIND,
-        content: encryptForRoom(current.key, payload),
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [["a", address], ["t", ROOM_APP_TAG], ["alt", "Ostrify Party Room playback state"]],
-      });
-      await Promise.allSettled(relays.map(url => pool.relay(url).event(event, { signal: AbortSignal.timeout(5000) })));
-    })().catch(() => { /* Playback updates are best effort; the next change or heartbeat sends again. */ });
+    // Best effort: the next change or heartbeat sends again.
+    void sendLiveRoomEvent({
+      nostr: pool,
+      relays: hostWriteRelays(appConfig, signedIn.pubkey),
+      signEvent: template => signedIn.signer.signEvent(template),
+      roomKey: current.key,
+      host: current.host,
+      roomId: current.id,
+      kind: ROOM_PLAYBACK_KIND,
+      payload,
+      alt: "Ostrify Party Room playback state",
+    }).catch(() => { /* Playback updates are best effort. */ });
   }, []);
 
   // Track, play state, or sharing changed: send at once.
@@ -143,42 +154,61 @@ export function usePublishRoomPlayback(
   }, [publish]);
 }
 
+export interface RoomLiveFeed {
+  /** The host's latest playback state, if any has arrived. */
+  playback?: ReceivedRoomPlayback;
+  /** The host's latest queue over the live channel, if any has arrived. */
+  queue?: LiveRoomQueue;
+}
+
 /**
- * Member side: subscribe to the host's playback updates while the room page is open. Ephemeral events
- * are only delivered to live subscriptions, so this keeps a subscription open and reconnects when it drops.
+ * Member side: subscribe to the host's playback and queue updates while the room page is open. Ephemeral
+ * events are only delivered to live subscriptions, so this keeps one open and reconnects when it drops.
  */
-export function useRoomPlaybackFeed(room: ListeningRoom, enabled: boolean): ReceivedRoomPlayback | undefined {
+export function useRoomPlaybackFeed(room: ListeningRoom | undefined, enabled: boolean): RoomLiveFeed {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const [state, setState] = useState<ReceivedRoomPlayback | undefined>(undefined);
+  const [feed, setFeed] = useState<RoomLiveFeed>({});
   const userPubkey = user?.pubkey ?? "";
-  const address = `${ROOM_KIND}:${room.host}:${room.id}`;
+  const roomId = room?.id ?? "";
+  const roomHost = room?.host ?? "";
+  const roomKey = room?.key ?? "";
+  const active = enabled && !!room && !!userPubkey && userPubkey !== roomHost;
   // Compare relay lists as strings, so a new config object alone does not reopen the subscription.
   const relayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, userPubkey, config.excludedUserRelays).join("|")
-    + "#" + hostWriteRelays(config, room.host).join("|");
+    + "#" + hostWriteRelays(config, roomHost).join("|");
 
   useEffect(() => {
-    setState(undefined);
-    if (!enabled || !userPubkey || userPubkey === room.host) return;
+    setFeed({});
+    if (!active || !roomHost || !roomKey) return;
+    const address = `${ROOM_KIND}:${roomHost}:${roomId}`;
     const controller = new AbortController();
 
     const handle = (event: NostrEvent) => {
-      if (event.kind !== ROOM_PLAYBACK_KIND || event.pubkey !== room.host || !verifyEvent(event)) return;
-      const payload = parsePlayback(decryptForRoom<unknown>(room.key, event.content));
-      if (!payload) return;
-      setState(current => {
-        // Ignore anything older than the update already applied.
-        if (current && payload.sentAt <= current.sentAt) return current;
-        return { ...payload, receivedAt: Date.now() };
-      });
+      if (event.pubkey !== roomHost || !verifyEvent(event)) return;
+      if (event.kind === ROOM_PLAYBACK_KIND) {
+        const payload = parsePlayback(decryptForRoom<unknown>(roomKey, event.content));
+        if (!payload) return;
+        setFeed(current => {
+          const previous = current.playback;
+          // Ignore anything older than the update already applied.
+          if (previous && payload.sentAt <= previous.sentAt) return current;
+          return { ...current, playback: { ...payload, receivedAt: Date.now() } };
+        });
+      } else if (event.kind === ROOM_QUEUE_KIND) {
+        const queue = parseLiveQueue(decryptForRoom<unknown>(roomKey, event.content));
+        if (!queue) return;
+        // Only a newer version replaces the queue already held, so a stale message cannot roll it back.
+        setFeed(current => current.queue && queue.version <= current.queue.version ? current : { ...current, queue });
+      }
     };
 
     const listen = async (url: string) => {
       while (!controller.signal.aborted) {
         try {
           const since = Math.floor(Date.now() / 1000) - 5;
-          for await (const message of nostr.relay(url).req([{ kinds: [ROOM_PLAYBACK_KIND], authors: [room.host], "#a": [address], since }], { signal: controller.signal })) {
+          for await (const message of nostr.relay(url).req([{ kinds: [ROOM_PLAYBACK_KIND, ROOM_QUEUE_KIND], authors: [roomHost], "#a": [address], since }], { signal: controller.signal })) {
             if (message[0] === "EVENT") handle(message[2]);
           }
         } catch {
@@ -194,15 +224,15 @@ export function useRoomPlaybackFeed(room: ListeningRoom, enabled: boolean): Rece
 
     void (async () => {
       const ownRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, userPubkey, config.excludedUserRelays);
-      const hostRelays = await outboxRelaysForAuthors(nostr, ownRelays, [room.host], AbortSignal.timeout(8_000)).catch(() => []);
-      const relays = [...new Set([...ownRelays, ...hostRelays, ...hostWriteRelays(config, room.host)])];
+      const hostRelays = await outboxRelaysForAuthors(nostr, ownRelays, [roomHost], AbortSignal.timeout(8_000)).catch(() => []);
+      const relays = [...new Set([...ownRelays, ...hostRelays, ...hostWriteRelays(config, roomHost)])];
       await Promise.all(relays.map(listen));
     })();
 
     return () => controller.abort();
-  }, [enabled, userPubkey, room.host, room.id, room.key, address, nostr, relayKey]);
+  }, [active, userPubkey, roomHost, roomId, roomKey, nostr, relayKey]);
 
-  return state;
+  return feed;
 }
 
 export type FollowStatus =
