@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Party rooms sign far fewer events, so signers that ask for approval on each signature prompt much less. Playback heartbeats are every 2 minutes instead of 10 seconds, and are sent only while someone is listening. Queue resends are every 10 minutes instead of every minute. Presence heartbeats are every 5 minutes, and a member who leaves the room is removed from the list straight away. Track changes, play, pause, and seeks are still sent at once.
+
 - A host's party room keeps sharing playback and its queue while they use other parts of Ostrify. A banner across the app shows while sharing is on, with Stop sharing. Sharing ends when the host stops it, closes or deletes the room, or after 8 hours.
 - Party rooms show who is listening now, as avatars, from members who have the room open.
 - Party room status lines show the connection: members see how many relays are live and when the last update arrived; hosts see when they last sent an update and how many relays accepted it.

@@ -39,10 +39,14 @@ export interface LiveRoomQueue {
   updatedAt: number;
 }
 
-/** Host sends a state at least this often while sharing, so late joiners and quiet listeners catch up. */
-export const PLAYBACK_HEARTBEAT_MS = 10_000;
+/**
+ * Host sends a state this often while someone is listening, so late joiners and drift get corrected.
+ * Each send is a signature, and signers that ask for approval each time would prompt on every one.
+ * Track, play, pause, and seek changes are still sent at once.
+ */
+export const PLAYBACK_HEARTBEAT_MS = 2 * 60_000;
 /** A member who has heard nothing from the host for this long stops correcting their playback. */
-export const PLAYBACK_STALE_MS = 30_000;
+export const PLAYBACK_STALE_MS = 6 * 60_000;
 /** Host sends an extra update when its position moves this far from what members can predict. */
 const HOST_SEEK_THRESHOLD_SECONDS = 2;
 /** Members correct their position only when they are this far from the host's predicted position. */
@@ -90,19 +94,23 @@ export function usePublishRoomPlayback(
   room: ListeningRoom,
   active: boolean,
   snapshot: { trackKey: string; playing: boolean; progress: number },
+  /** Whether any member is listening. Nothing is sent to an empty room, which saves signatures. */
+  listening = true,
 ): void {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const latest = useRef({ room, snapshot, config, nostr, user });
-  latest.current = { room, snapshot, config, nostr, user };
+  const latest = useRef({ room, snapshot, config, nostr, user, listening });
+  latest.current = { room, snapshot, config, nostr, user, listening };
   const last = useRef<RoomPlaybackPayload | undefined>(undefined);
   const wasActive = useRef(false);
   const lastSent = useRef(0);
 
   const publish = useCallback((nextActive: boolean) => {
-    const { room: current, snapshot: state, config: appConfig, nostr: pool, user: signedIn } = latest.current;
+    const { room: current, snapshot: state, config: appConfig, nostr: pool, user: signedIn, listening: someoneListening } = latest.current;
     if (!signedIn?.signer.nip44 || signedIn.pubkey !== current.host) return;
+    // With nobody listening, updates would only cost signatures. The next one sent after someone joins is current.
+    if (!someoneListening) return;
     const sentAt = Math.max(Date.now(), lastSent.current + 1);
     lastSent.current = sentAt;
     const payload: RoomPlaybackPayload = nextActive
@@ -125,7 +133,7 @@ export function usePublishRoomPlayback(
       .catch(() => { /* Playback updates are best effort. */ });
   }, []);
 
-  // Track, play state, or sharing changed: send at once.
+  // Track, play state, sharing, or listeners changed: send at once. A new listener gets the current state.
   useEffect(() => {
     if (active) {
       publish(true);
@@ -134,7 +142,7 @@ export function usePublishRoomPlayback(
       publish(false);
       wasActive.current = false;
     }
-  }, [active, snapshot.trackKey, snapshot.playing, publish]);
+  }, [active, snapshot.trackKey, snapshot.playing, listening, publish]);
 
   // A position far from what members predict means the host seeked.
   useEffect(() => {

@@ -6,10 +6,11 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayer } from "@/hooks/usePlayer";
 import { readHostedRoom, roomTrackKey, useLiveRoomQueueSender, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { usePublishRoomPlayback } from "@/hooks/useListeningRoomPlayback";
+import { PRESENCE_TTL_MS, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
 import { HOST_SESSION_LIMIT_MS, setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 
-/** The host re-sends the room's queue this often, so members who join later get it without a change. */
-const QUEUE_RESEND_MS = 60_000;
+/** While someone is listening, the host re-sends the queue this often, for anyone who reconnects. */
+const QUEUE_RESEND_MS = 10 * 60_000;
 
 /**
  * Keeps a host's playback and queue shared while they use the rest of Ostrify. Mounted once in the app
@@ -38,21 +39,26 @@ export function HostRoomSharing() {
   return <ActiveSharing key={session.startedAt} room={room} />;
 }
 
-/** Runs while sharing is on. Renders nothing; it only publishes. */
+/** Runs while sharing is on. Renders nothing; it only publishes, and only while someone is listening. */
 function ActiveSharing({ room }: { room: ListeningRoom }) {
   const player = usePlayer();
   const sendLive = useLiveRoomQueueSender();
   const latest = useRef(room);
   latest.current = room;
+  // Listening costs nothing to sign, so presence is watched here even though nothing else on this screen shows it.
+  const seen = useRoomPresenceFeed(room, true);
+  const listening = Object.entries(seen).some(([pubkey, seenAt]) =>
+    pubkey !== room.host && room.details.members.includes(pubkey) && Date.now() - seenAt <= PRESENCE_TTL_MS);
 
   usePublishRoomPlayback(room, player.current?.kind === "music", {
     trackKey: roomTrackKey(player.current),
     playing: player.isPlaying,
     progress: player.progress,
-  });
+  }, listening);
 
-  // Send the queue on start and then regularly, so members who join later or reconnect get it.
+  // Send the queue when someone starts listening, then every 10 minutes while they are.
   useEffect(() => {
+    if (!listening) return;
     const send = () => {
       const current = latest.current;
       if (current.details.queue.length) sendLive(current, current.details);
@@ -60,8 +66,7 @@ function ActiveSharing({ room }: { room: ListeningRoom }) {
     send();
     const timer = window.setInterval(send, QUEUE_RESEND_MS);
     return () => window.clearInterval(timer);
-    // Started once per session; the latest room is read through the ref.
-  }, []);
+  }, [listening]);
 
   return null;
 }

@@ -7,26 +7,27 @@ import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
 import { appWriteRelays, ROOM_PRESENCE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 
-/** Members send a presence heartbeat this often while they have the room open. */
-export const PRESENCE_HEARTBEAT_MS = 60_000;
+/**
+ * Members send a presence heartbeat this often while they have the room open. Each heartbeat is a
+ * signature, and signers that ask for approval each time would prompt on every one, so this is long.
+ */
+export const PRESENCE_HEARTBEAT_MS = 5 * 60_000;
 /** Someone whose last heartbeat is older than this is no longer shown as listening. */
-export const PRESENCE_TTL_MS = 150_000;
+export const PRESENCE_TTL_MS = 11 * 60_000;
 
 /**
- * Who in this room has the room page open. Each member sends an encrypted heartbeat on Ostrify's own
- * relays, which every Ostrify account reads. Only members can decrypt heartbeats or be counted.
+ * Who in this room has the room open, as a map from pubkey to the time of their last heartbeat.
+ * Listening costs nothing to sign, so this works on any screen, including the app shell.
+ * Heartbeats travel on Ostrify's own relays, which every Ostrify account reads. Only members can
+ * decrypt them, and only members are counted.
  */
-export function useRoomPresence(room: ListeningRoom, enabled: boolean): Record<string, number> {
+export function useRoomPresenceFeed(room: ListeningRoom, enabled: boolean): Record<string, number> {
   const { nostr } = useNostr();
-  const { user } = useCurrentUser();
   const { config } = useAppContext();
   const [seen, setSeen] = useState<Record<string, number>>({});
-  const members = new Set(room.details.members);
-  const membersRef = useRef(members);
-  membersRef.current = members;
-  const relays = appWriteRelays(config);
-  const relayKey = relays.join("|");
-  const active = enabled && !!user?.signer.nip44 && members.has(user.pubkey);
+  const membersRef = useRef(new Set(room.details.members));
+  membersRef.current = new Set(room.details.members);
+  const relayKey = appWriteRelays(config).join("|");
 
   useEffect(() => {
     setSeen({});
@@ -40,23 +41,42 @@ export function useRoomPresence(room: ListeningRoom, enabled: boolean): Record<s
       filters: since => [{ kinds: [ROOM_PRESENCE_KIND], "#a": [address], since }],
       onEvent: event => {
         if (!membersRef.current.has(event.pubkey) || !verifyEvent(event)) return;
-        if (!decryptForRoom<{ at?: unknown }>(room.key, event.content)) return;
+        const payload = decryptForRoom<{ at?: unknown; leaving?: unknown }>(room.key, event.content);
+        if (!payload) return;
+        if (payload.leaving === true) {
+          setSeen(current => {
+            const next = { ...current };
+            delete next[event.pubkey];
+            return next;
+          });
+          return;
+        }
         setSeen(current => ({ ...current, [event.pubkey]: Date.now() }));
       },
     });
     return () => controller.abort();
   }, [enabled, room.id, room.host, room.key, nostr, relayKey]);
 
-  // Send our own heartbeat while the page is open. Each one is a signature, so signers that prompt
-  // for every signature will prompt once a minute while a room is open.
+  return seen;
+}
+
+/**
+ * Tell the room we are here. Sends a heartbeat when the room opens, every few minutes after that, and
+ * a short "leaving" note when the page closes, so others stop showing us sooner than the time-out.
+ */
+export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): void {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { config } = useAppContext();
   const latest = useRef({ room, user, config });
   latest.current = { room, user, config };
+  const active = enabled && !!user?.signer.nip44 && room.details.members.includes(user.pubkey);
+
   useEffect(() => {
     if (!active) return;
-    const beat = () => {
+    const send = (leaving: boolean) => {
       const { room: current, user: signedIn, config: appConfig } = latest.current;
       if (!signedIn?.signer.nip44) return;
-      setSeen(existing => ({ ...existing, [signedIn.pubkey]: Date.now() }));
       void sendLiveRoomEvent({
         nostr,
         relays: appWriteRelays(appConfig),
@@ -65,14 +85,21 @@ export function useRoomPresence(room: ListeningRoom, enabled: boolean): Record<s
         host: current.host,
         roomId: current.id,
         kind: ROOM_PRESENCE_KIND,
-        payload: { at: Date.now() },
+        payload: leaving ? { at: Date.now(), leaving: true } : { at: Date.now() },
         alt: "Ostrify Party Room presence",
       }).catch(() => { /* A missed heartbeat is covered by the next one. */ });
     };
-    beat();
-    const timer = window.setInterval(beat, PRESENCE_HEARTBEAT_MS);
-    return () => window.clearInterval(timer);
+    send(false);
+    const timer = window.setInterval(() => send(false), PRESENCE_HEARTBEAT_MS);
+    return () => {
+      window.clearInterval(timer);
+      send(true);
+    };
   }, [active, nostr]);
+}
 
-  return seen;
+/** Presence for the room page: listens for others and tells them we are here. */
+export function useRoomPresence(room: ListeningRoom, enabled: boolean): Record<string, number> {
+  usePresenceHeartbeat(room, enabled);
+  return useRoomPresenceFeed(room, enabled);
 }
