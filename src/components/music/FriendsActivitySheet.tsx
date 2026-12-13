@@ -38,14 +38,27 @@ const STATUS_SEPARATOR = /\s+[—–-]\s+/g;
  */
 type ListeningStatus = { title: string; artist?: string; station?: string };
 
-function parseListeningStatus(status: string | undefined): ListeningStatus | undefined {
+/** Clients that publish the title first, `Title - Artist`, instead of Ostrify's `Artist — Title`. */
+const TITLE_FIRST_CLIENTS = /^(amethyst)$/i;
+
+function parseListeningStatus(status: string | undefined, client?: string): ListeningStatus | undefined {
   if (!status) return undefined;
   const trimmed = status.trim();
-  // Split on the last separator; artists are less likely than titles to contain a spaced dash.
-  const last = [...trimmed.matchAll(STATUS_SEPARATOR)].at(-1);
-  if (!last || last.index === undefined) return { title: trimmed };
+  const separators = [...trimmed.matchAll(STATUS_SEPARATOR)];
+  if (!separators.length || separators[0].index === undefined) return { title: trimmed };
+  // Amethyst writes "Title - Artist"; Ostrify writes "Artist — Title". Splitting at the last separator
+  // keeps titles that contain a spaced dash intact, so use it for artist-first clients and switch to the
+  // first separator for title-first ones. A title-first status has no `Station: Artist` prefix to read.
+  if (TITLE_FIRST_CLIENTS.test(client ?? '')) {
+    const first = separators[0];
+    const title = trimmed.slice(0, first.index).trim();
+    const artist = trimmed.slice(first.index! + first[0].length).trim();
+    if (!title) return { title: trimmed };
+    return { title, artist: artist || undefined };
+  }
+  const last = separators.at(-1)!;
   const left = trimmed.slice(0, last.index).trim();
-  const title = trimmed.slice(last.index + last[0].length).trim();
+  const title = trimmed.slice(last.index! + last[0].length).trim();
   if (!title) return { title: trimmed };
   // `Station: Artist` — the part before the first colon names the station or show.
   const colon = left.indexOf(':');
@@ -206,17 +219,17 @@ function listeningStatusTrackPath(tags: string[][] | undefined, listening: Liste
 function listeningStatusSearchQuery(listening: ListeningStatus): string {
   // A station name identifies live radio; the artist after it is whatever is playing right now.
   if (listening.station) return listening.station;
+  // Search the title, which is what the link names. Adding the artist drops results to zero whenever a
+  // publisher writes the label or several collaborators there, and the title alone has the best recall.
   const stripped = listening.title.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim();
-  const title = stripped || listening.title;
-  const words = `${title} ${listening.artist ?? ''}`.split(' ').filter(Boolean);
-  return words.slice(0, 8).join(' ');
+  return (stripped || listening.title).split(' ').filter(Boolean).slice(0, 8).join(' ');
 }
 
 function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; tags?: string[][]; updatedAt?: number; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
-  const listening = parseListeningStatus(status);
+  const listening = parseListeningStatus(status, tags?.find(([name]) => name === 'client')?.[1]);
   const trackReference = listening ? listeningStatusTrackPath(tags, listening) : undefined;
   const station = useResolvedStation(trackReference ? undefined : listening?.station);
   // A status can point at a TuneStr stream (`e` tag on a kind 30311 event) or an Odysee claim.
