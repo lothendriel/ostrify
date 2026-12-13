@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
-import { ArrowLeft, Lock, Pause, Play, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Lock, Music, Pause, Play, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -30,7 +30,31 @@ import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, useP
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
 import { ROOM_KIND } from "@/lib/listeningRoom";
-import type { Track } from "@/lib/music";
+import { formatDuration, type Track } from "@/lib/music";
+import { sanitizeUrl } from "@/lib/sanitize";
+
+/** Cover art, title, artist, album, and length of one track, shown under the room's play button. */
+function RoomTrackCard({ track, label }: { track: Track; label: string }) {
+  const image = sanitizeUrl(track.image);
+  const details = [track.artist, track.album].filter(Boolean).join(" · ");
+  return (
+    <div className="flex items-center gap-4 rounded-xl bg-secondary/30 p-3">
+      {image ? (
+        <img src={image} alt="" loading="lazy" className="size-20 shrink-0 rounded-lg object-cover sm:size-24" />
+      ) : (
+        <div aria-hidden="true" className="flex size-20 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground sm:size-24">
+          <Music className="size-8" />
+        </div>
+      )}
+      <div className="min-w-0 space-y-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-primary">{label}</p>
+        <p className="truncate text-lg font-semibold" title={track.title}>{track.title}</p>
+        {details && <p className="truncate text-sm text-muted-foreground" title={details}>{details}</p>}
+        {track.duration ? <p className="text-xs text-muted-foreground">{formatDuration(track.duration)}</p> : null}
+      </div>
+    </div>
+  );
+}
 
 /** How long the host's queue must stay unchanged before it is published automatically. */
 const QUEUE_SYNC_DELAY_MS = 3_000;
@@ -310,6 +334,8 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
     });
   };
 
+  // Show the track playing from this room; before anything starts, show the track the room starts with.
+  const playingFromRoom = !!player.current && sharedKeys.includes(roomTrackKey(player.current));
   const followingNow = following && !isHost;
   const retryJoin = followingNow && !!player.playbackError;
   const playLabel = followingNow && !retryJoin
@@ -433,6 +459,11 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
             {showPauseIcon || (followingNow && !retryJoin) ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
             {playLabel}
           </Button>
+
+          <RoomTrackCard
+            track={playingFromRoom && player.current ? player.current : track}
+            label={playingFromRoom ? "Now playing" : "Up first"}
+          />
         </section>
 
         <aside aria-label="Room chat" className="flex min-h-[420px] flex-col rounded-xl border border-border/60 bg-card">
