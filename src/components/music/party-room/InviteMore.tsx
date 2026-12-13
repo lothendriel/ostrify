@@ -8,15 +8,27 @@ import { genUserName } from "@/lib/sanitize";
  * Host side: invite more people to an open room. Shows friends who are not in the room yet, and sends
  * invites to the ones picked. Existing members are not listed.
  */
-export function InviteMore({ candidates, disabled, inviting, onInvite }: {
+export function InviteMore({ candidates, disabled, inviting, loading, failed, onInvite, onRetry }: {
   candidates: string[];
   disabled: boolean;
   inviting: boolean;
+  loading: boolean;
+  failed: boolean;
   onInvite: (pubkeys: string[]) => void;
+  onRetry: () => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const toggle = (pubkey: string) => setSelected(current => current.includes(pubkey) ? current.filter(item => item !== pubkey) : [...current, pubkey]);
 
+  if (loading) return <p className="text-sm text-muted-foreground">Checking your friends…</p>;
+  if (failed) {
+    return (
+      <div role="status" className="space-y-2 text-sm">
+        <p className="text-muted-foreground">Ostrify could not check your friends on your relays just now. The room is unaffected.</p>
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>Check again</Button>
+      </div>
+    );
+  }
   if (candidates.length === 0) {
     return <p className="text-sm text-muted-foreground">Everyone among your friends is already in this room.</p>;
   }

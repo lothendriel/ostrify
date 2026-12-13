@@ -4,6 +4,10 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Rooms hidden by mistake come back. Ostrify used to hide a room whenever any of the host's deletions were returned for it, so a room could vanish from your list and from its own page. A room's own record now decides: if no current deletion request names it, it is shown again. The Party Rooms page also lists the rooms hidden on this device, each with Show again.
+- Opening a room from a join link, the list, or a host's record now always records it on this device, so leaving and returning keeps the room in your list.
+- When the friends check fails, the Party Rooms page no longer says you have no friends. It says the check failed, and offers Check again. The same applies to inviting more people to a room.
+
 - A party room a member has joined stays in their list and keeps opening, even after they leave the room page and come back. The invite is remembered on the device, so returning no longer depends on finding the invite message again. Gift wraps can drop off relays, and the inbox scan only reads the newest messages.
 - Party rooms are no longer hidden by mistake. A deletion request is checked before it hides a room: it must come from the host and name that room. If the host republishes a room after a deletion request, the room shows again.
 - A party room that fails to open no longer stays broken for the session after one signer error. Messages that could not be decrypted are retried instead of being remembered as "not an invite".

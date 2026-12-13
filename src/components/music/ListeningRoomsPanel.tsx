@@ -7,7 +7,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
-import { useCreateListeningRoom, useListeningRooms, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { clearDeletedRoom, readDeletedRooms, useCreateListeningRoom, useListeningRooms, type DeletedRoomMark, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useRoomListStatus, type RoomListStatus } from "@/hooks/useRoomListStatus";
 import { useAuthor } from "@/hooks/useAuthor";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,19 @@ export function ListeningRoomsPanel() {
   // It sits above the logged-out return so hooks run in the same order for everyone.
   const { statuses } = useRoomListStatus([...hosted, ...invited]);
 
+  // Rooms hidden on this device because a host's deletion request named them. They are listed so a
+  // room hidden by mistake can be shown again without clearing browser storage.
+  const [hiddenRooms, setHiddenRooms] = useState<DeletedRoomMark[]>([]);
+  useEffect(() => {
+    if (user) setHiddenRooms(readDeletedRooms(user.pubkey));
+  }, [user, rooms.dataUpdatedAt]);
+  const restoreRoom = (mark: DeletedRoomMark) => {
+    if (!user) return;
+    clearDeletedRoom(user.pubkey, mark.host, mark.roomId);
+    setHiddenRooms(readDeletedRooms(user.pubkey));
+    void rooms.refetch();
+  };
+
   if (!user) {
     return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Log in with a signer that supports private messages to use Ostrify Party Rooms.</p>;
   }
@@ -38,6 +51,13 @@ export function ListeningRoomsPanel() {
   const mutualKeys = new Set(mutual.data ?? []);
   const friendPubkeys = mutual.data ? followedPeople.people.filter(pubkey => mutualKeys.has(pubkey)) : [];
   const friendsLoading = followedPeople.isLoading || mutual.isLoading;
+  // Friends are read from relays, so a slow or unreachable relay is reported as a failed check rather
+  // than as having no friends.
+  const friendsFailed = !friendsLoading && (followedPeople.isError || mutual.isError);
+  const retryFriends = () => {
+    void followedPeople.refetch();
+    void mutual.refetch();
+  };
   const toggle = (pubkey: string) => setSelected(current => current.includes(pubkey) ? current.filter(item => item !== pubkey) : [...current, pubkey]);
 
   const createRoom = () => {
@@ -73,16 +93,27 @@ export function ListeningRoomsPanel() {
         <Input value={title} onChange={event => setTitle(event.target.value)} placeholder="Room name (optional)" maxLength={120} aria-label="Room name" />
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Invite friends</legend>
-          {friendsLoading && <p className="text-sm text-muted-foreground">Loading friends…</p>}
-          {!friendsLoading && friendPubkeys.length === 0 && <p className="text-sm text-muted-foreground">No friends yet. Friends are people you follow who follow you back.</p>}
-          <div className="flex flex-wrap gap-2">
-            {friendPubkeys.map(pubkey => (
-              <label key={pubkey} className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">
-                <input type="checkbox" checked={selected.includes(pubkey)} onChange={() => toggle(pubkey)} />
-                <FriendName pubkey={pubkey} />
-              </label>
-            ))}
-          </div>
+          {friendsFailed ? (
+            <div role="status" className="space-y-2 rounded-lg border border-dashed p-3 text-sm">
+              <p className="text-muted-foreground">Ostrify could not check your friends on your relays just now. Your follows are unchanged; the relay settings decide which relays are read.</p>
+              <Button type="button" variant="outline" size="sm" onClick={retryFriends} disabled={friendsLoading}>
+                {friendsLoading ? "Checking…" : "Check again"}
+              </Button>
+            </div>
+          ) : (
+            <>
+              {friendsLoading && <p className="text-sm text-muted-foreground">Loading friends…</p>}
+              {!friendsLoading && friendPubkeys.length === 0 && <p className="text-sm text-muted-foreground">No friends yet. Friends are people you follow who follow you back.</p>}
+              <div className="flex flex-wrap gap-2">
+                {friendPubkeys.map(pubkey => (
+                  <label key={pubkey} className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">
+                    <input type="checkbox" checked={selected.includes(pubkey)} onChange={() => toggle(pubkey)} />
+                    <FriendName pubkey={pubkey} />
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
         </fieldset>
         <Button type="button" onClick={createRoom} disabled={!track || create.isPending || !user.signer.nip44}>
           <Headphones className="size-4" /> {create.isPending ? "Creating…" : "Create room"}
@@ -96,6 +127,8 @@ export function ListeningRoomsPanel() {
         unconfirmed={rooms.data?.deletions.unconfirmed ?? 0}
         checking={rooms.isFetching}
         onCheck={() => void rooms.refetch()}
+        hidden={hiddenRooms}
+        onRestore={restoreRoom}
       />
     </div>
   );
@@ -110,9 +143,17 @@ function FriendName({ pubkey }: { pubkey: string }) {
 
 /**
  * Deleted rooms disappear from Ostrify at once. This reports whether the relays we can reach
- * have dropped their copies too, and keeps checking while any are outstanding.
+ * have dropped their copies too, keeps checking while any are outstanding, and lists the rooms
+ * hidden on this device so one hidden by mistake can be shown again.
  */
-function DeletionStatus({ total, unconfirmed, checking, onCheck }: { total: number; unconfirmed: number; checking: boolean; onCheck: () => void }) {
+function DeletionStatus({ total, unconfirmed, checking, onCheck, hidden, onRestore }: {
+  total: number;
+  unconfirmed: number;
+  checking: boolean;
+  onCheck: () => void;
+  hidden: DeletedRoomMark[];
+  onRestore: (mark: DeletedRoomMark) => void;
+}) {
   useEffect(() => {
     if (unconfirmed <= 0) return;
     const timer = setInterval(onCheck, 30_000);
@@ -122,7 +163,7 @@ function DeletionStatus({ total, unconfirmed, checking, onCheck }: { total: numb
   if (total === 0) return null;
   return (
     <section aria-live="polite" className="space-y-2 rounded-xl border border-border/60 p-4 text-sm">
-      <h2 className="font-semibold">Deleted rooms</h2>
+      <h2 className="font-semibold">Hidden rooms on this device</h2>
       {unconfirmed > 0 ? (
         <p className="text-muted-foreground">
           {unconfirmed} deleted room{unconfirmed === 1 ? "" : "s"} may still be stored on relays we cannot confirm. Ostrify keeps {unconfirmed === 1 ? "it" : "them"} hidden while it checks again automatically.
@@ -130,6 +171,17 @@ function DeletionStatus({ total, unconfirmed, checking, onCheck }: { total: numb
       ) : (
         <p className="text-muted-foreground">Relays we can reach no longer return your deleted rooms.</p>
       )}
+      {hidden.length > 0 && (
+        <ul className="space-y-2">
+          {hidden.map(mark => (
+            <li key={mark.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 p-2">
+              <span className="min-w-0 truncate">{mark.title}</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => onRestore(mark)}>Show again</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-muted-foreground">If a room is hidden here but its host has not deleted it, use Show again to bring it back. Ostrify only hides these on this device.</p>
       <Button type="button" variant="outline" size="sm" onClick={onCheck} disabled={checking}>
         {checking ? "Checking…" : "Check relays now"}
       </Button>

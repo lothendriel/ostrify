@@ -401,6 +401,13 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         const title = room?.details.title ?? invites.find(invite => invite.host === host && invite.roomId === roomId)?.title ?? "Party room";
         addDeletedRoom(user.pubkey, { id: roomId, host, details: { title } }, requestedAt);
       }
+      // A mark is only trusted while a deletion request backs it. A room whose own record was read from a
+      // relay, and which no request names, has been hidden by mistake: an earlier build marked rooms
+      // deleted from any of the host's deletions that a relay returned for the room's filter.
+      for (const room of rooms) {
+        if (deletedAt.has(roomMarkKey(room.host, room.id))) continue;
+        clearDeletedRoom(user.pubkey, room.host, room.id);
+      }
       const all = [...newest.values()];
       // Rooms whose deletion was requested stay hidden while relays catch up, and are marked confirmed
       // once the relays we can reach no longer return them.
@@ -553,6 +560,25 @@ export function joinedRoomToInvite(room: JoinedRoom): RoomInvite {
   return joinedInvite({ id: room.id, host: room.host, key: room.key, title: room.title, track: room.track, queue: room.queue, queueVersion: room.queueVersion, members: room.members, createdAt: room.joinedAt });
 }
 
+/**
+ * Keep a room on this device whenever a member is actually in it, from whichever source opened it:
+ * a join link, the room list, the host's record, or a live update.
+ */
+export function rememberRoomOnDevice(pubkey: string, room: ListeningRoom): void {
+  if (room.host === pubkey || !isRoomKey(room.key)) return;
+  saveJoinedRoom(pubkey, {
+    id: room.id,
+    host: room.host,
+    key: room.key,
+    title: room.details.title,
+    track: room.details.track,
+    queue: room.details.queue,
+    queueVersion: room.details.queueVersion,
+    members: room.details.members,
+    joinedAt: room.createdAt,
+  });
+}
+
 function joinedInviteFor(room: ListeningRoom): RoomInvite {
   return joinedInvite({ id: room.id, host: room.host, key: room.key, title: room.details.title, track: room.details.track, queue: room.details.queue, queueVersion: room.details.queueVersion, members: room.details.members, createdAt: room.createdAt });
 }
@@ -626,7 +652,7 @@ function addDeletedRoom(pubkey: string, room: { id: string; host: string; detail
 }
 
 /** Drop a deletion mark, for a room the host has republished since the request. */
-function clearDeletedRoom(pubkey: string, host: string, roomId: string): void {
+export function clearDeletedRoom(pubkey: string, host: string, roomId: string): void {
   const key = roomMarkKey(host, roomId);
   const marks = readDeletedRooms(pubkey);
   if (!marks.some(mark => mark.key === key)) return;
@@ -907,6 +933,8 @@ export function useInvitedRoom(invite: RoomInvite | null | undefined, options: {
       }
       const mark = readDeletedRooms(user.pubkey).find(item => item.key === roomMarkKey(invite.host, invite.roomId));
       if (mark && newest && newest.createdAt > mark.requestedAt) clearDeletedRoom(user.pubkey, invite.host, invite.roomId);
+      // The room's own record was read and no request names it, so any mark on this device is wrong.
+      if (newest && requestedAt === 0) clearDeletedRoom(user.pubkey, invite.host, invite.roomId);
       if (isDeletedRoom(user.pubkey, invite.host, invite.roomId)) return { room: null, deleted: true };
       // Keep this device's copy current, so the room opens next time without reading the record.
       saveJoinedRoom(user.pubkey, {

@@ -393,7 +393,10 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
                 candidates={inviteCandidates}
                 disabled={false}
                 inviting={inviteMore.isPending}
+                loading={followedPeople.isLoading || mutual.isLoading}
+                failed={!(followedPeople.isLoading || mutual.isLoading) && (followedPeople.isError || mutual.isError)}
                 onInvite={inviteFriends}
+                onRetry={() => { void followedPeople.refetch(); void mutual.refetch(); }}
               />
             </div>
           )}

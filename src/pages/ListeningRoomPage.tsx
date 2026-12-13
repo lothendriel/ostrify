@@ -5,7 +5,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RoomView } from "@/components/music/party-room/RoomView";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { joinedRoomToInvite, readJoinedRooms, roomFromJoined, useInvitedRoom, useListeningRoomInvite, useListeningRooms } from "@/hooks/useListeningRooms";
+import { joinedRoomToInvite, readJoinedRooms, rememberRoomOnDevice, roomFromJoined, useInvitedRoom, useListeningRoomInvite, useListeningRooms } from "@/hooks/useListeningRooms";
 import { useRoomPlaybackFeed } from "@/hooks/useListeningRoomPlayback";
 import { newestRoom, roomFromInvite, withLiveQueue } from "@/lib/partyRoomView";
 
@@ -45,6 +45,11 @@ export default function ListeningRoomPage() {
   // Live playback and queue updates from the host. Members only; the host publishes these itself.
   const live = useRoomPlaybackFeed(recordRoom, !!user);
   const roomOrInvite = withLiveQueue(recordRoom, live.queue);
+  // Being in the room is proof of access, so it is recorded here whatever delivered it. Returning to a
+  // room then never depends on finding the invite message again.
+  useEffect(() => {
+    if (user && roomOrInvite) rememberRoomOnDevice(user.pubkey, roomOrInvite);
+  }, [user, roomOrInvite]);
   const [waited, setWaited] = useState(false);
 
   useEffect(() => {
