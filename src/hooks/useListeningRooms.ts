@@ -348,58 +348,116 @@ function parseInvitePayload(value: string | undefined): InvitePayload | undefine
   }
 }
 
-/** Read room invites addressed to the user from their NIP-17 inbox. */
+/** Invites already unwrapped in this session, so a signer is not asked to decrypt the same message twice. */
+const inviteCache = new Map<string, RoomInvite | null>();
+/** Most gift wraps opened for one scan. Each unwrap may need a signer round trip, so this stays bounded. */
+const MAX_WRAP_SCAN = 60;
+
+async function inviteRelays(
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  nostr: ReturnType<typeof useNostr>["nostr"],
+  signal: AbortSignal,
+): Promise<string[]> {
+  // Invites are stored on the user's own NIP-17 DM relays (kind 10050), not the app's default relays.
+  const dmEvents = await nostr.query([{ kinds: [10050], authors: [user.pubkey], limit: 10 }], { signal });
+  return [...new Set((dmEvents.sort((a, b) => b.created_at - a.created_at)[0]?.tags ?? [])
+    .filter(([name]) => name === "relay")
+    .map(([, url]) => url)
+    .filter((url): url is string => typeof url === "string" && url.startsWith("wss://")))].slice(0, 5);
+}
+
+/** Unwrap one gift wrap into a room invite, or null when it is not one. Cached per session. */
+async function unwrapInvite(
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  wrap: NostrEvent,
+): Promise<RoomInvite | null> {
+  if (inviteCache.has(wrap.id)) return inviteCache.get(wrap.id) ?? null;
+  let invite: RoomInvite | null = null;
+  try {
+    const sealJson = await user.signer.nip44!.decrypt(wrap.pubkey, wrap.content);
+    const seal = JSON.parse(sealJson) as NostrEvent;
+    if (seal.kind === 13 && verifyEvent(seal)) {
+      const rumorJson = await user.signer.nip44!.decrypt(seal.pubkey, seal.content);
+      const rumor = JSON.parse(rumorJson) as { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string };
+      if (rumor.kind === 14 && rumor.pubkey === seal.pubkey && getEventHash(rumor) === rumor.id) {
+        const tag = rumor.tags.find(([name]) => name === INVITE_TAG);
+        if (tag && tag.length >= 5 && /^[0-9a-f]{24}$/.test(tag[1]) && isRoomKey(tag[2])) {
+          const roomId = tag[1];
+          const roomKey = tag[2];
+          const payload = parseInvitePayload(tag[4]);
+          const host = payload && HEX.test(tag[3]) ? tag[3] : (HEX.test(tag[4]) ? tag[4] : "");
+          if (HEX.test(host)) {
+            invite = payload
+              ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, members: payload.members }
+              : {
+                id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
+                title: tag[3].slice(0, 200), track: { title: "", url: "", id: "" },
+                members: [rumor.pubkey, ...(HEX.test(tag[4]) ? [tag[4]] : [])],
+              };
+          }
+        }
+      }
+    }
+  } catch {
+    // Not a room invite, or a message this signer cannot decrypt. Skip it.
+  }
+  inviteCache.set(wrap.id, invite);
+  return invite;
+}
+
+/**
+ * Scan the user's NIP-17 inbox for party room invites. Newest wraps are read first and the scan
+ * stops as soon as `stopWhen` matches, so opening a join link does not decrypt the whole inbox.
+ */
+async function scanInvites(
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  nostr: ReturnType<typeof useNostr>["nostr"],
+  signal: AbortSignal,
+  options: { stopWhen?: (invite: RoomInvite) => boolean; limit?: number } = {},
+): Promise<RoomInvite[]> {
+  if (!user.signer.nip44) return [];
+  const dmRelays = await inviteRelays(user, nostr, signal);
+  if (dmRelays.length === 0) return [];
+  const wraps = (await nostr.group(dmRelays).query([{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], { signal }))
+    .filter(wrap => verifyEvent(wrap))
+    .sort((left, right) => right.created_at - left.created_at)
+    .slice(0, options.limit ?? MAX_WRAP_SCAN);
+  const invites: RoomInvite[] = [];
+  for (const wrap of wraps) {
+    if (signal.aborted) break;
+    const invite = await unwrapInvite(user, wrap);
+    if (!invite) continue;
+    invites.push(invite);
+    if (options.stopWhen?.(invite)) break;
+  }
+  return invites.sort((left, right) => right.createdAt - left.createdAt);
+}
+
+/** Read room invites addressed to the user. */
 async function readInvites(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   signal: AbortSignal,
 ): Promise<RoomInvite[]> {
-  if (!user.signer.nip44) return [];
-  // Invites are stored on the user's own NIP-17 DM relays (kind 10050), not the app's default relays.
-  const dmEvents = await nostr.query([{ kinds: [10050], authors: [user.pubkey], limit: 10 }], { signal });
-  const dmRelays = [...new Set((dmEvents.sort((a, b) => b.created_at - a.created_at)[0]?.tags ?? [])
-    .filter(([name]) => name === "relay")
-    .map(([, url]) => url)
-    .filter((url): url is string => typeof url === "string" && url.startsWith("wss://")))].slice(0, 5);
-  if (dmRelays.length === 0) return [];
-  const wraps = await nostr.group(dmRelays).query([{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], { signal });
-  const invites: RoomInvite[] = [];
-  for (const wrap of wraps) {
-    if (!verifyEvent(wrap)) continue;
-    try {
-      const sealJson = await user.signer.nip44.decrypt(wrap.pubkey, wrap.content);
-      const seal = JSON.parse(sealJson) as NostrEvent;
-      if (seal.kind !== 13 || !verifyEvent(seal)) continue;
-      const rumorJson = await user.signer.nip44.decrypt(seal.pubkey, seal.content);
-      const rumor = JSON.parse(rumorJson) as { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string };
-      if (rumor.kind !== 14 || rumor.pubkey !== seal.pubkey || getEventHash(rumor) !== rumor.id) continue;
-      const tag = rumor.tags.find(([name]) => name === INVITE_TAG);
-      if (!tag || tag.length < 5) continue;
-      const [, roomId, roomKey, hostOrTitle, maybePayload] = tag;
-      if (!/^[0-9a-f]{24}$/.test(roomId) || !isRoomKey(roomKey)) continue;
-      // New invites carry JSON room details; older ones only had a title.
-      const payload = parseInvitePayload(maybePayload);
-      const host = payload && HEX.test(hostOrTitle) ? hostOrTitle : (HEX.test(tag[4]) ? tag[4] : "");
-      if (!HEX.test(host)) continue;
-      if (payload) {
-        invites.push({
-          id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
-          title: payload.title, track: payload.track, members: payload.members,
-        });
-        continue;
-      }
-      const title = (HEX.test(tag[4]) ? tag[3] : tag[3]).slice(0, 200);
-      invites.push({
-        id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
-        title,
-        track: { title: "", url: "", id: "" },
-        members: [rumor.pubkey, ...(HEX.test(tag[4]) ? [tag[4]] : [])],
+  return scanInvites(user, nostr, signal);
+}
+
+/** Find the invite for one room, for a join link opened in a fresh tab. */
+export function useListeningRoomInvite(roomId: string, host?: string, enabled = true) {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  return useQuery({
+    queryKey: ["party-room-invite", user?.pubkey ?? "", roomId, host ?? ""],
+    enabled: enabled && !!user?.signer.nip44 && /^[0-9a-f]{24}$/.test(roomId),
+    staleTime: 5 * 60_000,
+    queryFn: async ({ signal }) => {
+      if (!user) return null;
+      const invites = await scanInvites(user, nostr, AbortSignal.any([signal, AbortSignal.timeout(25_000)]), {
+        stopWhen: invite => invite.roomId === roomId && (!host || invite.host === host),
       });
-    } catch {
-      // Not a room invite, or a message this signer cannot decrypt. Skip it.
-    }
-  }
-  return invites.sort((left, right) => right.createdAt - left.createdAt);
+      return invites.find(invite => invite.roomId === roomId && (!host || invite.host === host)) ?? null;
+    },
+  });
 }
 
 /** Close a room: republish its record with status ended. History stays and the host can reopen. */

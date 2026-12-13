@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
-import { ArrowLeft, Lock, Pause, Play, RotateCcw, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Lock, Pause, Play, RefreshCw, RotateCcw, Send, Trash2 } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, useListeningRoomInvite, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
@@ -56,24 +56,42 @@ export default function ListeningRoomPage() {
   const rooms = useListeningRooms();
   const room = [...(rooms.data?.hosted ?? []), ...(rooms.data?.invited ?? [])].find(item =>
     item.id === roomId && (!hostParam || item.host === hostParam));
-  // Fall back to the invite when the room record has not arrived from the host's relays yet,
-  // so a join link always opens something instead of a dead end.
-  const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam));
+  // A join link opened in a fresh tab looks up just this room's invite, instead of waiting for the
+  // whole inbox to be scanned, which can stall on a signer that prompts for every message.
+  const directInvite = useListeningRoomInvite(roomId, hostParam ?? undefined, !room);
+  const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam)) ?? directInvite.data ?? undefined;
   const roomOrInvite = room ?? (invite ? roomFromInvite(invite) : undefined);
+  const [waited, setWaited] = useState(false);
+
+  useEffect(() => {
+    if (roomOrInvite) return;
+    const timer = setTimeout(() => setWaited(true), 12_000);
+    return () => clearTimeout(timer);
+  }, [roomOrInvite]);
 
   useSeoMeta({ title: roomOrInvite ? `${roomOrInvite.details.title} — Ostrify Party Room` : "Ostrify Party Room" });
 
   if (!user) {
     return <div className="p-6 text-muted-foreground">Log in to open this room.</div>;
   }
-  if (rooms.isLoading) {
-    return <div className="p-6 text-sm text-muted-foreground" role="status">Loading room…</div>;
+  const stillLoading = (rooms.isLoading || directInvite.isLoading) && !roomOrInvite;
+  if (stillLoading && !waited) {
+    return <div className="p-6 text-sm text-muted-foreground" role="status">Looking for your invitation…</div>;
   }
   if (!roomOrInvite) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-6">
-        <p className="text-muted-foreground">This room is not available. It may have been closed, or you may not have been invited.</p>
-        <Button asChild variant="outline"><Link to="/rooms"><ArrowLeft className="size-4" /> Back to rooms</Link></Button>
+        <p className="text-muted-foreground">
+          {waited
+            ? "Ostrify could not find an invitation for this room yet. If your signer asked you to approve messages, approve them and check again."
+            : "This room is not available. It may have been closed, or you may not have been invited."}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => { void rooms.refetch(); void directInvite.refetch(); }}>
+            <RefreshCw className="size-4" /> Check again
+          </Button>
+          <Button asChild variant="ghost"><Link to="/rooms"><ArrowLeft className="size-4" /> Back to rooms</Link></Button>
+        </div>
       </div>
     );
   }
