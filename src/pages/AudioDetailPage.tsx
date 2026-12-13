@@ -23,7 +23,7 @@ import { useLibriVoxBook } from "@/hooks/useLibriVox";
 import { useGutenbergAudiobook } from "@/hooks/useGutenbergAudiobooks";
 import { fetchPodcastIndexEpisodes, fountainTrackUrl, useFountainRssEpisodes, useFountainShow, usePodcastIndexEpisodes, usePodcastIndexFeed } from "@/hooks/usePodcasts";
 import { fetchWavlakeTrack, wavlakeTrackUrl } from "@/hooks/useWavlake";
-import { fountainShowGuid, formatDuration, sanitizeAudioFallbacks, type Track } from "@/lib/music";
+import { AUDIO_EXT_RE, fountainShowGuid, formatDuration, sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { DROPS_MUSIC_RELAY } from "@/lib/sources";
 import { decodeAudioDetailFallback } from "@/lib/audioDetail";
@@ -44,6 +44,23 @@ function decodeAudioId(value: string): string | undefined {
   // URLSearchParams already decodes once; decoding again can corrupt IDs that
   // intentionally contain percent-encoded source identifiers.
   return value.length <= 2048 ? value : undefined;
+}
+
+/** A readable title from an audio file URL, used when a link carries no title of its own. */
+function titleFromAudioUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const name = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() ?? '');
+    const base = name.replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[-_+]+/g, ' ').trim();
+    return base && base.length <= 500 ? base : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when an identifier is itself a playable audio URL rather than a track or catalog id. */
+function isAudioFileUrl(value: string): boolean {
+  return /^https:\/\//i.test(value) && (AUDIO_EXT_RE.test(value) || /\.m3u8(?:[?#].*)?$/i.test(value));
 }
 
 function parseAudiobookChapter(id: string, source: "librivox" | "gutenberg") {
@@ -142,10 +159,13 @@ export default function AudioDetailPage() {
     if (compressedFallback?.id === trackId) return compressedFallback;
     if (!trackId) return undefined;
     const urlParam = searchParams.get("url");
-    if (urlParam === null) return undefined;
-    const url = sanitizeUrl(urlParam);
-    const title = searchParams.get("title")?.trim();
-    const kind = searchParams.get("kind");
+    // Older links use the audio file URL itself as the identifier, with no separate `url` parameter.
+    const idIsAudioUrl = urlParam === null && isAudioFileUrl(trackId);
+    if (urlParam === null && !idIsAudioUrl) return undefined;
+    const url = sanitizeUrl(urlParam ?? trackId);
+    // A derived title and default kind are only assumed for an id that is itself an audio file.
+    const title = searchParams.get("title")?.trim() || (idIsAudioUrl ? titleFromAudioUrl(url) : undefined);
+    const kind = searchParams.get("kind") ?? (idIsAudioUrl ? "music" : undefined);
     if (!url || url.length > 2048 || !title || title.length > 500 || !["music", "podcast", "audiobook"].includes(kind ?? "")) return undefined;
     const durationValue = Number(searchParams.get("duration"));
     const duration = Number.isFinite(durationValue) && durationValue > 0 ? durationValue : undefined;

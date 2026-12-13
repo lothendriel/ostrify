@@ -4,6 +4,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { classifyStreamPlayback, sanitizeUrl } from '@/lib/sanitize';
+import { encodeAudioDetailFallback } from '@/lib/audioDetail';
 import { CLEAR_LISTENING_STATUS_EVENT, LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
 
 /**
@@ -157,6 +158,10 @@ export function ListeningStatusSync() {
           // when the catalog or relay that holds the reference does not answer.
           const audioUrl = sanitizeUrl(track.url);
           if (audioUrl) tags.push(['audio', audioUrl]);
+          // A packed copy of the track (artwork, album, artist keys, duration) lets a friend's link show
+          // the full track even when the catalog or relay that holds it cannot be reached.
+          const packed = encodeAudioDetailFallback({ ...track, eventKind });
+          if (packed && packed.length <= 4000) tags.push(['fallback', packed]);
         }
         await publishStatus(content, tags, seq);
       } catch (error) {

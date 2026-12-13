@@ -135,7 +135,9 @@ function addressableTrackCoordinate(tags: string[][] | undefined): string | unde
 function audioRoute(id: string, listening: ListeningStatus, audioUrl?: string): string {
   const params = new URLSearchParams({ track: id });
   const audio = sanitizeUrl(audioUrl);
-  if (audio && audio.length <= 2048 && audio !== id) {
+  // The track page builds a playable track from the `url`, `title`, and `kind` params, so send them
+  // whenever there is a URL, including when the URL is also the id.
+  if (audio && audio.length <= 2048) {
     params.set('url', audio);
     params.set('title', listening.title.slice(0, 500));
     params.set('kind', 'music');
@@ -151,7 +153,7 @@ function audioRoute(id: string, listening: ListeningStatus, audioUrl?: string): 
 function audioUrlTrackPath(url: string, listening: ListeningStatus): string | undefined {
   const audio = sanitizeUrl(url);
   if (!audio || audio.length > 2048) return undefined;
-  return audioRoute(audio, listening);
+  return audioRoute(audio, listening, audio);
 }
 
 /** True for a URL that is plausibly the audio itself, not a page about it. */
@@ -168,6 +170,10 @@ function isPlayableAudioUrl(url: string): boolean {
 /** Build an Ostrify track route from the tags of a NIP-38 music status, when the track can be resolved. */
 function listeningStatusTrackPath(tags: string[][] | undefined, listening: ListeningStatus): string | undefined {
   if (!tags) return undefined;
+  // A packed copy of the track carries its own artwork, album, and artist, so the page needs no lookup
+  // at all. It is the most reliable reference, and the page still prefers a live catalog or relay record.
+  const packed = tags.find(([name, value]) => name === 'fallback' && !!value)?.[1];
+  if (packed) return `/audio?${new URLSearchParams({ fallback: packed }).toString()}`;
   // Ostrify marks a status's playable audio URL explicitly, so this one is never a page link.
   const audioTag = tags.find(([name, value]) => name === 'audio' && !!value)?.[1];
   const addressable = addressableTrackCoordinate(tags);
