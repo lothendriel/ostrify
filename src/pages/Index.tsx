@@ -22,6 +22,7 @@ import { DeferredHomeSection } from "@/components/music/DeferredHomeSection";
 import { HomePodcastsSection } from "@/components/music/HomePodcastsSection";
 import { FeaturedAudiobooks } from "@/components/music/FeaturedAudiobooks";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
+import { HomeHero } from "@/components/music/HomeHero";
 import { CATEGORIES, categoriesForTrack, groupTracksByCategory } from "@/lib/categories";
 import { buildVariedHomeShelf } from "@/lib/homeRecommendations";
 import { readHomeShelfHistory, writeHomeShelfHistory } from "@/lib/homeShelfHistory";
@@ -265,6 +266,7 @@ const Index = () => {
 
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
+      {!user && <HomeHero tracks={allMusic} onStartListening={() => document.getElementById('browse-genres-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />}
       <div className="home-hero relative isolate space-y-8 py-6">
       <h1 className="home-greeting flex items-center gap-3 text-3xl font-bold tracking-tight">
         <span>{greeting}</span>

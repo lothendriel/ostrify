@@ -1912,3 +1912,29 @@
   100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); }
 }
 .zap-confetti { animation: zap-confetti 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+
+/* Logged-out Home hero: genre artwork drifts and crossfades slowly. */
+.hero-art-slide {
+  opacity: 0;
+  animation: hero-art-fade 36s linear infinite;
+  transform: scale(1.04);
+}
+
+@keyframes hero-art-fade {
+  0% { opacity: 0; transform: scale(1.04); }
+  6% { opacity: 0.55; }
+  22% { opacity: 0.55; }
+  30% { opacity: 0; transform: scale(1.12); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-art-slide {
+    animation: none;
+    opacity: 0.45;
+    transform: none;
+  }
+  .hero-art-slide:not(:first-child) {
+    display: none;
+  }
+}

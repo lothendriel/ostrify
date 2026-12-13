@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- Logged-out visitors see a welcome hero at the top of Home with the tagline "Open-protocol audio. One player. Your Nostr identity.", a slowly moving genre artwork background (still under reduced motion), a Start listening button that plays trending tracks, and a Join with Nostr button that opens the sign-up dialog. Signed-in users do not see the hero.
 - The Audiobooks and Podcasts pages use their illustrations as header banners.
 - The same illustrations are used as the background on each genre page header and on the Browse all tiles in Search, which now also has Audiobooks and Podcasts artwork.
 - Every genre shelf on Home has an illustrated banner above its title, including Rock, Electronic, Hip-Hop, Jazz & Blues, Classical, Folk & Acoustic, Pop, Ambient & Chill, Bitcoin & Nostr, and General. If a banner fails to load, the shelf falls back to its plain title.
