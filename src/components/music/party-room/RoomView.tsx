@@ -20,7 +20,7 @@ import {
   useUpdateRoomQueue,
   type ListeningRoom,
 } from "@/hooks/useListeningRooms";
-import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
+import { useHostWriteRelays, useListeningRoomChat } from "@/hooks/useListeningRoomChat";
 import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 import { PRESENCE_TTL_MS, useRoomPresence } from "@/hooks/useRoomPresence";
 import { setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
@@ -48,7 +48,9 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
   const { user } = useCurrentUser();
   const { toast } = useToast();
   const address = roomAddress(room);
-  const chat = useListeningRoomChat(address, room.key, room.details.members, !room.closed);
+  // The host's own write relays are where the room record and chat are published, so they are read too.
+  const hostRelays = useHostWriteRelays(room.host);
+  const chat = useListeningRoomChat(address, room.key, room.details.members, !room.closed, hostRelays);
   const track = trackFromRoom(room);
   const sharedQueue = roomQueue(room.details);
   const sharedKeys = sharedQueue.map(roomTrackKey);
@@ -405,6 +407,8 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
         <RoomChatPanel
           messages={chat.data ?? []}
           isLoading={chat.isLoading}
+          failed={chat.isError}
+          onRetry={() => void chat.refetch()}
           closed={room.closed}
           pending={chat.send.isPending}
           onSend={async payload => { await chat.send.mutateAsync(payload); }}

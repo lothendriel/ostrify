@@ -27,6 +27,24 @@ const HISTORY_REFRESH_MS = 30_000;
 /** Relays for a room's chat change rarely, so they are looked up once in a while, not on every read. */
 const CHAT_RELAYS_STALE_MS = 10 * 60_000;
 
+/**
+ * The host's write relays, where the room record and chat are published. Read from the host's relay list
+ * (NIP-65) so a member can find the room's history even when it is not on their own relays.
+ */
+export function useHostWriteRelays(host: string): string[] {
+  const { nostr } = useNostr();
+  const { config } = useAppContext();
+  const { user } = useCurrentUser();
+  const readRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
+  const { data = [] } = useQuery({
+    queryKey: ["room-host-write-relays", host, readRelays.join("|")],
+    enabled: /^[0-9a-f]{64}$/.test(host) && readRelays.length > 0,
+    staleTime: CHAT_RELAYS_STALE_MS,
+    queryFn: ({ signal }) => outboxRelaysForAuthors(nostr, readRelays, [host], AbortSignal.any([signal, AbortSignal.timeout(8_000)])),
+  });
+  return data;
+}
+
 /** Only https images are kept; anything else is dropped rather than rendered. */
 export function safeChatImage(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -47,7 +65,7 @@ export function safeChatImage(value: unknown): string | undefined {
  * New messages arrive over a live subscription, so they show without waiting for a poll. A message
  * you send appears at once and is confirmed when your relays accept it.
  */
-export function useListeningRoomChat(roomAddress: string, roomKey: string | undefined, members: string[], enabled = true) {
+export function useListeningRoomChat(roomAddress: string, roomKey: string | undefined, members: string[], enabled = true, hostRelayUrls: string[] = []) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
@@ -57,17 +75,20 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
   const memberKey = [...new Set(members.filter(pubkey => /^[0-9a-f]{64}$/.test(pubkey)))].sort().join("|");
   const ready = enabled && !!roomKey && isRoomKey(roomKey);
   const ownRelayKey = ownRelays.join("|");
-  const chatKey = ["listening-room-chat", roomAddress, memberKey, ownRelayKey];
+  const hostRelayKey = hostRelayUrls.join("|");
+  const chatKey = ["listening-room-chat", roomAddress, memberKey, ownRelayKey, hostRelayKey];
 
   /** The relays a room's chat is read from: our own, plus the members' write relays. Cached, so reads stay quick. */
   const resolveRelays = (signal: AbortSignal) => queryClient.fetchQuery({
-    queryKey: ["listening-room-chat-relays", memberKey, ownRelayKey],
+    queryKey: ["listening-room-chat-relays", memberKey, ownRelayKey, hostRelayKey],
     staleTime: CHAT_RELAYS_STALE_MS,
     queryFn: async () => {
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
       const memberPubkeys = memberKey ? memberKey.split("|") : [];
-      const memberOutbox = memberPubkeys.length ? await outboxRelaysForAuthors(nostr, ownRelays, memberPubkeys, timeout) : [];
-      return [...new Set([...ownRelays, ...memberOutbox])];
+      const memberOutbox = memberPubkeys.length ? await outboxRelaysForAuthors(nostr, ownRelays, memberPubkeys, timeout).catch(() => [] as string[]) : [];
+      // The host's room record is read from the host's write relays, and the chat is published there too.
+      // Including the host's own relays here keeps history visible even when an outbox lookup came back empty.
+      return [...new Set([...ownRelays, ...memberOutbox, ...hostRelayUrls])];
     },
   });
 
@@ -81,9 +102,14 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
     refetchInterval: ready ? HISTORY_REFRESH_MS : false,
     queryFn: async ({ signal }) => {
       if (!roomKey) return [] as RoomChatMessage[];
-      const timeout = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
-      const relays = await resolveRelays(timeout);
-      const result = await queryLibraryEvents(nostr, relays, [{ kinds: [ROOM_CHAT_KIND], '#a': [roomAddress], limit: 200 }], timeout, { waitForAll: false });
+      // The relay lookup and the message read each get their own time limit. A slow outbox lookup must
+      // not starve the read, which is what made the chat look empty.
+      const relays = await resolveRelays(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).catch(() => ownRelays);
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+      const result = await queryLibraryEvents(nostr, relays.length ? relays : ownRelays, [{ kinds: [ROOM_CHAT_KIND], '#a': [roomAddress], limit: 200 }], timeout, { waitForAll: false });
+      // A read that found nothing from any relay is a failure, not an empty room. Throwing keeps the last
+      // messages on screen and shows the error, instead of replacing them with "no messages".
+      if (result.events.length === 0 && result.completedRelays.length === 0) throw new Error("Could not reach the relays for this chat.");
       return decryptMessages(result.events, roomKey);
     },
   });
@@ -128,7 +154,7 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
 
     return () => controller.abort();
     // The chat key is compared as a string, so a new array with the same contents does not restart the subscription.
-  }, [ready, roomAddress, roomKey, chatKeyString]);
+  }, [ready, roomAddress, roomKey, chatKeyString, hostRelayKey]);
 
   const send = useMutation({
     mutationFn: async ({ text, image }: { text: string; image?: string }) => {
@@ -169,6 +195,7 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
 
   return {
     ...query,
+    // Messages already on screen stay visible if a later refresh fails.
     data: mergeMessages(query.data ?? [], pending),
     send,
   };

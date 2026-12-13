@@ -2,9 +2,11 @@ import { PartyRoomChat } from "@/components/music/PartyRoomChat";
 import type { RoomChatMessage } from "@/hooks/useListeningRoomChat";
 
 /** The room's chat, in the sidebar beside the playback controls. */
-export function RoomChatPanel({ messages, isLoading, closed, pending, onSend }: {
+export function RoomChatPanel({ messages, isLoading, failed, onRetry, closed, pending, onSend }: {
   messages: RoomChatMessage[];
   isLoading: boolean;
+  failed: boolean;
+  onRetry: () => void;
   closed: boolean;
   pending: boolean;
   onSend: (payload: { text: string; image?: string }) => Promise<void>;
@@ -15,6 +17,8 @@ export function RoomChatPanel({ messages, isLoading, closed, pending, onSend }: 
       <PartyRoomChat
         messages={messages}
         isLoading={isLoading}
+        failed={failed}
+        onRetry={onRetry}
         closed={closed}
         pending={pending}
         onSend={onSend}

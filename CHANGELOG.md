@@ -4,6 +4,9 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- A party room's chat history loads for members who joined from an invite. Messages are read from the host's relays as well as the member's own, so history appears even when the member's relays do not hold it. The relay lookup and the message read each have their own time limit, so a slow lookup no longer starves the read.
+- The chat no longer says "No messages yet" when the history could not be loaded. It shows that the load failed, with Try again. Messages already on screen stay visible if a refresh fails.
+
 - The Party Rooms page no longer goes blank when a relay is slow. A read that ran past its time limit used to discard the whole result, so the page showed no rooms and no hidden-room list at all, even though the rooms were saved on the device. Each relay read now fails on its own, and the rooms kept on the device are always listed.
 - Party rooms appear as soon as the page opens. The list is filled from this device first, instead of waiting for the inbox scan and relay reads, which on a phone can take many seconds.
 - The hidden-room list is read from this device, so it shows even when relays are unreachable. A failed check is reported with Check again, rather than looking like an empty list.

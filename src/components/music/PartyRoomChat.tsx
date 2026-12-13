@@ -59,12 +59,17 @@ function ChatLine({ message, own }: { message: RoomChatMessage; own: boolean }) 
 export function PartyRoomChat({
   messages,
   isLoading,
+  failed = false,
+  onRetry = () => {},
   closed,
   pending,
   onSend,
 }: {
   messages: RoomChatMessage[];
   isLoading: boolean;
+  /** The last history read failed. Shown instead of "no messages" when nothing is on screen. */
+  failed?: boolean;
+  onRetry?: () => void;
   closed: boolean;
   pending: boolean;
   onSend: (payload: { text: string; image?: string }) => Promise<void>;
@@ -148,7 +153,16 @@ export function PartyRoomChat({
     <>
       <div className="flex-1 space-y-4 overflow-y-auto p-4" role="log" aria-live="polite">
         {isLoading && <p className="text-sm text-muted-foreground">Loading messages…</p>}
-        {!isLoading && messages.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Say hello.</p>}
+        {!isLoading && failed && messages.length === 0 && (
+          <div role="status" className="space-y-2 text-sm">
+            <p className="text-muted-foreground">Ostrify could not load this room&apos;s messages just now. They are still there.</p>
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button>
+          </div>
+        )}
+        {!isLoading && !failed && messages.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Say hello.</p>}
+        {failed && messages.length > 0 && (
+          <p role="status" className="text-xs text-muted-foreground">Some newer messages may be missing. <button type="button" className="underline" onClick={onRetry}>Refresh</button></p>
+        )}
         {messages.map(message => (
           <ChatLine key={message.id} message={message} own={message.pubkey === user?.pubkey} />
         ))}
