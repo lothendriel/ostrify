@@ -9,7 +9,7 @@ import { useWavlakeSearch, type CatalogItem } from '@/hooks/useWavlake';
 import { useLibriVoxCatalog, type LibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobookCatalog, type GutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
 import { useOstrifyDirectory, type DirectoryPerson } from '@/hooks/useOstrifyDirectory';
-import { queryTerms, scoreSearchItem, type SearchableFields } from '@/lib/searchMatch';
+import { queryTerms, rankSearchItems, scoreSearchItem, type SearchableFields } from '@/lib/searchMatch';
 
 export type SearchBook = LibriVoxBook | GutenbergAudiobook;
 
@@ -42,15 +42,7 @@ export interface SearchResults {
 }
 
 
-/** Keeps items that match every term and orders them by relevance, then by their original order. */
-export function rankSearchItems<T>(items: readonly T[], terms: string[], fields: (item: T) => SearchableFields): T[] {
-  const scored: { item: T; score: number; index: number }[] = [];
-  items.forEach((item, index) => {
-    const score = scoreSearchItem(fields(item), terms);
-    if (score !== null) scored.push({ item, score, index });
-  });
-  return scored.sort((a, b) => b.score - a.score || a.index - b.index).map(entry => entry.item);
-}
+export { rankSearchItems };
 
 const DEBOUNCE_MS = 250;
 export const MIN_SEARCH_LENGTH = 2;

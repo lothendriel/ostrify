@@ -16,6 +16,7 @@ import type { AppConfig } from '@/contexts/AppContext';
 import { homeSessionQueryKey } from '@/lib/homeSession';
 import { outboxEventsForProfile } from '@/lib/outboxRelays';
 import { categoriesForTrack, CATEGORIES } from '@/lib/categories';
+import { matchesQueryTerms, queryTerms } from '@/lib/searchMatch';
 
 export interface PodcastShow {
   id: string;
@@ -1965,11 +1966,12 @@ export function usePodcastIndexEpisodeSearch(term: string) {
       if (!response.ok) throw podcastIndexError(response, "Searching podcast episodes");
       const data: unknown = await response.json();
       if (!isRecord(data) || !Array.isArray(data.feeds)) throw new Error("Invalid Podcast Index search response");
+      const terms = queryTerms(normalized);
       const feeds = data.feeds.filter((value): value is Record<string, unknown> => {
         if (!isRecord(value) || typeof value.id !== 'number' || !Number.isInteger(value.id)) return false;
         const title = text(value.title) ?? '';
         const publisher = text(value.author) ?? text(value.ownerName) ?? '';
-        return normalized.toLocaleLowerCase().split(/\s+/).every(part => `${title} ${publisher}`.toLocaleLowerCase().includes(part));
+        return matchesQueryTerms(`${title} ${publisher}`, terms);
       }).slice(0, 3);
       const episodeLists = await Promise.all(feeds.map(async feed => {
         const feedId = feed.id as number;
@@ -1982,7 +1984,7 @@ export function usePodcastIndexEpisodeSearch(term: string) {
           const enclosure = sanitizeUrl(text(value.enclosureUrl));
           const title = text(value.title);
           const id = typeof value.id === "number" && Number.isInteger(value.id) ? value.id : undefined;
-          if (!enclosure || !title || !id || !`${title} ${text(value.feedTitle) ?? ''}`.toLocaleLowerCase().includes(normalized.toLocaleLowerCase())) return [];
+          if (!enclosure || !title || !id || !matchesQueryTerms(`${title} ${text(value.feedTitle) ?? ''}`, terms)) return [];
           return [{
             id: `podcast-index:episode:id:${id}`,
             source: "podcast-index",
