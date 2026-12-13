@@ -14,6 +14,8 @@ import { useAppContext } from "@/hooks/useAppContext";
 import type { Track } from "@/lib/music";
 
 const HEX = /^[0-9a-f]{64}$/;
+/** Room identifiers are a random 24-hex value. */
+const IDENTIFIER = /^[0-9a-f]{24}$/;
 const INVITE_TAG = "ostrify-listening-room-invite-v1";
 
 /** Room details that are encrypted with the room key. Only invited members can read them. */
@@ -313,13 +315,20 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
       // Keys for rooms this user hosts are stored on this device, keyed by room id.
       const hostedKeys = readHostedKeys(user.pubkey);
       const invites = scanInbox ? await readInvites(user, nostr, timeout) : [];
-      const inviteKeys = new Map(invites.map(invite => [invite.roomId, invite.key]));
+      // Every readable invite is remembered on this device. A scan sees only the newest messages, and
+      // relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
+      for (const invite of invites) rememberJoined(user, invite);
+      const joined = readJoinedRooms(user.pubkey).filter(room => room.host !== user.pubkey);
+      const inviteKeys = new Map([
+        ...invites.map(invite => [invite.roomId, invite.key] as const),
+        ...joined.map(room => [room.id, room.key] as const),
+      ]);
       const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
 
       const hostedResult = await queryLibraryEvents(nostr, selfRelayUrls, [{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false });
       const hostedEvents = hostedResult.events;
       // Invited rooms live on the host's write relays, which may not be among this user's read relays.
-      const hostPubkeys = [...new Set(invites.map(invite => invite.host))];
+      const hostPubkeys = [...new Set([...invites.map(invite => invite.host), ...joined.map(room => room.host)])];
       const hostWriteRelays = hostPubkeys.length
         ? await outboxRelaysForAuthors(nostr, relayUrls, hostPubkeys, timeout)
         : [];
@@ -328,19 +337,24 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         : [];
 
       // A host's deletion request is the authority for hiding an invited room, even while relays keep the record.
-      const invitedAddresses = invites
-        .filter(invite => invite.host !== user.pubkey)
-        .map(invite => `${ROOM_KIND}:${invite.host}:${invite.roomId}`);
+      const invitedAddresses = [...new Set([
+        ...invites.filter(invite => invite.host !== user.pubkey).map(invite => `${ROOM_KIND}:${invite.host}:${invite.roomId}`),
+        ...joined.map(room => `${ROOM_KIND}:${room.host}:${room.id}`),
+      ])];
       const deletionRequests = invitedAddresses.length
         ? (await queryLibraryEvents(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [5], authors: hostPubkeys, '#a': invitedAddresses, limit: 200 }], timeout, { waitForAll: false })).events
         : [];
-      const hostDeleted = new Set(deletionRequests.flatMap(event =>
-        event.tags.filter(([name, value]) => name === "a" && !!value && value.startsWith(`${ROOM_KIND}:${event.pubkey}:`))
-          .map(([, value]) => roomMarkKey(event.pubkey, value.split(":")[2] ?? ""))));
-      for (const address of hostDeleted) {
-        const [, host, roomId] = address.split(":");
-        const invite = invites.find(item => item.host === host && item.roomId === roomId);
-        addDeletedRoom(user.pubkey, { id: roomId, host, details: { title: invite?.title ?? "Party room" } });
+      // Relays can return events that do not match a filter, so each request is checked before it may hide
+      // anything: it must verify, come from the host, and name this room's address.
+      const deletedAt = new Map<string, number>();
+      for (const event of deletionRequests) {
+        if (!verifyEvent(event) || !hostPubkeys.includes(event.pubkey)) continue;
+        for (const [name, value] of event.tags) {
+          if (name !== "a" || !value || !invitedAddresses.includes(value)) continue;
+          if (!value.startsWith(`${ROOM_KIND}:${event.pubkey}:`)) continue;
+          const key = roomMarkKey(event.pubkey, value.split(":")[2] ?? "");
+          deletedAt.set(key, Math.max(deletedAt.get(key) ?? 0, event.created_at));
+        }
       }
 
       const rooms = [...hostedEvents, ...invitedEvents]
@@ -362,6 +376,30 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
           key: invite.key,
           details: { title: invite.title, track: invite.track, host: invite.host, members: invite.members, queue: invite.queue, queueVersion: invite.queueVersion },
         });
+      }
+      // A room joined on this device stays openable even when its invite cannot be read any more.
+      for (const room of joined) {
+        if (newest.has(room.id)) continue;
+        newest.set(room.id, {
+          id: room.id,
+          host: room.host,
+          createdAt: room.joinedAt,
+          closed: false,
+          key: room.key,
+          details: { title: room.title, track: room.track, host: room.host, members: room.members, queue: room.queue, queueVersion: room.queueVersion },
+        });
+      }
+      // A deletion request covers only the records that existed when it was published. A room the host has
+      // republished since is live again, so a mark left by an earlier request is removed.
+      for (const [key, requestedAt] of deletedAt) {
+        const [host, roomId] = key.split(":");
+        const room = newest.get(roomId);
+        if (room && room.host === host && room.createdAt > requestedAt) {
+          clearDeletedRoom(user.pubkey, host, roomId);
+          continue;
+        }
+        const title = room?.details.title ?? invites.find(invite => invite.host === host && invite.roomId === roomId)?.title ?? "Party room";
+        addDeletedRoom(user.pubkey, { id: roomId, host, details: { title } }, requestedAt);
       }
       const all = [...newest.values()];
       // Rooms whose deletion was requested stay hidden while relays catch up, and are marked confirmed
@@ -385,10 +423,16 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         if (!existing || local.createdAt > existing.createdAt) hosted.set(local.id, local);
       }
       const deletionMarks = readDeletedRooms(user.pubkey);
+      const visibleInvites = invites.filter(invite => visible({ id: invite.roomId, host: invite.host } as ListeningRoom));
+      // The room page needs a key for every room it shows. A room whose invite can no longer be read is
+      // opened from this device's own copy, which is how a member returns to a room they already joined.
+      const localInvites = all2
+        .filter(room => room.host !== user.pubkey && !visibleInvites.some(invite => invite.roomId === room.id && invite.host === room.host))
+        .map(joinedInviteFor);
       return {
         hosted: [...hosted.values()].sort((left, right) => right.createdAt - left.createdAt),
         invited: all2.filter(room => room.host !== user.pubkey && inviteKeys.has(room.id)),
-        invites: invites.filter(invite => visible({ id: invite.roomId, host: invite.host } as ListeningRoom)),
+        invites: [...visibleInvites, ...localInvites],
         deletions: {
           total: deletionMarks.length,
           unconfirmed: deletionMarks.filter(mark => !mark.confirmedAt).length,
@@ -398,6 +442,135 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
   });
 
   return { ...query, queryClient, key };
+}
+
+/** Most rooms a device remembers having joined. */
+const MAX_JOINED_ROOMS = 100;
+
+/**
+ * A room this device has joined, with the key needed to open it. Kept locally so returning to a room
+ * does not depend on the invite message still being readable: relays drop gift wraps, and a scan only
+ * looks at the newest messages.
+ */
+export interface JoinedRoom {
+  id: string;
+  host: string;
+  key: string;
+  title: string;
+  track: RoomTrack;
+  queue: RoomTrack[];
+  queueVersion?: number;
+  members: string[];
+  joinedAt: number;
+}
+
+function joinedRoomsKey(pubkey: string) {
+  return `ostrify-party-rooms-joined-v1:${pubkey}`;
+}
+
+export function readJoinedRooms(pubkey: string): JoinedRoom[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(joinedRoomsKey(pubkey)) ?? "[]") as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const rooms: JoinedRoom[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const value = item as Partial<JoinedRoom>;
+      if (typeof value.id !== "string" || !IDENTIFIER.test(value.id)) continue;
+      if (typeof value.host !== "string" || !HEX.test(value.host) || !isRoomKey(value.key)) continue;
+      const track = normalizeRoomTrack(value.track);
+      if (!track) continue;
+      rooms.push({
+        id: value.id,
+        host: value.host,
+        key: value.key,
+        title: typeof value.title === "string" ? value.title.slice(0, 200) : "Party room",
+        track,
+        queue: normalizeRoomQueue(value.queue),
+        queueVersion: readQueueVersion(value.queueVersion),
+        members: Array.isArray(value.members)
+          ? value.members.filter((member): member is string => typeof member === "string" && HEX.test(member)).slice(0, 200)
+          : [],
+        joinedAt: typeof value.joinedAt === "number" && Number.isFinite(value.joinedAt) ? value.joinedAt : 0,
+      });
+    }
+    return rooms;
+  } catch {
+    return [];
+  }
+}
+
+/** Remember a room this device joined, so it stays listed and openable without finding the invite again. */
+export function saveJoinedRoom(pubkey: string, room: Omit<JoinedRoom, "joinedAt"> & { joinedAt?: number }): void {
+  try {
+    const key = roomMarkKey(room.host, room.id);
+    const others = readJoinedRooms(pubkey).filter(item => roomMarkKey(item.host, item.id) !== key);
+    const next: JoinedRoom = {
+      ...room,
+      queue: normalizeRoomQueue(room.queue),
+      joinedAt: room.joinedAt ?? Math.floor(Date.now() / 1000),
+    };
+    const serialized = JSON.stringify([next, ...others].slice(0, MAX_JOINED_ROOMS));
+    // A room page refreshes its record on a timer. An unchanged copy is not written again.
+    if (localStorage.getItem(joinedRoomsKey(pubkey)) === serialized) return;
+    localStorage.setItem(joinedRoomsKey(pubkey), serialized);
+  } catch {
+    // Storage unavailable: the room is still openable while its invite can be read.
+  }
+}
+
+/** The invite shape a joined room can be opened with, from this device's own copy. */
+function joinedInvite(source: { id: string; host: string; key: string; title: string; track: RoomTrack; queue: RoomTrack[]; queueVersion?: number; members: string[]; createdAt: number }): RoomInvite {
+  return {
+    id: `joined-${source.id}`,
+    from: source.host,
+    createdAt: source.createdAt,
+    roomId: source.id,
+    host: source.host,
+    key: source.key,
+    title: source.title,
+    track: source.track,
+    queue: source.queue,
+    queueVersion: source.queueVersion,
+    members: source.members,
+  };
+}
+
+/** Rebuild a room from this device's joined copy, for when the room list has not loaded yet. */
+export function roomFromJoined(room: JoinedRoom): ListeningRoom {
+  return {
+    id: room.id,
+    host: room.host,
+    createdAt: room.joinedAt,
+    closed: false,
+    key: room.key,
+    details: { title: room.title, track: room.track, host: room.host, members: room.members, queue: room.queue, queueVersion: room.queueVersion },
+  };
+}
+
+/** Open a joined room without waiting for an invite scan, using the key kept on this device. */
+export function joinedRoomToInvite(room: JoinedRoom): RoomInvite {
+  return joinedInvite({ id: room.id, host: room.host, key: room.key, title: room.title, track: room.track, queue: room.queue, queueVersion: room.queueVersion, members: room.members, createdAt: room.joinedAt });
+}
+
+function joinedInviteFor(room: ListeningRoom): RoomInvite {
+  return joinedInvite({ id: room.id, host: room.host, key: room.key, title: room.details.title, track: room.details.track, queue: room.details.queue, queueVersion: room.details.queueVersion, members: room.details.members, createdAt: room.createdAt });
+}
+
+/** Keep a readable invite on this device, so the room can be reopened without reading the message again. */
+function rememberJoined(user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>, invite: RoomInvite): void {
+  if (invite.host === user.pubkey) return;
+  saveJoinedRoom(user.pubkey, {
+    id: invite.roomId,
+    host: invite.host,
+    key: invite.key,
+    title: invite.title,
+    track: invite.track,
+    queue: invite.queue,
+    queueVersion: invite.queueVersion,
+    members: invite.members,
+    joinedAt: invite.createdAt,
+  });
 }
 
 /** Deleted rooms are remembered so they never reappear while relays still hold copies. */
@@ -441,10 +614,23 @@ function saveDeletedRooms(pubkey: string, marks: DeletedRoomMark[]): void {
   }
 }
 
-function addDeletedRoom(pubkey: string, room: { id: string; host: string; details: { title: string } }): void {
-  const marks = readDeletedRooms(pubkey).filter(mark => mark.key !== roomMarkKey(room.host, room.id));
-  marks.push({ key: roomMarkKey(room.host, room.id), roomId: room.id, host: room.host, title: room.details.title, requestedAt: Math.floor(Date.now() / 1000) });
-  saveDeletedRooms(pubkey, marks);
+function addDeletedRoom(pubkey: string, room: { id: string; host: string; details: { title: string } }, requestedAt = Math.floor(Date.now() / 1000)): void {
+  const key = roomMarkKey(room.host, room.id);
+  const marks = readDeletedRooms(pubkey);
+  const existing = marks.find(mark => mark.key === key);
+  // The list checks for deletions on every refresh. An unchanged mark is left alone rather than rewritten.
+  if (existing && existing.requestedAt === requestedAt && existing.title === room.details.title) return;
+  const next = marks.filter(mark => mark.key !== key);
+  next.push({ key, roomId: room.id, host: room.host, title: room.details.title, requestedAt });
+  saveDeletedRooms(pubkey, next);
+}
+
+/** Drop a deletion mark, for a room the host has republished since the request. */
+function clearDeletedRoom(pubkey: string, host: string, roomId: string): void {
+  const key = roomMarkKey(host, roomId);
+  const marks = readDeletedRooms(pubkey);
+  if (!marks.some(mark => mark.key === key)) return;
+  saveDeletedRooms(pubkey, marks.filter(mark => mark.key !== key));
 }
 
 function isDeletedRoom(pubkey: string, host: string, roomId: string): boolean {
@@ -563,8 +749,12 @@ async function unwrapInvite(
 ): Promise<RoomInvite | null> {
   if (inviteCache.has(wrap.id)) return inviteCache.get(wrap.id) ?? null;
   let invite: RoomInvite | null = null;
+  // Whether the wrap itself opened. A message that opens but is not an invite can be skipped for the rest
+  // of the session; a message the signer could not open must be retried, or one failure hides the room.
+  let decrypted = false;
   try {
     const sealJson = await user.signer.nip44!.decrypt(wrap.pubkey, wrap.content);
+    decrypted = true;
     const seal = JSON.parse(sealJson) as NostrEvent;
     if (seal.kind === 13 && verifyEvent(seal)) {
       const rumorJson = await user.signer.nip44!.decrypt(seal.pubkey, seal.content);
@@ -591,7 +781,9 @@ async function unwrapInvite(
   } catch {
     // Not a room invite, or a message this signer cannot decrypt. Skip it.
   }
-  inviteCache.set(wrap.id, invite);
+  // Only a wrap that opened is remembered as "not an invite". One the signer failed to open is left
+  // uncached, so a later attempt can still find the room instead of being shut out for the session.
+  if (decrypted) inviteCache.set(wrap.id, invite);
   return invite;
 }
 
@@ -648,11 +840,18 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
       // A link that names its invite needs one fetch and one decrypt, so no inbox scan is required.
       if (wrap) {
         const direct = await readInviteByWrap(user, nostr, wrap, timeout);
-        if (direct && matches(direct)) return direct;
+        if (direct && matches(direct)) {
+          rememberJoined(user, direct);
+          return direct;
+        }
       }
       // Older links, or a message the relays did not return, fall back to scanning the newest messages.
       const invites = await scanInvites(user, nostr, timeout, { stopWhen: matches });
-      return invites.find(matches) ?? null;
+      const found = invites.find(matches) ?? null;
+      // Opening a join link is often the only time an invite is read. Keeping it means the room stays
+      // listed and openable after the message has scrolled out of the scan.
+      if (found) rememberJoined(user, found);
+      return found;
     },
   });
 }
@@ -688,14 +887,39 @@ export function useInvitedRoom(invite: RoomInvite | null | undefined, options: {
         queryLibraryEvents(nostr, relays, [{ kinds: [ROOM_KIND], authors: [invite.host], "#d": [invite.roomId], limit: 5 }], timeout, { waitForAll: false }),
         queryLibraryEvents(nostr, relays, [{ kinds: [5], authors: [invite.host], "#a": [address], limit: 20 }], timeout, { waitForAll: false }),
       ]);
-      if (deletions.events.length > 0) addDeletedRoom(user.pubkey, { id: invite.roomId, host: invite.host, details: { title: invite.title } });
-      if (isDeletedRoom(user.pubkey, invite.host, invite.roomId)) return { room: null, deleted: true };
       const keys = new Map([[invite.roomId, invite.key]]);
       const newest = records.events
-        .filter(event => event.tags.some(([name, value]) => name === "t" && value === ROOM_APP_TAG))
+        .filter(event => verifyEvent(event) && event.pubkey === invite.host && event.tags.some(([name, value]) => name === "t" && value === ROOM_APP_TAG))
         .map(event => roomFromEvent(event, keys))
         .filter((room): room is ListeningRoom => !!room && room.host === invite.host)
         .sort((left, right) => right.createdAt - left.createdAt)[0];
+      // A request is trusted only when it verifies, comes from the host, and names this room. Relays can
+      // return events that do not match a filter, and a wrong mark would hide the room for good.
+      const requestedAt = Math.max(0, ...deletions.events
+        .filter(event => verifyEvent(event) && event.pubkey === invite.host
+          && event.tags.some(([name, value]) => name === "a" && value === address))
+        .map(event => event.created_at));
+      // NIP-09: a request covers the records that existed when it was published. A newer record means the
+      // host has republished the room, so it is live again.
+      if (requestedAt > 0 && requestedAt >= (newest?.createdAt ?? 0)) {
+        addDeletedRoom(user.pubkey, { id: invite.roomId, host: invite.host, details: { title: invite.title } }, requestedAt);
+        return { room: null, deleted: true };
+      }
+      const mark = readDeletedRooms(user.pubkey).find(item => item.key === roomMarkKey(invite.host, invite.roomId));
+      if (mark && newest && newest.createdAt > mark.requestedAt) clearDeletedRoom(user.pubkey, invite.host, invite.roomId);
+      if (isDeletedRoom(user.pubkey, invite.host, invite.roomId)) return { room: null, deleted: true };
+      // Keep this device's copy current, so the room opens next time without reading the record.
+      saveJoinedRoom(user.pubkey, {
+        id: invite.roomId,
+        host: invite.host,
+        key: invite.key,
+        title: newest?.details.title ?? invite.title,
+        track: newest?.details.track ?? invite.track,
+        queue: newest?.details.queue ?? invite.queue,
+        queueVersion: newest?.details.queueVersion ?? invite.queueVersion,
+        members: newest?.details.members ?? invite.members,
+        joinedAt: newest?.createdAt ?? invite.createdAt,
+      });
       return { room: newest ?? null, deleted: false };
     },
   });

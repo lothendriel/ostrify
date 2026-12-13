@@ -4,6 +4,10 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- A party room a member has joined stays in their list and keeps opening, even after they leave the room page and come back. The invite is remembered on the device, so returning no longer depends on finding the invite message again. Gift wraps can drop off relays, and the inbox scan only reads the newest messages.
+- Party rooms are no longer hidden by mistake. A deletion request is checked before it hides a room: it must come from the host and name that room. If the host republishes a room after a deletion request, the room shows again.
+- A party room that fails to open no longer stays broken for the session after one signer error. Messages that could not be decrypted are retried instead of being remembered as "not an invite".
+
 - Party room hosts can invite more friends after a room is created. Friends who are not in the room yet are listed, and each invite arrives as a private message, like the first ones.
 - Party room members can suggest the track playing in the room. The host sees suggestions with Add and Dismiss. Adding a track puts it at the end of the host's queue, and the queue reaches members as usual. Nothing changes for members until the host decides.
 - Party room members can send quick emoji reactions to the current track. Reactions float above the bar for everyone with the room open, and only reactions to the track now playing are shown.

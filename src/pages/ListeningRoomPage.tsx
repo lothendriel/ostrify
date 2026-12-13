@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RoomView } from "@/components/music/party-room/RoomView";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useInvitedRoom, useListeningRoomInvite, useListeningRooms } from "@/hooks/useListeningRooms";
+import { joinedRoomToInvite, readJoinedRooms, roomFromJoined, useInvitedRoom, useListeningRoomInvite, useListeningRooms } from "@/hooks/useListeningRooms";
 import { useRoomPlaybackFeed } from "@/hooks/useListeningRoomPlayback";
 import { newestRoom, roomFromInvite, withLiveQueue } from "@/lib/partyRoomView";
 
@@ -22,16 +22,25 @@ export default function ListeningRoomPage() {
   const rooms = useListeningRooms({ pollMs: ROOM_POLL_MS, scanInbox: !inviteParam });
   const room = [...(rooms.data?.hosted ?? []), ...(rooms.data?.invited ?? [])].find(item =>
     item.id === roomId && (!hostParam || item.host === hostParam));
+  // A room this device has joined is opened from its own copy, so returning to it never waits for the
+  // inbox scan, and it still opens when the invite message can no longer be read.
+  const joined = useMemo(() => user ? readJoinedRooms(user.pubkey).find(item => item.id === roomId && (!hostParam || item.host === hostParam)) : undefined, [user?.pubkey, roomId, hostParam, rooms.dataUpdatedAt]);
+  const joinedRoom = useMemo(() => joined ? roomFromJoined(joined) : undefined, [joined]);
   // A join link opened in a fresh tab looks up just this room's invite, instead of waiting for the
   // whole inbox to be scanned, which can stall on a signer that prompts for every message.
-  const directInvite = useListeningRoomInvite(roomId, hostParam ?? undefined, !room, inviteParam ?? undefined);
-  const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam)) ?? directInvite.data ?? undefined;
+  const directInvite = useListeningRoomInvite(roomId, hostParam ?? undefined, !room && !joinedRoom, inviteParam ?? undefined);
+  const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam))
+    ?? directInvite.data
+    ?? (joined ? joinedRoomToInvite(joined) : undefined);
   // The invite's room record may be newer than the copy in the room list, or the list may not show it yet.
   const invitedState = useInvitedRoom(invite, { pollMs: ROOM_POLL_MS });
+  // A room the host has deleted is not shown from this device's copy either.
+  const deleted = invitedState.data?.deleted === true;
   const recordRoom = newestRoom([
     room,
+    deleted ? undefined : joinedRoom,
     invitedState.data?.room ?? undefined,
-    invite && !invitedState.data?.deleted ? roomFromInvite(invite) : undefined,
+    invite && !deleted ? roomFromInvite(invite) : undefined,
   ]);
   // Live playback and queue updates from the host. Members only; the host publishes these itself.
   const live = useRoomPlaybackFeed(recordRoom, !!user);
