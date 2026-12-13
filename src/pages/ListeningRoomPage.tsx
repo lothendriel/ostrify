@@ -21,15 +21,19 @@ import {
   useInvitedRoom,
   useListeningRoomInvite,
   useListeningRooms,
-  useLiveRoomQueueSender,
+
   useUpdateRoomQueue,
   type ListeningRoom,
 } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
-import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, usePublishRoomPlayback, useRoomPlaybackFeed, type LiveRoomQueue, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
+import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, useRoomPlaybackFeed, type LiveRoomQueue, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
 import { ROOM_KIND } from "@/lib/listeningRoom";
+import { setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
+import { useRoomSync } from "@/lib/roomSyncStatus";
+import { PRESENCE_TTL_MS, useRoomPresence } from "@/hooks/useRoomPresence";
+import { RoomPresence } from "@/components/music/RoomPresence";
 import { formatDuration, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 
@@ -60,8 +64,6 @@ function RoomTrackCard({ track, label }: { track: Track; label: string }) {
 const QUEUE_SYNC_DELAY_MS = 3_000;
 /** Members' rooms refresh this often, so a host's queue update arrives without a reload. */
 const ROOM_POLL_MS = 45_000;
-/** The host re-sends the live queue this often, so members who join later get it without a change. */
-const QUEUE_RESEND_MS = 60_000;
 
 /** Build the NIP-53 address for a room, used by the chat tags. */
 function roomAddress(room: ListeningRoom): string {
@@ -206,17 +208,31 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
   const queueChanged = !isHost && !!applied && version > applied.version;
   const isPlayingThis = player.isPlaying && player.current?.id === track.id;
 
-  // --- Playback sync. The host shares its track and position; members who follow it stay in step. ---
-  const [sharing, setSharing] = useState(true);
+  // --- Playback sync. The host shares its track and position from the app shell, so sharing continues
+  // elsewhere in Ostrify. Members who follow the host stay in step with it. ---
+  const session = useHostRoomSession(user?.pubkey);
+  const sharing = isHost && !!session && session.roomId === room.id;
+  // Sharing starts when the host opens their room. Stop sharing turns it off until the next visit.
+  useEffect(() => {
+    if (isHost && !room.closed && !sharing && user) {
+      setHostRoomSession(user.pubkey, { roomId: room.id, title: room.details.title, startedAt: Date.now() });
+    }
+    // Runs once when the room opens; later changes come from the buttons below.
+  }, []);
   const [following, setFollowingState] = useState(() => user && !isHost ? readFollowing(user.pubkey, room.id) : false);
   const setFollowing = (value: boolean) => {
     setFollowingState(value);
     if (user) saveFollowing(user.pubkey, room.id, value);
   };
-  const syncActive = isHost && !room.closed && sharing && player.current?.kind === "music";
-  usePublishRoomPlayback(room, syncActive, { trackKey: roomTrackKey(player.current), playing: player.isPlaying, progress: player.progress });
   const follow = useFollowRoomPlayback(room, playback, following && !isHost);
   const syncStatus = followStatus(following && !isHost, playback, sharedQueue, Date.now());
+  const health = useRoomSync(room.id);
+  const now = useNow(5_000);
+  const presence = useRoomPresence(room, true);
+  const listeningNow = Object.entries(presence)
+    .filter(([pubkey, seenAt]) => now - seenAt <= PRESENCE_TTL_MS && room.details.members.includes(pubkey))
+    .sort(([left], [right]) => (left === room.host ? -1 : right === room.host ? 1 : 0))
+    .map(([pubkey]) => pubkey);
 
   // Following replaces the member's queue with the room's, so a newer queue is taken up at once.
   useEffect(() => {
@@ -259,16 +275,6 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
       onSettled: () => { inFlight.current = false; },
     });
   };
-
-  // Members who join later, or whose subscription dropped, get the current queue from the next resend.
-  // The host also sends it on entry, so a member sees the queue without waiting for a change.
-  const sendLive = useLiveRoomQueueSender();
-  useEffect(() => {
-    if (!isHost || room.closed || roomRef.current.details.queue.length === 0) return;
-    sendLive(roomRef.current, roomRef.current.details);
-    const timer = window.setInterval(() => sendLive(roomRef.current, roomRef.current.details), QUEUE_RESEND_MS);
-    return () => window.clearInterval(timer);
-  }, [isHost, room.closed]);
 
   useEffect(() => {
     if (!hostNeedsUpdate) return;
@@ -317,6 +323,8 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
   const toggleClosed = () => {
     closeRoom.mutate({ room, open: room.closed }, {
       onSuccess: () => {
+        // Closing a room ends its sharing; reopening does not restart it until the room is opened again.
+        if (user && !room.closed && session?.roomId === room.id) setHostRoomSession(user.pubkey, undefined);
         void chat.refetch();
         toast({ title: room.closed ? "Room reopened" : "Room closed", description: room.closed ? "Members can chat again." : "The room keeps its history and can be reopened." });
       },
@@ -327,6 +335,7 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
   const removeRoom = () => {
     deleteRoom.mutate(room, {
       onSuccess: ({ deletedMessages }) => {
+        if (user && session?.roomId === room.id) setHostRoomSession(user.pubkey, undefined);
         toast({ title: "Deletion requested", description: `Asked relays to remove the room and your ${deletedMessages} message${deletedMessages === 1 ? "" : "s"}. Other members' messages and copies already delivered cannot be recalled.` });
         navigate("/rooms");
       },
@@ -369,6 +378,7 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">{room.closed ? "Closed party room" : "Ostrify Party Room"}</p>
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{room.details.title}</h1>
           <p className="text-muted-foreground">{track.title}{track.artist ? ` · ${track.artist}` : ""} · {room.details.members.length} member{room.details.members.length === 1 ? "" : "s"}</p>
+          <RoomPresence pubkeys={listeningNow} />
         </div>
         {isHost && (
           <div className="flex flex-wrap items-center gap-2">
@@ -420,6 +430,13 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
           {syncMessage && (
             <p role="status" className="rounded-lg bg-secondary/30 p-3 text-sm text-muted-foreground">{syncMessage}</p>
           )}
+          {!isHost && !room.closed && (
+            <p className="text-xs text-muted-foreground" role="status">
+              {health.relaysOpen === 0
+                ? "Live updates are not connected right now. Reopen the room if this continues."
+                : `Live · ${health.relaysOpen} relay${health.relaysOpen === 1 ? "" : "s"}${health.lastReceivedAt ? ` · last update ${formatAgo(now - health.lastReceivedAt)}` : ""}`}
+            </p>
+          )}
           {followingNow && player.playbackError && (
             <p role="alert" className="text-sm text-destructive">{player.playbackError} Press Join playback to try again.</p>
           )}
@@ -429,11 +446,17 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
               <p className="text-muted-foreground" role="status">
                 {!sharing
                   ? "Playback sharing is off. Members are not following your playback."
-                  : hostNeedsUpdate
-                    ? "Your queue has changed. Members will get it within a few seconds, or update now."
-                    : "Members who follow you stay in step with your playback."}
+                  : [
+                    health.lastSentAt
+                      ? `Sharing · last update ${formatAgo(now - health.lastSentAt)} to ${health.lastSentAccepted ?? 0} relay${health.lastSentAccepted === 1 ? "" : "s"}`
+                      : "Sharing · waiting for playback",
+                    hostNeedsUpdate ? "Your queue has changed; members will get it shortly." : undefined,
+                  ].filter(Boolean).join(". ")}
               </p>
-              <Button type="button" variant="outline" size="sm" onClick={() => setSharing(value => !value)}>
+              <Button type="button" variant="outline" size="sm" onClick={() => {
+                if (!user) return;
+                setHostRoomSession(user.pubkey, sharing ? undefined : { roomId: room.id, title: room.details.title, startedAt: Date.now() });
+              }}>
                 {sharing ? "Stop sharing playback" : "Share playback"}
               </Button>
               <Button type="button" variant="outline" size="sm" disabled={!hostNeedsUpdate || updateQueue.isPending} onClick={() => publishNowRef.current(true)}>
@@ -479,4 +502,22 @@ function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedR
       </div>
     </div>
   );
+}
+
+/** A short description of how long ago something happened, for connection status lines. */
+function formatAgo(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 5) return "just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  return `${Math.floor(seconds / 60)}m ago`;
+}
+
+/** The current time, refreshed on an interval, so relative times on screen stay current. */
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
 }

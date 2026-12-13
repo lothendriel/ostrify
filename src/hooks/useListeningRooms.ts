@@ -9,6 +9,7 @@ import { newestEventForCoordinate, queryLibraryEvents } from "@/lib/libraryQuery
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
+import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { Track } from "@/lib/music";
 
@@ -479,6 +480,11 @@ function isStoredRoom(value: unknown): value is ListeningRoom {
     && !!details && isRoomDetails(details);
 }
 
+/** A room this device hosts, from its local copy, which holds the latest queue and closed state. */
+export function readHostedRoom(pubkey: string, roomId: string): ListeningRoom | undefined {
+  return readHostedRooms(pubkey).find(room => room.id === roomId);
+}
+
 function readHostedRooms(pubkey: string): ListeningRoom[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(hostedRoomsKey(pubkey)) ?? "[]") as unknown;
@@ -852,7 +858,9 @@ export function useLiveRoomQueueSender() {
       kind: ROOM_QUEUE_KIND,
       payload: { version: roomQueueVersion(details), queue: details.queue, updatedAt: details.queueUpdatedAt ?? 0 },
       alt: "Ostrify Party Room queue",
-    }).catch(() => { /* The room record carries the same queue. */ });
+    })
+      .then(accepted => updateRoomSync(room.id, { lastSentAt: Date.now(), lastSentAccepted: accepted }))
+      .catch(() => { /* The room record carries the same queue. */ });
   };
 }
 

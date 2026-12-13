@@ -9,7 +9,8 @@ import { normalizeRoomQueue, roomQueue, roomTrackKey, type ListeningRoom, type R
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { decryptForRoom, ROOM_APP_TAG, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
-import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
+import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
+import { updateRoomSync } from "@/lib/roomSyncStatus";
 
 /**
  * Host playback state, encrypted with the room key. Positions are seconds into the track at `sentAt`.
@@ -119,7 +120,9 @@ export function usePublishRoomPlayback(
       kind: ROOM_PLAYBACK_KIND,
       payload,
       alt: "Ostrify Party Room playback state",
-    }).catch(() => { /* Playback updates are best effort. */ });
+    })
+      .then(accepted => updateRoomSync(current.id, { lastSentAt: Date.now(), lastSentAccepted: accepted }))
+      .catch(() => { /* Playback updates are best effort. */ });
   }, []);
 
   // Track, play state, or sharing changed: send at once.
@@ -204,29 +207,26 @@ export function useRoomPlaybackFeed(room: ListeningRoom | undefined, enabled: bo
       }
     };
 
-    const listen = async (url: string) => {
-      while (!controller.signal.aborted) {
-        try {
-          const since = Math.floor(Date.now() / 1000) - 5;
-          for await (const message of nostr.relay(url).req([{ kinds: [ROOM_PLAYBACK_KIND, ROOM_QUEUE_KIND], authors: [roomHost], "#a": [address], since }], { signal: controller.signal })) {
-            if (message[0] === "EVENT") handle(message[2]);
-          }
-        } catch {
-          // The relay dropped or refused the subscription. Reconnect below.
-        }
-        if (controller.signal.aborted) return;
-        await new Promise<void>(resolve => {
-          const timer = window.setTimeout(resolve, 3_000);
-          controller.signal.addEventListener("abort", () => { window.clearTimeout(timer); resolve(); }, { once: true });
-        });
-      }
-    };
-
+    const open = new Set<string>();
     void (async () => {
       const ownRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, userPubkey, config.excludedUserRelays);
       const hostRelays = await outboxRelaysForAuthors(nostr, ownRelays, [roomHost], AbortSignal.timeout(8_000)).catch(() => []);
       const relays = [...new Set([...ownRelays, ...hostRelays, ...hostWriteRelays(config, roomHost)])];
-      await Promise.all(relays.map(listen));
+      if (controller.signal.aborted) return;
+      subscribeLive({
+        nostr,
+        relays,
+        signal: controller.signal,
+        filters: since => [{ kinds: [ROOM_PLAYBACK_KIND, ROOM_QUEUE_KIND], authors: [roomHost], "#a": [address], since }],
+        onEvent: event => {
+          updateRoomSync(roomId, { lastReceivedAt: Date.now() });
+          handle(event);
+        },
+        onRelayState: (url, connected) => {
+          if (connected) open.add(url); else open.delete(url);
+          updateRoomSync(roomId, { relaysOpen: open.size });
+        },
+      });
     })();
 
     return () => controller.abort();
