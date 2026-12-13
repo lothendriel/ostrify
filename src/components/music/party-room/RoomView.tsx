@@ -24,6 +24,7 @@ import { useHostWriteRelays, useListeningRoomChat } from "@/hooks/useListeningRo
 import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 import { PRESENCE_TTL_MS, useRoomPresence } from "@/hooks/useRoomPresence";
 import { setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
+import { readMemberRoomSession, setMemberRoomSession } from "@/lib/memberRoomSession";
 import { useRoomSync } from "@/lib/roomSyncStatus";
 import { inviteCandidatesFor, roomAddress, trackFromRoom } from "@/lib/partyRoomView";
 import { RoomHeader } from "@/components/music/party-room/RoomHeader";
@@ -98,8 +99,20 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
   const [following, setFollowingState] = useState(() => user && !isHost ? readFollowing(user.pubkey, room.id) : false);
   const setFollowing = (value: boolean) => {
     setFollowingState(value);
-    if (user) saveFollowing(user.pubkey, room.id, value);
+    if (!user) return;
+    saveFollowing(user.pubkey, room.id, value);
+    // Following keeps running from the app shell once this page is left, so the room is recorded here.
+    setMemberRoomSession(user.pubkey, value
+      ? { roomId: room.id, host: room.host, title: room.details.title, startedAt: Date.now() }
+      : undefined);
   };
+  // Following saved before this change has no session yet, so one is recorded when the room opens.
+  useEffect(() => {
+    if (!user || isHost || !following) return;
+    const session = readMemberRoomSession(user.pubkey);
+    if (session?.roomId === room.id && session.host === room.host) return;
+    setMemberRoomSession(user.pubkey, { roomId: room.id, host: room.host, title: room.details.title, startedAt: Date.now() });
+  }, [user?.pubkey, isHost, following, room.id, room.host, room.details.title]);
   const follow = useFollowRoomPlayback(room, playback, following && !isHost);
   const syncStatus = followStatus(following && !isHost, playback, sharedQueue, Date.now());
   const health = useRoomSync(room.id);

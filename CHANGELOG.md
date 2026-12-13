@@ -4,6 +4,9 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Members who follow a party room stay in step after leaving the room page, the same way a host's sharing keeps running. Playback and the room's queue keep arriving while they browse, and a banner shows which room they are following, with Open room and Stop following. Following still ends when they stop it, or after 8 hours.
+- A member following from elsewhere keeps their listening status current, so the host keeps sending updates. A duplicate heartbeat settles the handover when the room page closes.
+
 - The list of rooms hidden on this device is collapsed by default. Its heading shows how many there are, and it opens and closes from that heading, so it no longer takes space at the bottom of the Party Rooms page.
 - The temporary device room data readout has been removed from the Party Rooms page.
 

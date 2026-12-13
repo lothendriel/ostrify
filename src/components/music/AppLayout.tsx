@@ -1,4 +1,5 @@
 import { HostRoomSharing, HostSharingBanner } from "@/components/music/HostRoomSharing";
+import { MemberFollowingBanner, MemberRoomFollowing } from "@/components/music/MemberRoomFollowing";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, Play, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
@@ -963,7 +964,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               <ScrollArea type="always" className="app-content-scroll relative min-w-0 max-w-full flex-1 min-h-0 bg-transparent">
                 <div className="min-w-0 max-w-full overflow-x-hidden pb-6">
                   <HostSharingBanner />
+                  <MemberFollowingBanner />
                   <HostRoomSharing />
+                  <MemberRoomFollowing />
                   <HomeSessionProvider value={accountScope}>{children}</HomeSessionProvider>
                 </div>
               </ScrollArea>

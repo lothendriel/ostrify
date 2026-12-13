@@ -90,8 +90,12 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): voi
       }).catch(() => { /* A missed heartbeat is covered by the next one. */ });
     };
     send(false);
+    // The room page sends a "leaving" note when it closes, and the app shell takes over following at the
+    // same moment. A second heartbeat shortly after settles who is listening for the host.
+    const settle = window.setTimeout(() => send(false), 5_000);
     const timer = window.setInterval(() => send(false), PRESENCE_HEARTBEAT_MS);
     return () => {
+      window.clearTimeout(settle);
       window.clearInterval(timer);
       send(true);
     };
