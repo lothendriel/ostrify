@@ -33,7 +33,7 @@ export interface ListeningRoom {
   key: string;
 }
 
-interface RoomInvite {
+export interface RoomInvite {
   id: string;
   from: string;
   createdAt: number;
@@ -41,6 +41,15 @@ interface RoomInvite {
   host: string;
   key: string;
   title: string;
+  track: RoomDetails["track"];
+  members: string[];
+}
+
+/** Payload carried inside an invite, so a room is usable even if its relay record is not found. */
+interface InvitePayload {
+  title: string;
+  track: RoomDetails["track"];
+  members: string[];
 }
 
 /** Public link that opens the room in Ostrify. */
@@ -138,6 +147,18 @@ export function useListeningRooms() {
         const existing = newest.get(room.id);
         if (!existing || room.createdAt > existing.createdAt) newest.set(room.id, room);
       }
+      // An invite alone is enough to open a room, so a missing or unreachable record never hides it.
+      for (const invite of invites) {
+        if (newest.has(invite.roomId) || invite.host === user.pubkey) continue;
+        newest.set(invite.roomId, {
+          id: invite.roomId,
+          host: invite.host,
+          createdAt: invite.createdAt,
+          closed: false,
+          key: invite.key,
+          details: { title: invite.title, track: invite.track, host: invite.host, members: invite.members },
+        });
+      }
       const all = [...newest.values()];
       return {
         hosted: all.filter(room => room.host === user.pubkey),
@@ -171,6 +192,21 @@ function saveHostedKey(pubkey: string, roomId: string, roomKey: string): void {
   localStorage.setItem(hostedKeysKey(pubkey), JSON.stringify(keys));
 }
 
+/** Parse the JSON payload newer invites carry, ignoring anything malformed. */
+function parseInvitePayload(value: string | undefined): InvitePayload | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed = JSON.parse(value) as Partial<InvitePayload>;
+    const track = parsed.track as Partial<RoomDetails["track"]> | undefined;
+    if (!track || typeof track !== "object" || typeof track.title !== "string" || typeof track.url !== "string" || typeof track.id !== "string") return undefined;
+    if (typeof parsed.title !== "string") return undefined;
+    const members = Array.isArray(parsed.members) ? parsed.members.filter((member): member is string => typeof member === "string" && HEX.test(member)) : [];
+    return { title: parsed.title.slice(0, 200), track: { title: track.title, artist: typeof track.artist === "string" ? track.artist : undefined, url: track.url, id: track.id }, members };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Read room invites addressed to the user from their NIP-17 inbox. */
 async function readInvites(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
@@ -197,10 +233,27 @@ async function readInvites(
       const rumor = JSON.parse(rumorJson) as { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string };
       if (rumor.kind !== 14 || rumor.pubkey !== seal.pubkey || getEventHash(rumor) !== rumor.id) continue;
       const tag = rumor.tags.find(([name]) => name === INVITE_TAG);
-      if (!tag || tag.length !== 5) continue;
-      const [, roomId, roomKey, title, host] = tag;
-      if (!/^[0-9a-f]{24}$/.test(roomId) || !isRoomKey(roomKey) || !HEX.test(host)) continue;
-      invites.push({ id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: title.slice(0, 200) });
+      if (!tag || tag.length < 5) continue;
+      const [, roomId, roomKey, hostOrTitle, maybePayload] = tag;
+      if (!/^[0-9a-f]{24}$/.test(roomId) || !isRoomKey(roomKey)) continue;
+      // New invites carry JSON room details; older ones only had a title.
+      const payload = parseInvitePayload(maybePayload);
+      const host = payload && HEX.test(hostOrTitle) ? hostOrTitle : (HEX.test(tag[4]) ? tag[4] : "");
+      if (!HEX.test(host)) continue;
+      if (payload) {
+        invites.push({
+          id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
+          title: payload.title, track: payload.track, members: payload.members,
+        });
+        continue;
+      }
+      const title = (HEX.test(tag[4]) ? tag[3] : tag[3]).slice(0, 200);
+      invites.push({
+        id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
+        title,
+        track: { title: "", url: "", id: "" },
+        members: [rumor.pubkey, ...(HEX.test(tag[4]) ? [tag[4]] : [])],
+      });
     } catch {
       // Not a room invite, or a message this signer cannot decrypt. Skip it.
     }
@@ -316,7 +369,7 @@ export function useCreateListeningRoom() {
       const failures: { pubkey: string; reason: string }[] = [];
       for (const invitee of members.filter(pubkey => pubkey !== user.pubkey)) {
         try {
-          await sendInvite(user, nostr, invitee, { roomId, roomKey, title: details.title, host: user.pubkey });
+          await sendInvite(user, nostr, invitee, { roomId, roomKey, host: user.pubkey, title: details.title, track: details.track, members });
         } catch (error) {
           failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "Unknown error" });
         }
@@ -330,7 +383,7 @@ async function sendInvite(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   recipient: string,
-  invite: { roomId: string; roomKey: string; title: string; host: string },
+  invite: { roomId: string; roomKey: string; host: string; title: string; track: RoomDetails["track"]; members: string[] },
 ): Promise<void> {
   if (!user.signer.nip44) throw new Error("Your signer must support NIP-44.");
   const unsigned = {
@@ -340,7 +393,7 @@ async function sendInvite(
     content: `You're invited to an Ostrify Party Room: ${invite.title}\n\nJoin here: ${roomJoinUrl(invite)}`,
     tags: [
       ["p", recipient],
-      [INVITE_TAG, invite.roomId, invite.roomKey, invite.title.slice(0, 200), invite.host],
+      [INVITE_TAG, invite.roomId, invite.roomKey, invite.host, JSON.stringify({ title: invite.title, track: invite.track, members: invite.members })],
     ],
   };
   const rumor = { ...unsigned, id: getEventHash(unsigned) };

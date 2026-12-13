@@ -32,7 +32,7 @@ function trackFromRoom(room: ListeningRoom): Track {
 }
 
 /** Build a placeholder room from an invite, for when the host's room record has not loaded yet. */
-function roomFromInvite(invite: { roomId: string; host: string; key: string; title: string; createdAt: number }): ListeningRoom {
+function roomFromInvite(invite: { roomId: string; host: string; key: string; title: string; createdAt: number; track: ListeningRoom["details"]["track"]; members: string[] }): ListeningRoom {
   return {
     id: invite.roomId,
     host: invite.host,
@@ -41,9 +41,9 @@ function roomFromInvite(invite: { roomId: string; host: string; key: string; tit
     key: invite.key,
     details: {
       title: invite.title,
-      track: { title: "Track not loaded yet", url: "", id: "" },
+      track: invite.track,
       host: invite.host,
-      members: [],
+      members: invite.members,
     },
   };
 }
