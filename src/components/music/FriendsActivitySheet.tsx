@@ -181,7 +181,9 @@ function listeningStatusTrackPath(tags: string[][] | undefined, listening: Liste
     const radioStation = radioStationPath(value);
     if (radioStation) return radioStation;
     const trackId = wavlakeTrackId(value) ?? podcastIndexTrackId(value);
-    if (trackId) return `/audio?track=${encodeURIComponent(trackId)}`;
+    // Carry the playable URL with the catalog reference, so the page can still play the track if the
+    // catalog lookup fails (the Wavlake lookup has no other source to fall back on).
+    if (trackId) return audioRoute(trackId, listening, audioTag);
     // Keep the first remaining audio-looking URL as a fallback; a catalog match in a later tag wins.
     if (!audioFallback && isPlayableAudioUrl(value)) audioFallback = audioUrlTrackPath(value, listening);
   }

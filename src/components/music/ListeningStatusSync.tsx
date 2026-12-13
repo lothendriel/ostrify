@@ -153,11 +153,10 @@ export function ListeningStatusSync() {
           // Publish the playable audio URL too. A friend's link then still opens the same recording
           // when the referenced event has been pruned or a restored track has no event at all.
           // `audio` marks the playable file for Ostrify; `r` is the standard reference other clients read.
+          // Always send it, even alongside a catalog or event reference, so the link can still play
+          // when the catalog or relay that holds the reference does not answer.
           const audioUrl = sanitizeUrl(track.url);
-          if (audioUrl && !tags.some(([name]) => name === 'r')) {
-            tags.push(['audio', audioUrl]);
-            if (!tags.some(([name]) => name === 'a' || name === 'e')) tags.push(['r', audioUrl]);
-          }
+          if (audioUrl) tags.push(['audio', audioUrl]);
         }
         await publishStatus(content, tags, seq);
       } catch (error) {
