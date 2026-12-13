@@ -266,6 +266,20 @@ Ostrify trusts only events signed by its allowlisted setter pubkeys. Events from
   kinds filtered by that author and groups results into albums via the `album`/
   `release` tag, with the remainder shown as singles.
 
+## Listening rooms (private)
+
+Listening rooms let a host invite friends to press play on the same track together, with a chat sidebar. Rooms use NIP-53 kinds with encrypted payloads.
+
+- **Room record** — NIP-53 kind `30311` (addressable), `d` is a random 24-hex identifier.
+  - `t` tag `ostrify-listening-room-v1` marks it as an Ostrify room.
+  - `status` is `live` or `ended`. The host republishes the record to close or reopen a room.
+  - `content` is NIP-44 ciphertext of `{ title, track: { title, artist?, url, id }, host, members }`, encrypted with the room's random 32-byte key. The record is not readable without that key.
+  - Public tags carry only the address and status; the title and track are inside the ciphertext.
+- **Room key** — a random 32-byte key used directly as a NIP-44 conversation key. It is shared only through invites, and the host keeps a copy on the device that created the room.
+- **Invites** — NIP-17 private messages (kind `14` rumor inside kind `1059` gift wraps) sent to each invitee's kind `10050` DM relays. The rumor carries a private tag `["ostrify-listening-room-invite-v1", roomId, roomKey, title, host]` and a body with a `/rooms/<roomId>?host=<pubkey>` join link. Only the invitee can read the key.
+- **Chat** — NIP-53 kind `1311` with `["a", "30311:<host>:<roomId>", "", "root"]`. `content` is NIP-44 ciphertext of `{ text }` keyed with the room key, so messages are unreadable to anyone without an invite. Chat is paused while a room is closed.
+- **Delete** — the host publishes a NIP-09 kind `5` request referencing the room with an `a` tag and their own kind `1311` messages with `e` tags. Relays may ignore the request, other members' messages are not the host's to remove, and delivered invites cannot be recalled.
+
 ## Holiday theme purchases (private)
 
 Holiday theme purchases are stored as an addressable NIP-78 application-data event owned by the buyer:

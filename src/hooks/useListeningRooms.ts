@@ -4,7 +4,7 @@ import { finalizeEvent, generateSecretKey, getEventHash, nip44, verifyEvent } fr
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
-import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_KIND } from "@/lib/listeningRoom";
+import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
 import { newestEventForCoordinate } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserRelayUrls } from "@/lib/appRelays";
@@ -206,6 +206,78 @@ async function readInvites(
     }
   }
   return invites.sort((left, right) => right.createdAt - left.createdAt);
+}
+
+/** Close a room: republish its record with status ended. History stays and the host can reopen. */
+export function useCloseListeningRoom() {
+  const { user } = useCurrentUser();
+  const { mutateAsync: publish } = useNostrPublish();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ room, open }: { room: ListeningRoom; open: boolean }) => {
+      if (!user || user.pubkey !== room.host) throw new Error("Only the host can close this room.");
+      await publish({
+        kind: ROOM_KIND,
+        content: encryptForRoom(room.key, room.details),
+        tags: [
+          ["d", room.id],
+          ["t", ROOM_APP_TAG],
+          ["title", "Listening room"],
+          ["status", open ? "live" : "ended"],
+          ["p", user.pubkey, "", "Host"],
+          ...room.details.members.filter(member => member !== user.pubkey).map(member => ["p", member, "", "Participant"]),
+        ],
+      });
+      return { open };
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] }),
+  });
+}
+
+/**
+ * Delete a room: publish a NIP-09 deletion request for the room record and the host's
+ * own chat messages. Relays may ignore it and copies already delivered to members
+ * cannot be recalled, so callers should say so before running this.
+ */
+export function useDeleteListeningRoom() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { mutateAsync: publish } = useNostrPublish();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (room: ListeningRoom) => {
+      if (!user || user.pubkey !== room.host) throw new Error("Only the host can delete this room.");
+      const address = `${ROOM_KIND}:${room.host}:${room.id}`;
+      // Only the host's own chat messages can be requested; relays ignore requests for other authors.
+      const ownMessages = await nostr.query([{ kinds: [ROOM_CHAT_KIND], authors: [user.pubkey], '#a': [address], limit: 500 }], { signal: AbortSignal.timeout(8000) });
+      await publish({
+        kind: 5,
+        content: "Listening room deleted by the host.",
+        tags: [
+          ["a", address],
+          ["k", String(ROOM_KIND)],
+          ...ownMessages.map(event => ["e", event.id]),
+          ...(ownMessages.length ? [["k", String(ROOM_CHAT_KIND)]] : []),
+        ],
+      });
+      // Forget the room key on this device so the room no longer appears for the host.
+      forgetHostedKey(user.pubkey, room.id);
+      return { deletedMessages: ownMessages.length };
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] }),
+  });
+}
+
+function forgetHostedKey(pubkey: string, roomId: string): void {
+  try {
+    const keys = Object.fromEntries(readHostedKeys(pubkey));
+    delete keys[roomId];
+    localStorage.setItem(hostedKeysKey(pubkey), JSON.stringify(keys));
+  } catch {
+    // Storage unavailable: the room may still appear on this device.
+  }
 }
 
 /** Create a room for a track and invite friends. Only invited friends receive the room key. */

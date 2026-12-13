@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
-import { ArrowLeft, Pause, Play, Send } from "lucide-react";
+import { ArrowLeft, Lock, Pause, Play, RotateCcw, Send, Trash2 } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useListeningRooms, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
@@ -85,10 +86,14 @@ function RoomView({ room }: { room: ListeningRoom }) {
   const { user } = useCurrentUser();
   const { toast } = useToast();
   const address = roomAddress(room);
-  const chat = useListeningRoomChat(address, room.key);
+  const chat = useListeningRoomChat(address, room.key, !room.closed);
   const [draft, setDraft] = useState("");
   const track = trackFromRoom(room);
   const isPlayingThis = player.isPlaying && player.current?.id === track.id;
+  const isHost = user?.pubkey === room.host;
+  const navigate = useNavigate();
+  const closeRoom = useCloseListeningRoom();
+  const deleteRoom = useDeleteListeningRoom();
 
   const togglePlay = () => {
     if (!track.url) return;
@@ -107,15 +112,68 @@ function RoomView({ room }: { room: ListeningRoom }) {
     });
   };
 
+  const toggleClosed = () => {
+    closeRoom.mutate({ room, open: room.closed }, {
+      onSuccess: () => {
+        void chat.refetch();
+        toast({ title: room.closed ? "Room reopened" : "Room closed", description: room.closed ? "Members can chat again." : "The room keeps its history and can be reopened." });
+      },
+      onError: error => toast({ title: "Could not update room", description: error.message, variant: "destructive" }),
+    });
+  };
+
+  const removeRoom = () => {
+    deleteRoom.mutate(room, {
+      onSuccess: ({ deletedMessages }) => {
+        toast({ title: "Deletion requested", description: `Asked relays to remove the room and your ${deletedMessages} message${deletedMessages === 1 ? "" : "s"}. Other members' messages and copies already delivered cannot be recalled.` });
+        navigate("/rooms");
+      },
+      onError: error => toast({ title: "Could not delete room", description: error.message, variant: "destructive" }),
+    });
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <Button asChild variant="ghost" size="sm"><Link to="/rooms"><ArrowLeft className="size-4" /> Rooms</Link></Button>
 
-      <header className="space-y-2">
-        <p className="text-sm font-semibold uppercase tracking-wider text-primary">Listening room</p>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{room.details.title}</h1>
-        <p className="text-muted-foreground">{track.title}{track.artist ? ` · ${track.artist}` : ""} · {room.details.members.length} member{room.details.members.length === 1 ? "" : "s"}</p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-2">
+          <p className="text-sm font-semibold uppercase tracking-wider text-primary">{room.closed ? "Closed listening room" : "Listening room"}</p>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{room.details.title}</h1>
+          <p className="text-muted-foreground">{track.title}{track.artist ? ` · ${track.artist}` : ""} · {room.details.members.length} member{room.details.members.length === 1 ? "" : "s"}</p>
+        </div>
+        {isHost && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={toggleClosed} disabled={closeRoom.isPending}>
+              {room.closed ? <RotateCcw className="size-4" /> : <Lock className="size-4" />}
+              {room.closed ? "Reopen room" : "Close room"}
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={deleteRoom.isPending}>
+                  <Trash2 className="size-4" /> Delete room
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete this room?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Ostrify will ask relays to remove the room and your own chat messages. Requesting deletion does not guarantee it: relays may ignore the request, other members’ messages stay as they published them, and invitations already delivered to friends cannot be recalled. Consider closing the room instead if you only want to stop new activity.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={removeRoom} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete room</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        )}
       </header>
+
+      {room.closed && (
+        <p role="status" className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">This room is closed. The host can reopen it; chat is paused until then.</p>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <section className="space-y-4 rounded-xl border border-border/60 p-5">
@@ -139,8 +197,8 @@ function RoomView({ room }: { room: ListeningRoom }) {
             ))}
           </div>
           <form className="flex gap-2 border-t p-3" onSubmit={event => { event.preventDefault(); send(); }}>
-            <Input value={draft} onChange={event => setDraft(event.target.value)} maxLength={500} placeholder="Message the room" aria-label="Message the room" />
-            <Button type="submit" size="icon" disabled={chat.send.isPending || !draft.trim()} aria-label="Send message"><Send className="size-4" /></Button>
+            <Input value={draft} onChange={event => setDraft(event.target.value)} maxLength={500} placeholder={room.closed ? "Room is closed" : "Message the room"} aria-label="Message the room" disabled={room.closed} />
+            <Button type="submit" size="icon" disabled={room.closed || chat.send.isPending || !draft.trim()} aria-label="Send message"><Send className="size-4" /></Button>
           </form>
         </aside>
       </div>
