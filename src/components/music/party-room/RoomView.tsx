@@ -1,0 +1,324 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft, Pause, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { usePlayer } from "@/hooks/usePlayer";
+import { useToast } from "@/hooks/useToast";
+import { useNow } from "@/hooks/useNow";
+import {
+  normalizeRoomQueue,
+  readAppliedRoomQueue,
+  roomQueue,
+  roomQueueSignature,
+  roomQueueVersion,
+  roomTrackFrom,
+  roomTrackKey,
+  saveAppliedRoomQueue,
+  useCloseListeningRoom,
+  useDeleteListeningRoom,
+  useUpdateRoomQueue,
+  type ListeningRoom,
+} from "@/hooks/useListeningRooms";
+import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
+import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
+import { PRESENCE_TTL_MS, useRoomPresence } from "@/hooks/useRoomPresence";
+import { setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
+import { useRoomSync } from "@/lib/roomSyncStatus";
+import { roomAddress, trackFromRoom } from "@/lib/partyRoomView";
+import { RoomHeader } from "@/components/music/party-room/RoomHeader";
+import { HostSharingControls } from "@/components/music/party-room/HostSharingControls";
+import { MemberSyncStatus } from "@/components/music/party-room/MemberSyncStatus";
+import { RoomTrackCard } from "@/components/music/party-room/RoomTrackCard";
+import { RoomChatPanel } from "@/components/music/party-room/RoomChatPanel";
+
+/** How long the host's queue must stay unchanged before it is published automatically. */
+const QUEUE_SYNC_DELAY_MS = 3_000;
+
+/** One party room: its header, play controls, sync status, and chat. */
+export function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedRoomPlayback | undefined }) {
+  const player = usePlayer();
+  const { user } = useCurrentUser();
+  const { toast } = useToast();
+  const address = roomAddress(room);
+  const chat = useListeningRoomChat(address, room.key, room.details.members, !room.closed);
+  const track = trackFromRoom(room);
+  const sharedQueue = roomQueue(room.details);
+  const sharedKeys = sharedQueue.map(roomTrackKey);
+  const isHost = user?.pubkey === room.host;
+  const navigate = useNavigate();
+  const closeRoom = useCloseListeningRoom();
+  const deleteRoom = useDeleteListeningRoom();
+  const updateQueue = useUpdateRoomQueue();
+
+  // The queue version this device last started or applied. Members compare it with the room record.
+  const version = roomQueueVersion(room.details);
+  const [applied, setApplied] = useState(() => user ? readAppliedRoomQueue(user.pubkey, room.id) : undefined);
+  const rememberApplied = (keys: string[]) => {
+    if (!user) return;
+    const next = { version, keys };
+    saveAppliedRoomQueue(user.pubkey, room.id, next);
+    setApplied(next);
+  };
+  const appliedKeys = new Set(applied?.keys ?? []);
+  const playingRoomTrack = player.isPlaying && !!player.current && appliedKeys.has(roomTrackKey(player.current));
+  // A newer queue exists when the host has published a version this device has not applied yet.
+  const queueChanged = !isHost && !!applied && version > applied.version;
+  const isPlayingThis = player.isPlaying && player.current?.id === track.id;
+
+  // --- Playback sync. The host shares its track and position from the app shell, so sharing continues
+  // elsewhere in Ostrify. Members who follow the host stay in step with it. ---
+  const session = useHostRoomSession(user?.pubkey);
+  const sharing = isHost && !!session && session.roomId === room.id;
+  // Sharing starts when the host opens their room. Stop sharing turns it off until the next visit.
+  useEffect(() => {
+    if (isHost && !room.closed && !sharing && user) {
+      setHostRoomSession(user.pubkey, { roomId: room.id, title: room.details.title, startedAt: Date.now() });
+    }
+    // Runs once when the room opens; later changes come from the buttons below.
+  }, []);
+  const [following, setFollowingState] = useState(() => user && !isHost ? readFollowing(user.pubkey, room.id) : false);
+  const setFollowing = (value: boolean) => {
+    setFollowingState(value);
+    if (user) saveFollowing(user.pubkey, room.id, value);
+  };
+  const follow = useFollowRoomPlayback(room, playback, following && !isHost);
+  const syncStatus = followStatus(following && !isHost, playback, sharedQueue, Date.now());
+  const health = useRoomSync(room.id);
+  const now = useNow(5_000);
+  const presence = useRoomPresence(room, true);
+  const listeningNow = Object.entries(presence)
+    .filter(([pubkey, seenAt]) => now - seenAt <= PRESENCE_TTL_MS && room.details.members.includes(pubkey))
+    .sort(([left], [right]) => (left === room.host ? -1 : right === room.host ? 1 : 0))
+    .map(([pubkey]) => pubkey);
+
+  // Following replaces the member's queue with the room's, so a newer queue is taken up at once.
+  useEffect(() => {
+    if (following && queueChanged && !isHost) applyQueueAfterCurrent();
+  }, [following, queueChanged, isHost]);
+
+  // --- Host: publish the queue the host has loaded, so members get it. ---
+  // Recommended (Smart Shuffle) tracks are left out, so top-ups do not republish the room.
+  const hostQueue = isHost && !room.closed
+    ? normalizeRoomQueue(player.queue
+      .filter((_, index) => index === player.index || !player.recommendedQueueIndexes.has(index))
+      .map(roomTrackFrom))
+    : [];
+  const hostSignature = roomQueueSignature(hostQueue);
+  const sharedSignature = roomQueueSignature(room.details.queue);
+  const hostNeedsUpdate = isHost && !room.closed && hostQueue.length > 0 && hostSignature !== sharedSignature;
+
+  // Refs keep the debounced publish from restarting on every playback tick, which re-renders this page.
+  const roomRef = useRef(room);
+  roomRef.current = room;
+  const hostQueueRef = useRef(hostQueue);
+  hostQueueRef.current = hostQueue;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const inFlight = useRef(false);
+  const lastAttempt = useRef("");
+  const publishNowRef = useRef<(notify: boolean) => void>(() => {});
+  publishNowRef.current = (notify: boolean) => {
+    if (inFlight.current) return;
+    lastAttempt.current = hostSignature;
+    inFlight.current = true;
+    updateQueue.mutate({ room: roomRef.current, queue: hostQueueRef.current }, {
+      onSuccess: () => {
+        if (notify) toastRef.current({ title: "Room queue updated", description: "Members will see your queue shortly." });
+      },
+      onError: error => {
+        lastAttempt.current = "";
+        toastRef.current({ title: "Could not update room queue", description: error.message, variant: "destructive" });
+      },
+      onSettled: () => { inFlight.current = false; },
+    });
+  };
+
+  useEffect(() => {
+    if (!hostNeedsUpdate) return;
+    let timer: number | undefined;
+    let cancelled = false;
+    const run = () => {
+      if (cancelled) return;
+      // A publish is still in flight. Wait for it, so two publishes never claim the same version.
+      if (inFlight.current) { timer = window.setTimeout(run, 1_000); return; }
+      if (lastAttempt.current === hostSignature) return;
+      publishNowRef.current(false);
+    };
+    timer = window.setTimeout(run, QUEUE_SYNC_DELAY_MS);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [hostNeedsUpdate, hostSignature]);
+
+  // --- Member: play the room's queue, or take a newer one without cutting off the current track. ---
+  const applyQueueAfterCurrent = () => {
+    const tracks = sharedQueue;
+    const position = tracks.findIndex(item => roomTrackKey(item) === roomTrackKey(player.current));
+    const upcoming = position >= 0 ? tracks.slice(position + 1) : tracks;
+    player.clearUpcomingQueue();
+    player.addToQueue(upcoming);
+    rememberApplied(sharedKeys);
+  };
+
+  const togglePlay = () => {
+    if (!track.url) return;
+    if (!isHost) {
+      // Following: Play joins the host's playback. Stop following returns to independent playback.
+      if (following && !player.playbackError) { setFollowing(false); return; }
+      setFollowing(true);
+      follow.join();
+      rememberApplied(sharedKeys);
+      return;
+    }
+    if (isPlayingThis && !queueChanged) {
+      player.togglePlay();
+    } else {
+      // Press play together: every member who presses Play starts the host's latest shared queue.
+      player.playQueue(sharedQueue, 0);
+      rememberApplied(sharedKeys);
+    }
+  };
+
+  const toggleClosed = () => {
+    closeRoom.mutate({ room, open: room.closed }, {
+      onSuccess: () => {
+        // Closing a room ends its sharing; reopening does not restart it until the room is opened again.
+        if (user && !room.closed && session?.roomId === room.id) setHostRoomSession(user.pubkey, undefined);
+        void chat.refetch();
+        toast({ title: room.closed ? "Room reopened" : "Room closed", description: room.closed ? "Members can chat again." : "The room keeps its history and can be reopened." });
+      },
+      onError: error => toast({ title: "Could not update room", description: error.message, variant: "destructive" }),
+    });
+  };
+
+  const removeRoom = () => {
+    deleteRoom.mutate(room, {
+      onSuccess: ({ deletedMessages }) => {
+        if (user && session?.roomId === room.id) setHostRoomSession(user.pubkey, undefined);
+        toast({ title: "Deletion requested", description: `Asked relays to remove the room and your ${deletedMessages} message${deletedMessages === 1 ? "" : "s"}. Other members' messages and copies already delivered cannot be recalled.` });
+        navigate("/rooms");
+      },
+      onError: error => toast({ title: "Could not delete room", description: error.message, variant: "destructive" }),
+    });
+  };
+
+  const toggleSharing = () => {
+    if (!user) return;
+    setHostRoomSession(user.pubkey, sharing ? undefined : { roomId: room.id, title: room.details.title, startedAt: Date.now() });
+  };
+
+  // Show the track playing from this room; before anything starts, show the track the room starts with.
+  const playingFromRoom = !!player.current && sharedKeys.includes(roomTrackKey(player.current));
+  const followingNow = following && !isHost;
+  const retryJoin = followingNow && !!player.playbackError;
+  const playLabel = followingNow && !retryJoin
+    ? "Stop following"
+    : retryJoin
+      ? "Join playback"
+      : isPlayingThis && !queueChanged
+        ? "Pause"
+        : queueChanged
+          ? "Play new queue"
+          : sharedQueue.length > 1 ? `Play together · ${sharedQueue.length}` : "Play together";
+  const showPauseIcon = !followingNow && isPlayingThis && !queueChanged;
+
+  const syncMessage = (() => {
+    switch (syncStatus.state) {
+      case "waiting": return "Waiting for the host to start playing.";
+      case "stopped": return "The host stopped sharing playback. Your player keeps its current track.";
+      case "stale": return "No update from the host for a while. Playback continues on your device.";
+      case "outside": return "The host is playing a track that is not in this room's queue, so your player keeps its own track.";
+      case "following": return syncStatus.playing ? "Following the host's playback." : "Following the host. The host is paused.";
+      default: return undefined;
+    }
+  })();
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+      <Button asChild variant="ghost" size="sm"><Link to="/rooms"><ArrowLeft className="size-4" /> Rooms</Link></Button>
+
+      <RoomHeader
+        room={room}
+        track={track}
+        isHost={isHost}
+        listeningNow={listeningNow}
+        closing={closeRoom.isPending}
+        deleting={deleteRoom.isPending}
+        onToggleClosed={toggleClosed}
+        onDelete={removeRoom}
+      />
+
+      {room.closed && (
+        <p role="status" className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">This room is closed. The host can reopen it; chat is paused until then.</p>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="space-y-4 rounded-xl border border-border/60 p-5">
+          <p className="text-sm text-muted-foreground">
+            {isHost
+              ? sharedQueue.length > 1
+                ? `Press play to start your queue of ${sharedQueue.length} tracks. Members who follow you stay in step with your play, pause, and seeks.`
+                : "Press play to start this track. Members who follow you stay in step with your play, pause, and seeks."
+              : followingNow
+                ? "You are following the host. Your queue is replaced by the room's while you follow. Stop following to play on your own."
+                : sharedQueue.length > 1
+                  ? `Press play to follow the host. Your queue of ${sharedQueue.length} tracks is the host's queue, and it stays in step with the host.`
+                  : "Press play to follow the host's playback."}
+          </p>
+
+          <MemberSyncStatus
+            isHost={isHost}
+            closed={room.closed}
+            followingNow={followingNow}
+            syncMessage={syncMessage}
+            health={health}
+            now={now}
+            playbackError={player.playbackError}
+          />
+
+          {isHost && !room.closed && (
+            <HostSharingControls
+              sharing={sharing}
+              health={health}
+              now={now}
+              hostNeedsUpdate={hostNeedsUpdate}
+              updating={updateQueue.isPending}
+              onToggleSharing={toggleSharing}
+              onUpdateQueue={() => publishNowRef.current(true)}
+            />
+          )}
+
+          {queueChanged && !followingNow && (
+            <div role="status" className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
+              {playingRoomTrack ? (
+                <>
+                  <p>The host updated the queue. Update after this track to keep the song you are playing.</p>
+                  <Button type="button" variant="outline" size="sm" onClick={applyQueueAfterCurrent}>Update after this track</Button>
+                </>
+              ) : (
+                <p>The host updated the queue. Press play to start the new list.</p>
+              )}
+            </div>
+          )}
+
+          <Button size="lg" onClick={togglePlay} disabled={!track.url} title={track.url ? undefined : "Waiting for the room's track"} className="rounded-full px-6" aria-label={playLabel}>
+            {showPauseIcon || (followingNow && !retryJoin) ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
+            {playLabel}
+          </Button>
+
+          <RoomTrackCard
+            track={playingFromRoom && player.current ? player.current : track}
+            label={playingFromRoom ? "Now playing" : "Up first"}
+          />
+        </section>
+
+        <RoomChatPanel
+          messages={chat.data ?? []}
+          isLoading={chat.isLoading}
+          closed={room.closed}
+          pending={chat.send.isPending}
+          onSend={async payload => { await chat.send.mutateAsync(payload); }}
+        />
+      </div>
+    </div>
+  );
+}
