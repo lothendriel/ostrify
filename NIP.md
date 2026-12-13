@@ -273,7 +273,7 @@ Ostrify Party Rooms let a host invite friends to press play on the same track to
 - **Room record** — NIP-53 kind `30311` (addressable), `d` is a random 24-hex identifier.
   - `t` tag `ostrify-listening-room-v1` marks it as an Ostrify room.
   - `status` is `live` or `ended`. The host republishes the record to close or reopen a room.
-  - `content` is NIP-44 ciphertext of `{ title, track: { title, artist?, url, id }, host, members }`, encrypted with the room's random 32-byte key. The record is not readable without that key.
+  - `content` is NIP-44 ciphertext of `{ title, track, host, members }`, where `track` holds the playable fields of the host's track (`id`, `url`, `title`, `artist`, `artistId`, `artistPubkey`, `image`, `duration`, `source`, `pubkey`, `topics`, `createdAt`, and similar), encrypted with the room's random 32-byte key. The record is not readable without that key.
   - Public tags carry only the address and status; the title and track are inside the ciphertext.
 - **Room key** — a random 32-byte key used directly as a NIP-44 conversation key. It is shared only through invites, and the host keeps a copy on the device that created the room.
 - **Invites** — NIP-17 private messages (kind `14` rumor inside kind `1059` gift wraps) sent to each invitee's kind `10050` DM relays. The rumor carries a private tag `["ostrify-listening-room-invite-v1", roomId, roomKey, host, payload]` where `payload` is JSON `{ title, track, members }`, so the invitee can open and play the room without finding its relay record. A body link points to `/rooms/<roomId>?host=<pubkey>`. Only the invitee can read the key. Only the invitee can read the key.

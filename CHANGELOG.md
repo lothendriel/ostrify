@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- A party room now plays the track the host had in the player. The room keeps the track's playable details (artwork, duration, artist link, source), and its artist link goes to the track's artist instead of the host's profile. Rooms created before this change keep only the basic track details.
 - Party room chat shows each member's display name and profile picture instead of their key. Messages support an emoji picker, and images or GIFs that are either uploaded or added as an https link. Images are shown only when they are https links.
 - Deleting a party room removes it from Ostrify immediately, without waiting for relays. The Party Rooms page reports whether reachable relays have dropped their copies and keeps checking automatically every 30 seconds, with a Check relays now button. Invited members also stop seeing a room whose host deleted it.
 - Ostrify Party Rooms at /rooms and /rooms/:id. Start a room around the track that is playing and invite friends. Invites arrive as private messages carrying a join link, and only invited friends can read the room or its chat. Press play together starts the same track for each member; playback is not synced between listeners. The host can close, reopen, or delete a room.

@@ -6,7 +6,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { PartyRoomChat } from "@/components/music/PartyRoomChat";
-import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, useListeningRoomInvite, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, useListeningRoomInvite, trackFromRoomTrack, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
@@ -18,17 +18,9 @@ function roomAddress(room: ListeningRoom): string {
   return `${ROOM_KIND}:${room.host}:${room.id}`;
 }
 
+/** The room's track exactly as the host had it, so the player and artist links behave the same. */
 function trackFromRoom(room: ListeningRoom): Track {
-  return {
-    id: room.details.track.id,
-    url: room.details.track.url,
-    title: room.details.track.title,
-    artist: room.details.track.artist,
-    pubkey: room.host,
-    kind: "music",
-    topics: [],
-    createdAt: room.createdAt,
-  };
+  return trackFromRoomTrack(room.details.track);
 }
 
 /** Build a placeholder room from an invite, for when the host's room record has not loaded yet. */

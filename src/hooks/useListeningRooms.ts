@@ -15,11 +15,58 @@ const HEX = /^[0-9a-f]{64}$/;
 const INVITE_TAG = "ostrify-listening-room-invite-v1";
 
 /** Room details that are encrypted with the room key. Only invited members can read them. */
+/** The playable fields of a track, kept so a room plays the same track the host had in the player. */
+export interface RoomTrack {
+  id: string;
+  url: string;
+  title: string;
+  artist?: string;
+  artistId?: string;
+  artistPubkey?: string;
+  album?: string;
+  image?: string;
+  duration?: number;
+  mimeType?: string;
+  source?: Track["source"];
+  kind: Track["kind"];
+  pubkey: string;
+  topics: string[];
+  createdAt: number;
+  fallbackUrls?: string[];
+}
+
 export interface RoomDetails {
   title: string;
-  track: { title: string; artist?: string; url: string; id: string };
+  track: RoomTrack;
   host: string;
   members: string[];
+}
+
+/** Copy the playable fields of a track into a room. The raw Nostr event is not needed to play it. */
+export function roomTrackFrom(track: Track): RoomTrack {
+  return {
+    id: track.id,
+    url: track.url,
+    title: track.title,
+    artist: track.artist,
+    artistId: track.artistId,
+    artistPubkey: track.artistPubkey,
+    album: track.album,
+    image: track.image,
+    duration: track.duration,
+    mimeType: track.mimeType,
+    source: track.source,
+    kind: track.kind,
+    pubkey: track.pubkey,
+    topics: track.topics.slice(0, 12),
+    createdAt: track.createdAt,
+    fallbackUrls: track.fallbackUrls?.slice(0, 5),
+  };
+}
+
+/** Rebuild a playable track from a room. */
+export function trackFromRoomTrack(track: RoomTrack): Track {
+  return { ...track };
 }
 
 export interface ListeningRoom {
@@ -338,11 +385,21 @@ function parseInvitePayload(value: string | undefined): InvitePayload | undefine
   if (!value) return undefined;
   try {
     const parsed = JSON.parse(value) as Partial<InvitePayload>;
-    const track = parsed.track as Partial<RoomDetails["track"]> | undefined;
+    const track = parsed.track as Partial<RoomTrack> | undefined;
     if (!track || typeof track !== "object" || typeof track.title !== "string" || typeof track.url !== "string" || typeof track.id !== "string") return undefined;
     if (typeof parsed.title !== "string") return undefined;
     const members = Array.isArray(parsed.members) ? parsed.members.filter((member): member is string => typeof member === "string" && HEX.test(member)) : [];
-    return { title: parsed.title.slice(0, 200), track: { title: track.title, artist: typeof track.artist === "string" ? track.artist : undefined, url: track.url, id: track.id }, members };
+    const roomTrack: RoomTrack = {
+      ...track,
+      id: track.id,
+      url: track.url,
+      title: track.title,
+      kind: "music",
+      pubkey: typeof track.pubkey === "string" && HEX.test(track.pubkey) ? track.pubkey : "",
+      topics: Array.isArray(track.topics) ? track.topics.filter((topic): topic is string => typeof topic === "string").slice(0, 12) : [],
+      createdAt: typeof track.createdAt === "number" ? track.createdAt : 0,
+    };
+    return { title: parsed.title.slice(0, 200), track: roomTrack, members };
   } catch {
     return undefined;
   }
@@ -391,7 +448,7 @@ async function unwrapInvite(
               ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, members: payload.members }
               : {
                 id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
-                title: tag[3].slice(0, 200), track: { title: "", url: "", id: "" },
+                title: tag[3].slice(0, 200), track: { id: "", url: "", title: "", kind: "music", pubkey: "", topics: [], createdAt: 0 },
                 members: [rumor.pubkey, ...(HEX.test(tag[4]) ? [tag[4]] : [])],
               };
           }
@@ -558,7 +615,7 @@ export function useCreateListeningRoom() {
       const members = [...new Set([user.pubkey, ...inviteePubkeys])].filter(pubkey => HEX.test(pubkey));
       const details: RoomDetails = {
         title: title.trim().slice(0, 120) || `${track.title} party room`,
-        track: { title: track.title, artist: track.artist, url: track.url, id: track.id },
+        track: roomTrackFrom(track),
         host: user.pubkey,
         members,
       };
