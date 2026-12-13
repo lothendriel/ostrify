@@ -22,12 +22,22 @@ export function SuggestTrackButton({ disabled, pending, onSuggest }: {
  * Host side: suggestions from members, with accept and dismiss. Accepting adds the track to the end of
  * the host's queue, and the queue then reaches members through the normal queue sync.
  */
-export function HostSuggestions({ suggestions, onAccept, onDismiss, disabled }: {
+export function HostSuggestions({ suggestions, failed, onRetry, onAccept, onDismiss, disabled }: {
   suggestions: RoomSuggestion[];
+  failed: boolean;
+  onRetry: () => void;
   onAccept: (suggestion: RoomSuggestion) => void;
   onDismiss: (suggestion: RoomSuggestion) => void;
   disabled: boolean;
 }) {
+  if (failed) {
+    return (
+      <div role="status" className="space-y-2 rounded-lg border border-dashed p-3 text-sm">
+        <p className="text-muted-foreground">Ostrify could not check for suggestions on your relays just now.</p>
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button>
+      </div>
+    );
+  }
   if (suggestions.length === 0) {
     return <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No suggestions right now. Members can suggest the track playing in the room.</p>;
   }

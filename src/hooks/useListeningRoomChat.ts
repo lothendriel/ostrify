@@ -7,8 +7,9 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { getUserDataReadRelays } from "@/lib/appRelays";
-import { queryLibraryEvents } from "@/lib/libraryQuery";
+import { queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
+import { appWriteRelays } from "@/lib/roomLiveChannel";
 import { decryptForRoom, encryptForRoom, isRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND } from "@/lib/listeningRoom";
 
 /** A chat message in a room, after decryption. */
@@ -74,7 +75,8 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
   const ownRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
   const memberKey = [...new Set(members.filter(pubkey => /^[0-9a-f]{64}$/.test(pubkey)))].sort().join("|");
   const ready = enabled && !!roomKey && isRoomKey(roomKey);
-  const ownRelayKey = ownRelays.join("|");
+  // App write relays are where members publish, so they are read too, and they belong in the cache key.
+  const ownRelayKey = `${ownRelays.join("|")}#${appWriteRelays(config).join("|")}`;
   const hostRelayKey = hostRelayUrls.join("|");
   const chatKey = ["listening-room-chat", roomAddress, memberKey, ownRelayKey, hostRelayKey];
 
@@ -88,7 +90,7 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       const memberOutbox = memberPubkeys.length ? await outboxRelaysForAuthors(nostr, ownRelays, memberPubkeys, timeout).catch(() => [] as string[]) : [];
       // The host's room record is read from the host's write relays, and the chat is published there too.
       // Including the host's own relays here keeps history visible even when an outbox lookup came back empty.
-      return [...new Set([...ownRelays, ...memberOutbox, ...hostRelayUrls])];
+      return [...new Set([...ownRelays, ...memberOutbox, ...hostRelayUrls, ...appWriteRelays(config)])];
     },
   });
 
@@ -106,9 +108,10 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       // not starve the read, which is what made the chat look empty.
       const relays = await resolveRelays(AbortSignal.any([signal, AbortSignal.timeout(8_000)])).catch(() => ownRelays);
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
-      const result = await queryLibraryEvents(nostr, relays.length ? relays : ownRelays, [{ kinds: [ROOM_CHAT_KIND], '#a': [roomAddress], limit: 200 }], timeout, { waitForAll: false });
-      // A read that found nothing from any relay is a failure, not an empty room. Throwing keeps the last
-      // messages on screen and shows the error, instead of replacing them with "no messages".
+      // Safe read: events that arrived before an interruption are kept, so one slow relay cannot hide history.
+      const result = await queryLibraryEventsSafe(nostr, relays.length ? relays : ownRelays, [{ kinds: [ROOM_CHAT_KIND], '#a': [roomAddress], limit: 200 }], timeout);
+      // Nothing found and no relay finished is a failure, not an empty room. Throwing keeps the last messages
+      // on screen and shows the error, instead of replacing them with "no messages".
       if (result.events.length === 0 && result.completedRelays.length === 0) throw new Error("Could not reach the relays for this chat.");
       return decryptMessages(result.events, roomKey);
     },

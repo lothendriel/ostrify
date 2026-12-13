@@ -122,6 +122,23 @@ export async function queryLibraryEvents(
   }
 }
 
+/**
+ * A relay read that never throws. A slow, refused, or aborted relay must not discard a whole screen's
+ * data: events received before the interruption are kept, and callers decide how to treat an empty result.
+ */
+export async function queryLibraryEventsSafe(
+  nostr: NPool,
+  relays: string[],
+  filters: NostrFilter[],
+  signal: AbortSignal,
+): Promise<LibraryQueryResult> {
+  try {
+    return await queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: false });
+  } catch {
+    return { events: [], eventsByRelay: {}, complete: false, completedRelays: [], incompleteRelays: [], failedRelays: [] };
+  }
+}
+
 // Library writes need a longer, independent read than the quick display query.
 // This does not make Nostr writes atomic across devices or other clients.
 const WRITE_READ_TIMEOUT_MS = 4000;

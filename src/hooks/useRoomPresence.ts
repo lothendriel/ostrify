@@ -74,7 +74,9 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): voi
 
   useEffect(() => {
     if (!active) return;
+    let lastSent = 0;
     const send = (leaving: boolean) => {
+      lastSent = Date.now();
       const { room: current, user: signedIn, config: appConfig } = latest.current;
       if (!signedIn?.signer.nip44) return;
       void sendLiveRoomEvent({
@@ -94,7 +96,16 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): voi
     // same moment. A second heartbeat shortly after settles who is listening for the host.
     const settle = window.setTimeout(() => send(false), 5_000);
     const timer = window.setInterval(() => send(false), PRESENCE_HEARTBEAT_MS);
+    // Mobile browsers suspend the page in the background, so the interval does not run. Returning to the
+    // app sends a heartbeat at once, instead of letting the host think nobody is listening.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastSent < 30_000) return;
+      send(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       window.clearTimeout(settle);
       window.clearInterval(timer);
       send(true);

@@ -5,7 +5,7 @@ import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
-import { newestEventForCoordinate, queryLibraryEvents, type LibraryQueryResult } from "@/lib/libraryQuery";
+import { newestEventForCoordinate, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
@@ -333,8 +333,15 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
       // Keys for rooms this user hosts are stored on this device, keyed by room id.
       const hostedKeys = readHostedKeys(user.pubkey);
       // A scan that times out is a slow inbox, not a failure of the whole page: the rooms kept on this
-      // device are still listed below.
-      const invites = scanInbox ? await readInvites(user, nostr, timeout).catch(() => [] as RoomInvite[]) : [];
+      // device are still listed below. The scan is cached, so a room page that refreshes on a timer does
+      // not re-read the whole inbox every few seconds. Failures are not cached, so a retry can succeed.
+      const invites = scanInbox
+        ? await queryClient.fetchQuery({
+          queryKey: ["listening-room-invites", user.pubkey, options.pollMs ? "polling" : "opening"],
+          staleTime: options.pollMs ? 5 * 60_000 : 20_000,
+          queryFn: () => readInvites(user, nostr, AbortSignal.timeout(15_000)),
+        }).catch(() => [] as RoomInvite[])
+        : [];
       // Every readable invite is remembered on this device. A scan sees only the newest messages, and
       // relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
       for (const invite of invites) rememberJoined(user, invite);
@@ -862,21 +869,10 @@ async function scanInvites(
 }
 
 /**
- * A relay read that never throws. A slow or refused relay must not empty the whole room list: the rooms
- * saved on this device are exactly what has to keep working when relays are slow.
+ * Room reads must never throw: the rooms saved on this device are exactly what has to keep working when
+ * a relay is slow or refuses.
  */
-async function readOrEmpty(
-  nostr: ReturnType<typeof useNostr>["nostr"],
-  relays: string[],
-  filters: Parameters<typeof queryLibraryEvents>[2],
-  signal: AbortSignal,
-): Promise<LibraryQueryResult> {
-  try {
-    return await queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: false });
-  } catch {
-    return { events: [], eventsByRelay: {}, complete: false, completedRelays: [], incompleteRelays: [], failedRelays: [] };
-  }
-}
+const readOrEmpty = queryLibraryEventsSafe;
 
 /** Read room invites addressed to the user. */
 async function readInvites(

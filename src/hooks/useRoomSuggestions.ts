@@ -7,7 +7,7 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { roomTrackFrom, normalizeRoomTrack, type ListeningRoom, type RoomTrack } from "@/hooks/useListeningRooms";
-import { queryLibraryEvents } from "@/lib/libraryQuery";
+import { queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { decryptForRoom, encryptForRoom, isRoomKey, ROOM_APP_TAG, ROOM_KIND, ROOM_SUGGESTION_KIND } from "@/lib/listeningRoom";
 import { appWriteRelays, hostWriteRelays } from "@/lib/roomLiveChannel";
@@ -90,7 +90,11 @@ export function useRoomSuggestions(room: ListeningRoom, enabled: boolean) {
     refetchInterval: ready ? SUGGESTIONS_REFRESH_MS : false,
     queryFn: async ({ signal }) => {
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
-      const result = await queryLibraryEvents(nostr, relays, [{ kinds: [ROOM_SUGGESTION_KIND], "#a": [address], "#t": [ROOM_APP_TAG], limit: 200 }], timeout, { waitForAll: false });
+      const result = await queryLibraryEventsSafe(nostr, relays, [{ kinds: [ROOM_SUGGESTION_KIND], "#a": [address], "#t": [ROOM_APP_TAG], limit: 200 }], timeout);
+      // Nothing found and no relay finished means the check failed, not that nobody has suggested anything.
+      if (result.events.length === 0 && result.completedRelays.length === 0 && relays.length > 0) {
+        throw new Error("Could not reach the relays for this room's suggestions.");
+      }
       const suggestions: RoomSuggestion[] = [];
       for (const event of result.events) {
         // Only members' suggestions count, and only with a valid signature.

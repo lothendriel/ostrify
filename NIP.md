@@ -270,6 +270,8 @@ Ostrify trusts only events signed by its allowlisted setter pubkeys. Events from
 
 Ostrify Party Rooms let a host invite friends to press play on the same track together, with a chat sidebar. Rooms use NIP-53 kinds with encrypted payloads.
 
+**Degraded reads.** Every party room read is allowed to fail without emptying a screen. Relay reads keep events that arrived before a timeout, and the room list, chat, suggestions, and room record fall back to this device's copies. A read that reached no relay is reported as a failure with a retry, never as empty content. The invitation inbox scan is cached for a few minutes on pages that refresh on a timer, so listening does not re-read the whole inbox every 45 seconds.
+
 - **Room record** — NIP-53 kind `30311` (addressable), `d` is a random 24-hex identifier.
   - `t` tag `ostrify-listening-room-v1` marks it as an Ostrify room.
   - `status` is `live` or `ended`. The host republishes the record to close or reopen a room.

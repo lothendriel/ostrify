@@ -42,6 +42,8 @@ import { trackFromRoomTrack, useInviteToListeningRoom } from "@/hooks/useListeni
 
 /** How long the host's queue must stay unchanged before it is published automatically. */
 const QUEUE_SYNC_DELAY_MS = 3_000;
+/** Automatic retries after a failed queue publish, before the host is asked to send it by hand. */
+const MAX_QUEUE_RETRIES = 4;
 
 /** One party room: its header, play controls, sync status, and chat. */
 export function RoomView({ room, playback }: { room: ListeningRoom; playback: ReceivedRoomPlayback | undefined }) {
@@ -106,13 +108,20 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
       ? { roomId: room.id, host: room.host, title: room.details.title, startedAt: Date.now() }
       : undefined);
   };
-  // Following saved before this change has no session yet, so one is recorded when the room opens.
+  // Following saved before the app shell took over has no session yet, so one is recorded when the room opens.
   useEffect(() => {
     if (!user || isHost || !following) return;
     const session = readMemberRoomSession(user.pubkey);
     if (session?.roomId === room.id && session.host === room.host) return;
     setMemberRoomSession(user.pubkey, { roomId: room.id, host: room.host, title: room.details.title, startedAt: Date.now() });
   }, [user?.pubkey, isHost, following, room.id, room.host, room.details.title]);
+  // A closed room cannot stay in step, so following stops rather than waiting on a host who cannot publish.
+  useEffect(() => {
+    if (!user || isHost || !room.closed || !following) return;
+    setFollowingState(false);
+    saveFollowing(user.pubkey, room.id, false);
+    setMemberRoomSession(user.pubkey, undefined);
+  }, [user?.pubkey, isHost, room.closed, following, room.id]);
   const follow = useFollowRoomPlayback(room, playback, following && !isHost);
   const syncStatus = followStatus(following && !isHost, playback, sharedQueue, Date.now());
   const health = useRoomSync(room.id);
@@ -148,6 +157,10 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
   toastRef.current = toast;
   const inFlight = useRef(false);
   const lastAttempt = useRef("");
+  // A failed publish used to wait for the queue to change again, so one relay hiccup left members on an old
+  // queue. Attempts are retried with a growing pause, then handed back to the host's button.
+  const queueFailures = useRef({ signature: "", count: 0 });
+  const [publishRetry, setPublishRetry] = useState(0);
   const publishNowRef = useRef<(notify: boolean) => void>(() => {});
   publishNowRef.current = (notify: boolean) => {
     if (inFlight.current) return;
@@ -155,11 +168,25 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
     inFlight.current = true;
     updateQueue.mutate({ room: roomRef.current, queue: hostQueueRef.current }, {
       onSuccess: () => {
+        queueFailures.current = { signature: hostSignature, count: 0 };
         if (notify) toastRef.current({ title: "Room queue updated", description: "Members will see your queue shortly." });
       },
       onError: error => {
-        lastAttempt.current = "";
-        toastRef.current({ title: "Could not update room queue", description: error.message, variant: "destructive" });
+        if (queueFailures.current.signature !== hostSignature) queueFailures.current = { signature: hostSignature, count: 0 };
+        queueFailures.current.count += 1;
+        const exhausted = queueFailures.current.count > MAX_QUEUE_RETRIES;
+        // Stop retrying this queue; the host can send it again with the button, which reports the error.
+        lastAttempt.current = exhausted ? hostSignature : "";
+        if (notify || exhausted) {
+          toastRef.current({
+            title: "Could not update room queue",
+            description: exhausted
+              ? `${error.message} Members keep the queue they have until this succeeds. Use Update room queue to try again.`
+              : error.message,
+            variant: "destructive",
+          });
+        }
+        if (!exhausted) setPublishRetry(value => value + 1);
       },
       onSettled: () => { inFlight.current = false; },
     });
@@ -169,6 +196,9 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
     if (!hostNeedsUpdate) return;
     let timer: number | undefined;
     let cancelled = false;
+    // Each failed attempt for this queue waits longer before trying again.
+    const retries = queueFailures.current.signature === hostSignature ? queueFailures.current.count : 0;
+    const backoff = QUEUE_SYNC_DELAY_MS * 2 ** Math.min(retries, 4);
     const run = () => {
       if (cancelled) return;
       // A publish is still in flight. Wait for it, so two publishes never claim the same version.
@@ -176,9 +206,9 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
       if (lastAttempt.current === hostSignature) return;
       publishNowRef.current(false);
     };
-    timer = window.setTimeout(run, QUEUE_SYNC_DELAY_MS);
+    timer = window.setTimeout(run, backoff);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [hostNeedsUpdate, hostSignature]);
+  }, [hostNeedsUpdate, hostSignature, publishRetry]);
 
   // --- Member: play the room's queue, or take a newer one without cutting off the current track. ---
   const applyQueueAfterCurrent = () => {
@@ -400,6 +430,8 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
             <div className="space-y-4 rounded-lg border border-border/60 p-4">
               <HostSuggestions
                 suggestions={suggestions.pending}
+                failed={suggestions.isError}
+                onRetry={() => void suggestions.refetch()}
                 onAccept={acceptSuggestion}
                 onDismiss={dismissSuggestion}
                 disabled={false}

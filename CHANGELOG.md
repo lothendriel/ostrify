@@ -4,6 +4,13 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Party rooms keep working on slow or unreliable connections. A relay that stalls or times out no longer empties the room list, the chat, or the suggestions, and anything that did arrive is kept. The chat shows what it received, and says when it could not load the rest.
+- Track suggestions report a failed check with Try again, instead of looking as though nobody has suggested anything.
+- A room page no longer reads the whole invitation inbox every 45 seconds. The scan is cached for a few minutes, which cuts relay and signer work while you listen. The Party Rooms page still finds a new invitation within seconds.
+- Returning to Ostrify after the phone was asleep sends a listening update straight away, so the host resumes playback updates instead of waiting for the next scheduled one.
+- Closing a room ends following for members, rather than leaving them waiting on a host who cannot publish.
+- If a host's queue cannot be published, Ostrify retries a few times with a growing pause and then asks the host to send it by hand. Before, one failed publish left members on the old queue until the queue changed again.
+
 - Members who follow a party room stay in step after leaving the room page, the same way a host's sharing keeps running. Playback and the room's queue keep arriving while they browse, and a banner shows which room they are following, with Open room and Stop following. Following still ends when they stop it, or after 8 hours.
 - A member following from elsewhere keeps their listening status current, so the host keeps sending updates. A duplicate heartbeat settles the handover when the room page closes.
 
