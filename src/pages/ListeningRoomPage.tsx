@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
-import { ArrowLeft, Lock, Pause, Play, RefreshCw, RotateCcw, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Lock, Pause, Play, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { PartyRoomChat } from "@/components/music/PartyRoomChat";
 import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, useListeningRoomInvite, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -105,7 +105,6 @@ function RoomView({ room }: { room: ListeningRoom }) {
   const { toast } = useToast();
   const address = roomAddress(room);
   const chat = useListeningRoomChat(address, room.key, room.details.members, !room.closed);
-  const [draft, setDraft] = useState("");
   const track = trackFromRoom(room);
   const isPlayingThis = player.isPlaying && player.current?.id === track.id;
   const isHost = user?.pubkey === room.host;
@@ -121,13 +120,6 @@ function RoomView({ room }: { room: ListeningRoom }) {
       // Press play together: every member who presses Play starts the room's track.
       player.playQueue([track], 0);
     }
-  };
-
-  const send = () => {
-    chat.send.mutate(draft, {
-      onSuccess: () => setDraft(""),
-      onError: error => toast({ title: "Message not sent", description: error.message, variant: "destructive" }),
-    });
   };
 
   const toggleClosed = () => {
@@ -204,20 +196,13 @@ function RoomView({ room }: { room: ListeningRoom }) {
 
         <aside aria-label="Room chat" className="flex min-h-[420px] flex-col rounded-xl border border-border/60 bg-card">
           <header className="border-b px-4 py-3 font-semibold">Chat</header>
-          <div className="flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-live="polite">
-            {chat.isLoading && <p className="text-sm text-muted-foreground">Loading messages…</p>}
-            {!chat.isLoading && chat.data?.length === 0 && <p className="text-sm text-muted-foreground">No messages yet. Say hello.</p>}
-            {chat.data?.map(message => (
-              <div key={message.id} className="text-sm">
-                <span className="font-mono text-xs text-muted-foreground">{message.pubkey === user?.pubkey ? "You" : `${message.pubkey.slice(0, 8)}…`}</span>
-                <p className="break-words">{message.text}</p>
-              </div>
-            ))}
-          </div>
-          <form className="flex gap-2 border-t p-3" onSubmit={event => { event.preventDefault(); send(); }}>
-            <Input value={draft} onChange={event => setDraft(event.target.value)} maxLength={500} placeholder={room.closed ? "Room is closed" : "Message the room"} aria-label="Message the room" disabled={room.closed} />
-            <Button type="submit" size="icon" disabled={room.closed || chat.send.isPending || !draft.trim()} aria-label="Send message"><Send className="size-4" /></Button>
-          </form>
+          <PartyRoomChat
+            messages={chat.data ?? []}
+            isLoading={chat.isLoading}
+            closed={room.closed}
+            pending={chat.send.isPending}
+            onSend={payload => chat.send.mutateAsync(payload)}
+          />
         </aside>
       </div>
     </div>

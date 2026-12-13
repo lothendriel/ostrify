@@ -15,9 +15,23 @@ export interface RoomChatMessage {
   pubkey: string;
   createdAt: number;
   text: string;
+  /** Optional https image or GIF, sanitized before it is rendered. */
+  image?: string;
 }
 
 const MAX_MESSAGE_LENGTH = 500;
+
+/** Only https images are kept; anything else is dropped rather than rendered. */
+export function safeChatImage(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.href.length > 2048) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Chat for one room. Messages are kind 1311 events tagged to the room's address, read from each
@@ -51,15 +65,16 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
   });
 
   const send = useMutation({
-    mutationFn: async (text: string) => {
+    mutationFn: async ({ text, image }: { text: string; image?: string }) => {
       if (!user) throw new Error("Log in to send a message.");
       if (!roomKey || !isRoomKey(roomKey)) throw new Error("This room's key is not available on this device.");
       const trimmed = text.trim().slice(0, MAX_MESSAGE_LENGTH);
-      if (!trimmed) throw new Error("Write a message first.");
+      const safeImage = safeChatImage(image);
+      if (!trimmed && !safeImage) throw new Error("Write a message or add an image first.");
       // Published to the account's own write relays, where members read it through their outbox.
       await publish({
         kind: ROOM_CHAT_KIND,
-        content: encryptForRoom(roomKey, { text: trimmed }),
+        content: encryptForRoom(roomKey, { text: trimmed, ...(safeImage ? { image: safeImage } : {}) }),
         tags: [["a", roomAddress, "", "root"], ["t", "ostrify-listening-room-v1"]],
       });
     },
@@ -73,9 +88,15 @@ function decryptMessages(events: NostrEvent[], roomKey: string): RoomChatMessage
   const messages: RoomChatMessage[] = [];
   for (const event of events) {
     if (event.kind !== ROOM_CHAT_KIND) continue;
-    const payload = decryptForRoom<{ text?: unknown }>(roomKey, event.content);
-    if (!payload || typeof payload.text !== "string") continue;
-    messages.push({ id: event.id, pubkey: event.pubkey, createdAt: event.created_at, text: payload.text.slice(0, MAX_MESSAGE_LENGTH) });
+    const payload = decryptForRoom<{ text?: unknown; image?: unknown }>(roomKey, event.content);
+    if (!payload || (typeof payload.text !== "string" && payload.image === undefined)) continue;
+    messages.push({
+      id: event.id,
+      pubkey: event.pubkey,
+      createdAt: event.created_at,
+      text: typeof payload.text === "string" ? payload.text.slice(0, MAX_MESSAGE_LENGTH) : "",
+      image: safeChatImage(payload.image),
+    });
   }
   return sortMessages(messages);
 }

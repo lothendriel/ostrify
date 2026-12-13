@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- Party room chat shows each member's display name and profile picture instead of their key. Messages support an emoji picker, and images or GIFs that are either uploaded or added as an https link. Images are shown only when they are https links.
 - Deleting a party room removes it from Ostrify immediately, without waiting for relays. The Party Rooms page reports whether reachable relays have dropped their copies and keeps checking automatically every 30 seconds, with a Check relays now button. Invited members also stop seeing a room whose host deleted it.
 - Ostrify Party Rooms at /rooms and /rooms/:id. Start a room around the track that is playing and invite friends. Invites arrive as private messages carrying a join link, and only invited friends can read the room or its chat. Press play together starts the same track for each member; playback is not synced between listeners. The host can close, reopen, or delete a room.
 - Home shows a "Your weekly picks" card once a week with five Daily Discovery picks, a Play picks button, and a dismiss button. Dismissing hides it until the next week. It uses the picks you already see in Discover, so it makes no extra requests.
