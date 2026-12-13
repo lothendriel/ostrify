@@ -4,6 +4,9 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Clicking a friend's listening status opens the track itself. A status now carries the track's reference and its playable audio URL, so the title opens the song instead of searching for it by name. This covers tracks resumed from listening history, which previously published no reference at all, along with catalog and live radio items.
+- A track page opens the referenced post when it can be read, and falls back to playing the audio file when that post has since been removed from relays, rather than showing "Audio item unavailable".
+
 - Party room members suggest tracks from the queue menu. Any music track in Ostrify has a "Suggest to <room>" item for the room the member follows, so suggestions can come from anywhere in the app. The in-room "Suggest this track" button, which only offered the room's own playing track, has been removed. Hosts and members who are not following a room do not see the item.
 - Suggestions are limited to one every 10 seconds and five every 30 minutes per room, so a room is not flooded. The menu shows the countdown, and a track already in the room's queue or already suggested is shown as disabled with the reason.
 - A closed room is remembered on the device, so the suggestion item is disabled for it while following.

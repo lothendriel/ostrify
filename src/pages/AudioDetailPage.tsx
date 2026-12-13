@@ -186,8 +186,10 @@ export default function AudioDetailPage() {
   const fountainRss = useMemo(() => parseFountainRssId(trackId), [trackId]);
   const podcastIndexFallback = useMemo(() => parsePodcastIndexFallback(trackId), [trackId]);
   const unsupportedExternalId = !sharedTrack && ((trackId.startsWith("podcast-index:") && !podcastIndexFallback) || (trackId.startsWith("fountain-rss:") && !fountainRss) || (trackId.startsWith("gutenberg:") && !gutenbergChapter) || (trackId.startsWith("librivox:") && !librivoxChapter) || (trackId.startsWith("tunestr:") && !isTuneStrReference(trackId)));
+  // A link may carry both a Nostr reference and the playable URL, so a pruned event still opens the track.
+  const nostrReference = /^[0-9a-f]{64}$/i.test(trackId) || /^\d{1,5}:[0-9a-f]{64}:.+/i.test(trackId);
   const directLookup = useTracksByIds(
-    trackId && !radioId && !sharedTrack && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && !unsupportedExternalId ? [nostrLookupId] : undefined,
+    trackId && nostrReference && !radioId && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && !unsupportedExternalId ? [nostrLookupId] : undefined,
     true,
     [DROPS_MUSIC_RELAY],
   );
@@ -235,7 +237,7 @@ export default function AudioDetailPage() {
         : undefined;
   const podcastShowId = podcastIndexFallback?.episodeId ? podcastIndexEpisode.data?.showId : undefined;
   const nostrTrack = directLookup.data?.tracks.find(item => item.id.toLowerCase() === nostrLookupId.toLowerCase()) ?? directLookup.data?.tracks[0];
-  const resolvedTrack = radioStation.data?.track ?? chapter ?? bookTrack ?? (!radioId && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && !sharedTrack && !unsupportedExternalId ? nostrTrack : undefined) ?? fallbackEpisode ?? sharedTrack;
+  const resolvedTrack = radioStation.data?.track ?? chapter ?? bookTrack ?? (!radioId && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && !unsupportedExternalId ? nostrTrack : undefined) ?? fallbackEpisode ?? sharedTrack;
   const tuneStrEventKind = resolvedTrack?.event?.kind ?? (trackId.startsWith("tunestr:n94:") ? 1053 : undefined);
   const trackWithFallbackPublisher = resolvedTrack;
   const fallbackArtistPubkey = searchParams.get("artistPubkey");

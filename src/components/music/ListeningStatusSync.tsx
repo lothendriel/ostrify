@@ -3,7 +3,7 @@ import { useNostr } from '@nostrify/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
-import { classifyStreamPlayback } from '@/lib/sanitize';
+import { classifyStreamPlayback, sanitizeUrl } from '@/lib/sanitize';
 import { CLEAR_LISTENING_STATUS_EVENT, LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
 
 /**
@@ -131,6 +131,14 @@ export function ListeningStatusSync() {
           content = [track.artist, track.title].filter(Boolean).join(' — ');
           const seconds = Math.max(35 * 60, Math.min(14400, Number.isFinite(duration) && duration > 0 ? duration : track.duration || 3600));
           tags.push(['expiration', String(Math.floor(Date.now() / 1000 + seconds))]);
+          // Reference the track so a friend's link opens it instead of guessing from text.
+          // The addressable coordinate outlives event replacement, so send it whenever it is known.
+          const eventKind = track.event?.kind ?? track.eventKind;
+          const eventPubkey = track.event?.pubkey ?? track.pubkey;
+          const identifier = track.event?.tags.find(([name]) => name === 'd')?.[1] ?? track.addressableId;
+          if (eventKind && eventKind >= 30000 && eventKind < 40000 && /^[0-9a-f]{64}$/i.test(eventPubkey ?? '') && identifier) {
+            tags.push(['a', `${eventKind}:${eventPubkey.toLowerCase()}:${identifier}`]);
+          }
           if (track.event?.id) tags.push(['e', track.event.id]);
           else if (track.source === 'wavlake' && track.id.startsWith('wavlake:')) tags.push(['r', `https://wavlake.com/track/${track.id.slice(8)}`]);
           else if (track.source === 'podcast-index' && track.kind === 'music') {
@@ -141,6 +149,14 @@ export function ListeningStatusSync() {
             // Radio Browser identifies a station by UUID; the station endpoint resolves back to it.
             const stationId = /^radio-browser:([\da-f-]{36})$/i.exec(track.id)?.[1];
             if (stationId) tags.push(['r', `https://de1.api.radio-browser.info/json/stations/byuuid/${stationId.toLowerCase()}`]);
+          }
+          // Publish the playable audio URL too. A friend's link then still opens the same recording
+          // when the referenced event has been pruned or a restored track has no event at all.
+          // `audio` marks the playable file for Ostrify; `r` is the standard reference other clients read.
+          const audioUrl = sanitizeUrl(track.url);
+          if (audioUrl && !tags.some(([name]) => name === 'r')) {
+            tags.push(['audio', audioUrl]);
+            if (!tags.some(([name]) => name === 'a' || name === 'e')) tags.push(['r', audioUrl]);
           }
         }
         await publishStatus(content, tags, seq);

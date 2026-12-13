@@ -16,6 +16,7 @@ import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
+import { AUDIO_EXT_RE } from '@/lib/music';
 import { wavlakeTrackId } from '@/hooks/useWavlake';
 import { podcastIndexTrackId } from '@/hooks/usePodcasts';
 import { useRadioSearch } from '@/hooks/useRadioSearch';
@@ -109,20 +110,84 @@ function radioStationPath(url: string): string | undefined {
   return stationId ? `/audio?radio=${stationId.toLowerCase()}` : undefined;
 }
 
+/** Audio event kinds whose `a` coordinate resolves to a track, matching the track lookup. */
+const AUDIO_ADDRESSABLE_KINDS = [30311, 31337, 32123, 30440, 36787];
+
+/**
+ * An `a` tag names an addressable event by coordinate, which survives event replacement and is
+ * therefore preferred over an event id when a status carries both.
+ */
+function addressableTrackCoordinate(tags: string[][] | undefined): string | undefined {
+  for (const [name, value] of tags ?? []) {
+    if (name !== 'a' || !value) continue;
+    const coordinate = /^(\d{1,5}):([0-9a-f]{64}):(.+)$/i.exec(value);
+    if (!coordinate || !AUDIO_ADDRESSABLE_KINDS.includes(Number(coordinate[1]))) continue;
+    return `${Number(coordinate[1])}:${coordinate[2].toLowerCase()}:${coordinate[3]}`;
+  }
+  return undefined;
+}
+
+/**
+ * Build a track route for an identifier, adding the playable URL when the status carries one.
+ * The track page prefers the resolved event and falls back to the URL, so the link stays useful
+ * even when the referenced event has since been removed from relays.
+ */
+function audioRoute(id: string, listening: ListeningStatus, audioUrl?: string): string {
+  const params = new URLSearchParams({ track: id });
+  const audio = sanitizeUrl(audioUrl);
+  if (audio && audio.length <= 2048 && audio !== id) {
+    params.set('url', audio);
+    params.set('title', listening.title.slice(0, 500));
+    params.set('kind', 'music');
+    if (listening.artist) params.set('artist', listening.artist.slice(0, 300));
+  }
+  return `/audio?${params.toString()}`;
+}
+
+/**
+ * A status can carry the track's own audio URL when no event or catalog reference exists. Build a
+ * track route from it so a friend opens the same recording rather than a search for its name.
+ */
+function audioUrlTrackPath(url: string, listening: ListeningStatus): string | undefined {
+  const audio = sanitizeUrl(url);
+  if (!audio || audio.length > 2048) return undefined;
+  return audioRoute(audio, listening);
+}
+
+/** True for a URL that is plausibly the audio itself, not a page about it. */
+function isPlayableAudioUrl(url: string): boolean {
+  if (AUDIO_EXT_RE.test(url) || /\.m3u8(?:[?#].*)?$/i.test(url)) return true;
+  try {
+    // Media servers serve content-addressed files without an extension, for example Blossom.
+    return new URL(url).hostname.toLowerCase().split('.').some(part => ['blossom', 'media', 'audio', 'cdn', 'files'].includes(part));
+  } catch {
+    return false;
+  }
+}
+
 /** Build an Ostrify track route from the tags of a NIP-38 music status, when the track can be resolved. */
-function listeningStatusTrackPath(tags: string[][] | undefined): string | undefined {
+function listeningStatusTrackPath(tags: string[][] | undefined, listening: ListeningStatus): string | undefined {
   if (!tags) return undefined;
+  // Ostrify marks a status's playable audio URL explicitly, so this one is never a page link.
+  const audioTag = tags.find(([name, value]) => name === 'audio' && !!value)?.[1];
+  const addressable = addressableTrackCoordinate(tags);
+  if (addressable) return audioRoute(addressable, listening, audioTag);
   const eventId = tags.find(([name, value]) => name === 'e' && /^[0-9a-f]{64}$/i.test(value ?? ''))?.[1];
-  if (eventId) return `/audio?track=${encodeURIComponent(eventId.toLowerCase())}`;
+  if (eventId) return audioRoute(eventId.toLowerCase(), listening, audioTag);
   // `r` tags carry a catalog URL: Wavlake tracks, Podcast Index episodes (Tuniverse), or Radio Browser stations.
+  let audioFallback: string | undefined;
   for (const [name, value] of tags) {
     if (name !== 'r' || !value) continue;
     const radioStation = radioStationPath(value);
     if (radioStation) return radioStation;
     const trackId = wavlakeTrackId(value) ?? podcastIndexTrackId(value);
     if (trackId) return `/audio?track=${encodeURIComponent(trackId)}`;
+    // Keep the first remaining audio-looking URL as a fallback; a catalog match in a later tag wins.
+    if (!audioFallback && isPlayableAudioUrl(value)) audioFallback = audioUrlTrackPath(value, listening);
   }
-  return undefined;
+  if (audioFallback) return audioFallback;
+  // A declared playable URL is trustworthy even when it does not look like an audio file.
+  return audioTag ? audioUrlTrackPath(audioTag, listening) : undefined;
 }
 
 /**
@@ -144,7 +209,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
   const listening = parseListeningStatus(status);
-  const trackReference = listeningStatusTrackPath(tags);
+  const trackReference = listening ? listeningStatusTrackPath(tags, listening) : undefined;
   const station = useResolvedStation(trackReference ? undefined : listening?.station);
   // A status can point at a TuneStr stream (`e` tag on a kind 30311 event) or an Odysee claim.
   const odyseeVideo = odyseeVideoFromTags(tags);
