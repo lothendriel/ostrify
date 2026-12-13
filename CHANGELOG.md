@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-13
+
+- A party room's queue follows the host. When the host opens a room or changes their queue while on the room page, the queue is shared automatically about 3 seconds later, and an "Update room queue" button shares it at once. Members see the newest queue the next time they press Play, and the room page refreshes every 45 seconds.
+- A member who is playing a track from the room sees "Update after this track" when the host's queue changes. It replaces only the upcoming tracks, so the song they are playing finishes first. Members who are not playing get the new list on Play.
+- Smart Shuffle recommendations are not shared, so the room does not republish when Ostrify adds them.
+
 ## Updates — 2026-12-12
 
 - A party room carries the host's queue (up to 30 tracks), so when members press Play together they all start the same list in the same order. Rooms and invites without a shared queue play their single track.

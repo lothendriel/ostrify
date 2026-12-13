@@ -40,8 +40,58 @@ export interface RoomDetails {
   track: RoomTrack;
   /** The host's queue, so every member plays the same list in the same order. */
   queue: RoomTrack[];
+  /** Increases each time the host publishes a new queue. Missing on older rooms, which count as 0. */
+  queueVersion?: number;
+  /** Unix seconds when the current queue version was published. */
+  queueUpdatedAt?: number;
   host: string;
   members: string[];
+}
+
+/** A stable identity for a queue entry, used to compare queues and find the playing track. */
+export function roomTrackKey(track: Pick<RoomTrack, "id" | "url"> | undefined): string {
+  return track ? `${track.id}|${track.url}` : "";
+}
+
+/** Signature of a whole queue. Two queues with the same signature play the same tracks in the same order. */
+export function roomQueueSignature(queue: RoomTrack[]): string {
+  return queue.map(roomTrackKey).join("\n");
+}
+
+/** The members' copy of the queue version they last applied, kept per device. */
+export interface AppliedRoomQueue {
+  version: number;
+  /** Track keys in the applied queue, so the player can tell whether a member is playing from this room. */
+  keys: string[];
+}
+
+function appliedQueueKey(pubkey: string, roomId: string) {
+  return `ostrify-party-room-applied-queue-v1:${pubkey}:${roomId}`;
+}
+
+export function readAppliedRoomQueue(pubkey: string, roomId: string): AppliedRoomQueue | undefined {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(appliedQueueKey(pubkey, roomId)) ?? "null") as unknown;
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const value = parsed as Partial<AppliedRoomQueue>;
+    if (typeof value.version !== "number" || !Array.isArray(value.keys)) return undefined;
+    return { version: value.version, keys: value.keys.filter((key): key is string => typeof key === "string").slice(0, MAX_ROOM_QUEUE) };
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveAppliedRoomQueue(pubkey: string, roomId: string, applied: AppliedRoomQueue): void {
+  try {
+    localStorage.setItem(appliedQueueKey(pubkey, roomId), JSON.stringify(applied));
+  } catch {
+    // Storage unavailable: a member may be asked to update once more than needed.
+  }
+}
+
+/** The queue version a room record carries, counting records from before versioning as 0. */
+export function roomQueueVersion(details: { queueVersion?: number }): number {
+  return typeof details.queueVersion === "number" && Number.isFinite(details.queueVersion) ? details.queueVersion : 0;
 }
 
 /** Copy the playable fields of a track into a room. The raw Nostr event is not needed to play it. */
@@ -119,6 +169,8 @@ export interface RoomInvite {
   track: RoomDetails["track"];
   /** The host's queue, shared so every member plays the same list. */
   queue: RoomDetails["queue"];
+  /** The queue version the invite was sent with. Later versions arrive through the room record. */
+  queueVersion?: number;
   members: string[];
 }
 
@@ -127,6 +179,7 @@ interface InvitePayload {
   title: string;
   track: RoomDetails["track"];
   queue?: RoomDetails["queue"];
+  queueVersion?: number;
   members: string[];
 }
 
@@ -184,6 +237,11 @@ function isRoomDetails(value: unknown): value is RoomDetails {
     && !!normalizeRoomTrack(details.track);
 }
 
+/** A non-negative whole number from untrusted input, or undefined. */
+function readQueueVersion(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 /** Read the room's identifier and whether it is closed from its public tags. */
 function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): ListeningRoom | undefined {
   const id = event.tags.find(([name]) => name === "d")?.[1];
@@ -200,7 +258,15 @@ function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): Listen
     host: event.pubkey,
     createdAt: event.created_at,
     closed: status === "ended",
-    details: { title: details.title, host: details.host, members: details.members, track, queue: normalizeRoomQueue((details as { queue?: unknown }).queue) },
+    details: {
+      title: details.title,
+      host: details.host,
+      members: details.members,
+      track,
+      queue: normalizeRoomQueue((details as { queue?: unknown }).queue),
+      queueVersion: readQueueVersion((details as { queueVersion?: unknown }).queueVersion),
+      queueUpdatedAt: readQueueVersion((details as { queueUpdatedAt?: unknown }).queueUpdatedAt),
+    },
     key,
   };
 }
@@ -209,7 +275,7 @@ function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): Listen
  * Listening rooms for the signed-in user: rooms they host, and rooms they were invited to.
  * A room's contents are encrypted with its room key, which is only shared through invites.
  */
-export function useListeningRooms() {
+export function useListeningRooms(options: { pollMs?: number } = {}) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
@@ -228,6 +294,8 @@ export function useListeningRooms() {
     enabled: !!user?.signer.nip44,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
+    // A room page polls so members see the host's queue updates while they listen.
+    refetchInterval: options.pollMs,
     queryFn: async ({ signal }) => {
       if (!user?.signer.nip44) return { hosted: [] as ListeningRoom[], invited: [] as ListeningRoom[], invites: [] as RoomInvite[], deletions: { total: 0, unconfirmed: 0 } };
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
@@ -282,7 +350,7 @@ export function useListeningRooms() {
           createdAt: invite.createdAt,
           closed: false,
           key: invite.key,
-          details: { title: invite.title, track: invite.track, host: invite.host, members: invite.members, queue: invite.queue },
+          details: { title: invite.title, track: invite.track, host: invite.host, members: invite.members, queue: invite.queue, queueVersion: invite.queueVersion },
         });
       }
       const all = [...newest.values()];
@@ -449,7 +517,7 @@ function parseInvitePayload(value: string | undefined): InvitePayload | undefine
     if (!track) return undefined;
     if (typeof parsed.title !== "string") return undefined;
     const members = Array.isArray(parsed.members) ? parsed.members.filter((member): member is string => typeof member === "string" && HEX.test(member)) : [];
-    return { title: parsed.title.slice(0, 200), track, queue: normalizeRoomQueue(parsed.queue), members };
+    return { title: parsed.title.slice(0, 200), track, queue: normalizeRoomQueue(parsed.queue), queueVersion: readQueueVersion(parsed.queueVersion), members };
   } catch {
     return undefined;
   }
@@ -495,7 +563,7 @@ async function unwrapInvite(
           const host = payload && HEX.test(tag[3]) ? tag[3] : (HEX.test(tag[4]) ? tag[4] : "");
           if (HEX.test(host)) {
             invite = payload
-              ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, queue: normalizeRoomQueue(payload.queue), members: payload.members }
+              ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, queue: normalizeRoomQueue(payload.queue), queueVersion: payload.queueVersion, members: payload.members }
               : {
                 id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
                 title: tag[3].slice(0, 200), track: { id: "", url: "", title: "", kind: "music", pubkey: "", topics: [], createdAt: 0 }, queue: [],
@@ -651,6 +719,76 @@ function forgetHostedKey(pubkey: string, roomId: string): void {
   }
 }
 
+/**
+ * Publish the room record. The record is addressable, so the newest publish replaces the previous one.
+ * The created_at is kept strictly newer than the local copy, so two quick updates cannot tie.
+ */
+async function publishRoomRecord(
+  publish: ReturnType<typeof useLibraryPublish>["mutateAsync"],
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  roomId: string,
+  roomKey: string,
+  details: RoomDetails,
+  open: boolean,
+  previousCreatedAt: number,
+): Promise<number> {
+  const createdAt = Math.max(Math.floor(Date.now() / 1000), previousCreatedAt + 1);
+  await publish({
+    kind: ROOM_KIND,
+    content: encryptForRoom(roomKey, details),
+    created_at: createdAt,
+    tags: [
+      ["d", roomId],
+      ["t", ROOM_APP_TAG],
+      ["title", "Ostrify Party Room"],
+      ["status", open ? "live" : "ended"],
+      ["p", user.pubkey, "", "Host"],
+      ...details.members.filter(member => member !== user.pubkey).map(member => ["p", member, "", "Participant"]),
+    ],
+  });
+  return createdAt;
+}
+
+/**
+ * The newest queue version the host knows about. Takes the relay copy and this device's copy,
+ * so a publish that has not come back from relays yet still moves the version forward.
+ */
+function knownQueueVersion(pubkey: string, room: ListeningRoom): number {
+  const local = readHostedRooms(pubkey).find(item => item.id === room.id);
+  return Math.max(roomQueueVersion(room.details), local ? roomQueueVersion(local.details) : 0);
+}
+
+/**
+ * Replace the room's queue with the host's current queue. Each change gets the next version, so members
+ * apply only the newest list. Callers should skip the publish when the queue has not changed.
+ */
+export function useUpdateRoomQueue() {
+  const { user } = useCurrentUser();
+  const { mutateAsync: publish } = useLibraryPublish();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ room, queue }: { room: ListeningRoom; queue: RoomTrack[] }) => {
+      if (!user?.signer.nip44 || user.pubkey !== room.host) throw new Error("Only the host can update this room's queue.");
+      if (room.closed) throw new Error("Reopen the room before updating its queue.");
+      const shared = normalizeRoomQueue(queue);
+      if (shared.length === 0) throw new Error("The queue is empty, so there is nothing to share.");
+      const now = Math.floor(Date.now() / 1000);
+      const details: RoomDetails = {
+        ...room.details,
+        queue: shared,
+        queueVersion: knownQueueVersion(user.pubkey, room) + 1,
+        queueUpdatedAt: now,
+        host: user.pubkey,
+      };
+      const createdAt = await publishRoomRecord(publish, user, room.id, room.key, details, true, room.createdAt);
+      saveHostedRoom(user.pubkey, { ...room, closed: false, createdAt, details });
+      return details;
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] }),
+  });
+}
+
 /** Create a room for a track and invite friends. Only invited friends receive the room key. */
 export function useCreateListeningRoom() {
   const { nostr } = useNostr();
@@ -669,10 +807,13 @@ export function useCreateListeningRoom() {
       const queueTracks = normalizeRoomQueue((queue ?? []).map(roomTrackFrom));
       const queueHasHostTrack = queueTracks.some(item => item.id === hostTrack.id && item.url === hostTrack.url);
       const sharedQueue = normalizeRoomQueue(queueHasHostTrack ? queueTracks : [hostTrack, ...queueTracks]);
+      const createdAt = Math.floor(Date.now() / 1000);
       const details: RoomDetails = {
         title: title.trim().slice(0, 120) || `${track.title} party room`,
         track: hostTrack,
         queue: sharedQueue,
+        queueVersion: 1,
+        queueUpdatedAt: createdAt,
         host: user.pubkey,
         members,
       };
@@ -691,7 +832,7 @@ export function useCreateListeningRoom() {
       saveHostedRoom(user.pubkey, {
         id: roomId,
         host: user.pubkey,
-        createdAt: Math.floor(Date.now() / 1000),
+        createdAt,
         closed: false,
         key: roomKey,
         details,
@@ -701,7 +842,7 @@ export function useCreateListeningRoom() {
       const failures: { pubkey: string; reason: string }[] = [];
       for (const invitee of members.filter(pubkey => pubkey !== user.pubkey)) {
         try {
-          await sendInvite(user, nostr, invitee, { roomId, roomKey, host: user.pubkey, title: details.title, track: details.track, queue: sharedQueue, members });
+          await sendInvite(user, nostr, invitee, { roomId, roomKey, host: user.pubkey, title: details.title, track: details.track, queue: sharedQueue, queueVersion: details.queueVersion, members });
         } catch (error) {
           failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "Unknown error" });
         }
@@ -715,7 +856,7 @@ async function sendInvite(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   recipient: string,
-  invite: { roomId: string; roomKey: string; host: string; title: string; track: RoomDetails["track"]; queue: RoomDetails["queue"]; members: string[] },
+  invite: { roomId: string; roomKey: string; host: string; title: string; track: RoomDetails["track"]; queue: RoomDetails["queue"]; queueVersion?: number; members: string[] },
 ): Promise<void> {
   if (!user.signer.nip44) throw new Error("Your signer must support NIP-44.");
   const unsigned = {
@@ -725,7 +866,7 @@ async function sendInvite(
     content: `You're invited to an Ostrify Party Room: ${invite.title}\n\nJoin here: ${roomJoinUrl(invite)}`,
     tags: [
       ["p", recipient],
-      [INVITE_TAG, invite.roomId, invite.roomKey, invite.host, JSON.stringify({ title: invite.title, track: invite.track, queue: invite.queue, members: invite.members })],
+      [INVITE_TAG, invite.roomId, invite.roomKey, invite.host, JSON.stringify({ title: invite.title, track: invite.track, queue: invite.queue, queueVersion: invite.queueVersion, members: invite.members })],
     ],
   };
   const rumor = { ...unsigned, id: getEventHash(unsigned) };
