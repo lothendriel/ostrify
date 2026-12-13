@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- A party room carries the host's queue (up to 30 tracks), so when members press Play together they all start the same list in the same order. Rooms and invites without a shared queue play their single track.
 - A party room now plays the track the host had in the player. The room keeps the track's playable details (artwork, duration, artist link, source), and its artist link goes to the track's artist instead of the host's profile. Rooms created before this change keep only the basic track details.
 - Party room chat shows each member's display name and profile picture instead of their key. Messages support an emoji picker, and images or GIFs that are either uploaded or added as an https link. Images are shown only when they are https links.
 - Deleting a party room removes it from Ostrify immediately, without waiting for relays. The Party Rooms page reports whether reachable relays have dropped their copies and keeps checking automatically every 30 seconds, with a Check relays now button. Invited members also stop seeing a room whose host deleted it.

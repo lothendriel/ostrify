@@ -6,7 +6,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { PartyRoomChat } from "@/components/music/PartyRoomChat";
-import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, useListeningRoomInvite, trackFromRoomTrack, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { useListeningRooms, useCloseListeningRoom, useDeleteListeningRoom, useListeningRoomInvite, roomQueue, trackFromRoomTrack, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useListeningRoomChat } from "@/hooks/useListeningRoomChat";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
@@ -24,7 +24,7 @@ function trackFromRoom(room: ListeningRoom): Track {
 }
 
 /** Build a placeholder room from an invite, for when the host's room record has not loaded yet. */
-function roomFromInvite(invite: { roomId: string; host: string; key: string; title: string; createdAt: number; track: ListeningRoom["details"]["track"]; members: string[] }): ListeningRoom {
+function roomFromInvite(invite: { roomId: string; host: string; key: string; title: string; createdAt: number; track: ListeningRoom["details"]["track"]; queue: ListeningRoom["details"]["queue"]; members: string[] }): ListeningRoom {
   return {
     id: invite.roomId,
     host: invite.host,
@@ -34,6 +34,7 @@ function roomFromInvite(invite: { roomId: string; host: string; key: string; tit
     details: {
       title: invite.title,
       track: invite.track,
+      queue: invite.queue,
       host: invite.host,
       members: invite.members,
     },
@@ -98,6 +99,7 @@ function RoomView({ room }: { room: ListeningRoom }) {
   const address = roomAddress(room);
   const chat = useListeningRoomChat(address, room.key, room.details.members, !room.closed);
   const track = trackFromRoom(room);
+  const sharedQueue = roomQueue(room.details);
   const isPlayingThis = player.isPlaying && player.current?.id === track.id;
   const isHost = user?.pubkey === room.host;
   const navigate = useNavigate();
@@ -109,8 +111,8 @@ function RoomView({ room }: { room: ListeningRoom }) {
     if (isPlayingThis) {
       player.togglePlay();
     } else {
-      // Press play together: every member who presses Play starts the room's track.
-      player.playQueue([track], 0);
+      // Press play together: every member who presses Play starts the host's shared queue.
+      player.playQueue(sharedQueue, 0);
     }
   };
 
@@ -179,10 +181,14 @@ function RoomView({ room }: { room: ListeningRoom }) {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <section className="space-y-4 rounded-xl border border-border/60 p-5">
-          <p className="text-sm text-muted-foreground">Press play to start this track. Everyone in the room can press play to listen along. Playback is not synced between listeners.</p>
+          <p className="text-sm text-muted-foreground">
+            {sharedQueue.length > 1
+              ? `Press play to start the host's queue of ${sharedQueue.length} tracks. Everyone in the room plays the same list. Playback is not synced between listeners.`
+              : "Press play to start this track. Everyone in the room can press play to listen along. Playback is not synced between listeners."}
+          </p>
           <Button size="lg" onClick={togglePlay} disabled={!track.url} title={track.url ? undefined : "Waiting for the room's track"} className="rounded-full px-6" aria-label={isPlayingThis ? "Pause" : "Play track"}>
             {isPlayingThis ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
-            {isPlayingThis ? "Pause" : "Play together"}
+            {isPlayingThis ? "Pause" : sharedQueue.length > 1 ? `Play together · ${sharedQueue.length}` : "Play together"}
           </Button>
         </section>
 

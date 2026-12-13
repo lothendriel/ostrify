@@ -38,6 +38,8 @@ export interface RoomTrack {
 export interface RoomDetails {
   title: string;
   track: RoomTrack;
+  /** The host's queue, so every member plays the same list in the same order. */
+  queue: RoomTrack[];
   host: string;
   members: string[];
 }
@@ -62,6 +64,32 @@ export function roomTrackFrom(track: Track): RoomTrack {
     createdAt: track.createdAt,
     fallbackUrls: track.fallbackUrls?.slice(0, 5),
   };
+}
+
+/** Most tracks a room carries. Keeps the encrypted room record and invite well within relay limits. */
+export const MAX_ROOM_QUEUE = 30;
+
+/** Normalize a queue read from a room, dropping anything malformed. */
+export function normalizeRoomQueue(value: unknown): RoomTrack[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const queue: RoomTrack[] = [];
+  for (const item of value) {
+    const track = normalizeRoomTrack(item);
+    if (!track || !track.url) continue;
+    const key = `${track.id}|${track.url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    queue.push(track);
+    if (queue.length >= MAX_ROOM_QUEUE) break;
+  }
+  return queue;
+}
+
+/** The queue a room should play: the host's shared queue, or just its track when none was shared. */
+export function roomQueue(details: { track: RoomTrack; queue?: RoomTrack[] }): Track[] {
+  const queue = (details.queue ?? []).length ? details.queue! : [details.track];
+  return queue.filter(track => !!track.url).map(trackFromRoomTrack);
 }
 
 /** Rebuild a playable track from a room. Defaults keep the player safe for older rooms. */
@@ -89,6 +117,8 @@ export interface RoomInvite {
   key: string;
   title: string;
   track: RoomDetails["track"];
+  /** The host's queue, shared so every member plays the same list. */
+  queue: RoomDetails["queue"];
   members: string[];
 }
 
@@ -96,6 +126,7 @@ export interface RoomInvite {
 interface InvitePayload {
   title: string;
   track: RoomDetails["track"];
+  queue?: RoomDetails["queue"];
   members: string[];
 }
 
@@ -169,7 +200,7 @@ function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): Listen
     host: event.pubkey,
     createdAt: event.created_at,
     closed: status === "ended",
-    details: { title: details.title, host: details.host, members: details.members, track },
+    details: { title: details.title, host: details.host, members: details.members, track, queue: normalizeRoomQueue((details as { queue?: unknown }).queue) },
     key,
   };
 }
@@ -251,7 +282,7 @@ export function useListeningRooms() {
           createdAt: invite.createdAt,
           closed: false,
           key: invite.key,
-          details: { title: invite.title, track: invite.track, host: invite.host, members: invite.members },
+          details: { title: invite.title, track: invite.track, host: invite.host, members: invite.members, queue: invite.queue },
         });
       }
       const all = [...newest.values()];
@@ -418,7 +449,7 @@ function parseInvitePayload(value: string | undefined): InvitePayload | undefine
     if (!track) return undefined;
     if (typeof parsed.title !== "string") return undefined;
     const members = Array.isArray(parsed.members) ? parsed.members.filter((member): member is string => typeof member === "string" && HEX.test(member)) : [];
-    return { title: parsed.title.slice(0, 200), track, members };
+    return { title: parsed.title.slice(0, 200), track, queue: normalizeRoomQueue(parsed.queue), members };
   } catch {
     return undefined;
   }
@@ -464,10 +495,10 @@ async function unwrapInvite(
           const host = payload && HEX.test(tag[3]) ? tag[3] : (HEX.test(tag[4]) ? tag[4] : "");
           if (HEX.test(host)) {
             invite = payload
-              ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, members: payload.members }
+              ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, queue: normalizeRoomQueue(payload.queue), members: payload.members }
               : {
                 id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
-                title: tag[3].slice(0, 200), track: { id: "", url: "", title: "", kind: "music", pubkey: "", topics: [], createdAt: 0 },
+                title: tag[3].slice(0, 200), track: { id: "", url: "", title: "", kind: "music", pubkey: "", topics: [], createdAt: 0 }, queue: [],
                 members: [rumor.pubkey, ...(HEX.test(tag[4]) ? [tag[4]] : [])],
               };
           }
@@ -627,14 +658,21 @@ export function useCreateListeningRoom() {
   const { mutateAsync: publish } = useLibraryPublish();
 
   return useMutation({
-    mutationFn: async ({ track, title, inviteePubkeys }: { track: Track; title: string; inviteePubkeys: string[] }) => {
+    mutationFn: async ({ track, title, inviteePubkeys, queue }: { track: Track; title: string; inviteePubkeys: string[]; queue?: Track[] }) => {
       if (!user?.signer.nip44) throw new Error("Sign in with a signer that supports NIP-44 to create a room.");
       const roomId = randomRoomId();
       const roomKey = newRoomKey();
       const members = [...new Set([user.pubkey, ...inviteePubkeys])].filter(pubkey => HEX.test(pubkey));
+      const hostTrack = roomTrackFrom(track);
+      // The host's queue travels with the room, so every member plays the same list in the same order.
+      // The playing track leads when it is not already part of that queue.
+      const queueTracks = normalizeRoomQueue((queue ?? []).map(roomTrackFrom));
+      const queueHasHostTrack = queueTracks.some(item => item.id === hostTrack.id && item.url === hostTrack.url);
+      const sharedQueue = normalizeRoomQueue(queueHasHostTrack ? queueTracks : [hostTrack, ...queueTracks]);
       const details: RoomDetails = {
         title: title.trim().slice(0, 120) || `${track.title} party room`,
-        track: roomTrackFrom(track),
+        track: hostTrack,
+        queue: sharedQueue,
         host: user.pubkey,
         members,
       };
@@ -663,7 +701,7 @@ export function useCreateListeningRoom() {
       const failures: { pubkey: string; reason: string }[] = [];
       for (const invitee of members.filter(pubkey => pubkey !== user.pubkey)) {
         try {
-          await sendInvite(user, nostr, invitee, { roomId, roomKey, host: user.pubkey, title: details.title, track: details.track, members });
+          await sendInvite(user, nostr, invitee, { roomId, roomKey, host: user.pubkey, title: details.title, track: details.track, queue: sharedQueue, members });
         } catch (error) {
           failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "Unknown error" });
         }
@@ -677,7 +715,7 @@ async function sendInvite(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   recipient: string,
-  invite: { roomId: string; roomKey: string; host: string; title: string; track: RoomDetails["track"]; members: string[] },
+  invite: { roomId: string; roomKey: string; host: string; title: string; track: RoomDetails["track"]; queue: RoomDetails["queue"]; members: string[] },
 ): Promise<void> {
   if (!user.signer.nip44) throw new Error("Your signer must support NIP-44.");
   const unsigned = {
@@ -687,7 +725,7 @@ async function sendInvite(
     content: `You're invited to an Ostrify Party Room: ${invite.title}\n\nJoin here: ${roomJoinUrl(invite)}`,
     tags: [
       ["p", recipient],
-      [INVITE_TAG, invite.roomId, invite.roomKey, invite.host, JSON.stringify({ title: invite.title, track: invite.track, members: invite.members })],
+      [INVITE_TAG, invite.roomId, invite.roomKey, invite.host, JSON.stringify({ title: invite.title, track: invite.track, queue: invite.queue, members: invite.members })],
     ],
   };
   const rumor = { ...unsigned, id: getEventHash(unsigned) };

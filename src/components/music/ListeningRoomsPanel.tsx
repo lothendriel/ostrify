@@ -35,7 +35,7 @@ export function ListeningRoomsPanel() {
 
   const createRoom = () => {
     if (!track) return;
-    create.mutate({ track, title, inviteePubkeys: selected }, {
+    create.mutate({ track, title, inviteePubkeys: selected, queue: player.queue }, {
       onSuccess: ({ failures }) => {
         setTitle("");
         setSelected([]);
