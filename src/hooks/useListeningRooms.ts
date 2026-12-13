@@ -109,6 +109,11 @@ export function useListeningRooms() {
   const queryClient = useQueryClient();
   const key = ["listening-rooms", user?.pubkey ?? ""];
   // Your own rooms are published to your write relays, so read authoured data from read + write relays.
+  // Your own rooms are published to every app write relay, so read the same relays back.
+  const selfRelayUrls = [...new Set([
+    ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays),
+    ...config.appRelayMetadata.relays.filter(relay => relay.write).map(relay => relay.url),
+  ])];
   const relayUrls = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
 
   const query = useQuery({
@@ -126,7 +131,7 @@ export function useListeningRooms() {
       const inviteKeys = new Map(invites.map(invite => [invite.roomId, invite.key]));
       const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
 
-      const hostedResult = await queryLibraryEvents(nostr, relayUrls, [{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false });
+      const hostedResult = await queryLibraryEvents(nostr, selfRelayUrls, [{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false });
       const hostedEvents = hostedResult.events;
       // Invited rooms live on the host's write relays, which may not be among this user's read relays.
       const hostPubkeys = [...new Set(invites.map(invite => invite.host))];
@@ -158,8 +163,16 @@ export function useListeningRooms() {
         });
       }
       const all = [...newest.values()];
+      // Rooms created on this device stay listed even when their relay record cannot be read right now.
+      const hosted = new Map<string, ListeningRoom>();
+      for (const room of all.filter(item => item.host === user.pubkey)) hosted.set(room.id, room);
+      for (const local of readHostedRooms(user.pubkey)) {
+        const existing = hosted.get(local.id);
+        // The relay copy wins when it is newer (for example after a close from another device).
+        if (!existing || local.createdAt > existing.createdAt) hosted.set(local.id, local);
+      }
       return {
-        hosted: all.filter(room => room.host === user.pubkey),
+        hosted: [...hosted.values()].sort((left, right) => right.createdAt - left.createdAt),
         invited: all.filter(room => room.host !== user.pubkey && inviteKeys.has(room.id)),
         invites,
       };
@@ -169,25 +182,62 @@ export function useListeningRooms() {
   return { ...query, queryClient, key };
 }
 
-/** Store a room's key on this device so the host can keep editing it. */
-function hostedKeysKey(pubkey: string) {
-  return `ostrify-listening-room-keys:${pubkey}`;
+/**
+ * Rooms this device hosts, stored locally. Your own rooms must stay openable even if the
+ * relays you publish to are not all readable right now, so the local copy is the fallback.
+ */
+function hostedRoomsKey(pubkey: string) {
+  return `ostrify-party-rooms-hosted-v1:${pubkey}`;
 }
 
+function isStoredRoom(value: unknown): value is ListeningRoom {
+  if (!value || typeof value !== "object") return false;
+  const room = value as Record<string, unknown>;
+  const details = room.details as Record<string, unknown> | undefined;
+  return typeof room.id === "string" && /^[0-9a-f]{24}$/.test(room.id)
+    && typeof room.host === "string" && HEX.test(room.host)
+    && typeof room.createdAt === "number"
+    && typeof room.closed === "boolean"
+    && isRoomKey(room.key)
+    && !!details && isRoomDetails(details);
+}
+
+function readHostedRooms(pubkey: string): ListeningRoom[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(hostedRoomsKey(pubkey)) ?? "[]") as unknown;
+    return Array.isArray(parsed) ? parsed.filter(isStoredRoom) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHostedRoom(pubkey: string, room: ListeningRoom): void {
+  try {
+    const rooms = readHostedRooms(pubkey).filter(existing => existing.id !== room.id);
+    rooms.push(room);
+    localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(rooms.slice(-100)));
+  } catch {
+    // Storage unavailable: the room still works from its relay record when that is reachable.
+  }
+}
+
+function forgetHostedRoom(pubkey: string, roomId: string): void {
+  try {
+    localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(readHostedRooms(pubkey).filter(room => room.id !== roomId)));
+  } catch {
+    // Storage unavailable: the room may still appear on this device.
+  }
+}
+
+/** Keys from the older key-only cache, kept so rooms made before this change stay openable. */
 function readHostedKeys(pubkey: string): Map<string, string> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(hostedKeysKey(pubkey)) ?? "{}") as unknown;
+    const parsed = JSON.parse(localStorage.getItem(`ostrify-listening-room-keys:${pubkey}`) ?? "{}") as unknown;
     if (!parsed || typeof parsed !== "object") return new Map();
     return new Map(Object.entries(parsed as Record<string, unknown>).filter((entry): entry is [string, string] => isRoomKey(entry[1])));
   } catch {
     return new Map();
   }
-}
-
-function saveHostedKey(pubkey: string, roomId: string, roomKey: string): void {
-  const keys = Object.fromEntries(readHostedKeys(pubkey));
-  keys[roomId] = roomKey;
-  localStorage.setItem(hostedKeysKey(pubkey), JSON.stringify(keys));
 }
 
 /** Parse the JSON payload newer invites carry, ignoring anything malformed. */
@@ -280,6 +330,8 @@ export function useCloseListeningRoom() {
           ...room.details.members.filter(member => member !== user.pubkey).map(member => ["p", member, "", "Participant"]),
         ],
       });
+      // Keep the local copy in step so the closed state shows even if relays are unreachable.
+      saveHostedRoom(user.pubkey, { ...room, closed: !open, createdAt: Math.floor(Date.now() / 1000) });
       return { open };
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] }),
@@ -322,13 +374,7 @@ export function useDeleteListeningRoom() {
 }
 
 function forgetHostedKey(pubkey: string, roomId: string): void {
-  try {
-    const keys = Object.fromEntries(readHostedKeys(pubkey));
-    delete keys[roomId];
-    localStorage.setItem(hostedKeysKey(pubkey), JSON.stringify(keys));
-  } catch {
-    // Storage unavailable: the room may still appear on this device.
-  }
+  forgetHostedRoom(pubkey, roomId);
 }
 
 /** Create a room for a track and invite friends. Only invited friends receive the room key. */
@@ -361,7 +407,14 @@ export function useCreateListeningRoom() {
           ["p", user.pubkey, "", "Host"],
         ],
       });
-      saveHostedKey(user.pubkey, roomId, roomKey);
+      saveHostedRoom(user.pubkey, {
+        id: roomId,
+        host: user.pubkey,
+        createdAt: Math.floor(Date.now() / 1000),
+        closed: false,
+        key: roomKey,
+        details,
+      });
 
       // Invites go as NIP-17 private messages, so only the invitee can read the room key.
       const failures: { pubkey: string; reason: string }[] = [];
