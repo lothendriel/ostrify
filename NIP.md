@@ -266,9 +266,9 @@ Ostrify trusts only events signed by its allowlisted setter pubkeys. Events from
   kinds filtered by that author and groups results into albums via the `album`/
   `release` tag, with the remainder shown as singles.
 
-## Listening rooms (private)
+## Ostrify Party Rooms (private)
 
-Listening rooms let a host invite friends to press play on the same track together, with a chat sidebar. Rooms use NIP-53 kinds with encrypted payloads.
+Ostrify Party Rooms let a host invite friends to press play on the same track together, with a chat sidebar. Rooms use NIP-53 kinds with encrypted payloads.
 
 - **Room record** — NIP-53 kind `30311` (addressable), `d` is a random 24-hex identifier.
   - `t` tag `ostrify-listening-room-v1` marks it as an Ostrify room.

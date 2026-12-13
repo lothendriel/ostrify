@@ -24,7 +24,7 @@ export function ListeningRoomsPanel() {
   const [selected, setSelected] = useState<string[]>([]);
 
   if (!user) {
-    return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Log in with a signer that supports private messages to use listening rooms.</p>;
+    return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Log in with a signer that supports private messages to use Ostrify Party Rooms.</p>;
   }
 
   const track = player.current;
@@ -55,7 +55,7 @@ export function ListeningRoomsPanel() {
     <div className="space-y-8">
       <section className="space-y-3 rounded-xl border border-border/60 bg-secondary/20 p-4 sm:p-5">
         <div>
-          <h2 className="text-xl font-semibold">Start a listening room</h2>
+          <h2 className="text-xl font-semibold">Start an Ostrify Party Room</h2>
           <p className="mt-1 text-sm text-muted-foreground">Invite friends to press play on the same track together. Only the friends you invite can join, and the room chat is encrypted for them.</p>
         </div>
         {!track ? (

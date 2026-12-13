@@ -4,8 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
-- Listening rooms open at /rooms/:id. Press play together starts the room's track for each member (playback is not synced). The room chat sidebar sends and reads messages encrypted with the room key, so only invited members can read them.
-- New Listening rooms page at /rooms. Start a room around the track that is playing and invite friends. Invites arrive as private messages, and only invited friends get the room key. Rooms are not yet joinable or chatty; the room page, chat, and close and delete controls come next.
+- Ostrify Party Rooms at /rooms and /rooms/:id. Start a room around the track that is playing and invite friends. Invites arrive as private messages carrying a join link, and only invited friends can read the room or its chat. Press play together starts the same track for each member; playback is not synced between listeners. The host can close, reopen, or delete a room.
 - Home shows a "Your weekly picks" card once a week with five Daily Discovery picks, a Play picks button, and a dismiss button. Dismissing hides it until the next week. It uses the picks you already see in Discover, so it makes no extra requests.
 - Daily Discovery picks that come from an artist you like now name the liked track, for example "Because you liked Early Tombs – Fail Again". Other reasons are unchanged.
 - Logged-out visitors see a welcome hero at the top of Home with the tagline "Open-protocol audio. One player. Your Nostr identity.", a slowly moving genre artwork background (still under reduced motion), a Start listening button that plays trending tracks, and a Join with Nostr button that opens the sign-up dialog. Signed-in users do not see the hero.

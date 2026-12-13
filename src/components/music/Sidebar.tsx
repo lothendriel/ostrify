@@ -132,7 +132,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             {!user ? <p className="px-3 py-4 text-sm text-muted-foreground">Log in to create playlists and like songs.</p> : <>
               <NavLink to="/rooms" onClick={onNavigate} className={({ isActive }) => cn(libraryRowClass(isActive), "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
                 <div className="size-11 rounded-md bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shrink-0"><Headphones className="size-5 text-white" /></div>
-                <div className="min-w-0"><div className="font-medium text-sm truncate">Listening rooms</div><div className="text-xs text-muted-foreground">Listen with friends</div></div>
+                <div className="min-w-0"><div className="font-medium text-sm truncate">Party Rooms</div><div className="text-xs text-muted-foreground">Listen with friends</div></div>
               </NavLink>
               <NavLink to="/artists" onClick={onNavigate} className={({ isActive }) => cn(libraryRowClass(isActive), "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
                 <div className="size-11 rounded-md bg-gradient-to-br from-sky-500 to-primary flex items-center justify-center shrink-0"><Users className="size-5 text-white" /></div>

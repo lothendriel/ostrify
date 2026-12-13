@@ -61,7 +61,7 @@ export default function ListeningRoomPage() {
   const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam));
   const roomOrInvite = room ?? (invite ? roomFromInvite(invite) : undefined);
 
-  useSeoMeta({ title: roomOrInvite ? `${roomOrInvite.details.title} — Ostrify` : "Listening room — Ostrify" });
+  useSeoMeta({ title: roomOrInvite ? `${roomOrInvite.details.title} — Ostrify Party Room` : "Ostrify Party Room" });
 
   if (!user) {
     return <div className="p-6 text-muted-foreground">Log in to open this room.</div>;
@@ -138,7 +138,7 @@ function RoomView({ room }: { room: ListeningRoom }) {
 
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
-          <p className="text-sm font-semibold uppercase tracking-wider text-primary">{room.closed ? "Closed listening room" : "Listening room"}</p>
+          <p className="text-sm font-semibold uppercase tracking-wider text-primary">{room.closed ? "Closed party room" : "Ostrify Party Room"}</p>
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{room.details.title}</h1>
           <p className="text-muted-foreground">{track.title}{track.artist ? ` · ${track.artist}` : ""} · {room.details.members.length} member{room.details.members.length === 1 ? "" : "s"}</p>
         </div>

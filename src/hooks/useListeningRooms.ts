@@ -223,7 +223,7 @@ export function useCloseListeningRoom() {
         tags: [
           ["d", room.id],
           ["t", ROOM_APP_TAG],
-          ["title", "Listening room"],
+          ["title", "Ostrify Party Room"],
           ["status", open ? "live" : "ended"],
           ["p", user.pubkey, "", "Host"],
           ...room.details.members.filter(member => member !== user.pubkey).map(member => ["p", member, "", "Participant"]),
@@ -254,7 +254,7 @@ export function useDeleteListeningRoom() {
       const ownMessages = await nostr.query([{ kinds: [ROOM_CHAT_KIND], authors: [user.pubkey], '#a': [address], limit: 500 }], { signal: AbortSignal.timeout(8000) });
       await publish({
         kind: 5,
-        content: "Listening room deleted by the host.",
+        content: "Ostrify Party Room deleted by the host.",
         tags: [
           ["a", address],
           ["k", String(ROOM_KIND)],
@@ -293,7 +293,7 @@ export function useCreateListeningRoom() {
       const roomKey = newRoomKey();
       const members = [...new Set([user.pubkey, ...inviteePubkeys])].filter(pubkey => HEX.test(pubkey));
       const details: RoomDetails = {
-        title: title.trim().slice(0, 120) || `${track.title} listening room`,
+        title: title.trim().slice(0, 120) || `${track.title} party room`,
         track: { title: track.title, artist: track.artist, url: track.url, id: track.id },
         host: user.pubkey,
         members,
@@ -305,7 +305,7 @@ export function useCreateListeningRoom() {
         tags: [
           ["d", roomId],
           ["t", ROOM_APP_TAG],
-          ["title", "Listening room"],
+          ["title", "Ostrify Party Room"],
           ["status", "live"],
           ["p", user.pubkey, "", "Host"],
         ],
@@ -337,7 +337,7 @@ async function sendInvite(
     kind: 14,
     pubkey: user.pubkey,
     created_at: Math.floor(Date.now() / 1000),
-    content: `You're invited to a listening room on Ostrify: ${invite.title}\n\nJoin here: ${roomJoinUrl(invite)}`,
+    content: `You're invited to an Ostrify Party Room: ${invite.title}\n\nJoin here: ${roomJoinUrl(invite)}`,
     tags: [
       ["p", recipient],
       [INVITE_TAG, invite.roomId, invite.roomKey, invite.title.slice(0, 200), invite.host],
