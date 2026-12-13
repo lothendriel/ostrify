@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-12
 
+- The Audiobooks and Podcasts pages use their illustrations as header banners.
 - The same illustrations are used as the background on each genre page header and on the Browse all tiles in Search, which now also has Audiobooks and Podcasts artwork.
 - Every genre shelf on Home has an illustrated banner above its title, including Rock, Electronic, Hip-Hop, Jazz & Blues, Classical, Folk & Acoustic, Pop, Ambient & Chill, Bitcoin & Nostr, and General. If a banner fails to load, the shelf falls back to its plain title.
 - Track titles in the friends activity panel are now links. Selecting one opens the track's page for Nostr tracks, Wavlake tracks, and Tuniverse releases. A status with no track reference falls back to an Ostrify search for that song, so the title is always selectable.

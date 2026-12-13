@@ -17,6 +17,7 @@ import { type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
 import { formatDuration } from '@/lib/music';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { PageBanner } from '@/components/music/PageBanner';
 
 function audiobookPath(book: Pick<SavedAudiobook, 'id' | 'source' | 'catalogId'>): string {
   const source = book.source ?? 'librivox';
@@ -194,7 +195,7 @@ function Catalog() {
   const setTab = (value: string) => setSearchParams(value === 'gutenberg' ? { source: 'gutenberg' } : {}, { replace: true });
 
   return <div className="space-y-8 p-4 sm:p-6">
-    <header className="rounded-xl bg-gradient-to-br from-teal-900 via-emerald-950 to-card p-6 sm:p-8"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-emerald-200"><Headphones className="size-4" /> Free audiobooks</p><h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Audiobooks</h1><p className="mt-3 max-w-2xl text-muted-foreground">Browse volunteer-read LibriVox books or AI-narrated selections from the Project Gutenberg Open Audiobook Collection. Books without source cover art get an Ostrify-designed cover.</p></header>
+    <PageBanner artwork="/genres/audiobooks.webp" className="bg-gradient-to-br from-teal-900 via-emerald-950 to-card"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-emerald-200"><Headphones className="size-4" /> Free audiobooks</p><h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Audiobooks</h1><p className="mt-3 max-w-2xl text-muted-foreground">Browse volunteer-read LibriVox books or AI-narrated selections from the Project Gutenberg Open Audiobook Collection. Books without source cover art get an Ostrify-designed cover.</p></PageBanner>
     <Tabs value={selectedTab} onValueChange={setTab} className="space-y-5">
       <TabsList className="grid w-full max-w-lg grid-cols-2"><TabsTrigger value="librivox">LibriVox</TabsTrigger><TabsTrigger value="gutenberg">Gutenberg Open Audiobooks</TabsTrigger></TabsList>
       <TabsContent value="librivox" className="mt-0"><LibriVoxCatalog /></TabsContent>

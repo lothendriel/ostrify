@@ -24,6 +24,7 @@ import { audioDetailPath } from "@/lib/audioDetail";
 import { SharePageButton } from "@/components/music/SharePageButton";
 import { PlayerZapButton } from "@/components/music/PlayerZapButton";
 import { RESULTS_PER_PAGE } from "@/lib/pagination";
+import { PageBanner } from "@/components/music/PageBanner";
 
 export function NostrPodcastShowPage() {
   const { pubkey: routePubkey } = useParams<{ pubkey: string }>();
@@ -399,11 +400,11 @@ const PodcastsPage = () => {
 
   return (
     <div className="p-4 sm:p-6 space-y-8">
-      <header className="rounded-xl bg-gradient-to-br from-fuchsia-900 via-purple-950 to-card p-6 sm:p-8">
+      <PageBanner artwork="/genres/podcasts.webp" className="bg-gradient-to-br from-fuchsia-900 via-purple-950 to-card">
         <p className="flex items-center gap-2 text-sm uppercase tracking-wider font-semibold text-fuchsia-200"><Mic className="size-4" /> Podcasts on Ostrify</p>
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mt-3">Podcasts</h1>
         <p className="mt-3 text-muted-foreground max-w-2xl">Browse Nostr podcasts or search the Podcast Index directory for shows from across the open podcast ecosystem.</p>
-      </header>
+      </PageBanner>
 
       <Tabs value={source} onValueChange={(value) => { if (value === "nostr" || value === "fountain" || value === "directory") { setSource(value); setSearchParams(value === "nostr" ? {} : { source: value }); setViewAllSource(null); setSelectedShow(null); } }}>
         <TabsList className="grid h-auto w-full max-w-2xl grid-cols-3 gap-1">
