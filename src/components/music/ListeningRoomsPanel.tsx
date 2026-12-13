@@ -7,7 +7,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
-import { clearDeletedRoom, readDeletedRooms, useCreateListeningRoom, useListeningRooms, type DeletedRoomMark, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { clearDeletedRoom, readDeletedRooms, readJoinedRooms, useCreateListeningRoom, useListeningRooms, type DeletedRoomMark, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useRoomListStatus, type RoomListStatus } from "@/hooks/useRoomListStatus";
 import { useAuthor } from "@/hooks/useAuthor";
 import { cn } from "@/lib/utils";
@@ -122,6 +122,7 @@ export function ListeningRoomsPanel() {
 
       <RoomListSection heading="Rooms you host" rooms={hosted} empty="You are not hosting any rooms yet." statuses={statuses} />
       <RoomListSection heading="Rooms you were invited to" rooms={invited} empty="No invitations yet." statuses={statuses} />
+      <DeviceRoomsDebug pubkey={user.pubkey} />
       <DeletionStatus
         total={rooms.data?.deletions.total ?? 0}
         unconfirmed={rooms.data?.deletions.unconfirmed ?? 0}
@@ -139,6 +140,23 @@ function FriendName({ pubkey }: { pubkey: string }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name;
   return <span>{name ?? `${pubkey.slice(0, 8)}…`}</span>;
+}
+
+/** Temporary: shows what this device has saved for party rooms, to find out why a room is missing. */
+function DeviceRoomsDebug({ pubkey }: { pubkey: string }) {
+  const joined = readJoinedRooms(pubkey);
+  const marks = readDeletedRooms(pubkey);
+  return (
+    <details className="rounded-xl border border-border/60 p-4 text-xs">
+      <summary className="cursor-pointer font-semibold">Device room data (debug)</summary>
+      <dl className="mt-2 space-y-1 break-all">
+        <dt className="font-semibold">Joined rooms saved on this device: {joined.length}</dt>
+        {joined.map(room => <dd key={`${room.host}:${room.id}`}>{room.title} · {room.id} · host {room.host.slice(0, 8)}…</dd>)}
+        <dt className="font-semibold">Deletion marks on this device: {marks.length}</dt>
+        {marks.map(mark => <dd key={mark.key}>{mark.title} · {mark.roomId} · requested {mark.requestedAt}</dd>)}
+      </dl>
+    </details>
+  );
 }
 
 /**
