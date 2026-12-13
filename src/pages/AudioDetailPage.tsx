@@ -211,10 +211,12 @@ export default function AudioDetailPage() {
   });
   const player = usePlayer();
 
-  const wavlakeTrackId = !sharedTrack ? /^wavlake:([0-9a-f-]{36})$/i.exec(trackId)?.[1] : undefined;
+  // Wavlake links are always looked up, even when they carry a playable URL, so the page gets the full
+  // catalog record (artwork, album, artist link). The shared URL is only the fallback if the lookup fails.
+  const wavlakeTrackId = /^wavlake:([0-9a-f-]{36})$/i.exec(trackId)?.[1];
   const wavlakeDetailQuery = useQuery({
     queryKey: ["wavlake", "track-detail", wavlakeTrackId ?? ""],
-    enabled: !!wavlakeTrackId && !sharedTrack,
+    enabled: !!wavlakeTrackId,
     queryFn: ({ signal }) => fetchWavlakeTrack(wavlakeTrackId!, signal),
     staleTime: 5 * 60 * 1000,
   });
@@ -249,13 +251,15 @@ export default function AudioDetailPage() {
     (!!podcastIndexFallback && (podcastIndexFallback.episodeId ? podcastIndexEpisode.isError : podcastIndexEpisodes.isError) && !fallbackEpisode) ||
     (!!wavlakeTrackId && wavlakeDetailQuery.isError && !trackWithPodcastShow) ||
     (!radioId && !sharedTrack && !unsupportedExternalId && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && directLookup.isError);
-  const isLoading = trackId.length > 0 && !sharedTrack && !unsupportedExternalId && !trackWithPodcastShow && (
+  // A Wavlake link waits for its catalog record while the lookup runs; a finished lookup that found
+  // nothing falls back to the link's shared URL (below), so the page never waits forever.
+  const wavlakeWaiting = !!wavlakeTrackId && wavlakeDetailQuery.isLoading && !wavlakeDetailQuery.data;
+  const isLoading = trackId.length > 0 && !unsupportedExternalId && (wavlakeWaiting || (!trackWithPodcastShow && !wavlakeDetailQuery.data && (
     (!!radioId && radioStation.isLoading) || (!!librivoxChapter && !librivoxBook.data && librivoxBook.isLoading) || (!!gutenbergChapter && !gutenbergBook.data && gutenbergBook.isLoading) ||
     (!!fountainRss && !fallbackEpisode && (fountainShow.isLoading || fountainEpisodes.isLoading)) ||
     (!!podcastIndexFallback && !fallbackEpisode && (podcastIndexFallback.episodeId ? podcastIndexEpisode.isLoading : podcastIndexEpisodes.isLoading)) ||
-    (!!wavlakeTrackId && !trackWithPodcastShow && wavlakeDetailQuery.isLoading) ||
     (!radioId && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && directLookup.isLoading)
-  );
+  )));
 
   useSeoMeta({ title: trackWithPodcastShow ? `${trackWithPodcastShow.title} — Ostrify` : "Audio — Ostrify" });
   // Hooks must run before the early returns below. Lyrics are fetched only for the loaded track.
@@ -268,9 +272,9 @@ export default function AudioDetailPage() {
   if (!trackWithPodcastShow && radioId) return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this station" : "Station unavailable"}</h1><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The Radio Browser directory could not be reached. Please try again." : "This station may have been removed or no longer has a secure stream."}</p><Button variant="outline" onClick={() => void radioStation.refetch()}>Try again</Button> <Link to="/radio" className="text-sm font-semibold text-primary underline">Browse radio stations</Link></div>;
   if (!trackWithPodcastShow) return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this audio" : "Audio item unavailable"}</h1><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The source may be temporarily unavailable. Try again, or open the item from its original list." : <>This item is no longer available from the selected relays or catalog. It may have been removed, or your current sources may not include it. <strong className="font-semibold text-foreground">The relay hosting the track may not have responded. Refresh the page and try again.</strong></>}</p>{unsupportedExternalId && <p className="text-sm text-muted-foreground">This external podcast link doesn’t contain a supported episode identifier.</p>}{detailLoadError && <Button variant="outline" onClick={() => { void directLookup.refetch(); void librivoxBook.refetch(); void gutenbergBook.refetch(); void fountainShow.refetch(); void fountainEpisodes.refetch(); void podcastIndexShow.refetch(); void podcastIndexEpisodes.refetch(); void podcastIndexEpisode.refetch(); }}>Try again</Button>}<Link to="/music" className="text-sm font-semibold text-primary underline">Explore music</Link></div>;
 
-  const track = trackWithPodcastShow?.id === trackId && trackWithPodcastShow.url
-    ? trackWithPodcastShow
-    : wavlakeDetailQuery.data ?? trackWithPodcastShow;
+  // A loaded Wavlake catalog record is richer than a link's own fields, so it wins; the link's playable
+  // URL is the fallback when the catalog did not answer.
+  const track = wavlakeDetailQuery.data ?? trackWithPodcastShow;
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
   const source = sourceLabel(track);
