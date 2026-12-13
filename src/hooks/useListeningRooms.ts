@@ -3,9 +3,9 @@ import { useNostr } from "@nostrify/react";
 import { finalizeEvent, generateSecretKey, getEventHash, nip44, verifyEvent } from "nostr-tools";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useNostrPublish } from "@/hooks/useNostrPublish";
+import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
-import { newestEventForCoordinate } from "@/lib/libraryQuery";
+import { newestEventForCoordinate, queryLibraryEvents } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { useAppContext } from "@/hooks/useAppContext";
@@ -115,6 +115,7 @@ export function useListeningRooms() {
     queryKey: key,
     enabled: !!user?.signer.nip44,
     staleTime: 15_000,
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       if (!user?.signer.nip44) return { hosted: [] as ListeningRoom[], invited: [] as ListeningRoom[], invites: [] as RoomInvite[] };
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
@@ -125,18 +126,15 @@ export function useListeningRooms() {
       const inviteKeys = new Map(invites.map(invite => [invite.roomId, invite.key]));
       const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
 
-      const hostedEvents = await (relayUrls.length
-        ? nostr.group(relayUrls).query([{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout })
-        : nostr.query([{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout }));
+      const hostedResult = await queryLibraryEvents(nostr, relayUrls, [{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false });
+      const hostedEvents = hostedResult.events;
       // Invited rooms live on the host's write relays, which may not be among this user's read relays.
       const hostPubkeys = [...new Set(invites.map(invite => invite.host))];
       const hostWriteRelays = hostPubkeys.length
         ? await outboxRelaysForAuthors(nostr, relayUrls, hostPubkeys, timeout)
         : [];
       const invitedEvents = hostPubkeys.length
-        ? await (hostWriteRelays.length
-          ? nostr.group(hostWriteRelays).query([{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout })
-          : nostr.query([{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout }))
+        ? (await queryLibraryEvents(nostr, [...new Set([...relayUrls, ...hostWriteRelays])], [{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], timeout, { waitForAll: false })).events
         : [];
 
       const rooms = [...hostedEvents, ...invitedEvents]
@@ -264,7 +262,7 @@ async function readInvites(
 /** Close a room: republish its record with status ended. History stays and the host can reopen. */
 export function useCloseListeningRoom() {
   const { user } = useCurrentUser();
-  const { mutateAsync: publish } = useNostrPublish();
+  const { mutateAsync: publish } = useLibraryPublish();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -296,7 +294,7 @@ export function useCloseListeningRoom() {
 export function useDeleteListeningRoom() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { mutateAsync: publish } = useNostrPublish();
+  const { mutateAsync: publish } = useLibraryPublish();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -337,7 +335,7 @@ function forgetHostedKey(pubkey: string, roomId: string): void {
 export function useCreateListeningRoom() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { mutateAsync: publish } = useNostrPublish();
+  const { mutateAsync: publish } = useLibraryPublish();
 
   return useMutation({
     mutationFn: async ({ track, title, inviteePubkeys }: { track: Track; title: string; inviteePubkeys: string[] }) => {

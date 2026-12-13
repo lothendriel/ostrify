@@ -86,7 +86,7 @@ function RoomView({ room }: { room: ListeningRoom }) {
   const { user } = useCurrentUser();
   const { toast } = useToast();
   const address = roomAddress(room);
-  const chat = useListeningRoomChat(address, room.key, !room.closed);
+  const chat = useListeningRoomChat(address, room.key, room.details.members, !room.closed);
   const [draft, setDraft] = useState("");
   const track = trackFromRoom(room);
   const isPlayingThis = player.isPlaying && player.current?.id === track.id;
