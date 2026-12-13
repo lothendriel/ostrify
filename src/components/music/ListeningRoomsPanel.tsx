@@ -8,7 +8,9 @@ import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
 import { useCreateListeningRoom, useListeningRooms, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { useRoomListStatus, type RoomListStatus } from "@/hooks/useRoomListStatus";
 import { useAuthor } from "@/hooks/useAuthor";
+import { cn } from "@/lib/utils";
 
 /** Create listening rooms for the current track and see rooms you host or were invited to. */
 export function ListeningRoomsPanel() {
@@ -22,6 +24,11 @@ export function ListeningRoomsPanel() {
   const { toast } = useToast();
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const hosted = rooms.data?.hosted ?? [];
+  const invited = rooms.data?.invited ?? [];
+  // One status subscription covers every listed room, so the page opens a single set of relay connections.
+  // It sits above the logged-out return so hooks run in the same order for everyone.
+  const { statuses } = useRoomListStatus([...hosted, ...invited]);
 
   if (!user) {
     return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Log in with a signer that supports private messages to use Ostrify Party Rooms.</p>;
@@ -82,8 +89,8 @@ export function ListeningRoomsPanel() {
         </Button>
       </section>
 
-      <RoomList heading="Rooms you host" rooms={rooms.data?.hosted ?? []} empty="You are not hosting any rooms yet." />
-      <RoomList heading="Rooms you were invited to" rooms={rooms.data?.invited ?? []} empty="No invitations yet." />
+      <RoomListSection heading="Rooms you host" rooms={hosted} empty="You are not hosting any rooms yet." statuses={statuses} />
+      <RoomListSection heading="Rooms you were invited to" rooms={invited} empty="No invitations yet." statuses={statuses} />
       <DeletionStatus
         total={rooms.data?.deletions.total ?? 0}
         unconfirmed={rooms.data?.deletions.unconfirmed ?? 0}
@@ -130,7 +137,8 @@ function DeletionStatus({ total, unconfirmed, checking, onCheck }: { total: numb
   );
 }
 
-function RoomList({ heading, rooms, empty }: { heading: string; rooms: ListeningRoom[]; empty: string }) {
+/** A list of rooms with their live status, read from the panel's single status subscription. */
+function RoomListSection({ heading, rooms, empty, statuses }: { heading: string; rooms: ListeningRoom[]; empty: string; statuses: Record<string, RoomListStatus> }) {
   return (
     <section className="space-y-3">
       <h2 className="text-xl font-semibold">{heading}</h2>
@@ -140,17 +148,44 @@ function RoomList({ heading, rooms, empty }: { heading: string; rooms: Listening
         <ul className="space-y-2">
           {rooms.map(room => (
             <li key={room.id}>
-              <Link to={`/rooms/${room.id}`} className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3 hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{room.details.title}</p>
-                  <p className="truncate text-sm text-muted-foreground">{room.details.track.title}</p>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Users className="size-3.5" /> {room.details.members.length}</span>
-              </Link>
+              <RoomListItem room={room} status={statuses[room.id]} />
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+/** One room in a list: its title, what is playing from it, whether it is live, and who is listening. */
+function RoomListItem({ room, status }: { room: ListeningRoom; status: RoomListStatus | undefined }) {
+  const listeners = status?.listeners ?? 0;
+  const nowPlaying = status?.trackKey ? room.details.track.title : undefined;
+  const live = !room.closed;
+  return (
+    <Link to={`/rooms/${room.id}`} className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3 hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">
+      <div className="min-w-0 space-y-1">
+        <div className="flex items-center gap-2">
+          <p className="truncate font-semibold">{room.details.title}</p>
+          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold", room.closed ? "bg-secondary text-muted-foreground" : "bg-primary/10 text-primary")}>
+            <span aria-hidden className={cn("size-1.5 rounded-full", room.closed ? "bg-muted-foreground" : "bg-primary")} />
+            {room.closed ? "Closed" : "Live"}
+          </span>
+        </div>
+        <p className="truncate text-sm text-muted-foreground">
+          {nowPlaying ? (
+            <>{status?.playing ? "Playing" : "Paused on"} <span className="text-foreground">{nowPlaying}</span></>
+          ) : (
+            room.details.track.title
+          )}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1" aria-label={`${listeners} listening now`}>
+          <Headphones className="size-3.5" aria-hidden /> {listeners} listening
+        </span>
+        <span className="inline-flex items-center gap-1"><Users className="size-3.5" aria-hidden /> {room.details.members.length}</span>
+      </div>
+    </Link>
   );
 }

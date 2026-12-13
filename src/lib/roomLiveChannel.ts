@@ -13,6 +13,8 @@ export const ROOM_QUEUE_KIND = 22207;
  * so others can see who is listening. Nothing is stored by relays.
  */
 export const ROOM_PRESENCE_KIND = 27193;
+/** Ephemeral kind for a quick reaction to the room's current track. Relays do not store it. */
+export const ROOM_REACTION_KIND = 26777;
 
 /** The relay settings a host publishes with, so a room's live events reach the same relays as its record. */
 export interface RoomRelayConfig {

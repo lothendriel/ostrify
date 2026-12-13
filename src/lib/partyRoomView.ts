@@ -53,6 +53,22 @@ export function withLiveQueue(room: ListeningRoom | undefined, queue: LiveRoomQu
   };
 }
 
+/**
+ * Friends the host can still invite: people the host follows and who are not already in the room.
+ * Only mutual friends are offered, the same list the create form uses.
+ */
+export function inviteCandidatesFor(
+  hostPubkey: string | undefined,
+  room: Pick<ListeningRoom, "details">,
+  people: string[],
+  mutualPeople: string[] | undefined,
+): string[] {
+  if (!hostPubkey || !mutualPeople) return [];
+  const mutual = new Set(mutualPeople);
+  const members = new Set(room.details.members);
+  return people.filter(pubkey => mutual.has(pubkey) && pubkey !== hostPubkey && !members.has(pubkey));
+}
+
 /** A short description of how long ago something happened, for connection status lines. */
 export function formatAgo(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));

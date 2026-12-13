@@ -54,7 +54,7 @@ const MEMBER_DRIFT_SECONDS = 1.5;
 /** Pause between corrections, so a member's own loading or buffering does not cause repeated seeks. */
 const MEMBER_ACTION_COOLDOWN_MS = 2_500;
 
-function parsePlayback(value: unknown): RoomPlaybackPayload | undefined {
+export function parsePlayback(value: unknown): RoomPlaybackPayload | undefined {
   if (!value || typeof value !== "object") return undefined;
   const payload = value as Record<string, unknown>;
   if (typeof payload.active !== "boolean" || typeof payload.playing !== "boolean") return undefined;

@@ -8,6 +8,17 @@ export const ROOM_CHAT_KIND = 1311;
 export const ROOM_PLAYBACK_KIND = 27391;
 /** Application tag marking room events so other clients can ignore them. */
 export const ROOM_APP_TAG = "ostrify-listening-room-v1";
+/** Regular kind for a member's track suggestion. Stored by relays, so the host can read it later. */
+export const ROOM_SUGGESTION_KIND = 8189;
+/** The emoji a member can send as a quick reaction to the current track. */
+export const ROOM_REACTIONS = ["🎉", "🔥", "❤️", "🎶", "👏", "😂"] as const;
+
+export type RoomReactionEmoji = (typeof ROOM_REACTIONS)[number];
+
+/** Whether a value is one of the reactions a room accepts. Anything else is dropped. */
+export function isRoomReaction(value: unknown): value is RoomReactionEmoji {
+  return typeof value === "string" && (ROOM_REACTIONS as readonly string[]).includes(value);
+}
 
 const HEX64 = /^[0-9a-f]{64}$/;
 

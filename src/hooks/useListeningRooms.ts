@@ -898,6 +898,51 @@ export function useUpdateRoomQueue() {
   });
 }
 
+/**
+ * Add people to an open room. The host republishes the record with the longer member list, then sends
+ * each new person an invite carrying the room key. Only the host can invite.
+ */
+export function useInviteToListeningRoom() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { mutateAsync: publish } = useLibraryPublish();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ room, pubkeys }: { room: ListeningRoom; pubkeys: string[] }) => {
+      if (!user?.signer.nip44) throw new Error("Sign in with a signer that supports NIP-44 to invite people.");
+      if (user.pubkey !== room.host) throw new Error("Only the host can invite people to this room.");
+      if (room.closed) throw new Error("Reopen the room before inviting people.");
+      const added = [...new Set(pubkeys)].filter(pubkey => HEX.test(pubkey) && pubkey !== user.pubkey && !room.details.members.includes(pubkey));
+      if (added.length === 0) throw new Error("Those people are already in the room.");
+      const members = [...room.details.members, ...added];
+      const details: RoomDetails = { ...room.details, host: user.pubkey, members };
+      const createdAt = await publishRoomRecord(publish, user, room.id, room.key, details, true, room.createdAt);
+      saveHostedRoom(user.pubkey, { ...room, createdAt, details });
+
+      const failures: { pubkey: string; reason: string }[] = [];
+      for (const invitee of added) {
+        try {
+          await sendInvite(user, nostr, invitee, {
+            roomId: room.id,
+            roomKey: room.key,
+            host: user.pubkey,
+            title: details.title,
+            track: details.track,
+            queue: details.queue,
+            queueVersion: roomQueueVersion(details),
+            members,
+          });
+        } catch (error) {
+          failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "Unknown error" });
+        }
+      }
+      return { added: added.length, failures };
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] }),
+  });
+}
+
 /** Create a room for a track and invite friends. Only invited friends receive the room key. */
 export function useCreateListeningRoom() {
   const { nostr } = useNostr();

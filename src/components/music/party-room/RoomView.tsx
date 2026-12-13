@@ -25,12 +25,19 @@ import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, type
 import { PRESENCE_TTL_MS, useRoomPresence } from "@/hooks/useRoomPresence";
 import { setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 import { useRoomSync } from "@/lib/roomSyncStatus";
-import { roomAddress, trackFromRoom } from "@/lib/partyRoomView";
+import { inviteCandidatesFor, roomAddress, trackFromRoom } from "@/lib/partyRoomView";
 import { RoomHeader } from "@/components/music/party-room/RoomHeader";
 import { HostSharingControls } from "@/components/music/party-room/HostSharingControls";
 import { MemberSyncStatus } from "@/components/music/party-room/MemberSyncStatus";
 import { RoomTrackCard } from "@/components/music/party-room/RoomTrackCard";
 import { RoomChatPanel } from "@/components/music/party-room/RoomChatPanel";
+import { RoomReactions } from "@/components/music/party-room/RoomReactions";
+import { HostSuggestions, SuggestTrackButton } from "@/components/music/party-room/RoomSuggestions";
+import { InviteMore } from "@/components/music/party-room/InviteMore";
+import { useRoomReactions } from "@/hooks/useRoomReactions";
+import { useRoomSuggestions, useSuggestTrack, type RoomSuggestion } from "@/hooks/useRoomSuggestions";
+import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
+import { trackFromRoomTrack, useInviteToListeningRoom } from "@/hooks/useListeningRooms";
 
 /** How long the host's queue must stay unchanged before it is published automatically. */
 const QUEUE_SYNC_DELAY_MS = 3_000;
@@ -50,6 +57,15 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
   const closeRoom = useCloseListeningRoom();
   const deleteRoom = useDeleteListeningRoom();
   const updateQueue = useUpdateRoomQueue();
+  const inviteMore = useInviteToListeningRoom();
+  const suggestTrack = useSuggestTrack(room);
+  const suggestions = useRoomSuggestions(room, !room.closed);
+  // Reactions and suggestions follow the track the room is playing, or the first track it starts with.
+  const reactions = useRoomReactions(room, roomTrackKey(track), !room.closed);
+  // Friends not yet in the room, for the host to invite. Same list as the create form.
+  const followedPeople = useFollowedPeople();
+  const mutual = useMutualPeople(user?.pubkey, followedPeople.people);
+  const inviteCandidates = inviteCandidatesFor(user?.pubkey, room, followedPeople.people, mutual.data);
 
   // The queue version this device last started or applied. Members compare it with the room record.
   const version = roomQueueVersion(room.details);
@@ -206,6 +222,41 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
     setHostRoomSession(user.pubkey, sharing ? undefined : { roomId: room.id, title: room.details.title, startedAt: Date.now() });
   };
 
+  // Host decisions on suggestions. Accepting appends the track to the host's queue; the queue sync sends it on.
+  const acceptSuggestion = (suggestion: RoomSuggestion) => {
+    const next = trackFromRoomTrack(suggestion.track);
+    const alreadyQueued = player.queue.some(item => roomTrackKey(item) === roomTrackKey(next));
+    if (!alreadyQueued) player.addToQueue([next]);
+    suggestions.decide(suggestion.id);
+    toast({ title: alreadyQueued ? "Already in the queue" : "Added to the queue", description: `${suggestion.track.title} will reach members shortly.` });
+  };
+
+  const dismissSuggestion = (suggestion: RoomSuggestion) => {
+    suggestions.decide(suggestion.id);
+  };
+
+  const sendSuggestion = () => {
+    if (!track.url) return;
+    suggestTrack.mutate({ track: player.current ?? track }, {
+      onSuccess: () => toast({ title: "Suggestion sent", description: "The host will see it in the room." }),
+      onError: error => toast({ title: "Could not suggest", description: error.message, variant: "destructive" }),
+    });
+  };
+
+  const inviteFriends = (pubkeys: string[]) => {
+    inviteMore.mutate({ room, pubkeys }, {
+      onSuccess: ({ failures }) => {
+        const names = failures.map(failure => `${failure.pubkey.slice(0, 8)}…: ${failure.reason}`).join(" ");
+        toast({
+          title: failures.length ? "Some invites failed" : "Invites sent",
+          description: failures.length ? names : "They will see the room in their invitations.",
+          variant: failures.length ? "destructive" : undefined,
+        });
+      },
+      onError: error => toast({ title: "Could not invite", description: error.message, variant: "destructive" }),
+    });
+  };
+
   // Show the track playing from this room; before anything starts, show the track the room starts with.
   const playingFromRoom = !!player.current && sharedKeys.includes(roomTrackKey(player.current));
   const followingNow = following && !isHost;
@@ -309,6 +360,43 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
             track={playingFromRoom && player.current ? player.current : track}
             label={playingFromRoom ? "Now playing" : "Up first"}
           />
+
+          <RoomReactions
+            shown={reactions.shown}
+            canSend={reactions.canSend}
+            disabled={!track.url}
+            onSend={emoji => reactions.send(emoji)}
+          />
+
+          {!isHost && (
+            <div className="flex flex-wrap items-center gap-3">
+              <SuggestTrackButton
+                disabled={room.closed || !track.url || !user}
+                pending={suggestTrack.isPending}
+                onSuggest={sendSuggestion}
+              />
+              {suggestions.mine.length > 0 && (
+                <p className="text-xs text-muted-foreground" role="status">You suggested {suggestions.mine.length} track{suggestions.mine.length === 1 ? "" : "s"}. The host decides which to add.</p>
+              )}
+            </div>
+          )}
+
+          {isHost && !room.closed && (
+            <div className="space-y-4 rounded-lg border border-border/60 p-4">
+              <HostSuggestions
+                suggestions={suggestions.pending}
+                onAccept={acceptSuggestion}
+                onDismiss={dismissSuggestion}
+                disabled={false}
+              />
+              <InviteMore
+                candidates={inviteCandidates}
+                disabled={false}
+                inviting={inviteMore.isPending}
+                onInvite={inviteFriends}
+              />
+            </div>
+          )}
         </section>
 
         <RoomChatPanel

@@ -1938,3 +1938,23 @@
     display: none;
   }
 }
+
+/* Party room reactions drift up from the reaction bar and fade out. */
+@keyframes room-reaction-float {
+  0% { opacity: 0; transform: translateY(0) scale(0.8); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-2.5rem) scale(1.15); }
+}
+@keyframes room-reaction-fade {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.reaction-float {
+  animation: room-reaction-float 3.5s ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reaction-float {
+    animation: room-reaction-fade 3.5s ease-out forwards;
+  }
+}
