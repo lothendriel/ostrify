@@ -18,6 +18,7 @@ import {
   trackFromRoomTrack,
   useCloseListeningRoom,
   useDeleteListeningRoom,
+  useInvitedRoom,
   useListeningRoomInvite,
   useListeningRooms,
   useUpdateRoomQueue,
@@ -45,6 +46,15 @@ function trackFromRoom(room: ListeningRoom): Track {
   return trackFromRoomTrack(room.details.track);
 }
 
+/**
+ * The copy of a room with the highest queue version. Relays can return older copies, and an invite
+ * carries the queue as it was when it was sent, so the newest version is the one to show.
+ */
+function newestRoom(candidates: (ListeningRoom | undefined)[]): ListeningRoom | undefined {
+  return candidates.reduce<ListeningRoom | undefined>((best, item) =>
+    item && (!best || roomQueueVersion(item.details) > roomQueueVersion(best.details)) ? item : best, undefined);
+}
+
 /** Build a placeholder room from an invite, for when the host's room record has not loaded yet. */
 function roomFromInvite(invite: { roomId: string; host: string; key: string; title: string; createdAt: number; track: ListeningRoom["details"]["track"]; queue: ListeningRoom["details"]["queue"]; queueVersion?: number; members: string[] }): ListeningRoom {
   return {
@@ -68,15 +78,23 @@ export default function ListeningRoomPage() {
   const { roomId = "" } = useParams<{ roomId: string }>();
   const [searchParams] = useSearchParams();
   const hostParam = searchParams.get("host");
+  const inviteParam = searchParams.get("invite");
   const { user } = useCurrentUser();
-  const rooms = useListeningRooms({ pollMs: ROOM_POLL_MS });
+  // A link that names its invite skips the inbox scan, so the room's own data is not queued behind it.
+  const rooms = useListeningRooms({ pollMs: ROOM_POLL_MS, scanInbox: !inviteParam });
   const room = [...(rooms.data?.hosted ?? []), ...(rooms.data?.invited ?? [])].find(item =>
     item.id === roomId && (!hostParam || item.host === hostParam));
   // A join link opened in a fresh tab looks up just this room's invite, instead of waiting for the
   // whole inbox to be scanned, which can stall on a signer that prompts for every message.
-  const directInvite = useListeningRoomInvite(roomId, hostParam ?? undefined, !room);
+  const directInvite = useListeningRoomInvite(roomId, hostParam ?? undefined, !room, inviteParam ?? undefined);
   const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam)) ?? directInvite.data ?? undefined;
-  const roomOrInvite = room ?? (invite ? roomFromInvite(invite) : undefined);
+  // The invite's room record may be newer than the copy in the room list, or the list may not show it yet.
+  const invitedState = useInvitedRoom(invite, { pollMs: ROOM_POLL_MS });
+  const roomOrInvite = newestRoom([
+    room,
+    invitedState.data?.room ?? undefined,
+    invite && !invitedState.data?.deleted ? roomFromInvite(invite) : undefined,
+  ]);
   const [waited, setWaited] = useState(false);
 
   useEffect(() => {
@@ -90,7 +108,7 @@ export default function ListeningRoomPage() {
   if (!user) {
     return <div className="p-6 text-muted-foreground">Log in to open this room.</div>;
   }
-  const stillLoading = (rooms.isLoading || directInvite.isLoading) && !roomOrInvite;
+  const stillLoading = (rooms.isLoading || directInvite.isLoading || invitedState.isLoading) && !roomOrInvite;
   if (stillLoading && !waited) {
     return <div className="p-6 text-sm text-muted-foreground" role="status">Looking for your invitation…</div>;
   }

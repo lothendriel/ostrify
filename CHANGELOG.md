@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Party room invites open faster. Each join link names its invite, so Ostrify decrypts that one message instead of scanning the inbox. This matters on phones whose signer takes a moment for every decryption. Older invite links still scan. A room opened from an invite also reads its current record and shows the newest queue, instead of the queue from when the invite was sent. Deleted rooms stay hidden.
+
 - Party rooms can sync playback. When the host plays, pauses, seeks, or changes track, members who follow them move to the same track and position. The host controls playback, and each member can stop following at any time. Following starts on a member's Play press, and it replaces their queue with the room's. Only music tracks in the room's queue are synced. Hosts can turn sharing off, and sharing stops when the host leaves the room page.
 
 - A party room's queue follows the host. When the host opens a room or changes their queue while on the room page, the queue is shared automatically about 3 seconds later, and an "Update room queue" button shares it at once. Members see the newest queue the next time they press Play, and the room page refreshes every 45 seconds.

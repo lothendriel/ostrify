@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNostr } from "@nostrify/react";
-import { finalizeEvent, generateSecretKey, getEventHash, nip44, verifyEvent } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip44, verifyEvent } from "nostr-tools";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
@@ -186,9 +186,15 @@ interface InvitePayload {
 /** Public link that opens the room in Ostrify. */
 const PUBLIC_APP_ORIGIN = "https://ostrify.studio314.us";
 
-export function roomJoinUrl(invite: { roomId: string; host: string }): string {
+/**
+ * Join link for a room. `invite` is the public key of the invite's gift wrap, so a joiner's device can
+ * fetch and decrypt that one message instead of scanning the whole inbox. It identifies a message,
+ * not a key, and only the invitee can decrypt it.
+ */
+export function roomJoinUrl(invite: { roomId: string; host: string; wrapPubkey?: string }): string {
   const url = new URL(`/rooms/${invite.roomId}`, PUBLIC_APP_ORIGIN);
   url.searchParams.set("host", invite.host);
+  if (invite.wrapPubkey && HEX.test(invite.wrapPubkey)) url.searchParams.set("invite", invite.wrapPubkey);
   return url.toString();
 }
 
@@ -275,12 +281,14 @@ function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): Listen
  * Listening rooms for the signed-in user: rooms they host, and rooms they were invited to.
  * A room's contents are encrypted with its room key, which is only shared through invites.
  */
-export function useListeningRooms(options: { pollMs?: number } = {}) {
+export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolean } = {}) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const queryClient = useQueryClient();
-  const key = ["listening-rooms", user?.pubkey ?? ""];
+  // A room opened from an invite link reads its invite directly, so it can skip the inbox scan.
+  const scanInbox = options.scanInbox !== false;
+  const key = ["listening-rooms", user?.pubkey ?? "", scanInbox ? "inbox" : "hosted"];
   // Your own rooms are published to your write relays, so read authoured data from read + write relays.
   // Your own rooms are published to every app write relay, so read the same relays back.
   const selfRelayUrls = [...new Set([
@@ -302,7 +310,7 @@ export function useListeningRooms(options: { pollMs?: number } = {}) {
 
       // Keys for rooms this user hosts are stored on this device, keyed by room id.
       const hostedKeys = readHostedKeys(user.pubkey);
-      const invites = await readInvites(user, nostr, timeout);
+      const invites = scanInbox ? await readInvites(user, nostr, timeout) : [];
       const inviteKeys = new Map(invites.map(invite => [invite.roomId, invite.key]));
       const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
 
@@ -618,21 +626,86 @@ async function readInvites(
 }
 
 /** Find the invite for one room, for a join link opened in a fresh tab. */
-export function useListeningRoomInvite(roomId: string, host?: string, enabled = true) {
+export function useListeningRoomInvite(roomId: string, host?: string, enabled = true, wrapPubkey?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
+  const wrap = wrapPubkey && HEX.test(wrapPubkey) ? wrapPubkey : "";
   return useQuery({
-    queryKey: ["party-room-invite", user?.pubkey ?? "", roomId, host ?? ""],
+    queryKey: ["party-room-invite", user?.pubkey ?? "", roomId, host ?? "", wrap],
     enabled: enabled && !!user?.signer.nip44 && /^[0-9a-f]{24}$/.test(roomId),
     staleTime: 5 * 60_000,
     queryFn: async ({ signal }) => {
       if (!user) return null;
-      const invites = await scanInvites(user, nostr, AbortSignal.any([signal, AbortSignal.timeout(25_000)]), {
-        stopWhen: invite => invite.roomId === roomId && (!host || invite.host === host),
-      });
-      return invites.find(invite => invite.roomId === roomId && (!host || invite.host === host)) ?? null;
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+      const matches = (invite: RoomInvite) => invite.roomId === roomId && (!host || invite.host === host);
+      // A link that names its invite needs one fetch and one decrypt, so no inbox scan is required.
+      if (wrap) {
+        const direct = await readInviteByWrap(user, nostr, wrap, timeout);
+        if (direct && matches(direct)) return direct;
+      }
+      // Older links, or a message the relays did not return, fall back to scanning the newest messages.
+      const invites = await scanInvites(user, nostr, timeout, { stopWhen: matches });
+      return invites.find(matches) ?? null;
     },
   });
+}
+
+export interface InvitedRoomState {
+  /** The newest room record the relays returned, decrypted with the invite's key. */
+  room: ListeningRoom | null;
+  /** The host has asked for this room to be deleted. */
+  deleted: boolean;
+}
+
+/**
+ * Read one invited room's record and any deletion request, using only the invite. The inbox
+ * scan's own deletion check is skipped on this path, so it is repeated here.
+ */
+export function useInvitedRoom(invite: RoomInvite | null | undefined, options: { pollMs?: number } = {}) {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const relayUrls = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
+  return useQuery({
+    queryKey: ["party-room-record", user?.pubkey ?? "", invite?.host ?? "", invite?.roomId ?? "", invite?.key ?? ""],
+    enabled: !!user && !!invite && HEX.test(invite.host) && invite.host !== user.pubkey,
+    staleTime: 15_000,
+    refetchInterval: options.pollMs,
+    queryFn: async ({ signal }): Promise<InvitedRoomState> => {
+      if (!user || !invite) return { room: null, deleted: false };
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+      const address = `${ROOM_KIND}:${invite.host}:${invite.roomId}`;
+      const hostRelays = await outboxRelaysForAuthors(nostr, relayUrls, [invite.host], timeout);
+      const relays = [...new Set([...relayUrls, ...hostRelays])];
+      const [records, deletions] = await Promise.all([
+        queryLibraryEvents(nostr, relays, [{ kinds: [ROOM_KIND], authors: [invite.host], "#d": [invite.roomId], limit: 5 }], timeout, { waitForAll: false }),
+        queryLibraryEvents(nostr, relays, [{ kinds: [5], authors: [invite.host], "#a": [address], limit: 20 }], timeout, { waitForAll: false }),
+      ]);
+      if (deletions.events.length > 0) addDeletedRoom(user.pubkey, { id: invite.roomId, host: invite.host, details: { title: invite.title } });
+      if (isDeletedRoom(user.pubkey, invite.host, invite.roomId)) return { room: null, deleted: true };
+      const keys = new Map([[invite.roomId, invite.key]]);
+      const newest = records.events
+        .filter(event => event.tags.some(([name, value]) => name === "t" && value === ROOM_APP_TAG))
+        .map(event => roomFromEvent(event, keys))
+        .filter((room): room is ListeningRoom => !!room && room.host === invite.host)
+        .sort((left, right) => right.createdAt - left.createdAt)[0];
+      return { room: newest ?? null, deleted: false };
+    },
+  });
+}
+
+/** Fetch and open the single invite whose gift wrap has this public key. */
+async function readInviteByWrap(
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  nostr: ReturnType<typeof useNostr>["nostr"],
+  wrapPubkey: string,
+  signal: AbortSignal,
+): Promise<RoomInvite | null> {
+  const dmRelays = await inviteRelays(user, nostr, signal);
+  if (dmRelays.length === 0) return null;
+  const [wrap] = (await nostr.group(dmRelays).query([{ kinds: [1059], authors: [wrapPubkey], "#p": [user.pubkey], limit: 1 }], { signal }))
+    .filter(event => verifyEvent(event));
+  return wrap ? unwrapInvite(user, wrap) : null;
 }
 
 /** Close a room: republish its record with status ended. History stays and the host can reopen. */
@@ -859,11 +932,14 @@ async function sendInvite(
   invite: { roomId: string; roomKey: string; host: string; title: string; track: RoomDetails["track"]; queue: RoomDetails["queue"]; queueVersion?: number; members: string[] },
 ): Promise<void> {
   if (!user.signer.nip44) throw new Error("Your signer must support NIP-44.");
+  // The wrap's key is chosen first, so its public key can go into the join link inside the message.
+  const wrapKey = generateSecretKey();
+  const wrapPubkey = getPublicKey(wrapKey);
   const unsigned = {
     kind: 14,
     pubkey: user.pubkey,
     created_at: Math.floor(Date.now() / 1000),
-    content: `You're invited to an Ostrify Party Room: ${invite.title}\n\nJoin here: ${roomJoinUrl(invite)}`,
+    content: `You're invited to an Ostrify Party Room: ${invite.title}\n\nJoin here: ${roomJoinUrl({ ...invite, wrapPubkey })}`,
     tags: [
       ["p", recipient],
       [INVITE_TAG, invite.roomId, invite.roomKey, invite.host, JSON.stringify({ title: invite.title, track: invite.track, queue: invite.queue, queueVersion: invite.queueVersion, members: invite.members })],
@@ -872,7 +948,6 @@ async function sendInvite(
   const rumor = { ...unsigned, id: getEventHash(unsigned) };
   const content = await user.signer.nip44.encrypt(recipient, JSON.stringify(rumor));
   const seal = await user.signer.signEvent({ kind: 13, content, created_at: randomTime(), tags: [] });
-  const wrapKey = generateSecretKey();
   const ciphertext = nip44.v2.encrypt(JSON.stringify(seal), nip44.v2.utils.getConversationKey(wrapKey, recipient));
   const wrap = finalizeEvent({ kind: 1059, created_at: randomTime(), tags: [["p", recipient]], content: ciphertext }, wrapKey);
   // Deliver to the recipient's NIP-17 DM relays (kind 10050), where their inbox is read.
