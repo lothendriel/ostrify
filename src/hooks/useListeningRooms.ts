@@ -6,6 +6,9 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_KIND } from "@/lib/listeningRoom";
 import { newestEventForCoordinate } from "@/lib/libraryQuery";
+import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
+import { getUserRelayUrls } from "@/lib/appRelays";
+import { useAppContext } from "@/hooks/useAppContext";
 import type { Track } from "@/lib/music";
 
 const HEX = /^[0-9a-f]{64}$/;
@@ -38,6 +41,15 @@ interface RoomInvite {
   host: string;
   key: string;
   title: string;
+}
+
+/** Public link that opens the room in Ostrify. */
+const PUBLIC_APP_ORIGIN = "https://ostrify.studio314.us";
+
+export function roomJoinUrl(invite: { roomId: string; host: string }): string {
+  const url = new URL(`/rooms/${invite.roomId}`, PUBLIC_APP_ORIGIN);
+  url.searchParams.set("host", invite.host);
+  return url.toString();
 }
 
 function randomRoomId(): string {
@@ -84,8 +96,13 @@ function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): Listen
 export function useListeningRooms() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
+  const { config } = useAppContext();
   const queryClient = useQueryClient();
   const key = ["listening-rooms", user?.pubkey ?? ""];
+  const readRelayUrls = [
+    ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", "read", config.excludedUserRelays),
+  ];
 
   const query = useQuery({
     queryKey: key,
@@ -102,8 +119,15 @@ export function useListeningRooms() {
       const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
 
       const hostedEvents = await nostr.query([{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 50 }], { signal: timeout });
-      const invitedEvents = invites.length
-        ? await nostr.query([{ kinds: [ROOM_KIND], authors: [...new Set(invites.map(invite => invite.host))], '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout })
+      // Invited rooms live on the host's write relays, which may not be among this user's read relays.
+      const hostPubkeys = [...new Set(invites.map(invite => invite.host))];
+      const hostWriteRelays = hostPubkeys.length
+        ? await outboxRelaysForAuthors(nostr, readRelayUrls, hostPubkeys, timeout)
+        : [];
+      const invitedEvents = hostPubkeys.length
+        ? await (hostWriteRelays.length
+          ? nostr.group(hostWriteRelays).query([{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout })
+          : nostr.query([{ kinds: [ROOM_KIND], authors: hostPubkeys, '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout }))
         : [];
 
       const rooms = [...hostedEvents, ...invitedEvents]
@@ -241,7 +265,7 @@ async function sendInvite(
     kind: 14,
     pubkey: user.pubkey,
     created_at: Math.floor(Date.now() / 1000),
-    content: `You're invited to a listening room on Ostrify: ${invite.title}`,
+    content: `You're invited to a listening room on Ostrify: ${invite.title}\n\nJoin here: ${roomJoinUrl(invite)}`,
     tags: [
       ["p", recipient],
       [INVITE_TAG, invite.roomId, invite.roomKey, invite.title.slice(0, 200), invite.host],

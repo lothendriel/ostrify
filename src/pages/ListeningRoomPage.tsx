@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
 import { ArrowLeft, Pause, Play, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -30,13 +30,37 @@ function trackFromRoom(room: ListeningRoom): Track {
   };
 }
 
+/** Build a placeholder room from an invite, for when the host's room record has not loaded yet. */
+function roomFromInvite(invite: { roomId: string; host: string; key: string; title: string; createdAt: number }): ListeningRoom {
+  return {
+    id: invite.roomId,
+    host: invite.host,
+    createdAt: invite.createdAt,
+    closed: false,
+    key: invite.key,
+    details: {
+      title: invite.title,
+      track: { title: "Track not loaded yet", url: "", id: "" },
+      host: invite.host,
+      members: [],
+    },
+  };
+}
+
 export default function ListeningRoomPage() {
   const { roomId = "" } = useParams<{ roomId: string }>();
+  const [searchParams] = useSearchParams();
+  const hostParam = searchParams.get("host");
   const { user } = useCurrentUser();
   const rooms = useListeningRooms();
-  const room = [...(rooms.data?.hosted ?? []), ...(rooms.data?.invited ?? [])].find(item => item.id === roomId);
+  const room = [...(rooms.data?.hosted ?? []), ...(rooms.data?.invited ?? [])].find(item =>
+    item.id === roomId && (!hostParam || item.host === hostParam));
+  // Fall back to the invite when the room record has not arrived from the host's relays yet,
+  // so a join link always opens something instead of a dead end.
+  const invite = rooms.data?.invites.find(item => item.roomId === roomId && (!hostParam || item.host === hostParam));
+  const roomOrInvite = room ?? (invite ? roomFromInvite(invite) : undefined);
 
-  useSeoMeta({ title: room ? `${room.details.title} — Ostrify` : "Listening room — Ostrify" });
+  useSeoMeta({ title: roomOrInvite ? `${roomOrInvite.details.title} — Ostrify` : "Listening room — Ostrify" });
 
   if (!user) {
     return <div className="p-6 text-muted-foreground">Log in to open this room.</div>;
@@ -44,7 +68,7 @@ export default function ListeningRoomPage() {
   if (rooms.isLoading) {
     return <div className="p-6 text-sm text-muted-foreground" role="status">Loading room…</div>;
   }
-  if (!room) {
+  if (!roomOrInvite) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-6">
         <p className="text-muted-foreground">This room is not available. It may have been closed, or you may not have been invited.</p>
@@ -53,7 +77,7 @@ export default function ListeningRoomPage() {
     );
   }
 
-  return <RoomView room={room} />;
+  return <RoomView room={roomOrInvite} />;
 }
 
 function RoomView({ room }: { room: ListeningRoom }) {
@@ -67,6 +91,7 @@ function RoomView({ room }: { room: ListeningRoom }) {
   const isPlayingThis = player.isPlaying && player.current?.id === track.id;
 
   const togglePlay = () => {
+    if (!track.url) return;
     if (isPlayingThis) {
       player.togglePlay();
     } else {
@@ -95,7 +120,7 @@ function RoomView({ room }: { room: ListeningRoom }) {
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <section className="space-y-4 rounded-xl border border-border/60 p-5">
           <p className="text-sm text-muted-foreground">Press play to start this track. Everyone in the room can press play to listen along. Playback is not synced between listeners.</p>
-          <Button size="lg" onClick={togglePlay} className="rounded-full px-6" aria-label={isPlayingThis ? "Pause" : "Play track"}>
+          <Button size="lg" onClick={togglePlay} disabled={!track.url} title={track.url ? undefined : "Waiting for the room's track"} className="rounded-full px-6" aria-label={isPlayingThis ? "Pause" : "Play track"}>
             {isPlayingThis ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
             {isPlayingThis ? "Pause" : "Play together"}
           </Button>
