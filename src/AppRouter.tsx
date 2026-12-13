@@ -44,6 +44,7 @@ const CategoryCollectionsPage = lazy(() => import("./components/music/NostrColle
 const PublicMusicPlaylists = lazy(() => import("./components/music/PublicMusicPlaylists").then(module => ({ default: module.PublicMusicPlaylists })));
 const FollowedArtists = lazy(() => import("./pages/FollowedArtists"));
 const FriendsPage = lazy(() => import("./pages/FriendsPage"));
+const ListeningRoomsPage = lazy(() => import("./pages/ListeningRoomsPage"));
 const ProfileArtistsPage = lazy(() => import("./pages/FriendsPage").then((module) => ({ default: module.ProfileArtistsPage })));
 const MyProfile = lazy(() => import("./pages/MyProfile"));
 const MyUploadsManager = lazy(() => import("./components/music/MyUploadsManager").then(module => ({ default: module.MyUploadsManager })));
@@ -143,6 +144,7 @@ export function AppRouter() {
                     <Route path="/wavlake/:type/:id" element={<WavlakePage />} />
                     <Route path="/artists" element={<FollowedArtists />} />
                     <Route path="/friends" element={<FriendsPage />} />
+                    <Route path="/rooms" element={<ListeningRoomsPage />} />
                     <Route path="/analytics" element={<AnalyticsPage />} />
                     <Route path="/my-profile" element={<MyProfile />} />
                     <Route path="/my-uploads" element={<MyUploadsManager />} />

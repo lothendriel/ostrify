@@ -1,0 +1,250 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNostr } from "@nostrify/react";
+import { finalizeEvent, generateSecretKey, getEventHash, nip44, verifyEvent } from "nostr-tools";
+import type { NostrEvent } from "@nostrify/nostrify";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useNostrPublish } from "@/hooks/useNostrPublish";
+import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_KIND } from "@/lib/listeningRoom";
+import { newestEventForCoordinate } from "@/lib/libraryQuery";
+import type { Track } from "@/lib/music";
+
+const HEX = /^[0-9a-f]{64}$/;
+const INVITE_TAG = "ostrify-listening-room-invite-v1";
+
+/** Room details that are encrypted with the room key. Only invited members can read them. */
+export interface RoomDetails {
+  title: string;
+  track: { title: string; artist?: string; url: string; id: string };
+  host: string;
+  members: string[];
+}
+
+export interface ListeningRoom {
+  /** Room identifier (the NIP-53 `d` tag). */
+  id: string;
+  host: string;
+  createdAt: number;
+  closed: boolean;
+  details: RoomDetails;
+  /** Room key, known only to the host and invited members. */
+  key: string;
+}
+
+interface RoomInvite {
+  id: string;
+  from: string;
+  createdAt: number;
+  roomId: string;
+  host: string;
+  key: string;
+  title: string;
+}
+
+function randomRoomId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function randomTime(): number {
+  return Math.floor(Date.now() / 1000) - Math.floor(Math.random() * 172800);
+}
+
+function isRoomDetails(value: unknown): value is RoomDetails {
+  if (!value || typeof value !== "object") return false;
+  const details = value as Record<string, unknown>;
+  const track = details.track as Record<string, unknown> | undefined;
+  return typeof details.title === "string"
+    && typeof details.host === "string"
+    && Array.isArray(details.members) && details.members.every(member => typeof member === "string")
+    && !!track && typeof track.title === "string" && typeof track.url === "string" && typeof track.id === "string";
+}
+
+/** Read the room's identifier and whether it is closed from its public tags. */
+function roomFromEvent(event: NostrEvent, roomKeys: Map<string, string>): ListeningRoom | undefined {
+  const id = event.tags.find(([name]) => name === "d")?.[1];
+  if (!id) return undefined;
+  const key = roomKeys.get(id);
+  if (!isRoomKey(key)) return undefined;
+  const status = event.tags.find(([name]) => name === "status")?.[1];
+  const details = decryptForRoom<unknown>(key, event.content);
+  if (!isRoomDetails(details)) return undefined;
+  return {
+    id,
+    host: event.pubkey,
+    createdAt: event.created_at,
+    closed: status === "ended",
+    details,
+    key,
+  };
+}
+
+/**
+ * Listening rooms for the signed-in user: rooms they host, and rooms they were invited to.
+ * A room's contents are encrypted with its room key, which is only shared through invites.
+ */
+export function useListeningRooms() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const key = ["listening-rooms", user?.pubkey ?? ""];
+
+  const query = useQuery({
+    queryKey: key,
+    enabled: !!user?.signer.nip44,
+    staleTime: 15_000,
+    queryFn: async ({ signal }) => {
+      if (!user?.signer.nip44) return { hosted: [] as ListeningRoom[], invited: [] as ListeningRoom[], invites: [] as RoomInvite[] };
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+
+      // Keys for rooms this user hosts are stored on this device, keyed by room id.
+      const hostedKeys = readHostedKeys(user.pubkey);
+      const invites = await readInvites(user, nostr, timeout);
+      const inviteKeys = new Map(invites.map(invite => [invite.roomId, invite.key]));
+      const roomKeys = new Map([...inviteKeys, ...hostedKeys]);
+
+      const hostedEvents = await nostr.query([{ kinds: [ROOM_KIND], authors: [user.pubkey], '#t': [ROOM_APP_TAG], limit: 50 }], { signal: timeout });
+      const invitedEvents = invites.length
+        ? await nostr.query([{ kinds: [ROOM_KIND], authors: [...new Set(invites.map(invite => invite.host))], '#t': [ROOM_APP_TAG], limit: 100 }], { signal: timeout })
+        : [];
+
+      const rooms = [...hostedEvents, ...invitedEvents]
+        .map(event => roomFromEvent(event, roomKeys))
+        .filter((room): room is ListeningRoom => !!room);
+      const newest = new Map<string, ListeningRoom>();
+      for (const room of rooms) {
+        const existing = newest.get(room.id);
+        if (!existing || room.createdAt > existing.createdAt) newest.set(room.id, room);
+      }
+      const all = [...newest.values()];
+      return {
+        hosted: all.filter(room => room.host === user.pubkey),
+        invited: all.filter(room => room.host !== user.pubkey && inviteKeys.has(room.id)),
+        invites,
+      };
+    },
+  });
+
+  return { ...query, queryClient, key };
+}
+
+/** Store a room's key on this device so the host can keep editing it. */
+function hostedKeysKey(pubkey: string) {
+  return `ostrify-listening-room-keys:${pubkey}`;
+}
+
+function readHostedKeys(pubkey: string): Map<string, string> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(hostedKeysKey(pubkey)) ?? "{}") as unknown;
+    if (!parsed || typeof parsed !== "object") return new Map();
+    return new Map(Object.entries(parsed as Record<string, unknown>).filter((entry): entry is [string, string] => isRoomKey(entry[1])));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveHostedKey(pubkey: string, roomId: string, roomKey: string): void {
+  const keys = Object.fromEntries(readHostedKeys(pubkey));
+  keys[roomId] = roomKey;
+  localStorage.setItem(hostedKeysKey(pubkey), JSON.stringify(keys));
+}
+
+/** Read room invites addressed to the user from their NIP-17 inbox. */
+async function readInvites(
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  nostr: ReturnType<typeof useNostr>["nostr"],
+  signal: AbortSignal,
+): Promise<RoomInvite[]> {
+  if (!user.signer.nip44) return [];
+  const wraps = await nostr.query([{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], { signal });
+  const invites: RoomInvite[] = [];
+  for (const wrap of wraps) {
+    if (!verifyEvent(wrap)) continue;
+    try {
+      const sealJson = await user.signer.nip44.decrypt(wrap.pubkey, wrap.content);
+      const seal = JSON.parse(sealJson) as NostrEvent;
+      if (seal.kind !== 13 || !verifyEvent(seal)) continue;
+      const rumorJson = await user.signer.nip44.decrypt(seal.pubkey, seal.content);
+      const rumor = JSON.parse(rumorJson) as { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string };
+      if (rumor.kind !== 14 || rumor.pubkey !== seal.pubkey || getEventHash(rumor) !== rumor.id) continue;
+      const tag = rumor.tags.find(([name]) => name === INVITE_TAG);
+      if (!tag || tag.length !== 5) continue;
+      const [, roomId, roomKey, title, host] = tag;
+      if (!/^[0-9a-f]{24}$/.test(roomId) || !isRoomKey(roomKey) || !HEX.test(host)) continue;
+      invites.push({ id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: title.slice(0, 200) });
+    } catch {
+      // Not a room invite, or a message this signer cannot decrypt. Skip it.
+    }
+  }
+  return invites.sort((left, right) => right.createdAt - left.createdAt);
+}
+
+/** Create a room for a track and invite friends. Only invited friends receive the room key. */
+export function useCreateListeningRoom() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { mutateAsync: publish } = useNostrPublish();
+
+  return useMutation({
+    mutationFn: async ({ track, title, inviteePubkeys }: { track: Track; title: string; inviteePubkeys: string[] }) => {
+      if (!user?.signer.nip44) throw new Error("Sign in with a signer that supports NIP-44 to create a room.");
+      const roomId = randomRoomId();
+      const roomKey = newRoomKey();
+      const members = [...new Set([user.pubkey, ...inviteePubkeys])].filter(pubkey => HEX.test(pubkey));
+      const details: RoomDetails = {
+        title: title.trim().slice(0, 120) || `${track.title} listening room`,
+        track: { title: track.title, artist: track.artist, url: track.url, id: track.id },
+        host: user.pubkey,
+        members,
+      };
+      const content = encryptForRoom(roomKey, details);
+      await publish({
+        kind: ROOM_KIND,
+        content,
+        tags: [
+          ["d", roomId],
+          ["t", ROOM_APP_TAG],
+          ["title", "Listening room"],
+          ["status", "live"],
+          ["p", user.pubkey, "", "Host"],
+        ],
+      });
+      saveHostedKey(user.pubkey, roomId, roomKey);
+
+      // Invites go as NIP-17 private messages, so only the invitee can read the room key.
+      const failures: string[] = [];
+      for (const invitee of members.filter(pubkey => pubkey !== user.pubkey)) {
+        try {
+          await sendInvite(user, nostr, invitee, { roomId, roomKey, title: details.title, host: user.pubkey });
+        } catch {
+          failures.push(invitee);
+        }
+      }
+      return { roomId, failures };
+    },
+  });
+}
+
+async function sendInvite(
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  nostr: ReturnType<typeof useNostr>["nostr"],
+  recipient: string,
+  invite: { roomId: string; roomKey: string; title: string; host: string },
+): Promise<void> {
+  if (!user.signer.nip44) throw new Error("Your signer must support NIP-44.");
+  const unsigned = {
+    kind: 14,
+    pubkey: user.pubkey,
+    created_at: Math.floor(Date.now() / 1000),
+    content: `You're invited to a listening room on Ostrify: ${invite.title}`,
+    tags: [
+      ["p", recipient],
+      [INVITE_TAG, invite.roomId, invite.roomKey, invite.title.slice(0, 200), invite.host],
+    ],
+  };
+  const rumor = { ...unsigned, id: getEventHash(unsigned) };
+  const content = await user.signer.nip44.encrypt(recipient, JSON.stringify(rumor));
+  const seal = await user.signer.signEvent({ kind: 13, content, created_at: randomTime(), tags: [] });
+  const wrapKey = generateSecretKey();
+  const ciphertext = nip44.v2.encrypt(JSON.stringify(seal), nip44.v2.utils.getConversationKey(wrapKey, recipient));
+  const wrap = finalizeEvent({ kind: 1059, created_at: randomTime(), tags: [["p", recipient]], content: ciphertext }, wrapKey);
+  await nostr.event(wrap, { signal: AbortSignal.timeout(8000) });
+}
