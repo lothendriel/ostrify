@@ -178,7 +178,7 @@ export default function ArtistDashboardPage() {
             <AvatarFallback className="text-xl">{displayName.slice(0, 2).toUpperCase()}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-200"><BarChart3 className="size-4" /> {isSelf ? "Your artist stats" : "Artist stats"}</p>
+            <p className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-200"><BarChart3 className="size-4" aria-hidden="true" /> {isSelf ? "Your artist stats" : "Artist stats"}<span className="rounded-full border border-white/25 bg-white/10 px-2 py-0.5 text-[10px] tracking-[0.12em] text-white/85">Nostr only</span></p>
             <h1 className="mt-2 truncate text-2xl font-bold tracking-tight sm:text-3xl">{displayName}</h1>
             <p className="mt-1 text-sm text-white/70">
               {details.genres.length ? details.genres.slice(0, 3).join(" · ") : "Audio on Nostr"}
@@ -203,7 +203,7 @@ export default function ArtistDashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="publisher-stats-heading" className="text-xl font-bold">Reach and support</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Public relay data only: reactions and zaps anyone can see, and Ostrify follow sets.</p>
+          <p className="mt-1 text-sm text-muted-foreground">These are Nostr-only stats: the tracks and albums this account published to Nostr relays, and the reactions and zaps anyone can see on them. Releases that live only on Wavlake, Tuniverse, or an RSS feed are not counted here, even when Ostrify can play them.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Reaction and zap window" className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-card p-1">
@@ -232,7 +232,7 @@ export default function ArtistDashboardPage() {
         </div>
         : <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Metric icon={Music2} label="Published audio" value={catalog.total.toLocaleString()} hint={`${catalog.albums} ${catalog.albums === 1 ? "album" : "albums"} · ${catalog.hidden} hidden in Ostrify`} />
+            <Metric icon={Music2} label="Tracks on Nostr" value={catalog.total.toLocaleString()} hint={`${catalog.albums} ${catalog.albums === 1 ? "Nostr album" : "Nostr albums"} · ${catalog.hidden} hidden in Ostrify`} />
             <Metric icon={Users} label="Ostrify followers" value={followerCount === undefined ? "…" : followerCount.toLocaleString()} hint={followersIncomplete ? "Some follow lists could not be read" : "Accounts following you on Ostrify"} />
             <Metric icon={Zap} label="Tips received" value={engagement ? formatSats(engagement.sats) : "…"} hint={engagement ? `${engagement.zaps} ${engagement.zaps === 1 ? "zap" : "zaps"} from ${engagement.zappers} ${engagement.zappers === 1 ? "sender" : "senders"}` : "Reading zap receipts"} />
             <Metric icon={Heart} label="Reactions" value={engagement ? engagement.reactions.toLocaleString() : "…"} hint={engagement ? `On ${engagement.reactedTracks} of your ${boundedCount} most recent tracks` : "Reading reactions"} />
@@ -260,7 +260,7 @@ export default function ArtistDashboardPage() {
                 </div>}
             </Panel>
 
-            <Panel title="Your catalog" subtitle="What Ostrify can find from your relays right now">
+            <Panel title="Nostr catalog" subtitle="Audio this account published to Nostr relays, grouped by format">
               <div className="mt-5 space-y-4">
                 {[
                   { label: "Music", value: catalog.music, icon: Music2, color: "bg-violet-500" },
@@ -289,24 +289,24 @@ export default function ArtistDashboardPage() {
 
     <section aria-labelledby="track-stats-heading" className="space-y-3">
       <div>
-        <h2 id="track-stats-heading" className="text-xl font-bold">By track</h2>
+        <h2 id="track-stats-heading" className="text-xl font-bold">By Nostr track</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {dashboard.tracks.length > MAX_ENGAGEMENT_TRACKS
-            ? `Your ${MAX_ENGAGEMENT_TRACKS} most recent tracks, newest first, with engagement from ${windowLabel}. Older tracks are not checked to keep relay queries bounded.`
-            : `Newest first. Reactions and zaps counted from ${windowLabel}.`}
+            ? `Your ${MAX_ENGAGEMENT_TRACKS} most recent Nostr tracks, newest first, with engagement from ${windowLabel}. Older tracks are not checked to keep relay queries bounded.`
+            : `Nostr-published tracks, newest first. Reactions and zaps counted from ${windowLabel}.`}
         </p>
       </div>
       {dashboard.isLoading ? <div className="space-y-2">{Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-14 rounded-lg" />)}</div>
         : !tableTracks.length ? <div className="rounded-xl border border-dashed p-12 text-center">
           <Radio className="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
           <p className="mx-auto mt-3 max-w-sm text-sm text-muted-foreground">
-            No audio was found for this account on your read relays. Publish a track, or check Settings to make sure the relays you publish to are also read here.
+            No audio published to Nostr was found for this account on your read relays. Publish a track, or check Settings to make sure the relays you publish to are also read here. Music that exists only on Wavlake, Tuniverse, or an RSS feed has no Nostr event, so it cannot appear on this page.
           </p>
           {isSelf && <Button asChild className="mt-4"><Link to="/my-uploads">Publish music</Link></Button>}
         </div>
         : <div className="overflow-x-auto rounded-xl border border-border/60 bg-card">
           <table className={`w-full ${catalogIds ? "min-w-[36rem]" : "min-w-[30rem]"} text-sm`}>
-            <caption className="sr-only">Published audio with reactions, zaps, and sats{catalogIds ? ", and Ostrify catalog status" : ""}</caption>
+            <caption className="sr-only">Nostr-published audio with reactions, zaps, and sats{catalogIds ? ", and Ostrify catalog status" : ""}</caption>
             <thead>
               <tr className="border-b border-border/60 text-xs uppercase tracking-wide text-muted-foreground">
                 <th scope="col" className="py-3 pl-4 pr-3 text-left font-semibold">Track</th>
@@ -338,6 +338,7 @@ export default function ArtistDashboardPage() {
     <section aria-labelledby="limits-heading" className="space-y-2 rounded-xl border border-border/60 bg-card p-4 sm:p-5">
       <h2 id="limits-heading" className="text-sm font-semibold">What these numbers are, and aren’t</h2>
       <ul className="list-disc space-y-1.5 pl-5 text-xs text-muted-foreground">
+        <li><strong className="font-semibold text-foreground">Nostr only.</strong> Every track, album, reaction, and zap here is tied to a Nostr event this account published. Releases that exist only on Wavlake, Tuniverse, or an RSS feed are left out entirely, even when Ostrify can play them, because there is no Nostr event to count or attach a zap to. Albums are groups of this account’s Nostr tracks sharing an album, not releases from another catalog.</li>
         <li><strong className="font-semibold text-foreground">There are no play counts.</strong> Ostrify keeps listening history in each listener’s browser and never publishes it, so an artist cannot see how many people played a track. Reactions, zaps, and follows are the signals that are public.</li>
         <li><strong className="font-semibold text-foreground">Coverage depends on relays.</strong> Counts reflect what your enabled read relays returned. A relay that was slow or unavailable can leave a number low, and relays may have dropped old events.</li>
         <li><strong className="font-semibold text-foreground">Followers means Ostrify followers.</strong> It counts accounts whose Ostrify follow sets list you, not every Nostr contact list that mentions your pubkey.</li>
