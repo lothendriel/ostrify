@@ -116,8 +116,17 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
   artist's stats stop counting it. The reaction is published after the library write: if
   the signer or a relay refuses, the like still stands and no reaction is recorded. Items
   identified only by an external URL (Wavlake, Fountain, Podcast Index, plain audio links)
-  are not Nostr events and get no reaction. Likes saved before this existed never produced
-  a reaction and are not backfilled.
+  are not Nostr events and get no reaction.
+- **Backfilling earlier likes.** Likes saved before this existed produced no reaction. The Liked
+  Songs page offers to publish them, one account at a time and always on the listener's click: a
+  reaction must be signed by the person who liked the track, so no device can backfill another
+  listener's likes. A run publishes at most 10 reactions, waits 500 ms between them, stops on the
+  first failure or when Stop is pressed, and stops at 100 reactions per local calendar day. Before a
+  run, Ostrify reads the account's existing kind `7` events for those tracks and skips anything that
+  already has one, so a run is safe to repeat. Tracks whose event cannot be read are remembered on the
+  device and not retried. Published reaction ids are kept in local storage
+  (`ostrify-liked-reactions-backfill-v1:<pubkey>`) so "Withdraw backfilled reactions" can publish a
+  kind `5` request for them; that state is per browser and advisory, and clearing site data resets it.
 - The private-by-display **TuneStr Recordings** collection uses the reserved `d` tag
   `ostrify-tunestr-recordings`. NIP-53 streams are referenced using their addressable
   `a` coordinate (`30311:<pubkey>:<d>`); NIP-94 recordings use their event id in an

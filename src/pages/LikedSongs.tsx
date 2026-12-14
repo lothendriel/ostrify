@@ -10,6 +10,7 @@ import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { useViewerReadRelays } from "@/hooks/useViewerReadRelays";
 import { useToast } from "@/hooks/useToast";
 import { CollectionHeader, LibrarySyncStatus } from "@/components/music/CollectionHeader";
+import { LikedReactionsBackfill } from "@/components/music/LikedReactionsBackfill";
 import { TrackList } from "@/components/music/TrackList";
 import { LoginArea } from "@/components/auth/LoginArea";
 import { Button } from "@/components/ui/button";
@@ -94,6 +95,8 @@ const LikedSongs = () => {
       />
       <div className="px-3 sm:px-6">
         <div className="mb-4"><LibrarySyncStatus name="Liked Songs" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => void refetchLibrary()} /></div>
+        {/* Only resolved tracks are offered: a track that could not be loaded here cannot be reacted to either. */}
+        <LikedReactionsBackfill trackIds={tracks.map(track => track.id)} />
         {tracks.length > 1 && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-64">

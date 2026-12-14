@@ -294,14 +294,14 @@ function reactionTags(target: ReactionTarget): string[][] {
 }
 
 /** React to a liked track, so the artist's public stats count the like as engagement. */
-async function publishReaction(
+export async function publishReaction(
   nostr: ReturnType<typeof useNostr>['nostr'],
   publish: (template: { kind: number; content: string; tags: string[][] }) => Promise<NostrEvent>,
   trackId: string,
-): Promise<void> {
+): Promise<NostrEvent | undefined> {
   const target = await resolveReactionTarget(nostr, trackId);
-  if (!target) return;
-  await publish({ kind: REACTION_KIND, content: '+', tags: reactionTags(target) });
+  if (!target) return undefined;
+  return publish({ kind: REACTION_KIND, content: '+', tags: reactionTags(target) });
 }
 
 /**

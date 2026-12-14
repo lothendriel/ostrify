@@ -4,7 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-14
 
-- Liking a track now also publishes a public Nostr reaction (kind 7), so it counts in the artist's stats instead of staying private. Undoing the like withdraws the reaction. Likes made before this change are not republished, and tracks known only by an external URL get no reaction.
+- Likes made before Ostrify published reactions can now count toward artist stats. Liked Songs offers to publish a reaction for them, 10 per run and 100 a day, with a Stop button and a Withdraw option for anything it published. Each run first checks which likes already have a reaction, so it is safe to repeat. Likes are only ever signed by the account that made them, so nobody's likes can be backfilled for them.
+- Liking a track now also publishes a public Nostr reaction (kind 7), so it counts in the artist's stats instead of staying private. Undoing the like withdraws the reaction.
 - Party rooms explain track suggestions.
  Members see how to suggest a track from the list icon on any track, what happens after they send it, and the limits on how often they can. The host sees a note that Add puts the track at the end of their queue and that Dismiss hides it on this device.
 - Artist and publisher profiles have a **Follow artist** button beside Start artist radio, and it writes to your Followed Artists set. Before, the only follow on a profile added that account to your Ostrify friends, so an artist you followed there never appeared in Followed Artists in your library. The two buttons now sit next to each other and are named for what they save.
