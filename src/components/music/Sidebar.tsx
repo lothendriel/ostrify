@@ -36,7 +36,7 @@ const navItems = [
   { to: "/audiobooks", label: "Audiobooks", icon: BookOpen },
   { to: "/friends", label: "Friends", icon: Users },
   { to: "/analytics", label: "Analytics", icon: BarChart3 },
-  { to: "/artist-dashboard", label: "Artist Dashboard", icon: TrendingUp },
+  { to: "/artist-dashboard", label: "Artist Stats", icon: TrendingUp },
 ];
 
 const libraryRowClass = (active: boolean) => cn(

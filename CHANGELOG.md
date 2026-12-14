@@ -5,6 +5,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 ## Updates — 2026-12-13
 
 - Artist profiles that publish audio carry a Stats link to their dashboard, so it no longer depends on knowing the URL.
+- The page is called Artist Stats in the sidebar, its header, its title, and its share text. The URL is still `/artist-dashboard`.
+- Artist Stats counts audio published as Nostr events. A Wavlake or Tuniverse release that was never published to Nostr has nothing to attribute reactions or zaps to, so it does not appear there.
 - The artist dashboard can be narrowed to the last 30 or 90 days for reactions and zaps, down to the whole receipt history with All time. The window is applied by the relay, so a busy account's recent tips are not pushed out of the response by older ones. Tracks, followers, and catalog status stay current either way, and every figure on the page names the window it was counted over.
 - The artist dashboard is a public page and now behaves like one: each artist's dashboard has its own title and description, a canonical link, preview metadata using the artist's own image, and a Share button that posts the dashboard link. A line under the header says the numbers come from public relay data, so an artist knows a shared link shows listeners exactly what it shows them.
 

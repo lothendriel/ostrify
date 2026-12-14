@@ -120,9 +120,9 @@ export default function ArtistDashboardPage() {
     ? `Reactions, zaps, followers, and catalog status for audio published by ${displayName}, counted from public Nostr relay data.`
     : "Public reaction, zap, and follower stats for audio published to Nostr.";
   useSeoMeta({
-    title: pubkey ? `${displayName} stats — Ostrify` : "Artist dashboard — Ostrify",
+    title: pubkey ? `${displayName} — Artist Stats — Ostrify` : "Artist Stats — Ostrify",
     description,
-    ogTitle: pubkey ? `${displayName} stats — Ostrify` : "Artist dashboard — Ostrify",
+    ogTitle: pubkey ? `${displayName} — Artist Stats — Ostrify` : "Artist Stats — Ostrify",
     ogDescription: description,
     ogType: "profile",
     ogUrl: dashboardUrl,
@@ -153,7 +153,7 @@ export default function ArtistDashboardPage() {
     return <main className="p-4 sm:p-6">
       <div className="rounded-xl border border-dashed p-8 text-center">
         <h1 className="text-xl font-bold">That identifier isn’t a publisher</h1>
-        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Open an artist dashboard from a profile, or use an npub or nprofile link.</p>
+        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Open Artist Stats from a profile with published audio, or use an npub or nprofile link.</p>
         <Button asChild variant="outline" className="mt-4"><Link to="/">Back to Home</Link></Button>
       </div>
     </main>;
@@ -178,7 +178,7 @@ export default function ArtistDashboardPage() {
             <AvatarFallback className="text-xl">{displayName.slice(0, 2).toUpperCase()}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-200"><BarChart3 className="size-4" /> {isSelf ? "Your artist dashboard" : "Artist dashboard"}</p>
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-200"><BarChart3 className="size-4" /> {isSelf ? "Your artist stats" : "Artist stats"}</p>
             <h1 className="mt-2 truncate text-2xl font-bold tracking-tight sm:text-3xl">{displayName}</h1>
             <p className="mt-1 text-sm text-white/70">
               {details.genres.length ? details.genres.slice(0, 3).join(" · ") : "Audio on Nostr"}
