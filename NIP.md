@@ -120,7 +120,10 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
 - **Backfilling earlier likes.** Likes saved before this existed produced no reaction. The Liked
   Songs page offers to publish them, one account at a time and always on the listener's click: a
   reaction must be signed by the person who liked the track, so no device can backfill another
-  listener's likes. A run publishes at most 10 reactions, waits 500 ms between them, stops on the
+  listener's likes. The offer is off by default and appears only after the listener enables
+  "Offer to publish reactions for earlier likes" in Settings (`likeReactionBackfill` in AppConfig).
+  Turning that off again hides the offer and stops the relay read behind it; reactions already
+  published stay withdrawable from Liked Songs. A run publishes at most 10 reactions, waits 500 ms between them, stops on the
   first failure or when Stop is pressed, and stops at 100 reactions per local calendar day. Before a
   run, Ostrify reads the account's existing kind `7` events for those tracks and skips anything that
   already has one, so a run is safe to repeat. Tracks whose event cannot be read are remembered on the

@@ -274,6 +274,30 @@ const SettingsPage = () => {
 
       <Card>
         <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Heart className="size-5 text-primary" /> Likes and artist stats</CardTitle>
+          <CardDescription>Control what Ostrify publishes when you like a track, and whether it offers to publish anything for older likes.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="flex items-start gap-3">
+            <Switch
+              id="like-reaction-backfill"
+              className="mt-0.5"
+              checked={config.likeReactionBackfill === true}
+              onCheckedChange={value => updateConfig(current => ({ ...current, likeReactionBackfill: value }))}
+              aria-describedby="like-reaction-backfill-description"
+            />
+            <div className="space-y-1">
+              <label htmlFor="like-reaction-backfill" className="text-sm font-medium">Offer to publish reactions for earlier likes</label>
+              <p id="like-reaction-backfill-description" className="text-sm text-muted-foreground">
+                Liking a track now also publishes a public reaction, which artists see in their stats. Likes saved before that only live in your library. Turning this on adds a card to Liked Songs that offers to publish reactions for those older likes, 10 at a time and up to 100 a day. Nothing is published unless you press the button there, and each reaction is public and signed by your account. Turning it off hides the offer; reactions you already published can still be withdrawn from Liked Songs.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Playback</CardTitle>
           <CardDescription>Listening preferences saved on this browser for the current account.</CardDescription>
         </CardHeader>

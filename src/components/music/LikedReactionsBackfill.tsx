@@ -8,8 +8,26 @@ import { useLikedReactionBackfill } from "@/hooks/useLikedReactionBackfill";
  * Nothing publishes on its own: every run starts with a click and stops on a failure, a Stop button, or
  * the daily allowance. The counts come from the relays, so a run can be repeated safely.
  */
-export function LikedReactionsBackfill({ trackIds }: { trackIds: string[] }) {
-  const backfill = useLikedReactionBackfill(trackIds);
+export function LikedReactionsBackfill({ trackIds, enabled }: { trackIds: string[]; enabled: boolean }) {
+  const backfill = useLikedReactionBackfill(trackIds, { enabled });
+
+  // Switched off in Settings. Anything this browser already published can still be withdrawn, so a
+  // listener can back out after turning the offer off.
+  if (!enabled) {
+    if (backfill.published === 0) return null;
+    return (
+      <section aria-label="Backfilled reactions" className="mb-4 rounded-xl border border-border/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            {backfill.published.toLocaleString()} reaction{backfill.published === 1 ? "" : "s"} published from earlier likes on this browser. The offer to publish more is off in Settings.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void backfill.withdraw()} disabled={backfill.isWithdrawing}>
+            {backfill.isWithdrawing ? "Withdrawing…" : "Withdraw them"}
+          </Button>
+        </div>
+      </section>
+    );
+  }
 
   // Nothing to offer: no Nostr tracks liked, or every one already carries a reaction.
   if (backfill.total === 0) return null;

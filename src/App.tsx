@@ -52,6 +52,7 @@ const defaultConfig: AppConfig = {
     updatedAt: 0,
   },
   useAppBlossomServers: true,
+  likeReactionBackfill: false,
 };
 
 function PublicPageCacheSync({ children }: { children: ReactNode }) {

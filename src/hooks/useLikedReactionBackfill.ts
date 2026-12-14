@@ -42,7 +42,8 @@ function listSignature(ids: string[]): string {
  * from the relays first and skipped, so a run is safe to repeat. A reaction is only ever signed by the
  * signed-in account, so no one can backfill another listener's likes.
  */
-export function useLikedReactionBackfill(likedTrackIds: string[]) {
+export function useLikedReactionBackfill(likedTrackIds: string[], options: { enabled?: boolean } = {}) {
+  const enabled = options.enabled !== false;
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { mutateAsync: publish } = useLibraryPublish();
@@ -63,9 +64,10 @@ export function useLikedReactionBackfill(likedTrackIds: string[]) {
   const pubkey = user?.pubkey ?? "";
 
   // Which of these tracks this account already reacted to, whether by liking or by an earlier run.
+  // Nothing is read while the offer is switched off in Settings.
   const presence = useQuery({
     queryKey: ["liked-reaction-presence", pubkey, signature],
-    enabled: !!user && candidates.length > 0,
+    enabled: enabled && !!user && candidates.length > 0,
     staleTime: 60_000,
     queryFn: async ({ signal }): Promise<Set<string>> => {
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);

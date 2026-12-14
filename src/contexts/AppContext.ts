@@ -68,6 +68,11 @@ export interface AppConfig {
   useAppBlossomServers: boolean;
   /** Preferred upload server on this device, independent of the published list. */
   primaryBlossomServer?: string;
+  /**
+   * When true, Liked Songs offers to publish public reactions for likes made before liking published
+   * reactions. Off by default, so nothing offers to publish anything the listener has not asked for.
+   */
+  likeReactionBackfill?: boolean;
 }
 
 export interface AppContextType {

@@ -5,6 +5,7 @@ import { NavLink } from "react-router-dom";
 import SavedAlbumsPage from "./SavedAlbumsPage";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAppContext } from "@/hooks/useAppContext";
 import { LIKED_SONGS_ID, usePlaylist, usePlaylistActions } from "@/hooks/usePlaylists";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { useViewerReadRelays } from "@/hooks/useViewerReadRelays";
@@ -22,6 +23,7 @@ type PlaylistSort = "original" | "title" | "artist";
 
 const LikedSongs = () => {
   const { user } = useCurrentUser();
+  const { config } = useAppContext();
   const { data: playlist, isPartial, isFetching: isFetchingLibrary, isError: isLibraryError, hasReadRelays, refetch: refetchLibrary } = usePlaylist(LIKED_SONGS_ID);
   // Track events often live on the account's own NIP-65 relays, which the default pool doesn't query
   // for ID lookups. Pass them in so the same read set the playlist uses also resolves the songs.
@@ -95,8 +97,9 @@ const LikedSongs = () => {
       />
       <div className="px-3 sm:px-6">
         <div className="mb-4"><LibrarySyncStatus name="Liked Songs" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => void refetchLibrary()} /></div>
-        {/* Only resolved tracks are offered: a track that could not be loaded here cannot be reacted to either. */}
-        <LikedReactionsBackfill trackIds={tracks.map(track => track.id)} />
+        {/* Only resolved tracks are offered: a track that could not be loaded here cannot be reacted to either.
+            The offer itself is off unless it is turned on in Settings. */}
+        <LikedReactionsBackfill trackIds={tracks.map(track => track.id)} enabled={config.likeReactionBackfill === true} />
         {tracks.length > 1 && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-64">
