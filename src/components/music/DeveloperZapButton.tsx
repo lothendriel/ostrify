@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { QRCodeCanvas } from "@/components/ui/qrcode";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-const DEVELOPER_LIGHTNING_ADDRESS = "cactusboil63@shockwallet.app";
+const DEVELOPER_LIGHTNING_ADDRESS = "Gavriellecondor35-026d@blitzwalletapp.com";
 const DEVELOPER_PUBKEY = "0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed";
 const SUGGESTED_AMOUNTS = [21, 100, 500, 1000];
 
