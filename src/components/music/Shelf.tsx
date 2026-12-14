@@ -25,29 +25,36 @@ interface ShelfProps {
 export function Shelf({ title, subtitle, tracks, isLoading, dense = false, compactCards = false, seeAllHref, emptyMessage, carouselRows = 1, carouselClassName, onRefresh, refreshDisabled = false, artwork }: ShelfProps) {
   if (!isLoading && tracks.length === 0 && !emptyMessage) return null;
 
+  const actions = (onRefresh || seeAllHref) && (
+    <div className="flex shrink-0 items-center gap-2">
+      {onRefresh && <button type="button" onClick={onRefresh} disabled={refreshDisabled} aria-label={`Refresh ${title} tracks`} title={`Show another ${title} selection`} className={artwork ? "inline-flex size-8 items-center justify-center rounded-full bg-black/40 text-white transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50" : "inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"}><RefreshCw className="size-4" /></button>}
+      {seeAllHref && (
+        <Link to={seeAllHref} className={artwork ? "inline-flex items-center gap-1 rounded-full bg-black/40 px-3 py-1 text-sm font-semibold text-white transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-white" : "inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"}>
+          See all <ChevronRight className="size-4" />
+        </Link>
+      )}
+    </div>
+  );
+
   return (
     <section className="w-full min-w-0 max-w-full space-y-3 overflow-hidden">
-      {artwork && (
+      {artwork ? (
         <div className="relative h-28 overflow-hidden rounded-xl border sm:h-36">
           <img src={artwork} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover object-right" onError={event => { event.currentTarget.style.display = 'none'; }} />
           <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" aria-hidden="true" />
+          <div className="absolute inset-x-4 top-3 flex items-start justify-end gap-2">{actions}</div>
           <h2 className="absolute bottom-3 left-4 text-2xl font-bold tracking-tight text-white drop-shadow sm:text-3xl">{title}</h2>
         </div>
+      ) : (
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
+            {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+          </div>
+          {actions}
+        </div>
       )}
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          {!artwork && <h2 className="text-2xl font-bold tracking-tight">{title}</h2>}
-          {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {onRefresh && <button type="button" onClick={onRefresh} disabled={refreshDisabled} aria-label={`Refresh ${title} tracks`} title={`Show another ${title} selection`} className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className="size-4" /></button>}
-          {seeAllHref && (
-            <Link to={seeAllHref} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-              See all <ChevronRight className="size-4" />
-            </Link>
-          )}
-        </div>
-      </div>
+      {artwork && subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       {tracks.length === 0 && !isLoading && emptyMessage ? <div className="rounded-lg border border-dashed border-border px-4 py-5 text-sm text-muted-foreground">{emptyMessage}</div> : <HorizontalCarousel label={`${title} tracks`} rows={carouselRows} className={carouselClassName}>
         {isLoading
           ? Array.from({ length: 8 }, (_, index) => (
