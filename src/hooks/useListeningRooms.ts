@@ -5,12 +5,13 @@ import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
-import { newestEventForCoordinate, queryLibraryEventsSafe } from "@/lib/libraryQuery";
+import { newestEventForCoordinate, queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { useAppContext } from "@/hooks/useAppContext";
+import type { AppConfig } from "@/contexts/AppContext";
 import type { Track } from "@/lib/music";
 
 const HEX = /^[0-9a-f]{64}$/;
@@ -332,6 +333,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
     ...config.appRelayMetadata.relays.filter(relay => relay.write).map(relay => relay.url),
   ])];
   const relayUrls = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
+  const selfInviteRelays = inviteReadRelays(config, user?.pubkey ?? "");
 
   const query = useQuery({
     queryKey: key,
@@ -355,7 +357,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         ? await queryClient.fetchQuery({
           queryKey: ["listening-room-invites", user.pubkey, options.pollMs ? "polling" : "opening"],
           staleTime: options.pollMs ? 5 * 60_000 : 20_000,
-          queryFn: () => readInvites(user, nostr, AbortSignal.timeout(15_000)),
+          queryFn: () => readInvites(user, nostr, AbortSignal.timeout(15_000), selfInviteRelays),
         }).catch(() => [] as RoomInvite[])
         : [];
       // Every readable invite is remembered on this device. A scan sees only the newest messages, and
@@ -802,13 +804,28 @@ const inviteCache = new Map<string, RoomInvite | null>();
 /** Most gift wraps opened for one scan. Each unwrap may need a signer round trip, so this stays bounded. */
 const MAX_WRAP_SCAN = 60;
 
+/**
+ * Relays a user's invites and DM relay list are read from: the app's read relays, plus the account's own
+ * NIP-65 read relays when they are enabled. Every invite read uses this, so a fresh browser looks in the
+ * same places as the device that sent the invite.
+ */
+function inviteReadRelays(config: AppConfig, pubkey: string): string[] {
+  return [...new Set([
+    ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, pubkey, config.excludedUserRelays),
+    ...config.appRelayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
+  ])];
+}
+
 async function inviteRelays(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   signal: AbortSignal,
+  readRelays: string[],
 ): Promise<string[]> {
   // Invites are stored on the user's own NIP-17 DM relays (kind 10050), not the app's default relays.
-  const dmEvents = await nostr.query([{ kinds: [10050], authors: [user.pubkey], limit: 10 }], { signal });
+  // Read with the same bounded, wait-for-relays helper as the rest of the app. The shared feed pool
+  // stops early, so a fresh browser with no open connections could miss the list and hide every invite.
+  const dmEvents = (await queryLibraryEvents(nostr, readRelays, [{ kinds: [10050], authors: [user.pubkey], limit: 10 }], signal, { waitForAll: true })).events;
   return [...new Set((dmEvents.sort((a, b) => b.created_at - a.created_at)[0]?.tags ?? [])
     .filter(([name]) => name === "relay")
     .map(([, url]) => url)
@@ -868,12 +885,13 @@ async function scanInvites(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   signal: AbortSignal,
+  readRelays: string[],
   options: { stopWhen?: (invite: RoomInvite) => boolean; limit?: number } = {},
 ): Promise<RoomInvite[]> {
   if (!user.signer.nip44) return [];
-  const dmRelays = await inviteRelays(user, nostr, signal);
+  const dmRelays = await inviteRelays(user, nostr, signal, readRelays);
   if (dmRelays.length === 0) return [];
-  const wraps = (await nostr.group(dmRelays).query([{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], { signal }))
+  const wraps = (await queryLibraryEvents(nostr, dmRelays, [{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], signal, { waitForAll: true })).events
     .filter(wrap => verifyEvent(wrap))
     .sort((left, right) => right.created_at - left.created_at)
     .slice(0, options.limit ?? MAX_WRAP_SCAN);
@@ -899,14 +917,17 @@ async function readInvites(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   signal: AbortSignal,
+  readRelays: string[],
 ): Promise<RoomInvite[]> {
-  return scanInvites(user, nostr, signal);
+  return scanInvites(user, nostr, signal, readRelays);
 }
 
 /** Find the invite for one room, for a join link opened in a fresh tab. */
 export function useListeningRoomInvite(roomId: string, host?: string, enabled = true, wrapPubkey?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const relayUrls = inviteReadRelays(config, user?.pubkey ?? "");
   const wrap = wrapPubkey && HEX.test(wrapPubkey) ? wrapPubkey : "";
   return useQuery({
     queryKey: ["party-room-invite", user?.pubkey ?? "", roomId, host ?? "", wrap],
@@ -918,14 +939,14 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
       const matches = (invite: RoomInvite) => invite.roomId === roomId && (!host || invite.host === host);
       // A link that names its invite needs one fetch and one decrypt, so no inbox scan is required.
       if (wrap) {
-        const direct = await readInviteByWrap(user, nostr, wrap, timeout).catch(() => null);
+        const direct = await readInviteByWrap(user, nostr, wrap, timeout, relayUrls).catch(() => null);
         if (direct && matches(direct)) {
           rememberJoined(user, direct);
           return direct;
         }
       }
       // Older links, or a message the relays did not return, fall back to scanning the newest messages.
-      const invites = await scanInvites(user, nostr, timeout, { stopWhen: matches }).catch(() => [] as RoomInvite[]);
+      const invites = await scanInvites(user, nostr, timeout, relayUrls, { stopWhen: matches }).catch(() => [] as RoomInvite[]);
       const found = invites.find(matches) ?? null;
       // Opening a join link is often the only time an invite is read. Keeping it means the room stays
       // listed and openable after the message has scrolled out of the scan.
@@ -1014,10 +1035,11 @@ async function readInviteByWrap(
   nostr: ReturnType<typeof useNostr>["nostr"],
   wrapPubkey: string,
   signal: AbortSignal,
+  readRelays: string[],
 ): Promise<RoomInvite | null> {
-  const dmRelays = await inviteRelays(user, nostr, signal);
+  const dmRelays = await inviteRelays(user, nostr, signal, readRelays);
   if (dmRelays.length === 0) return null;
-  const [wrap] = (await nostr.group(dmRelays).query([{ kinds: [1059], authors: [wrapPubkey], "#p": [user.pubkey], limit: 1 }], { signal }))
+  const [wrap] = (await queryLibraryEvents(nostr, dmRelays, [{ kinds: [1059], authors: [wrapPubkey], "#p": [user.pubkey], limit: 1 }], signal, { waitForAll: true })).events
     .filter(event => verifyEvent(event));
   return wrap ? unwrapInvite(user, wrap) : null;
 }
