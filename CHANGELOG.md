@@ -4,6 +4,11 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Artists get a dashboard for the audio they publish: the tracks found on their relays, Ostrify followers, reactions, and sats received through zap receipts, with a per-track table. Open it from the sidebar, or open any publisher's with `/artist-dashboard/<npub>`. All of it comes from public relay data, so no account is needed to look at someone else's.
+- Tip totals separate the sats that point at your tracks from the zaps sent to your profile or your notes, so a busy account's zaps do not read as music income. A track that is later republished still collects its reactions and zaps, because addressable tracks are matched by their address as well as their event id.
+- The dashboard says which of your tracks the Ostrify catalog relay returns right now, and says plainly when that relay cannot be reached instead of showing an empty result.
+- There are no play counts, and the dashboard states why: listening history stays in each listener's browser. Reactions, zaps, and followers are the signals that are actually public, and the page lists what each number can and cannot tell you.
+
 - "Listening now" fills in as soon as someone opens a room. Presence is sent as a short-lived note, so a page that had just loaded used to show only itself until the next heartbeat, up to five minutes later. A page that starts listening now asks the room who is there, and the others answer within a second. Answers are spaced out, so a busy room costs one extra signature, not one per person.
 - A host remains shown as listening while they use the rest of Ostrify with sharing on, instead of dropping out of the room's "Listening now" after the presence time-out.
 

@@ -1,0 +1,289 @@
+import { useMemo } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useSeoMeta } from "@unhead/react";
+import { nip19 } from "nostr-tools";
+import { Activity, BarChart3, BookOpen, Heart, Mic2, Music2, Radio, RefreshCw, TrendingUp, Users, Zap } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LoginArea } from "@/components/auth/LoginArea";
+import { useAuthor } from "@/hooks/useAuthor";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { usePlayer } from "@/hooks/usePlayer";
+import { useArtistDashboard } from "@/hooks/useArtistDashboard";
+import { useOstrifyFollowers } from "@/hooks/useOstrifyFollowers";
+import { audioKindLabel, MAX_ENGAGEMENT_TRACKS, summarizeCatalog, type TrackEngagement } from "@/lib/artistStats";
+import { deriveArtistProfileDetails, formatActiveYears } from "@/lib/artistProfile";
+import type { Track } from "@/lib/music";
+import { genUserName, sanitizeUrl } from "@/lib/sanitize";
+
+/** Sats are exact for receipts that report an amount, so they are never rounded away. */
+function formatSats(sats: number): string {
+  return `${sats.toLocaleString()} ${sats === 1 ? "sat" : "sats"}`;
+}
+
+function Metric({ icon: Icon, label, value, hint }: { icon: typeof Music2; label: string; value: string | number; hint: string }) {
+  return <article className="min-w-0 rounded-xl border border-border/60 bg-card p-4 sm:p-5">
+    <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground"><span>{label}</span><Icon className="size-4 shrink-0 text-primary" aria-hidden="true" /></div>
+    <p className="mt-3 line-clamp-2 text-2xl font-bold tracking-tight tabular-nums [overflow-wrap:anywhere]">{value}</p>
+    <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{hint}</p>
+  </article>;
+}
+
+function Panel({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+  return <article className="min-w-0 rounded-xl border border-border/60 bg-card p-4 sm:p-5">
+    <h3 className="font-semibold">{title}</h3>
+    <p className="text-xs text-muted-foreground">{subtitle}</p>
+    {children}
+  </article>;
+}
+
+function TrackRow({ track, engagement, inCatalog, showCatalog, onPlay }: { track: Track; engagement: TrackEngagement; inCatalog: boolean | undefined; showCatalog: boolean; onPlay: () => void }) {
+  const artwork = sanitizeUrl(track.image);
+  return <tr className="align-middle">
+    <td className="py-3 pr-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <Button type="button" variant="secondary" size="icon" onClick={onPlay} className="size-9 shrink-0 rounded-md" aria-label={`Play ${track.title}`} title={`Play ${track.title}`}>
+          {artwork
+            ? <img src={artwork} alt="" loading="lazy" decoding="async" className="size-full rounded-md object-cover" />
+            : <Music2 className="size-4" aria-hidden="true" />}
+        </Button>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{track.title}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {audioKindLabel(track.event?.kind)}
+            {track.album ? ` · ${track.album}` : ""}
+            {track.visibility === "hidden" ? " · Hidden in Ostrify" : ""}
+          </p>
+        </div>
+      </div>
+    </td>
+    <td className="py-3 pr-3 text-right text-sm tabular-nums">{engagement.reactions.toLocaleString()}</td>
+    <td className="py-3 pr-3 text-right text-sm tabular-nums">{engagement.zaps.toLocaleString()}</td>
+    <td className="py-3 pr-3 text-right text-sm tabular-nums">{engagement.sats.toLocaleString()}</td>
+    {showCatalog && <td className="py-3 text-right text-xs text-muted-foreground">{inCatalog ? "Yes" : "Not found"}</td>}
+  </tr>;
+}
+
+export default function ArtistDashboardPage() {
+  useSeoMeta({ title: "Artist dashboard — Ostrify", description: "Public reaction, zap, and follower stats for audio published to Nostr." });
+  const { nip19: identifier } = useParams<{ nip19?: string }>();
+  const { user } = useCurrentUser();
+  const player = usePlayer();
+
+  const decoded = useMemo(() => {
+    if (!identifier) return undefined;
+    try {
+      const value = nip19.decode(identifier);
+      if (value.type === "npub") return value.data;
+      if (value.type === "nprofile") return value.data.pubkey;
+    } catch {
+      // Falls through to the invalid-identifier message below.
+    }
+    return undefined;
+  }, [identifier]);
+
+  const invalidIdentifier = !!identifier && !decoded;
+  const pubkey = decoded ?? user?.pubkey;
+  const isSelf = !!pubkey && pubkey === user?.pubkey;
+
+  const author = useAuthor(pubkey);
+  const dashboard = useArtistDashboard(pubkey);
+  const followers = useOstrifyFollowers(pubkey);
+
+  const metadata = author.data?.metadata;
+  const displayName = metadata?.display_name || metadata?.name || (pubkey ? genUserName(pubkey) : "Artist");
+  const picture = sanitizeUrl(metadata?.picture);
+
+  const catalog = useMemo(() => summarizeCatalog(dashboard.tracks), [dashboard.tracks]);
+  const details = useMemo(() => deriveArtistProfileDetails(dashboard.tracks), [dashboard.tracks]);
+  const engagement = dashboard.engagement.data;
+  const catalogIds = dashboard.catalog.data?.ids;
+
+  const topTipped = useMemo(() => {
+    if (!engagement) return undefined;
+    const rows = dashboard.tracks
+      .map(track => ({ track, stats: engagement.byEventId[track.event?.id ?? ""] }))
+      .filter((row): row is { track: Track; stats: TrackEngagement } => !!row.stats && row.stats.sats > 0);
+    return rows.sort((a, b) => b.stats.sats - a.stats.sats)[0];
+  }, [dashboard.tracks, engagement]);
+
+  const tableTracks = dashboard.tracks.slice(0, MAX_ENGAGEMENT_TRACKS);
+  const boundedCount = Math.min(dashboard.tracks.length, MAX_ENGAGEMENT_TRACKS);
+  const followerCount = followers.data?.pubkeys.length;
+  const followersIncomplete = !!followers.data?.failedRelays.length || !!followers.data?.unconfirmed;
+
+  if (invalidIdentifier) {
+    return <main className="p-4 sm:p-6">
+      <div className="rounded-xl border border-dashed p-8 text-center">
+        <h1 className="text-xl font-bold">That identifier isn’t a publisher</h1>
+        <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Open an artist dashboard from a profile, or use an npub or nprofile link.</p>
+        <Button asChild variant="outline" className="mt-4"><Link to="/">Back to Home</Link></Button>
+      </div>
+    </main>;
+  }
+
+  if (!pubkey) {
+    return <main className="flex flex-col items-center justify-center gap-4 px-6 py-24 text-center">
+      <TrendingUp className="size-12 text-primary" />
+      <h1 className="text-2xl font-bold">See how your audio is doing</h1>
+      <p className="max-w-sm text-muted-foreground">Sign in with Nostr to see reactions, tips, and followers for the audio you publish. Stats come from public relay data, so no account is needed to view someone else’s.</p>
+      <LoginArea className="max-w-60" />
+    </main>;
+  }
+
+  return <main className="space-y-7 p-4 sm:p-6">
+    <header className="relative overflow-hidden rounded-2xl border border-border/50 bg-gradient-to-br from-violet-950 via-indigo-950 to-card p-6 text-white sm:p-8">
+      <div className="absolute -right-10 -top-16 size-64 rounded-full bg-violet-500/20 blur-3xl" aria-hidden="true" />
+      <div className="relative flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <Avatar className="size-16 shrink-0 shadow-lg">
+            <AvatarImage src={picture} alt="" className="object-cover" />
+            <AvatarFallback className="text-xl">{displayName.slice(0, 2).toUpperCase()}</AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-200"><BarChart3 className="size-4" /> {isSelf ? "Your artist dashboard" : "Artist dashboard"}</p>
+            <h1 className="mt-2 truncate text-2xl font-bold tracking-tight sm:text-3xl">{displayName}</h1>
+            <p className="mt-1 text-sm text-white/70">
+              {details.genres.length ? details.genres.slice(0, 3).join(" · ") : "Audio on Nostr"}
+              {formatActiveYears(details) ? ` · Active ${formatActiveYears(details)}` : ""}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm" variant="secondary"><Link to={`/${nip19.npubEncode(pubkey)}`}>{isSelf ? "View your profile" : "Open profile"}</Link></Button>
+          {isSelf && <Button asChild size="sm" variant="secondary"><Link to="/my-uploads">My uploads</Link></Button>}
+        </div>
+      </div>
+    </header>
+
+    <section aria-labelledby="publisher-stats-heading" className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="publisher-stats-heading" className="text-xl font-bold">Reach and support</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Public relay data only: reactions and zaps anyone can see, and Ostrify follow sets.</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={dashboard.refetch} disabled={dashboard.isRefetching}>
+          <RefreshCw className={`mr-2 size-4 ${dashboard.isRefetching ? "animate-spin" : ""}`} aria-hidden="true" />
+          {dashboard.isRefetching ? "Refreshing…" : "Refresh stats"}
+        </Button>
+      </div>
+
+      {dashboard.isLoading ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div>
+        : dashboard.isError ? <div className="rounded-xl border border-destructive/40 p-5 text-sm" role="alert">
+          <p className="font-semibold">Could not load this catalog.</p>
+          <p className="mt-1 text-muted-foreground">{dashboard.error instanceof Error ? dashboard.error.message : "Your relays did not answer."}</p>
+          <Button type="button" variant="link" className="px-0" onClick={dashboard.refetch}>Try again</Button>
+        </div>
+        : <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Metric icon={Music2} label="Published audio" value={catalog.total.toLocaleString()} hint={`${catalog.albums} ${catalog.albums === 1 ? "album" : "albums"} · ${catalog.hidden} hidden in Ostrify`} />
+            <Metric icon={Users} label="Ostrify followers" value={followerCount === undefined ? "…" : followerCount.toLocaleString()} hint={followersIncomplete ? "Some follow lists could not be read" : "Accounts following you on Ostrify"} />
+            <Metric icon={Zap} label="Tips received" value={engagement ? formatSats(engagement.sats) : "…"} hint={engagement ? `${engagement.zaps} ${engagement.zaps === 1 ? "zap" : "zaps"} from ${engagement.zappers} ${engagement.zappers === 1 ? "sender" : "senders"}` : "Reading zap receipts"} />
+            <Metric icon={Heart} label="Reactions" value={engagement ? engagement.reactions.toLocaleString() : "…"} hint={engagement ? `On ${engagement.reactedTracks} of your ${boundedCount} most recent tracks` : "Reading reactions"} />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+            <Panel title="Tips" subtitle="Sats received through zap receipts pointing at your tracks or at you">
+              {!engagement ? <p className="mt-4 text-sm text-muted-foreground">Reading zap receipts from your relays…</p>
+                : engagement.zaps === 0 ? <div className="mt-4 rounded-lg border border-dashed p-6 text-center">
+                  <Zap className="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
+                  <p className="mt-2 text-sm text-muted-foreground">No zaps found yet. Add a Lightning address to your profile so listeners can tip you.</p>
+                </div>
+                : <div className="mt-4 space-y-3">
+                  <dl className="grid grid-cols-2 gap-3 text-sm">
+                    <div className="rounded-lg bg-secondary/40 p-3"><dt className="text-xs text-muted-foreground">Total received</dt><dd className="mt-1 text-lg font-bold tabular-nums">{formatSats(engagement.sats)}</dd></div>
+                    <div className="rounded-lg bg-secondary/40 p-3"><dt className="text-xs text-muted-foreground">Not on these tracks</dt><dd className="mt-1 text-lg font-bold tabular-nums">{formatSats(engagement.offTrackSats)}</dd><dd className="text-xs text-muted-foreground">{engagement.offTrackZaps} {engagement.offTrackZaps === 1 ? "zap" : "zaps"}</dd></div>
+                  </dl>
+                  {topTipped && <p className="text-sm text-muted-foreground">Most tipped track: <span className="font-medium text-foreground">{topTipped.track.title}</span> · {formatSats(topTipped.stats.sats)}</p>}
+                  <p className="text-xs text-muted-foreground">Off-track zaps are the ones that point at your profile, your notes, or tracks older than the {MAX_ENGAGEMENT_TRACKS} checked here. Sums are exact for receipts that report an amount; a receipt with no amount tag and no readable invoice counts as a zap but adds nothing.</p>
+                </div>}
+            </Panel>
+
+            <Panel title="Your catalog" subtitle="What Ostrify can find from your relays right now">
+              <div className="mt-5 space-y-4">
+                {[
+                  { label: "Music", value: catalog.music, icon: Music2, color: "bg-violet-500" },
+                  { label: "Podcasts", value: catalog.podcasts, icon: Mic2, color: "bg-fuchsia-500" },
+                  { label: "Audiobooks", value: catalog.audiobooks, icon: BookOpen, color: "bg-rose-500" },
+                ].map(item => <div key={item.label}>
+                  <div className="mb-1.5 flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2"><item.icon className="size-4 text-muted-foreground" aria-hidden="true" />{item.label}</span>
+                    <span className="font-medium tabular-nums">{item.value}</span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-secondary">
+                    <div className={`h-full rounded-full ${item.color}`} style={{ width: `${catalog.total ? Math.max(item.value ? 2 : 0, item.value / catalog.total * 100) : 0}%` }} />
+                  </div>
+                </div>)}
+              </div>
+              <p className="mt-5 border-t border-border/60 pt-4 text-xs text-muted-foreground">
+                {dashboard.catalog.isLoading ? "Checking the Ostrify catalog relay…"
+                  : dashboard.catalog.isError ? "Catalog status is unavailable right now. The numbers above do not depend on it."
+                    : catalogIds ? `${dashboard.tracks.filter(track => track.event && catalogIds.has(track.event.id)).length} of ${catalog.total} tracks are in the Ostrify catalog right now.`
+                      : "No catalog check was possible."}
+              </p>
+            </Panel>
+          </div>
+        </>}
+    </section>
+
+    <section aria-labelledby="track-stats-heading" className="space-y-3">
+      <div>
+        <h2 id="track-stats-heading" className="text-xl font-bold">By track</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {dashboard.tracks.length > MAX_ENGAGEMENT_TRACKS
+            ? `Your ${MAX_ENGAGEMENT_TRACKS} most recent tracks, newest first. Older tracks are not checked to keep relay queries bounded.`
+            : "Newest first. Engagement is counted from public reactions and zap receipts."}
+        </p>
+      </div>
+      {dashboard.isLoading ? <div className="space-y-2">{Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-14 rounded-lg" />)}</div>
+        : !tableTracks.length ? <div className="rounded-xl border border-dashed p-12 text-center">
+          <Radio className="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
+          <p className="mx-auto mt-3 max-w-sm text-sm text-muted-foreground">
+            No audio was found for this account on your read relays. Publish a track, or check Settings to make sure the relays you publish to are also read here.
+          </p>
+          {isSelf && <Button asChild className="mt-4"><Link to="/my-uploads">Publish music</Link></Button>}
+        </div>
+        : <div className="overflow-x-auto rounded-xl border border-border/60 bg-card">
+          <table className={`w-full ${catalogIds ? "min-w-[36rem]" : "min-w-[30rem]"} text-sm`}>
+            <caption className="sr-only">Published audio with reactions, zaps, and sats{catalogIds ? ", and Ostrify catalog status" : ""}</caption>
+            <thead>
+              <tr className="border-b border-border/60 text-xs uppercase tracking-wide text-muted-foreground">
+                <th scope="col" className="py-3 pl-4 pr-3 text-left font-semibold">Track</th>
+                <th scope="col" className="py-3 pr-3 text-right font-semibold">Reactions</th>
+                <th scope="col" className="py-3 pr-3 text-right font-semibold">Zaps</th>
+                <th scope="col" className="py-3 pr-3 text-right font-semibold">Sats</th>
+                {catalogIds && <th scope="col" className="py-3 pr-4 text-right font-semibold">In catalog</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
+              {tableTracks.map((track, index) => <TrackRow
+                key={track.id}
+                track={track}
+                engagement={engagement?.byEventId[track.event?.id ?? ""] ?? { reactions: 0, zaps: 0, sats: 0 }}
+                inCatalog={track.event ? catalogIds?.has(track.event.id) : false}
+                showCatalog={!!catalogIds}
+                onPlay={() => player.playQueue(tableTracks.slice(index))}
+              />)}
+            </tbody>
+          </table>
+        </div>}
+
+      {!dashboard.engagement.isLoading && tableTracks.length > 0 && !tableTracks.some(track => track.event) && <p className="text-xs text-muted-foreground">
+        <Activity className="mr-1 inline size-3" aria-hidden="true" />
+        None of these items carry a Nostr event, so reactions and zaps cannot be checked for them.
+      </p>}
+    </section>
+
+    <section aria-labelledby="limits-heading" className="space-y-2 rounded-xl border border-border/60 bg-card p-4 sm:p-5">
+      <h2 id="limits-heading" className="text-sm font-semibold">What these numbers are, and aren’t</h2>
+      <ul className="list-disc space-y-1.5 pl-5 text-xs text-muted-foreground">
+        <li><strong className="font-semibold text-foreground">There are no play counts.</strong> Ostrify keeps listening history in each listener’s browser and never publishes it, so an artist cannot see how many people played a track. Reactions, zaps, and follows are the signals that are public.</li>
+        <li><strong className="font-semibold text-foreground">Coverage depends on relays.</strong> Counts reflect what your enabled read relays returned. A relay that was slow or unavailable can leave a number low, and relays may have dropped old events.</li>
+        <li><strong className="font-semibold text-foreground">Followers means Ostrify followers.</strong> It counts accounts whose Ostrify follow sets list you, not every Nostr contact list that mentions your pubkey.</li>
+        <li><strong className="font-semibold text-foreground">Sats are estimates of what was received.</strong> Wallet services sign zap receipts, so the app sums reported amounts rather than verifying payment itself. Amountless receipts are counted but add nothing.</li>
+        <li><strong className="font-semibold text-foreground">Catalog status is a snapshot.</strong> “In catalog” means the Ostrify catalog relay returned that event a moment ago. It is not a guarantee the relay will keep it.</li>
+      </ul>
+    </section>
+  </main>;
+}

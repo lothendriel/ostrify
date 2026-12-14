@@ -1,19 +1,11 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNostr } from '@nostrify/react';
-import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { Users } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAuthor } from '@/hooks/useAuthor';
-import { useAppContext } from '@/hooks/useAppContext';
-import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
+import { useOstrifyFollowers } from '@/hooks/useOstrifyFollowers';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
-import { getUserRelayUrls } from '@/lib/appRelays';
-import { libraryReadRetryOptions, queryLibraryEvents, reconcileLibraryEvent, saveLibraryCoverage, useLibraryCoverage } from '@/lib/libraryQuery';
-import { relayListsForAuthors, outboxRelaysForCheck } from '@/lib/outboxRelays';
 
 export function ProfilePersonCard({ pubkey, label = 'Profile' }: { pubkey: string; label?: string }) {
   const { data } = useAuthor(pubkey);
@@ -25,72 +17,9 @@ export function ProfilePersonCard({ pubkey, label = 'Profile' }: { pubkey: strin
 // Inline retry buttons: look and behave like links, with a visible hover, focus, and busy state.
 export const retryButtonClass = 'cursor-pointer font-medium text-foreground underline underline-offset-4 transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60';
 
-// Must match the follow sets the notification bell counts as a follow of you.
-const FOLLOWER_SET_IDS = ['ostrify-artists', 'ostrify-people'];
-
 export function ProfileFollowers({ pubkey }: { pubkey: string }) {
   const [showAll, setShowAll] = useState(false);
-  const client = useQueryClient();
-  const { nostr } = useNostr();
-  const { user } = useCurrentUser();
-  const { config } = useAppContext();
-  const readRelays = [...new Set([
-    ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
-    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
-  ])].sort();
-  const key = ['public-ostrify-followers-v3', pubkey, readRelays.join('|')];
-  const coverage = useLibraryCoverage(key);
-  const followers = useQuery({
-    queryKey: key,
-    enabled: readRelays.length > 0,
-    staleTime: 60_000,
-    queryFn: async ({ signal }) => {
-      const options = libraryReadRetryOptions(client, key);
-      // The #p query only finds candidates: an unfollow no longer matches it.
-      const candidates = await queryLibraryEvents(nostr, readRelays, [{ kinds: [30000], '#d': FOLLOWER_SET_IDS, '#p': [pubkey], limit: 500 }], AbortSignal.any([signal, AbortSignal.timeout(8000)]), options);
-      const matching = candidates.events.filter(event => event.kind === 30000 && event.pubkey !== pubkey && /^[0-9a-f]{64}$/.test(event.pubkey) && FOLLOWER_SET_IDS.includes(event.tags.find(([name]) => name === 'd')?.[1] ?? '') && event.tags.some(([name, value]) => name === 'p' && value === pubkey));
-      const previous = client.getQueryData<{ pubkeys: string[]; unconfirmed: boolean }>(key)?.pubkeys ?? [];
-      const authors = [...new Set([...matching.map(event => event.pubkey), ...previous])];
-      if (!authors.length) {
-        saveLibraryCoverage(client, key, candidates);
-        return { pubkeys: [], unconfirmed: false, failedRelays: candidates.failedRelays };
-      }
-      // Batch author-constrained follow-set reads, without #p, so unfollows can be seen.
-      const filters = Array.from({ length: Math.ceil(authors.length / 50) }, (_, index) => {
-        const batch = authors.slice(index * 50, index * 50 + 50);
-        return { kinds: [30000], authors: batch, '#d': FOLLOWER_SET_IDS, limit: batch.length * 20 };
-      });
-      const checked = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), options);
-      // Outbox step: also check each author on the write relays they publish to (kind 10002).
-      const authorRelays = await client.fetchQuery({
-        queryKey: ['outbox-write-relays', authors.join('|')],
-        staleTime: 10 * 60 * 1000,
-        queryFn: () => relayListsForAuthors(nostr, readRelays, authors, AbortSignal.timeout(8000)),
-      });
-      const outboxRelays = outboxRelaysForCheck(authorRelays, readRelays);
-      const outboxChecked = outboxRelays.length
-        ? await queryLibraryEvents(nostr, outboxRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true })
-        : null;
-      const checkedEvents = [...checked.events, ...(outboxChecked?.events ?? [])];
-      // Coverage describes only the read relays; outbox relays are best-effort extras.
-      const incompleteRelays = [...new Set([...candidates.incompleteRelays, ...checked.incompleteRelays])];
-      const failedRelays = [...new Set([...candidates.failedRelays, ...checked.failedRelays])];
-      saveLibraryCoverage(client, key, { complete: incompleteRelays.length === 0, incompleteRelays, completedRelays: readRelays.filter(relay => !incompleteRelays.includes(relay)) });
-      const setIdOf = (event: NostrEvent) => event.tags.find(([name]) => name === 'd')?.[1] ?? '';
-      const checkedAuthors = new Set(checkedEvents.filter(event => event.kind === 30000 && authors.includes(event.pubkey) && FOLLOWER_SET_IDS.includes(setIdOf(event))).map(event => event.pubkey));
-      const followers = authors.filter(author => {
-        const candidatesForAuthor = [...matching.filter(item => item.pubkey === author), ...checkedEvents.filter(item => item.pubkey === author)];
-        // Any follow set that still lists you counts. Missing data is not evidence of an unfollow.
-        const verdicts = FOLLOWER_SET_IDS.map(setId => {
-          const event = reconcileLibraryEvent(client, author, 30000, setId, candidatesForAuthor.filter(item => setIdOf(item) === setId));
-          return event ? event.tags.some(([name, value]) => name === 'p' && value === pubkey) : undefined;
-        });
-        if (verdicts.some(verdict => verdict === true)) return true;
-        return verdicts.every(verdict => verdict === undefined) ? previous.includes(author) : false;
-      });
-      return { pubkeys: followers, unconfirmed: authors.some(author => !checkedAuthors.has(author)), failedRelays };
-    },
-  });
+  const followers = useOstrifyFollowers(pubkey);
   const pubkeys = followers.data?.pubkeys ?? [];
   // Header row: title on the left, See all on the right, like the other profile sections.
   const canToggle = !followers.isLoading && !followers.isError && pubkeys.length > 6;
@@ -99,9 +28,8 @@ export function ProfileFollowers({ pubkey }: { pubkey: string }) {
   if (followers.isLoading) return section(<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="aspect-square w-full rounded-full" />)}</div>);
   if (followers.isError) return section(<p role="status" className="text-sm text-muted-foreground">Followers aren’t available from your relays right now.</p>);
   return section(<div className="space-y-3">
-    {!readRelays.length && <p role="status" className="text-sm text-muted-foreground">Enable a read relay to check followers.</p>}
+    {!followers.readRelays.length && <p role="status" className="text-sm text-muted-foreground">Enable a read relay to check followers.</p>}
     {(followers.data?.failedRelays.length || followers.data?.unconfirmed) ? <p role="status" className="text-sm text-muted-foreground">Some relays or current follow lists could not be checked; followers may be incomplete or out of date. <button type="button" className={retryButtonClass} disabled={followers.isFetching} onClick={() => void followers.refetch()}>{followers.isFetching ? 'Checking…' : 'Try again'}</button></p> : null}
     {!followers.data?.pubkeys.length ? <p className="text-sm text-muted-foreground">No Ostrify followers found in the relay responses received.</p> : <div id="public-followers-list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{(showAll ? pubkeys : pubkeys.slice(0, 6)).map(follower => <ProfilePersonCard key={follower} pubkey={follower} />)}</div>}
   </div>);
 }
-

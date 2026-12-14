@@ -57,6 +57,7 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const ListenPage = lazy(() => import("./pages/ListenPage"));
 const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
+const ArtistDashboardPage = lazy(() => import("./pages/ArtistDashboardPage"));
 
 /**
  * Profiles now live at the root (`/:nip19`). Older `/artist/:id` and `/friends/:id` links
@@ -148,6 +149,8 @@ export function AppRouter() {
                     <Route path="/rooms" element={<ListeningRoomsPage />} />
                     <Route path="/rooms/:roomId" element={<ListeningRoomPage />} />
                     <Route path="/analytics" element={<AnalyticsPage />} />
+                    <Route path="/artist-dashboard" element={<ArtistDashboardPage />} />
+                    <Route path="/artist-dashboard/:nip19" element={<ArtistDashboardPage />} />
                     <Route path="/my-profile" element={<MyProfile />} />
                     <Route path="/my-uploads" element={<MyUploadsManager />} />
                     <Route path="/artist/:nip19/album" element={<ArtistAlbumPage />} />

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useMatch } from "react-router-dom";
-import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones } from "lucide-react";
+import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { useSavedPlaylists, useSavedPlaylistActions, type SavedPlaylist } from "@/hooks/useSavedPlaylists";
 import { useAudiobookLibrary, type SavedAudiobook } from "@/hooks/useAudiobookLibrary";
@@ -36,6 +36,7 @@ const navItems = [
   { to: "/audiobooks", label: "Audiobooks", icon: BookOpen },
   { to: "/friends", label: "Friends", icon: Users },
   { to: "/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/artist-dashboard", label: "Artist Dashboard", icon: TrendingUp },
 ];
 
 const libraryRowClass = (active: boolean) => cn(

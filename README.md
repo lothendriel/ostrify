@@ -63,6 +63,7 @@ There is no Ostrify account server. Sign in with a Nostr-compatible signer to pu
 - **Publish music:** upload a track or multi-track album through a configured Blossom server, or publish an HTTPS audio URL. Add artwork and genre metadata, reuse and reorder previously published tracks, and choose whether each track is shown in Ostrify.
 - **My Uploads:** review and paginate through your published tracks, then change Ostrify visibility for individual tracks or albums. A visibility change is not a deletion or a way to make a public Nostr event private.
 - **DROPS sharing:** public music uploads are also sent to the shared DROPS relay for Ostrify discovery. Publishing reports sharing outcomes and can help share eligible existing public tracks.
+- **Artist dashboard:** see how your published audio is doing, with the tracks found on your relays, Ostrify followers, reactions, and sats received through zap receipts. Tip totals separate sats that point at your tracks from zaps sent to your profile or notes, and a per-track table shows reactions, zaps, sats, and whether the Ostrify catalog relay currently returns each track. There are no play counts: listening history stays in each listener's browser. Open it from the sidebar, or visit `/artist-dashboard/<npub>` for any publisher, since all of it is public relay data.
 
 ### Friends, privacy, and settings
 
