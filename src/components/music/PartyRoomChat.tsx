@@ -151,7 +151,8 @@ export function PartyRoomChat({
 
   return (
     <>
-      <div className="flex-1 space-y-4 overflow-y-auto p-4" role="log" aria-live="polite">
+      {/* A bounded height keeps a busy chat scrolling inside its panel instead of growing the page. */}
+      <div className="min-h-0 max-h-[min(60dvh,26rem)] flex-1 space-y-4 overflow-y-auto p-4 lg:max-h-none" role="log" aria-live="polite">
         {isLoading && <p className="text-sm text-muted-foreground">Loading messages…</p>}
         {!isLoading && failed && messages.length === 0 && (
           <div role="status" className="space-y-2 text-sm">
