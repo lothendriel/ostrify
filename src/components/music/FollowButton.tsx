@@ -5,11 +5,20 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsFollowingArtist, useFollowArtistActions } from "@/hooks/useFollowedArtists";
 import { useToast } from "@/hooks/useToast";
 
-export function FollowButton({ pubkey, className }: { pubkey: string; className?: string }) {
+/**
+ * Follow a Nostr artist, Wavlake artist, or Tuniverse feed into the Ostrify
+ * "Followed Artists" library set (kind 30000, d=ostrify-artists).
+ *
+ * `noun` names the relationship explicitly, for pages that also offer a separate
+ * Ostrify friends follow and would otherwise show two identical "Follow" buttons.
+ */
+export function FollowButton({ pubkey, className, compact = false, noun }: { pubkey: string; className?: string; compact?: boolean; noun?: string }) {
   const { user } = useCurrentUser();
   const following = useIsFollowingArtist(pubkey);
   const { toggleFollow } = useFollowArtistActions();
   const { toast } = useToast();
+  const target = noun ? ` ${noun}` : '';
+  const label = noun ?? 'artist';
 
   const handleClick = () => {
     if (!user) {
@@ -19,7 +28,7 @@ export function FollowButton({ pubkey, className }: { pubkey: string; className?
     toggleFollow.mutate(
       { pubkey, follow: !following },
       {
-        onSuccess: () => toast({ title: following ? "Unfollowed" : "Following artist" }),
+        onSuccess: () => toast({ title: following ? `Unfollowed ${label}` : `Following ${label}` }),
         onError: error => toast({ title: 'Could not update followed artists', description: error.message, variant: 'destructive' }),
       },
     );
@@ -32,15 +41,16 @@ export function FollowButton({ pubkey, className }: { pubkey: string; className?
       onClick={handleClick}
       disabled={toggleFollow.isPending}
       aria-pressed={following}
-      className={cn("rounded-full gap-2", className)}
+      aria-label={following ? `Unfollow ${label}` : `Follow ${label}`}
+      className={cn("rounded-full gap-2", compact && "h-9 px-4 text-xs", className)}
     >
       {following ? (
         <>
-          <Check className="size-4" /> Following
+          <Check className="size-4" /> Following{target}
         </>
       ) : (
         <>
-          <UserPlus className="size-4" /> Follow
+          <UserPlus className="size-4" /> Follow{target}
         </>
       )}
     </Button>
