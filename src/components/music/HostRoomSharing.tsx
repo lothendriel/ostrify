@@ -6,7 +6,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayer } from "@/hooks/usePlayer";
 import { readHostedRoom, roomTrackKey, useLiveRoomQueueSender, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { usePublishRoomPlayback } from "@/hooks/useListeningRoomPlayback";
-import { PRESENCE_TTL_MS, usePresenceHeartbeat, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
+import { isPresenceFresh, usePresenceHeartbeat, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
+import { useNow } from "@/hooks/useNow";
 import { HOST_SESSION_LIMIT_MS, setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 
 /** While someone is listening, the host re-sends the queue this often, for anyone who reconnects. */
@@ -52,8 +53,10 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
   const { announce, request } = usePresenceHeartbeat(room, !onRoomPage);
   // Listening costs nothing to sign, so presence is watched here even though nothing else on this screen shows it.
   const seen = useRoomPresenceFeed(room, true, { onRequest: onRoomPage ? undefined : announce, onConnected: onRoomPage ? undefined : request });
-  const listening = Object.entries(seen).some(([pubkey, seenAt]) =>
-    pubkey !== room.host && room.details.members.includes(pubkey) && Date.now() - seenAt <= PRESENCE_TTL_MS);
+  // Presence is short-lived, so the gate is re-checked on a timer as well as when a heartbeat arrives.
+  const now = useNow(15_000);
+  const listening = Object.entries(seen).some(([pubkey, entry]) =>
+    pubkey !== room.host && room.details.members.includes(pubkey) && isPresenceFresh(entry, now));
 
   usePublishRoomPlayback(room, player.current?.kind === "music", {
     trackKey: roomTrackKey(player.current),

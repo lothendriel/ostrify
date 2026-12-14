@@ -4,6 +4,10 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-14
 
+- "Listening now" follows a room as it happens. Members' presence beats every 45 seconds instead of every five minutes, and a beat lapses two minutes after the last one, so someone who closes the tab on their way out drops off the count in about two minutes rather than eleven. The count carries a live pulse and is announced by screen readers as it changes.
+- Each member's heartbeat now says how long it stays good, and readers honour that per member. An account behind a remote signer that may ask for approval on every signature keeps the slower five-minute beat and an eleven-minute window it declares itself, so it is neither prompted once a minute nor dropped in between beats.
+- Leaving still removes a member at once, and a beat delivered late by a slow relay after their goodbye no longer puts them back in the count. The Party Rooms list and the room header count members the same way.
+
 - Likes made before Ostrify published reactions can now count toward artist stats. A new switch in Settings, **Offer to publish reactions for earlier likes**, adds a card to Liked Songs that publishes them 10 per run and 100 a day, with a Stop button and a Withdraw option for anything it published. The switch is off by default, and turning it off again hides the offer while leaving already-published reactions withdrawable. Each run first checks which likes already have a reaction, so it is safe to repeat. Likes are only ever signed by the account that made them, so nobody's likes can be backfilled for them.
 - Liking a track now also publishes a public Nostr reaction (kind 7), so it counts in the artist's stats instead of staying private. Undoing the like withdraws the reaction.
 - Party rooms explain track suggestions.

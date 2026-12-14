@@ -4,7 +4,7 @@ import { verifyEvent } from "nostr-tools";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { parsePlayback, PLAYBACK_STALE_MS } from "@/hooks/useListeningRoomPlayback";
-import { PRESENCE_TTL_MS } from "@/hooks/useRoomPresence";
+import { isPresenceFresh, parsePresence, type PresenceEntry } from "@/hooks/useRoomPresence";
 import { decryptForRoom, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
 import { appWriteRelays, hostWriteRelays, ROOM_PRESENCE_KIND, subscribeLive } from "@/lib/roomLiveChannel";
 
@@ -18,7 +18,7 @@ export interface RoomListStatus {
 }
 
 interface Heard {
-  presence: Record<string, number>;
+  presence: Record<string, PresenceEntry>;
   playback?: { trackKey: string; playing: boolean; receivedAt: number; sentAt: number };
 }
 
@@ -69,14 +69,14 @@ export function useRoomListStatus(rooms: ListeningRoom[]): { statuses: Record<st
         // The room's key decides what it can read, and its member list decides whose presence counts.
         if (event.kind === ROOM_PRESENCE_KIND) {
           if (!room.details.members.includes(event.pubkey)) return;
-          const payload = decryptForRoom<{ leaving?: unknown }>(room.key, event.content);
-          if (!payload) return;
+          const presence = parsePresence(decryptForRoom<unknown>(room.key, event.content));
+          if (!presence) return;
           setHeard(state => {
             const entry = state[room.id] ?? { presence: {} };
-            const presence = { ...entry.presence };
-            if (payload.leaving === true) delete presence[event.pubkey];
-            else presence[event.pubkey] = Date.now();
-            return { ...state, [room.id]: { ...entry, presence } };
+            const listeners = { ...entry.presence };
+            if (presence.leaving) delete listeners[event.pubkey];
+            else listeners[event.pubkey] = { receivedAt: Date.now(), ttl: presence.ttl };
+            return { ...state, [room.id]: { ...entry, presence: listeners } };
           });
           return;
         }
@@ -107,7 +107,9 @@ export function useRoomListStatus(rooms: ListeningRoom[]): { statuses: Record<st
     for (const room of rooms) {
       const entry = heard[room.id];
       const listeners = entry
-        ? Object.entries(entry.presence).filter(([pubkey, seenAt]) => now - seenAt <= PRESENCE_TTL_MS && room.details.members.includes(pubkey)).length
+        ? Object.entries(entry.presence)
+            .filter(([pubkey, heard]) => isPresenceFresh(heard, now) && room.details.members.includes(pubkey))
+            .length
         : 0;
       // Playback counts only while it is fresh. A host who stops sharing goes quiet after the stale window.
       const fresh = !!entry?.playback && now - entry.playback.receivedAt <= PLAYBACK_STALE_MS;

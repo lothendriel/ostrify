@@ -22,7 +22,7 @@ import {
 } from "@/hooks/useListeningRooms";
 import { useHostWriteRelays, useListeningRoomChat } from "@/hooks/useListeningRoomChat";
 import { followStatus, readFollowing, saveFollowing, useFollowRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
-import { PRESENCE_TTL_MS, useRoomPresence } from "@/hooks/useRoomPresence";
+import { freshPresence, useRoomPresence } from "@/hooks/useRoomPresence";
 import { setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 import { readMemberRoomSession, setMemberRoomSession } from "@/lib/memberRoomSession";
 import { useRoomSync } from "@/lib/roomSyncStatus";
@@ -127,10 +127,10 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
   const health = useRoomSync(room.id);
   const now = useNow(5_000);
   const presence = useRoomPresence(room, true);
-  const listeningNow = Object.entries(presence)
-    .filter(([pubkey, seenAt]) => now - seenAt <= PRESENCE_TTL_MS && room.details.members.includes(pubkey))
-    .sort(([left], [right]) => (left === room.host ? -1 : right === room.host ? 1 : 0))
-    .map(([pubkey]) => pubkey);
+  // Each member is counted until the window their own heartbeat claimed runs out, so the count follows
+  // people as they arrive and leave rather than waiting for one long time-out.
+  const listeningNow = freshPresence(presence, now, room.details.members)
+    .sort((left, right) => (left === room.host ? -1 : right === room.host ? 1 : 0));
 
   // Following replaces the member's queue with the room's, so a newer queue is taken up at once.
   useEffect(() => {
