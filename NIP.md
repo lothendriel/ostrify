@@ -108,6 +108,16 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
 
 - The **Liked Songs** playlist is a reserved bookmark set with `d` tag
   `nostr-tunes-liked`. Liking/unliking a track adds/removes its `e` tag.
+- **Likes are also public reactions.** Saving a track to any of these collections
+  publishes a NIP-25 kind `7` reaction with `content: "+"`, tagged `["p", <author>]`,
+  `["k", <kind>]`, and either `["e", <event id>]` or, for addressable events,
+  `["a", <kind>:<pubkey>:<d>]`. Addressable items carry both tags when the id is known.
+  Undoing the like publishes a NIP-09 kind `5` request naming the reaction event, so the
+  artist's stats stop counting it. The reaction is published after the library write: if
+  the signer or a relay refuses, the like still stands and no reaction is recorded. Items
+  identified only by an external URL (Wavlake, Fountain, Podcast Index, plain audio links)
+  are not Nostr events and get no reaction. Likes saved before this existed never produced
+  a reaction and are not backfilled.
 - The private-by-display **TuneStr Recordings** collection uses the reserved `d` tag
   `ostrify-tunestr-recordings`. NIP-53 streams are referenced using their addressable
   `a` coordinate (`30311:<pubkey>:<d>`); NIP-94 recordings use their event id in an

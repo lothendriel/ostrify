@@ -224,6 +224,118 @@ export function isSupportedPlaylistTrackId(id: string): boolean {
     !!wavlakeTrackUrl(id) || !!fountainTrackUrl(id) || !!podcastIndexTrackUrl(id);
 }
 
+/** NIP-25 reaction, and the NIP-09 request that withdraws it when a like is undone. */
+const REACTION_KIND = 7;
+const DELETION_KIND = 5;
+const ADDRESS_TRACK_ID = /^(\d+):([0-9a-f]{64}):(.+)$/i;
+const HEX_EVENT_ID = /^[0-9a-f]{64}$/i;
+
+/** The Nostr event a liked item points at, when it is one that a reaction can reference. */
+interface ReactionTarget {
+  kind: number;
+  pubkey: string;
+  identifier?: string;
+  /** Present when the item was identified by event id rather than by address. */
+  eventId?: string;
+}
+
+/** Author and kind of an event id, kept for the session so a track is looked up once. */
+const reactionTargets = new Map<string, ReactionTarget>();
+
+/**
+ * Find what a liked track id refers to. Addressable ids (`kind:pubkey:identifier`) carry everything
+ * needed. A plain event id needs one relay read to learn its author and kind, which the reaction tags
+ * require. External catalog ids (Wavlake, Fountain, Podcast Index, plain URLs) are not Nostr events, so
+ * they get no reaction.
+ */
+async function resolveReactionTarget(
+  nostr: ReturnType<typeof useNostr>['nostr'],
+  trackId: string,
+): Promise<ReactionTarget | undefined> {
+  const address = ADDRESS_TRACK_ID.exec(trackId);
+  if (address) {
+    const kind = Number(address[1]);
+    if (!Number.isInteger(kind) || kind < 30000 || kind >= 40000) return undefined;
+    return { kind, pubkey: address[2].toLowerCase(), identifier: address[3] };
+  }
+  if (!HEX_EVENT_ID.test(trackId)) return undefined;
+  const id = trackId.toLowerCase();
+  const cached = reactionTargets.get(id);
+  if (cached) return cached;
+  try {
+    const [event] = await nostr.query([{ ids: [id], limit: 1 }], { signal: AbortSignal.timeout(6_000) });
+    if (!event || event.id !== id) return undefined;
+    const target: ReactionTarget = {
+      kind: event.kind,
+      pubkey: event.pubkey,
+      identifier: event.tags.find(([name]) => name === 'd')?.[1],
+      eventId: id,
+    };
+    reactionTargets.set(id, target);
+    return target;
+  } catch {
+    // The reaction is skipped rather than failing the like, which is saved either way.
+    return undefined;
+  }
+}
+
+/** Tags for a like reaction. artistStats counts a reaction by event id or by address, so both are given. */
+function reactionTags(target: ReactionTarget): string[][] {
+  const coordinate = `${target.kind}:${target.pubkey}:${target.identifier ?? ''}`;
+  const addressable = target.kind >= 30000 && target.kind < 40000 && target.identifier !== undefined;
+  const tags: string[][] = [['p', target.pubkey], ['k', String(target.kind)]];
+  if (target.eventId) {
+    tags.push(['e', target.eventId]);
+    if (addressable) tags.push(['a', coordinate]);
+  } else {
+    tags.push(['a', coordinate]);
+  }
+  return tags;
+}
+
+/** React to a liked track, so the artist's public stats count the like as engagement. */
+async function publishReaction(
+  nostr: ReturnType<typeof useNostr>['nostr'],
+  publish: (template: { kind: number; content: string; tags: string[][] }) => Promise<NostrEvent>,
+  trackId: string,
+): Promise<void> {
+  const target = await resolveReactionTarget(nostr, trackId);
+  if (!target) return;
+  await publish({ kind: REACTION_KIND, content: '+', tags: reactionTags(target) });
+}
+
+/**
+ * Withdraw this account's reactions to a track when a like is undone, so the artist's counts fall back
+ * instead of keeping a reaction the listener removed.
+ */
+async function withdrawReaction(
+  nostr: ReturnType<typeof useNostr>['nostr'],
+  publish: (template: { kind: number; content: string; tags: string[][] }) => Promise<NostrEvent>,
+  userPubkey: string,
+  trackId: string,
+): Promise<void> {
+  const target = await resolveReactionTarget(nostr, trackId);
+  if (!target) return;
+  const filter = target.eventId
+    ? { '#e': [target.eventId] }
+    : { '#a': [`${target.kind}:${target.pubkey}:${target.identifier ?? ''}`] };
+  try {
+    const reactions = await nostr.query(
+      [{ kinds: [REACTION_KIND], authors: [userPubkey], ...filter, limit: 50 }],
+      { signal: AbortSignal.timeout(6_000) },
+    );
+    if (reactions.length === 0) return;
+    await publish({
+      kind: DELETION_KIND,
+      content: '',
+      tags: [...new Set(reactions.map(reaction => reaction.id))].map(id => ['e', id]),
+    });
+  } catch {
+    // The like is already removed from the library; a reaction that cannot be recalled is reported by
+    // the artist's stats, not by a failed unlike here.
+  }
+}
+
 function buildPlaylistEvent(
   playlist: Partial<Playlist> & { id: string; title: string; trackIds: string[]; isListed?: boolean },
 ): { kind: number; content: string; tags: string[][] } {
@@ -491,6 +603,15 @@ export function usePlaylistActions() {
           })(),
           existing?.event.created_at ?? 0,
         );
+        // The like is saved. A public reaction lets the artist's stats count it; it is published after the
+        // library write so a signer or relay problem here never undoes the like itself.
+        if (!user) return;
+        try {
+          if (input.liked) await publishReaction(nostr, publish, input.trackId);
+          else await withdrawReaction(nostr, publish, user.pubkey, input.trackId);
+        } catch {
+          // The like stands either way.
+        }
       });
     },
     onSuccess: invalidate,
