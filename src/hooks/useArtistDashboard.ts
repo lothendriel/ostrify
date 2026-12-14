@@ -31,7 +31,10 @@ export function useArtistEngagement(pubkey: string | undefined, tracks: Track[],
   return useQuery({
     queryKey: ["artist-engagement", pubkey ?? "", targetKey],
     enabled: !!pubkey && eventIds.length > 0,
-    staleTime: 5 * 60_000,
+    // Engagement is cheap to refresh and changes as listeners react. Refetch when the page opens, so a
+    // zap made since the last visit shows up without waiting for the cache to expire.
+    staleTime: 30_000,
+    refetchOnMount: "always",
     queryFn: async ({ signal }): Promise<ArtistEngagement> => {
       const artistPubkey = pubkey as string;
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);

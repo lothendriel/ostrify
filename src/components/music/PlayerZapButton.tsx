@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNostr } from "@nostrify/react";
 import type { NostrEvent } from "@nostrify/nostrify";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, Zap } from "lucide-react";
 import { nip19, verifyEvent } from "nostr-tools";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -127,6 +127,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { user } = useCurrentUser();
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
   const { config } = useAppContext();
   const { toast } = useToast();
 
@@ -224,6 +225,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           setPaymentUncertain(false);
           setLockedRecipient(null);
           toast({ title: "Zap receipt received", description: "The recipient’s Lightning provider reported your zap." });
+          // The artist's engagement is cached, so a zap made here would not show on their stats until it expired.
+          void queryClient.invalidateQueries({ queryKey: ["artist-engagement"] });
           confirmPayment(receiptWatch.invoice);
           break;
         }
@@ -330,8 +333,10 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
             ["p", recipient.pubkey],
             ...(lnurl ? [["lnurl", lnurl]] : []),
           ];
-          // Event zaps reference the signed message or stream as well as its author.
-          const event = chatEvent ?? (video ? track?.event : undefined);
+          // Event zaps reference the signed message, stream, or track as well as its author. Audio tracks
+          // need this too: without the `e` tag the receipt counts as a profile tip, and the artist's
+          // dashboard shows the track with no zaps. The author check below keeps it to the artist's own event.
+          const event = chatEvent ?? track?.event;
           if (event && event.pubkey === recipient.pubkey && verifyEvent(event)) {
             tags.push(["e", event.id], ["k", String(event.kind)]);
             const identifier = event.tags.find(([name]) => name === "d")?.[1];
