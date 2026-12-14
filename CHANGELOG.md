@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-14
 
+- Party rooms explain track suggestions. Members see how to suggest a track from the list icon on any track, what happens after they send it, and the limits on how often they can. The host sees a note that Add puts the track at the end of their queue and that Dismiss hides it on this device.
 - Artist and publisher profiles have a **Follow artist** button beside Start artist radio, and it writes to your Followed Artists set. Before, the only follow on a profile added that account to your Ostrify friends, so an artist you followed there never appeared in Followed Artists in your library. The two buttons now sit next to each other and are named for what they save.
 - Following an artist from a profile keeps their relay hints and any Wavlake or Tuniverse entries in your follow set, and the button reports Unfollowed artist when you remove one. Wavlake and Tuniverse artist pages are unchanged, and following still needs a signed-in Nostr account.
 

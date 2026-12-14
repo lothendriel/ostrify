@@ -26,11 +26,12 @@ export function HostSuggestions({ suggestions, failed, onRetry, onAccept, onDism
     );
   }
   if (suggestions.length === 0) {
-    return <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No suggestions right now. Members can suggest tracks from the queue menu.</p>;
+    return <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No suggestions right now. Members can suggest tracks from the list icon on any track. Only you see them.</p>;
   }
   return (
     <section aria-label="Track suggestions" className="space-y-2">
       <h3 className="text-sm font-semibold">Suggestions · {suggestions.length}</h3>
+      <p className="text-xs text-muted-foreground">Add puts a track at the end of your queue, and members get it with the queue. Dismiss hides it for good on this device.</p>
       <ul className="space-y-2">
         {suggestions.map(suggestion => (
           <li key={suggestion.id}>

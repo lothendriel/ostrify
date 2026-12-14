@@ -410,9 +410,13 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
           />
 
           {!isHost && (
-            <div className="space-y-1">
+            <div className="space-y-1 rounded-lg bg-muted/40 p-3">
+              <p className="text-sm font-medium">Suggest tracks to the host</p>
               <p className="text-xs text-muted-foreground">
-                To suggest a track, open its queue menu (the list icon on any track) and choose Suggest to this room.
+                Find a track in any music listing and tap the list icon on it, then choose Suggest to this room. Your suggestion goes only to the host, who decides whether to add it to the queue. Nothing changes for members until they do.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                You can send one suggestion every 10 seconds, up to five in 30 minutes. A track already in the queue or already suggested is unavailable.
               </p>
               {suggestions.mine.length > 0 && (
                 <p className="text-xs text-muted-foreground" role="status">You suggested {suggestions.mine.length} track{suggestions.mine.length === 1 ? "" : "s"}. The host decides which to add.</p>
