@@ -29,6 +29,9 @@ export interface EngagementTotals {
   reactions: number;
   zaps: number;
   sats: number;
+  /** Zaps and sats that point at one of the checked tracks. */
+  trackZaps: number;
+  trackSats: number;
   /** Tracks with at least one reaction or zap. */
   engagedTracks: number;
   /** Tracks with at least one reaction. */
@@ -143,6 +146,7 @@ export function summarizeEngagement(
   const satsMsat = new Map<string, number>();
   let reactionCount = 0;
   let zapCount = 0;
+  let trackZaps = 0;
   let offTrackZaps = 0;
   let offTrackMsat = 0;
   const zappers = new Set<string>();
@@ -184,28 +188,35 @@ export function summarizeEngagement(
       current.zaps += 1;
       byEventId[target] = current;
       satsMsat.set(target, (satsMsat.get(target) ?? 0) + msat);
+      trackZaps += 1;
     } else {
       offTrackZaps += 1;
       offTrackMsat += msat;
     }
   }
 
-  let totalMsat = 0;
+  let trackMsat = 0;
   for (const [eventId, msat] of satsMsat) {
-    totalMsat += msat;
+    trackMsat += msat;
     const engagement = byEventId[eventId];
     if (engagement) engagement.sats = Math.round(msat / 1000);
   }
+
+  const trackSats = Math.round(trackMsat / 1000);
+  const offTrackSats = Math.round(offTrackMsat / 1000);
 
   return {
     byEventId,
     reactions: reactionCount,
     zaps: zapCount,
-    sats: Math.round((totalMsat + offTrackMsat) / 1000),
+    // The two halves are rounded first so the displayed total always equals what they add up to.
+    sats: trackSats + offTrackSats,
+    trackZaps,
+    trackSats,
     engagedTracks: Object.values(byEventId).filter(item => item.reactions > 0 || item.zaps > 0).length,
     reactedTracks: Object.values(byEventId).filter(item => item.reactions > 0).length,
     offTrackZaps,
-    offTrackSats: Math.round(offTrackMsat / 1000),
+    offTrackSats,
     zappers: zappers.size,
   };
 }

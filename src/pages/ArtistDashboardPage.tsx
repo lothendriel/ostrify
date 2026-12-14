@@ -191,8 +191,9 @@ export default function ArtistDashboardPage() {
                   <p className="mt-2 text-sm text-muted-foreground">No zaps found yet. Add a Lightning address to your profile so listeners can tip you.</p>
                 </div>
                 : <div className="mt-4 space-y-3">
-                  <dl className="grid grid-cols-2 gap-3 text-sm">
-                    <div className="rounded-lg bg-secondary/40 p-3"><dt className="text-xs text-muted-foreground">Total received</dt><dd className="mt-1 text-lg font-bold tabular-nums">{formatSats(engagement.sats)}</dd></div>
+                  <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+                    <div className="rounded-lg bg-secondary/40 p-3"><dt className="text-xs text-muted-foreground">Total received</dt><dd className="mt-1 text-lg font-bold tabular-nums">{formatSats(engagement.sats)}</dd><dd className="text-xs text-muted-foreground">{engagement.zaps} {engagement.zaps === 1 ? "zap" : "zaps"}</dd></div>
+                    <div className="rounded-lg bg-secondary/40 p-3"><dt className="text-xs text-muted-foreground">On these tracks</dt><dd className="mt-1 text-lg font-bold tabular-nums">{formatSats(engagement.trackSats)}</dd><dd className="text-xs text-muted-foreground">{engagement.trackZaps} {engagement.trackZaps === 1 ? "zap" : "zaps"}</dd></div>
                     <div className="rounded-lg bg-secondary/40 p-3"><dt className="text-xs text-muted-foreground">Not on these tracks</dt><dd className="mt-1 text-lg font-bold tabular-nums">{formatSats(engagement.offTrackSats)}</dd><dd className="text-xs text-muted-foreground">{engagement.offTrackZaps} {engagement.offTrackZaps === 1 ? "zap" : "zaps"}</dd></div>
                   </dl>
                   {topTipped && <p className="text-sm text-muted-foreground">Most tipped track: <span className="font-medium text-foreground">{topTipped.track.title}</span> · {formatSats(topTipped.stats.sats)}</p>}
