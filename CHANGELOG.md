@@ -4,6 +4,9 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- "Listening now" fills in as soon as someone opens a room. Presence is sent as a short-lived note, so a page that had just loaded used to show only itself until the next heartbeat, up to five minutes later. A page that starts listening now asks the room who is there, and the others answer within a second. Answers are spaced out, so a busy room costs one extra signature, not one per person.
+- A host remains shown as listening while they use the rest of Ostrify with sharing on, instead of dropping out of the room's "Listening now" after the presence time-out.
+
 - A music listening status now ends when the track does. The expiration is the track's remaining time plus a minute, so pausing, closing the tab, or walking away stops showing you as listening instead of leaving a "Listening Now" entry for half an hour. Live and embedded video keep a refreshed window, because they have no predictable end, and a track of unknown length still expires.
 - Listening statuses are published to your own NIP-65 write relays as well as Ostrify's, so a client that reads your relays finds them. One relay refusing no longer counts as a failed update.
 - Party room members can turn listening status sharing on from the room itself, next to the playback controls, instead of only in the friends activity panel. Sharing stays off until someone turns it on.

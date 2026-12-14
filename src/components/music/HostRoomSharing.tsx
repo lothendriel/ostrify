@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayer } from "@/hooks/usePlayer";
 import { readHostedRoom, roomTrackKey, useLiveRoomQueueSender, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { usePublishRoomPlayback } from "@/hooks/useListeningRoomPlayback";
-import { PRESENCE_TTL_MS, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
+import { PRESENCE_TTL_MS, usePresenceHeartbeat, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
 import { HOST_SESSION_LIMIT_MS, setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 
 /** While someone is listening, the host re-sends the queue this often, for anyone who reconnects. */
@@ -20,8 +20,10 @@ const QUEUE_RESEND_MS = 10 * 60_000;
 export function HostRoomSharing() {
   const { user } = useCurrentUser();
   const session = useHostRoomSession(user?.pubkey);
+  const location = useLocation();
   const room = user && session ? readHostedRoom(user.pubkey, session.roomId) : undefined;
   const pubkey = user?.pubkey;
+  const onRoomPage = !!session && location.pathname === `/rooms/${session.roomId}`;
 
   useEffect(() => {
     if (!pubkey || !session) return;
@@ -36,17 +38,20 @@ export function HostRoomSharing() {
   }, [pubkey, session?.roomId, session?.startedAt, room?.closed, !!room]);
 
   if (!user || !session || !room || room.closed) return null;
-  return <ActiveSharing key={session.startedAt} room={room} />;
+  return <ActiveSharing key={session.startedAt} room={room} onRoomPage={onRoomPage} />;
 }
 
 /** Runs while sharing is on. Renders nothing; it only publishes, and only while someone is listening. */
-function ActiveSharing({ room }: { room: ListeningRoom }) {
+function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: boolean }) {
   const player = usePlayer();
   const sendLive = useLiveRoomQueueSender();
   const latest = useRef(room);
   latest.current = room;
+  // The room page keeps the host's presence current while it is open. Elsewhere, sharing continues, so
+  // the host stays shown as listening from here instead of dropping out after the presence time-out.
+  const { announce, request } = usePresenceHeartbeat(room, !onRoomPage);
   // Listening costs nothing to sign, so presence is watched here even though nothing else on this screen shows it.
-  const seen = useRoomPresenceFeed(room, true);
+  const seen = useRoomPresenceFeed(room, true, { onRequest: onRoomPage ? undefined : announce, onConnected: onRoomPage ? undefined : request });
   const listening = Object.entries(seen).some(([pubkey, seenAt]) =>
     pubkey !== room.host && room.details.members.includes(pubkey) && Date.now() - seenAt <= PRESENCE_TTL_MS);
 
