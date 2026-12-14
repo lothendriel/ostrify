@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
 import { nip19 } from "nostr-tools";
@@ -65,11 +65,19 @@ function TrackRow({ track, engagement, inCatalog, showCatalog, onPlay }: { track
   </tr>;
 }
 
+/** Receipt windows the dashboard can be narrowed to; 0 keeps every receipt the relays returned. */
+const WINDOWS = [
+  { days: 0, label: "All time" },
+  { days: 30, label: "30 days" },
+  { days: 90, label: "90 days" },
+] as const;
+
 export default function ArtistDashboardPage() {
   useSeoMeta({ title: "Artist dashboard — Ostrify", description: "Public reaction, zap, and follower stats for audio published to Nostr." });
   const { nip19: identifier } = useParams<{ nip19?: string }>();
   const { user } = useCurrentUser();
   const player = usePlayer();
+  const [windowDays, setWindowDays] = useState(0);
 
   const decoded = useMemo(() => {
     if (!identifier) return undefined;
@@ -87,8 +95,15 @@ export default function ArtistDashboardPage() {
   const pubkey = decoded ?? user?.pubkey;
   const isSelf = !!pubkey && pubkey === user?.pubkey;
 
+  // Fixed at mount per window choice so the query key does not shift on every render.
+  const since = useMemo(
+    () => (windowDays > 0 ? Math.floor(Date.now() / 1000) - windowDays * 86_400 : undefined),
+    [windowDays],
+  );
+  const windowLabel = windowDays ? `the last ${windowDays} days` : "all time";
+
   const author = useAuthor(pubkey);
-  const dashboard = useArtistDashboard(pubkey);
+  const dashboard = useArtistDashboard(pubkey, since);
   const followers = useOstrifyFollowers(pubkey);
 
   const metadata = author.data?.metadata;
@@ -163,10 +178,23 @@ export default function ArtistDashboardPage() {
           <h2 id="publisher-stats-heading" className="text-xl font-bold">Reach and support</h2>
           <p className="mt-1 text-sm text-muted-foreground">Public relay data only: reactions and zaps anyone can see, and Ostrify follow sets.</p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={dashboard.refetch} disabled={dashboard.isRefetching}>
-          <RefreshCw className={`mr-2 size-4 ${dashboard.isRefetching ? "animate-spin" : ""}`} aria-hidden="true" />
-          {dashboard.isRefetching ? "Refreshing…" : "Refresh stats"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Reaction and zap window" className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-card p-1">
+            {WINDOWS.map(option => <Button
+              key={option.days}
+              type="button"
+              size="sm"
+              variant={windowDays === option.days ? "secondary" : "ghost"}
+              aria-pressed={windowDays === option.days}
+              onClick={() => setWindowDays(option.days)}
+              className="h-7 rounded-full px-3 text-xs"
+            >{option.label}</Button>)}
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={dashboard.refetch} disabled={dashboard.isRefetching}>
+            <RefreshCw className={`mr-2 size-4 ${dashboard.isRefetching ? "animate-spin" : ""}`} aria-hidden="true" />
+            {dashboard.isRefetching ? "Refreshing…" : "Refresh stats"}
+          </Button>
+        </div>
       </div>
 
       {dashboard.isLoading ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div>
@@ -184,11 +212,15 @@ export default function ArtistDashboardPage() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-            <Panel title="Tips" subtitle="Sats received through zap receipts pointing at your tracks or at you">
+            <Panel title="Tips" subtitle={`Sats received through zap receipts pointing at your tracks or at you, ${windowLabel}`}>
               {!engagement ? <p className="mt-4 text-sm text-muted-foreground">Reading zap receipts from your relays…</p>
                 : engagement.zaps === 0 ? <div className="mt-4 rounded-lg border border-dashed p-6 text-center">
                   <Zap className="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
-                  <p className="mt-2 text-sm text-muted-foreground">No zaps found yet. Add a Lightning address to your profile so listeners can tip you.</p>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {windowDays
+                      ? `No zaps found in the last ${windowDays} days. Choose All time to see older ones, and add a Lightning address to your profile so listeners can tip you.`
+                      : "No zaps found yet. Add a Lightning address to your profile so listeners can tip you."}
+                  </p>
                 </div>
                 : <div className="mt-4 space-y-3">
                   <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
@@ -233,8 +265,8 @@ export default function ArtistDashboardPage() {
         <h2 id="track-stats-heading" className="text-xl font-bold">By track</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {dashboard.tracks.length > MAX_ENGAGEMENT_TRACKS
-            ? `Your ${MAX_ENGAGEMENT_TRACKS} most recent tracks, newest first. Older tracks are not checked to keep relay queries bounded.`
-            : "Newest first. Engagement is counted from public reactions and zap receipts."}
+            ? `Your ${MAX_ENGAGEMENT_TRACKS} most recent tracks, newest first, with engagement from ${windowLabel}. Older tracks are not checked to keep relay queries bounded.`
+            : `Newest first. Reactions and zaps counted from ${windowLabel}.`}
         </p>
       </div>
       {dashboard.isLoading ? <div className="space-y-2">{Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-14 rounded-lg" />)}</div>
@@ -283,6 +315,7 @@ export default function ArtistDashboardPage() {
         <li><strong className="font-semibold text-foreground">Coverage depends on relays.</strong> Counts reflect what your enabled read relays returned. A relay that was slow or unavailable can leave a number low, and relays may have dropped old events.</li>
         <li><strong className="font-semibold text-foreground">Followers means Ostrify followers.</strong> It counts accounts whose Ostrify follow sets list you, not every Nostr contact list that mentions your pubkey.</li>
         <li><strong className="font-semibold text-foreground">Sats are estimates of what was received.</strong> Wallet services sign zap receipts, so the app sums reported amounts rather than verifying payment itself. Amountless receipts are counted but add nothing.</li>
+        <li><strong className="font-semibold text-foreground">The window applies to reactions and zaps only.</strong> Tracks, followers, and catalog status are always current; a 30-day window just narrows which reactions and receipts are counted.</li>
         <li><strong className="font-semibold text-foreground">Catalog status is a snapshot.</strong> “In catalog” means the Ostrify catalog relay returned that event a moment ago. It is not a guarantee the relay will keep it.</li>
       </ul>
     </section>

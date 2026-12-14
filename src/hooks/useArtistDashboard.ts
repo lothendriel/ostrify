@@ -16,15 +16,17 @@ import type { Track } from "@/lib/music";
  * Reactions and zaps pointing at an artist's most recent tracks, plus zaps sent to their profile.
  *
  * Bounded on purpose: engagement is one relay query per page load, so it covers the newest
- * `MAX_ENGAGEMENT_TRACKS` events rather than an unbounded catalog.
+ * `MAX_ENGAGEMENT_TRACKS` events rather than an unbounded catalog. `since` narrows the receipts to a
+ * window, which the relay applies before the limit, so a busy account's recent zaps are not pushed
+ * out of the result by older ones.
  */
-export function useArtistEngagement(pubkey: string | undefined, tracks: Track[]) {
+export function useArtistEngagement(pubkey: string | undefined, tracks: Track[], since?: number) {
   const { nostr } = useNostr();
   const bounded = useMemo(() => tracks.slice(0, MAX_ENGAGEMENT_TRACKS), [tracks]);
   const targets = useMemo(() => engagementTargets(bounded), [bounded]);
   const eventIds = useMemo(() => [...targets.eventIds], [targets]);
   const coordinates = useMemo(() => [...targets.coordinates.keys()], [targets]);
-  const targetKey = `${eventIds.join("|")}::${coordinates.join("|")}`;
+  const targetKey = `${since ?? "all"}::${eventIds.join("|")}::${coordinates.join("|")}`;
 
   return useQuery({
     queryKey: ["artist-engagement", pubkey ?? "", targetKey],
@@ -38,7 +40,7 @@ export function useArtistEngagement(pubkey: string | undefined, tracks: Track[])
         { kinds: [7, 9735], "#e": eventIds, limit: 1000 },
         ...(coordinates.length ? [{ kinds: [7, 9735], "#a": coordinates, limit: 1000 }] : []),
         { kinds: [9735], "#p": [artistPubkey], limit: 500 },
-      ];
+      ].map(filter => (since ? { ...filter, since } : filter));
       const events = await nostr.query(filters, { signal: timeout });
       return summarizeEngagement(events, targets, artistPubkey);
     },
@@ -75,7 +77,7 @@ export function useCatalogPresence(pubkey: string | undefined, tracks: Track[]) 
 }
 
 /** Everything the artist dashboard shows: the catalog, its engagement, and catalog relay presence. */
-export function useArtistDashboard(pubkey: string | undefined) {
+export function useArtistDashboard(pubkey: string | undefined, since?: number) {
   const published = useArtistTracks(pubkey);
   const credited = useCreditedTracks(pubkey);
 
@@ -87,7 +89,7 @@ export function useArtistDashboard(pubkey: string | undefined) {
     return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
   }, [published.data, credited.data]);
 
-  const engagement = useArtistEngagement(pubkey, tracks);
+  const engagement = useArtistEngagement(pubkey, tracks, since);
   const catalog = useCatalogPresence(pubkey, tracks);
 
   return {

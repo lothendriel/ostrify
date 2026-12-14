@@ -4,6 +4,9 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- Artist profiles that publish audio carry a Stats link to their dashboard, so it no longer depends on knowing the URL.
+- The artist dashboard can be narrowed to the last 30 or 90 days for reactions and zaps, down to the whole receipt history with All time. The window is applied by the relay, so a busy account's recent tips are not pushed out of the response by older ones. Tracks, followers, and catalog status stay current either way, and every figure on the page names the window it was counted over.
+
 - Artists get a dashboard for the audio they publish: the tracks found on their relays, Ostrify followers, reactions, and sats received through zap receipts, with a per-track table. Open it from the sidebar, or open any publisher's with `/artist-dashboard/<npub>`. All of it comes from public relay data, so no account is needed to look at someone else's.
 - Tip totals separate the sats that point at your tracks from the zaps sent to your profile or your notes, so a busy account's zaps do not read as music income. A track that is later republished still collects its reactions and zaps, because addressable tracks are matched by their address as well as their event id.
 - The dashboard says which of your tracks the Ostrify catalog relay returns right now, and says plainly when that relay cannot be reached instead of showing an empty result.
