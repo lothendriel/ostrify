@@ -400,6 +400,7 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
           <RoomTrackCard
             track={playingFromRoom && player.current ? player.current : track}
             label={playingFromRoom ? "Now playing" : "Up first"}
+            priority={playingFromRoom}
           />
 
           <RoomReactions
