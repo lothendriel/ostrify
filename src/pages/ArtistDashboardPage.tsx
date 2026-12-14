@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useSeoMeta } from "@unhead/react";
+import { useHead, useSeoMeta } from "@unhead/react";
 import { nip19 } from "nostr-tools";
 import { Activity, BarChart3, BookOpen, Heart, Mic2, Music2, Radio, RefreshCw, TrendingUp, Users, Zap } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -12,6 +12,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useArtistDashboard } from "@/hooks/useArtistDashboard";
 import { useOstrifyFollowers } from "@/hooks/useOstrifyFollowers";
+import { SharePageButton } from "@/components/music/SharePageButton";
 import { audioKindLabel, MAX_ENGAGEMENT_TRACKS, summarizeCatalog, type TrackEngagement } from "@/lib/artistStats";
 import { deriveArtistProfileDetails, formatActiveYears } from "@/lib/artistProfile";
 import type { Track } from "@/lib/music";
@@ -65,6 +66,9 @@ function TrackRow({ track, engagement, inCatalog, showCatalog, onPlay }: { track
   </tr>;
 }
 
+/** Overrides are always this origin, so a shared or canonical link points at the live app. */
+const PUBLIC_APP_ORIGIN = "https://ostrify.studio314.us";
+
 /** Receipt windows the dashboard can be narrowed to; 0 keeps every receipt the relays returned. */
 const WINDOWS = [
   { days: 0, label: "All time" },
@@ -73,7 +77,6 @@ const WINDOWS = [
 ] as const;
 
 export default function ArtistDashboardPage() {
-  useSeoMeta({ title: "Artist dashboard — Ostrify", description: "Public reaction, zap, and follower stats for audio published to Nostr." });
   const { nip19: identifier } = useParams<{ nip19?: string }>();
   const { user } = useCurrentUser();
   const player = usePlayer();
@@ -109,6 +112,24 @@ export default function ArtistDashboardPage() {
   const metadata = author.data?.metadata;
   const displayName = metadata?.display_name || metadata?.name || (pubkey ? genUserName(pubkey) : "Artist");
   const picture = sanitizeUrl(metadata?.picture);
+
+  // A public page: the numbers are the same for everyone, so the link should preview and title correctly.
+  const dashboardPath = pubkey ? `/artist-dashboard/${nip19.npubEncode(pubkey)}` : undefined;
+  const dashboardUrl = dashboardPath ? `${PUBLIC_APP_ORIGIN}${dashboardPath}` : `${PUBLIC_APP_ORIGIN}/artist-dashboard`;
+  const description = pubkey
+    ? `Reactions, zaps, followers, and catalog status for audio published by ${displayName}, counted from public Nostr relay data.`
+    : "Public reaction, zap, and follower stats for audio published to Nostr.";
+  useSeoMeta({
+    title: pubkey ? `${displayName} stats — Ostrify` : "Artist dashboard — Ostrify",
+    description,
+    ogTitle: pubkey ? `${displayName} stats — Ostrify` : "Artist dashboard — Ostrify",
+    ogDescription: description,
+    ogType: "profile",
+    ogUrl: dashboardUrl,
+    ...(picture ? { ogImage: picture } : {}),
+    twitterCard: picture ? "summary_large_image" : "summary",
+  });
+  useHead({ link: [{ rel: "canonical", href: dashboardUrl }] });
 
   const catalog = useMemo(() => summarizeCatalog(dashboard.tracks), [dashboard.tracks]);
   const details = useMemo(() => deriveArtistProfileDetails(dashboard.tracks), [dashboard.tracks]);
@@ -168,8 +189,14 @@ export default function ArtistDashboardPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild size="sm" variant="secondary"><Link to={`/${nip19.npubEncode(pubkey)}`}>{isSelf ? "View your profile" : "Open profile"}</Link></Button>
           {isSelf && <Button asChild size="sm" variant="secondary"><Link to="/my-uploads">My uploads</Link></Button>}
+          {dashboardPath && <SharePageButton title={`${displayName}’s stats`} pagePath={dashboardPath} pageType="stats" referenceTags={[["p", pubkey]]} />}
         </div>
       </div>
+      <p className="relative mt-5 border-t border-white/10 pt-3 text-xs text-white/60">
+        {isSelf
+          ? "This page is public. Anyone with the link sees the same numbers, so share it when you want listeners to see what your catalog has earned."
+          : "These numbers come from public relay data, so anyone can look at them. Nothing about individual listeners is shown."}
+      </p>
     </header>
 
     <section aria-labelledby="publisher-stats-heading" className="space-y-4">

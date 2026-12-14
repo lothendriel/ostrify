@@ -19,7 +19,7 @@ export function SharePageButton({ title, pagePath, externalUrl, siteName: extern
   externalUrl?: string;
   /** Name of the third-party site shown in the default post text. Defaults to the URL's hostname. */
   siteName?: string;
-  pageType: 'artist' | 'album' | 'podcast show' | 'video';
+  pageType: 'artist' | 'album' | 'podcast show' | 'video' | 'stats';
   referenceTags?: string[][];
 }) {
   const { user } = useCurrentUser();
