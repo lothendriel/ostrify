@@ -4,6 +4,11 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-13
 
+- A music listening status now ends when the track does. The expiration is the track's remaining time plus a minute, so pausing, closing the tab, or walking away stops showing you as listening instead of leaving a "Listening Now" entry for half an hour. Live and embedded video keep a refreshed window, because they have no predictable end, and a track of unknown length still expires.
+- Listening statuses are published to your own NIP-65 write relays as well as Ostrify's, so a client that reads your relays finds them. One relay refusing no longer counts as a failed update.
+- Party room members can turn listening status sharing on from the room itself, next to the playback controls, instead of only in the friends activity panel. Sharing stays off until someone turns it on.
+- Party room records carry a `service` link, so a NIP-53 client can offer a way into a room without knowing Ostrify's URLs. The record also carries `status: ended` when the host closes it, as before.
+
 - Clicking a friend's listening status opens the track itself. A status now carries the track's reference and its playable audio URL, so the title opens the song instead of searching for it by name. This covers tracks resumed from listening history, which previously published no reference at all, along with catalog and live radio items.
 - The opened track page shows its own artwork, album, and a linked artist, from a copy of the track carried in the status. It no longer depends on a catalog or relay answer to look complete, and a track page waits for the full catalog record when one is available.
 - A track page opens the referenced post when it can be read, and falls back to playing the audio file when that post or catalog entry cannot be loaded, rather than showing "Audio item unavailable". Statuses now always include the playable audio URL, including for Wavlake tracks.

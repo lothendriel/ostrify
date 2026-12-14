@@ -35,6 +35,7 @@ import { RoomChatPanel } from "@/components/music/party-room/RoomChatPanel";
 import { RoomReactions } from "@/components/music/party-room/RoomReactions";
 import { HostSuggestions } from "@/components/music/party-room/RoomSuggestions";
 import { InviteMore } from "@/components/music/party-room/InviteMore";
+import { ListeningSharingControl } from "@/components/music/ListeningSharingControl";
 import { useRoomReactions } from "@/hooks/useRoomReactions";
 import { useRoomSuggestions, type RoomSuggestion } from "@/hooks/useRoomSuggestions";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
@@ -361,6 +362,10 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
             now={now}
             playbackError={player.playbackError}
           />
+
+          {/* Listening here publishes nothing on its own. The switch is reached where the listening happens,
+              so a guest can share what they play without hunting through the friends panel. */}
+          {!isHost && user && <ListeningSharingControl key={user.pubkey} user={user} compact />}
 
           {isHost && !room.closed && (
             <HostSharingControls

@@ -61,6 +61,25 @@ export function getUserDataReadRelays(
   ])].sort();
 }
 
+/**
+ * Write locations for the current user's authored data: the app's write relays plus their NIP-65 write
+ * relays, minus any switched off locally. Events other clients look up from the author (listening
+ * statuses, room records) go to both, so a client that reads a user's own relays finds them.
+ */
+export function getUserDataWriteRelays(
+  appRelays: RelayMetadata,
+  userRelays: RelayMetadata,
+  relayListPubkey: string,
+  userPubkey: string,
+  exclusions: UserRelayExclusions = NO_USER_RELAY_EXCLUSIONS,
+): string[] {
+  const excluded = switchedOff(exclusions, userPubkey, 'write');
+  return [...new Set([
+    ...appRelays.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url),
+    ...getUserRelayUrls(userRelays, relayListPubkey, userPubkey, 'write', exclusions, 'write'),
+  ])];
+}
+
 export const APP_RELAYS: RelayMetadata = {
   relays: [
     // Ostrify's own catalog and user-library relay; always available to read and publish.

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { AlertCircle, CheckCircle2, Headphones, Info, RefreshCw, Users, X } from 'lucide-react';
@@ -7,10 +7,8 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SheetHeader } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
-import { useToast } from '@/hooks/useToast';
+import { ListeningSharingControl } from '@/components/music/ListeningSharingControl';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
@@ -281,52 +279,6 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
       </div>
     </div>
   </article>;
-}
-
-function ListeningSharingControl({ user }: { user: ReturnType<typeof useCurrentUser>["user"] }) {
-  const sharing = useListeningSharing();
-  const { toast } = useToast();
-  const [clearResult, setClearResult] = useState<ListeningStatusClearResult | null>(null);
-  const id = useId();
-
-  useEffect(() => {
-    const handleClearResult = (event: Event) => {
-      const result = (event as CustomEvent<ListeningStatusClearResult>).detail;
-      setClearResult(result);
-      if (result.state === 'failed') {
-        toast({ title: 'Status clearing update failed', description: 'Sharing is off in Ostrify, but an earlier public status may remain visible until it expires.', variant: 'destructive' });
-      }
-    };
-    window.addEventListener(LISTENING_STATUS_CLEAR_RESULT_EVENT, handleClearResult);
-    return () => window.removeEventListener(LISTENING_STATUS_CLEAR_RESULT_EVENT, handleClearResult);
-  }, [toast]);
-
-  return <div className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-3">
-    <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-semibold">Listening activity</label>
-        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span aria-hidden="true" className={`size-2 rounded-full ${user && sharing.enabled ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
-          <span id={`${id}-description`}>{!user ? 'Sign in to manage sharing' : sharing.enabled ? 'Public on Nostr' : 'Sharing off'}</span>
-          <Popover><PopoverTrigger asChild><button type="button" aria-label="About listening privacy" className="rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" /></button></PopoverTrigger>
-            <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-2 text-xs leading-relaxed"><p className="font-semibold text-foreground">Listening privacy</p><p>Sharing is off by default and saved per account on this device. When enabled, your current track or video is public on Nostr. Embedded video is reported as open because playback and pauses cannot be reliably detected.</p><p>Turning sharing off stops new statuses and attempts a clearing update. An earlier status may remain visible until it expires, and relays or clients may retain older copies.</p></PopoverContent>
-          </Popover>
-        </div>
-      </div>
-      <Switch id={id} aria-describedby={`${id}-description`} checked={sharing.enabled} disabled={!user} className="data-[state=checked]:bg-emerald-600" onCheckedChange={value => {
-        try {
-          setClearResult(null);
-          sharing.setEnabled(value);
-          toast({ title: value ? 'Listening activity sharing enabled' : 'Sharing is off in Ostrify', description: value ? 'Your current track or video may be published publicly.' : 'Ostrify is attempting to publish a clearing update; this does not confirm that relays removed an earlier status.' });
-        } catch (error) {
-          toast({ title: 'Could not update listening privacy', description: error instanceof Error ? error.message : 'Try again.', variant: 'destructive' });
-        }
-      }} />
-    </div>
-    {!sharing.enabled && clearResult?.state === 'pending' && <p role="status" className="mt-2 text-xs text-muted-foreground">Publishing a clearing update…</p>}
-    {!sharing.enabled && clearResult?.state === 'published' && <p role="status" className="mt-2 text-xs text-muted-foreground">Clearing update accepted; older copies may remain.</p>}
-    {!sharing.enabled && clearResult?.state === 'failed' && <p role="alert" className="mt-2 text-xs text-destructive">Clearing failed; an earlier status may remain visible. {clearResult.message}</p>}
-  </div>;
 }
 
 function FriendsActivityContent({ close, user, followedPeople, mutualPeople, statuses }: { close: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {

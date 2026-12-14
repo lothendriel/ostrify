@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNostr } from '@nostrify/react';
+import type { NPool, NostrEvent } from '@nostrify/nostrify';
+import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
+import { getUserDataWriteRelays } from '@/lib/appRelays';
+import { VIDEO_STATUS_SECONDS, musicStatusSeconds } from '@/lib/listeningStatus';
 import { classifyStreamPlayback, sanitizeUrl } from '@/lib/sanitize';
 import { encodeAudioDetailFallback } from '@/lib/audioDetail';
 import { CLEAR_LISTENING_STATUS_EVENT, LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
@@ -24,18 +28,44 @@ function setPendingClear(pubkey: string, value: boolean): void {
   }
 }
 
+/**
+ * Send a status to every relay it belongs on. One relay refusing is not a failure: the status is live
+ * wherever it landed, and the next track change publishes again.
+ */
+async function sendStatus(nostr: NPool, relays: string[], event: NostrEvent): Promise<void> {
+  if (relays.length === 0) {
+    await nostr.event(event, { signal: AbortSignal.timeout(5000) });
+    return;
+  }
+  const outcomes = await Promise.allSettled(relays.map(url => nostr.relay(url).event(event, { signal: AbortSignal.timeout(5000) })));
+  if (outcomes.some(outcome => outcome.status === 'fulfilled')) return;
+  const reason = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')?.reason;
+  throw reason instanceof Error ? reason : new Error('No relay accepted the listening status.');
+}
+
 /** Publish public NIP-38 music statuses when sharing is enabled, clearing on pause/disable. */
 export function ListeningStatusSync() {
   const { nostr } = useNostr();
+  const { config } = useAppContext();
   const { user } = useCurrentUser();
-  const { current, isPlaying, duration, videoActive } = usePlayer();
+  const { current, isPlaying, duration, videoActive, progress } = usePlayer();
   const { stream, playback } = useTunestrPlayer();
   const { enabled } = useListeningSharing();
   const sharingEnabledRef = useRef(enabled);
   sharingEnabledRef.current = enabled;
+  // Progress moves constantly; it is read when a status is built so the effect does not re-run every tick.
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
   const last = useRef('');
   const sequence = useRef(0);
   const lastPublishedAt = useRef(0);
+  // The user's own write relays, as published in their NIP-65 list, plus Ostrify's. Other clients
+  // discover a status by looking at the author's relays, so it has to reach those too. Kept in a ref so
+  // the publishing effect does not restart when the relay settings are re-read.
+  const statusRelays = useRef<string[]>([]);
+  statusRelays.current = user
+    ? getUserDataWriteRelays(config.relayMetadata, config.userRelayMetadata, config.userRelayPubkey, user.pubkey, config.excludedUserRelays)
+    : [];
   const publishStatus = useCallback(async (content: string, tags: string[][], expectedSequence: number) => {
     if (!user) return false;
     const wait = Math.max(0, (lastPublishedAt.current + 1) * 1000 - Date.now());
@@ -47,7 +77,7 @@ export function ListeningStatusSync() {
     const signed = await user.signer.signEvent({ kind: 30315, content, tags, created_at: createdAt });
     if (expectedSequence !== sequence.current || (content && !sharingEnabledRef.current)) return false;
     lastPublishedAt.current = createdAt;
-    await nostr.event(signed, { signal: AbortSignal.timeout(5000) });
+    await sendStatus(nostr, statusRelays.current, signed);
     if (!content) setPendingClear(user.pubkey, false);
     return true;
   }, [user, nostr]);
@@ -55,7 +85,8 @@ export function ListeningStatusSync() {
 
   useEffect(() => {
     if (!enabled || !user) return;
-    // Statuses have a generous expiration; refresh only when it is needed.
+    // A track's status expires when it ends. Long tracks, live video, and a status whose length is
+    // unknown are republished so their window is extended while playback continues.
     const timer = window.setInterval(() => setRefresh(value => value + 1), 25 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [enabled, user]);
@@ -126,11 +157,15 @@ export function ListeningStatusSync() {
             content = `${embed ? 'TuneStr video open' : 'TuneStr'} — ${videoStatus.title}`;
             if (videoStatus.event?.id) tags.push(['e', videoStatus.event.id]);
           }
-          // Allow for a missed refresh without leaving a permanent stale status.
-          tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 35 * 60)]);
+          // Embedded video and live streams have no known end, so allow for a missed refresh
+          // without leaving a permanent stale status.
+          tags.push(['expiration', String(Math.floor(Date.now() / 1000) + VIDEO_STATUS_SECONDS)]);
         } else if (track) {
           content = [track.artist, track.title].filter(Boolean).join(' — ');
-          const seconds = Math.max(35 * 60, Math.min(14400, Number.isFinite(duration) && duration > 0 ? duration : track.duration || 3600));
+          // NIP-38: a music status should expire when the track stops playing. Anything longer keeps
+          // showing the person as listening after they paused, closed the tab, or walked away.
+          const length = Number.isFinite(duration) && duration > 0 ? duration : track.duration;
+          const seconds = musicStatusSeconds(length, progressRef.current);
           tags.push(['expiration', String(Math.floor(Date.now() / 1000 + seconds))]);
           // Reference the track so a friend's link opens it instead of guessing from text.
           // The addressable coordinate outlives event replacement, so send it whenever it is known.

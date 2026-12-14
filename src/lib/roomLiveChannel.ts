@@ -1,6 +1,6 @@
 import type { NPool, NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import { encryptForRoom, ROOM_APP_TAG, ROOM_KIND } from "@/lib/listeningRoom";
-import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
+import { getUserDataWriteRelays, normalizeRelayAddress } from "@/lib/appRelays";
 import type { RelayMetadata, UserRelayExclusions } from "@/contexts/AppContext";
 
 /**
@@ -26,12 +26,7 @@ export interface RoomRelayConfig {
 
 /** Relays a host publishes live room events to: the app's write relays plus the host's own write relays. */
 export function hostWriteRelays(config: RoomRelayConfig, pubkey: string): string[] {
-  const excluded = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
-  const appWrite = config.relayMetadata.relays
-    .filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url)))
-    .map(relay => relay.url);
-  const userWrite = getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, pubkey, "write", config.excludedUserRelays, "write");
-  return [...new Set([...appWrite, ...userWrite])];
+  return getUserDataWriteRelays(config.relayMetadata, config.userRelayMetadata, config.userRelayPubkey, pubkey, config.excludedUserRelays);
 }
 
 /** Ostrify's own write relays, which every Ostrify account reads. Presence uses these as common ground. */

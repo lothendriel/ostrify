@@ -210,6 +210,22 @@ function randomTime(): number {
   return Math.floor(Date.now() / 1000) - Math.floor(Math.random() * 172800);
 }
 
+/**
+ * The tags every room record carries. `service` is the public link that opens the room in Ostrify, so a
+ * NIP-53 client can offer a way in without knowing this app's URLs.
+ */
+function roomRecordTags(roomId: string, host: string, members: string[], open: boolean): string[][] {
+  return [
+    ["d", roomId],
+    ["t", ROOM_APP_TAG],
+    ["title", "Ostrify Party Room"],
+    ["status", open ? "live" : "ended"],
+    ["service", roomJoinUrl({ roomId, host })],
+    ["p", host, "", "Host"],
+    ...members.filter(member => member !== host).map(member => ["p", member, "", "Participant"]),
+  ];
+}
+
 /** Normalize a stored track, including rooms and invites written before the full track was kept. */
 export function normalizeRoomTrack(value: unknown): RoomTrack | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -1018,14 +1034,7 @@ export function useCloseListeningRoom() {
       await publish({
         kind: ROOM_KIND,
         content: encryptForRoom(room.key, room.details),
-        tags: [
-          ["d", room.id],
-          ["t", ROOM_APP_TAG],
-          ["title", "Ostrify Party Room"],
-          ["status", open ? "live" : "ended"],
-          ["p", user.pubkey, "", "Host"],
-          ...room.details.members.filter(member => member !== user.pubkey).map(member => ["p", member, "", "Participant"]),
-        ],
+        tags: roomRecordTags(room.id, user.pubkey, room.details.members, open),
       });
       // Keep the local copy in step so the closed state shows even if relays are unreachable.
       saveHostedRoom(user.pubkey, { ...room, closed: !open, createdAt: Math.floor(Date.now() / 1000) });
@@ -1108,14 +1117,7 @@ async function publishRoomRecord(
     kind: ROOM_KIND,
     content: encryptForRoom(roomKey, details),
     created_at: createdAt,
-    tags: [
-      ["d", roomId],
-      ["t", ROOM_APP_TAG],
-      ["title", "Ostrify Party Room"],
-      ["status", open ? "live" : "ended"],
-      ["p", user.pubkey, "", "Host"],
-      ...details.members.filter(member => member !== user.pubkey).map(member => ["p", member, "", "Participant"]),
-    ],
+    tags: roomRecordTags(roomId, user.pubkey, details.members, open),
   });
   return createdAt;
 }
@@ -1266,13 +1268,7 @@ export function useCreateListeningRoom() {
       await publish({
         kind: ROOM_KIND,
         content,
-        tags: [
-          ["d", roomId],
-          ["t", ROOM_APP_TAG],
-          ["title", "Ostrify Party Room"],
-          ["status", "live"],
-          ["p", user.pubkey, "", "Host"],
-        ],
+        tags: roomRecordTags(roomId, user.pubkey, [], true),
       });
       saveHostedRoom(user.pubkey, {
         id: roomId,

@@ -230,9 +230,21 @@ limit recovery; the list is not a public NIP-51 list.
 Listening status uses NIP-38 kind `30315` with `d=music` and an expiration. It is
 public and disabled by default for accounts without a saved preference;
 existing saved choices are respected. The preference is stored per account on this
-device. Ostrify attempts to publish a clearing status on pause or disable, but
-relays or clients may retain older copies. Embedded video status reports that the
-video is open because playback and pauses cannot reliably be detected.
+device, and the switch is offered in the friends activity panel and, for members,
+on the party room page. Statuses go to Ostrify's write relays and to the author's
+own NIP-65 write relays, so a client that reads the author's relays finds them.
+
+A music status expires when the track ends: `expiration` is the remaining track
+time plus a 60-second buffer, with a floor of 60 seconds. A track of unknown
+length uses a 35-minute window, and live or embedded video keeps a 35-minute
+window that is refreshed while it plays, because neither has a reliable end.
+Pausing, stopping, or turning sharing off publishes an empty `content` status
+(the NIP-38 clear), and a status left by a closed tab expires on its own instead
+of showing the person as listening for half an hour. Ostrify attempts a clearing
+status on pause or disable, but relays or clients may retain older copies.
+Embedded video status reports that the video is open because playback and pauses
+cannot reliably be detected. Leaving a party room does not clear the status,
+because the player keeps playing the same track.
 
 ### Playlist deletion — NIP-09 (kind `5`)
 
@@ -275,9 +287,11 @@ Ostrify Party Rooms let a host invite friends to press play on the same track to
 - **Room record** — NIP-53 kind `30311` (addressable), `d` is a random 24-hex identifier.
   - `t` tag `ostrify-listening-room-v1` marks it as an Ostrify room.
   - `status` is `live` or `ended`. The host republishes the record to close or reopen a room.
+  - `service` is the public link that opens the room in Ostrify, `https://ostrify.studio314.us/rooms/<d>?host=<hostPubkey>`. NIP-53 clients can offer that link as the way in, without knowing this app's URL shape.
+  - `p` tags name the host with role `Host` and the invited members with role `Participant`.
   - `content` is NIP-44 ciphertext of `{ title, track, queue, host, members }`, where `track` holds the playable fields of the host's track (`id`, `url`, `title`, `artist`, `artistId`, `artistPubkey`, `image`, `duration`, `source`, `pubkey`, `topics`, `createdAt`, and similar) and `queue` is the host's list of tracks (up to 30) in the same shape, encrypted with the room's random 32-byte key. The record is not readable without that key.
   - `queueVersion` counts the queue's publishes (starting at 1 when the room is created) and `queueUpdatedAt` is the Unix time of the current version. Both are inside the ciphertext. Rooms without them count as version 0.
-  - Public tags carry only the address and status; the title, track, and queue are inside the ciphertext.
+  - Public tags carry only the address, status, service link, and participants; the title, track, and queue are inside the ciphertext.
 - **Queue updates** — the host republishes the room record (same `d`, same tags, a new `created_at` strictly newer than the last publish) when the queue they have loaded differs from the queue in the record. Each publish increments `queueVersion`. Smart Shuffle recommendations are left out. The host publishes automatically about 3 seconds after a change, and "Update room queue" publishes at once.
   - Members poll the room record while the room is open. A device stores the version it last applied per room (local storage only). If the record's version is higher and the member is not playing from this room, the next Play starts the newer queue. If the member is playing a track from the room, Ostrify offers "Update after this track", which replaces only the upcoming tracks.
   - Invites carry the queue as it was when they were sent (`queueVersion` in the payload). Later versions are read only from the room record, so an invitee who cannot reach the record keeps the invite's queue.
