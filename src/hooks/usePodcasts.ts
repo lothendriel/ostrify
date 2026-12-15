@@ -1132,8 +1132,10 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
   const { config } = useAppContext();
   const excluded = new Set(config.excludedUserRelays.read.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
   const relayKey = config.relayMetadata.relays.filter(relay => relay.read && !excluded.has(relay.url.trim().replace(/\/+$/, '').toLowerCase())).map(relay => relay.url).sort().join('|');
+  const queryClient = useQueryClient();
+  const showKey = ["podcast-show-episodes", pubkey ?? "", relayKey] as const;
   return useQuery({
-    queryKey: ["podcast-show-episodes", pubkey ?? "", relayKey],
+    queryKey: showKey,
     enabled: !!pubkey && /^[0-9a-f]{64}$/i.test(pubkey),
     staleTime: 5 * 60 * 1000,
     queryFn: async ({ signal }): Promise<Track[]> => {
@@ -1145,15 +1147,16 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
       const querySignal = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
       const relays = [...new Set([...relayKey.split('|').filter(Boolean), OSTRIFY_RELAY_URL])];
       // Episodes may be published to the podcaster's own write relays; look those up in parallel.
+      // Return once relays have answered plus the grace period, rather than waiting for the slowest relay.
       const [result, outbox] = await Promise.all([
-        queryLibraryEvents(nostr, relays, filters, querySignal, { waitForAll: true }),
+        queryLibraryEvents(nostr, relays, filters, querySignal, { waitForAll: false }),
         outboxEventsForProfile(nostr, relays, pubkey, filters, querySignal),
       ]);
       if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking this show.');
       const discoveredEvents = [...result.events, ...outbox].filter(event => event.pubkey === pubkey);
       captureDiscoveredAudioEvents(nostr, discoveredEvents, user?.pubkey);
       const seen = new Set<string>();
-      return discoveredEvents.sort((a, b) => b.created_at - a.created_at).flatMap(event => {
+      const fresh = discoveredEvents.sort((a, b) => b.created_at - a.created_at).flatMap(event => {
         const hasPodcastTopic = event.tags.some(([name, value]) => name === "t" && value && PODCAST_TOPICS.includes(value.toLowerCase()));
         if (event.kind !== NOSTR_PODCAST_EPISODE_KIND && !hasPodcastTopic) return [];
         const track = event.kind === NOSTR_PODCAST_EPISODE_KIND ? parsePodcastEpisodeTrack(event) : eventToTrack(event);
@@ -1161,6 +1164,12 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
         seen.add(track.url);
         return [{ ...track, showId: `nostr:${pubkey}`, kind: "podcast" as const }];
       }).sort((left, right) => right.createdAt - left.createdAt);
+      // A partial answer (silent relays) only adds to what this show already listed, so it can't shrink the list.
+      const previous = queryClient.getQueryData<Track[]>(showKey) ?? [];
+      if (result.incompleteRelays.length === 0 || previous.length === 0) return fresh;
+      const merged = new Map(previous.map(track => [track.url, track]));
+      for (const track of fresh) merged.set(track.url, track);
+      return [...merged.values()].sort((left, right) => right.createdAt - left.createdAt);
     },
   });
 }
