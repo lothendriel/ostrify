@@ -181,8 +181,8 @@ export function FeaturedAudiobooks({ enabled }: { enabled: boolean }) {
         <h2 className="text-center text-lg font-semibold tracking-tight">Featured audiobooks</h2>
       </div>
       {unavailable ? <p role="status" className="mx-auto max-w-xl rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">Featured audiobooks are temporarily unavailable. Please check back later.</p> : <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-slate-950 text-white shadow-sm">
-        <img src="/library-background.webp" alt="" aria-hidden="true" loading="lazy" className="absolute inset-0 size-full object-cover opacity-40" />
-        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-slate-950/85 via-slate-950/75 to-slate-950/85" />
+        <img src="/library-background.webp" alt="" aria-hidden="true" loading="lazy" className="absolute inset-0 size-full object-cover opacity-80" />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-slate-950/55 via-slate-950/35 to-slate-950/55" />
         <div className="relative grid grid-cols-1 divide-y divide-white/20 lg:grid-cols-[2fr_4fr] lg:divide-x lg:divide-y-0">
           <section aria-labelledby="weekly-featured-audiobooks" className="min-w-0 space-y-1.5 px-3 py-3 sm:px-4">
             <h3 id="weekly-featured-audiobooks" className="text-center text-xs font-bold uppercase tracking-[0.16em] text-emerald-200">This Week’s Favorites</h3>
