@@ -34,7 +34,7 @@ function isWeeklyPicks(value: unknown): value is WeeklyPicks {
  * once from the same sources as Discover, saved for this session, and shown until the
  * user dismisses them for the current week.
  */
-export function WeeklyDigest({ candidates, isLoading, active = true, sessionScope }: { candidates: Track[]; isLoading: boolean; active?: boolean; sessionScope?: string }) {
+export function WeeklyDigest({ candidates, isLoading, active = true, sessionScope, className }: { candidates: Track[]; isLoading: boolean; active?: boolean; sessionScope?: string; className?: string }) {
   const player = usePlayer();
   const { user } = useCurrentUser();
   const owner = user?.pubkey ?? "anonymous";
@@ -107,7 +107,7 @@ export function WeeklyDigest({ candidates, isLoading, active = true, sessionScop
   };
 
   return (
-    <section aria-labelledby="weekly-digest-heading" className="relative space-y-3 rounded-2xl border border-primary/30 bg-card/70 p-4 sm:p-5">
+    <section aria-labelledby="weekly-digest-heading" className={`relative space-y-3 rounded-2xl border border-primary/30 bg-card/70 p-4 sm:p-5 ${className ?? ""}`}>
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300">This week</p>

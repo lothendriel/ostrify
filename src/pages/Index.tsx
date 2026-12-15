@@ -289,8 +289,8 @@ const Index = () => {
       </section>
       </div>
 
-      <div ref={discoveryTriggerRef} aria-hidden="true" className="-mt-8 -mb-4 h-px" />
-      <WeeklyDigest candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
+      <div ref={discoveryTriggerRef} aria-hidden="true" className="mt-0! h-px" />
+      <WeeklyDigest className="mt-4!" candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <LiveStreamPills />
       <div id="home-jump-back-in" className="scroll-mt-4">
         <Shelf title="Jump back in" subtitle="Your recent listening" tracks={player.history.slice(0, 10)} dense compactCards />
