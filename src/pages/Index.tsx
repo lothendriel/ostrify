@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSeoMeta } from "@unhead/react";
 import { Link } from "react-router-dom";
-import { ChevronRight, Leaf, Sun } from "lucide-react";
+import { ChevronRight, Leaf, RefreshCw, Sun } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useHomeTracks } from "@/hooks/useHomeTracks";
 import { useWavlakeCatalog, useWavlakeGenreCatalog } from "@/hooks/useWavlake";
 import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
@@ -291,6 +292,17 @@ const Index = () => {
           <PopoverContent align="start" className="w-72 text-sm">
             <p className="font-semibold">Some read relays didn't respond</p>
             <p className="mt-1 text-muted-foreground">Showing available music while they're unavailable.</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="mt-3 w-full"
+              disabled={homeTracksQuery.isFetching}
+              onClick={() => { void homeTracksQuery.refetch(); }}
+            >
+              <RefreshCw aria-hidden="true" className={`size-4 ${homeTracksQuery.isFetching ? 'animate-spin' : ''}`} />
+              {homeTracksQuery.isFetching ? 'Trying again…' : 'Try again'}
+            </Button>
           </PopoverContent>
         </Popover>
       ) : null}
