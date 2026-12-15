@@ -37,6 +37,7 @@ export function readDeviceId(): string {
 export type SyncStep =
   | { kind: 'no-encryption'; at: number }
   | { kind: 'waiting-for-state'; at: number; detail?: string }
+  | { kind: 'scheduled'; at: number }
   | { kind: 'publishing'; at: number }
   | { kind: 'published'; at: number; accepted: number; total: number }
   | { kind: 'failed'; at: number; reason: string };

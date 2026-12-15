@@ -73,6 +73,7 @@ export function useDeviceSync(): void {
     let cancelled = false;
     let lastPushedFingerprint: string | null = null;
     let pushTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingFingerprint: string | null = null;
 
     const publish = async (snapshot: DeviceSnapshot, fingerprint: string) => {
       const { nostr: pool, relays: targets } = latest.current;
@@ -138,8 +139,16 @@ export function useDeviceSync(): void {
       if (cancelled || !allowed) return;
       const fingerprint = snapshotFingerprint(snapshot);
       if (fingerprint === lastPushedFingerprint) return;
+      // Schedule a publish once per change. Restarting the timer on every check meant a publish never fired
+      // while the state kept changing, so only schedule when nothing is already waiting for this content.
+      if (pendingFingerprint === fingerprint) return;
       if (pushTimer) clearTimeout(pushTimer);
-      pushTimer = setTimeout(() => void publish(snapshot, fingerprint), PUSH_DELAY_MS);
+      pendingFingerprint = fingerprint;
+      writeSyncStatus(owner, { kind: 'scheduled', at: Date.now() });
+      pushTimer = setTimeout(() => {
+        pendingFingerprint = null;
+        void publish(snapshot, fingerprint);
+      }, PUSH_DELAY_MS);
     };
 
     const checkTimer = setInterval(check, CHECK_INTERVAL_MS);
