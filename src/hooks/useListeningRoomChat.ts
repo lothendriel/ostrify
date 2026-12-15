@@ -9,7 +9,7 @@ import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
-import { appWriteRelays } from "@/lib/roomLiveChannel";
+import { appWriteRelays, subscribeLive } from "@/lib/roomLiveChannel";
 import { decryptForRoom, encryptForRoom, isRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND } from "@/lib/listeningRoom";
 
 /** A chat message in a room, after decryption. */
@@ -113,7 +113,9 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       // Nothing found and no relay finished is a failure, not an empty room. Throwing keeps the last messages
       // on screen and shows the error, instead of replacing them with "no messages".
       if (result.events.length === 0 && result.completedRelays.length === 0) throw new Error("Could not reach the relays for this chat.");
-      return decryptMessages(result.events, roomKey);
+      // A refresh can miss a message a live subscription already delivered, so keep what is on screen.
+      const previous = queryClient.getQueryData<RoomChatMessage[]>(chatKeyRef.current) ?? [];
+      return mergeMessages(previous, decryptMessages(result.events, roomKey));
     },
   });
 
@@ -132,27 +134,17 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       queryClient.setQueryData<RoomChatMessage[]>(chatKeyRef.current, old => mergeMessages(old ?? [], [message]));
     };
 
-    const listen = async (url: string) => {
-      while (!controller.signal.aborted) {
-        try {
-          const since = Math.floor(Date.now() / 1000) - 5;
-          for await (const message of nostr.relay(url).req([{ kinds: [ROOM_CHAT_KIND], "#a": [roomAddress], since }], { signal: controller.signal })) {
-            if (message[0] === "EVENT") handle(message[2]);
-          }
-        } catch {
-          // The relay dropped or refused the subscription. Reconnect below.
-        }
-        if (controller.signal.aborted) return;
-        await new Promise<void>(resolve => {
-          const timer = window.setTimeout(resolve, 3_000);
-          controller.signal.addEventListener("abort", () => { window.clearTimeout(timer); resolve(); }, { once: true });
-        });
-      }
-    };
-
+    // Shared live channel: it reconnects with a growing pause and resumes when the network returns.
     void (async () => {
       const relays = await resolveRelays(controller.signal).catch(() => ownRelays);
-      await Promise.all(relays.map(listen));
+      if (controller.signal.aborted) return;
+      subscribeLive({
+        nostr,
+        relays,
+        signal: controller.signal,
+        filters: since => [{ kinds: [ROOM_CHAT_KIND], "#a": [roomAddress], since }],
+        onEvent: handle,
+      });
     })();
 
     return () => controller.abort();

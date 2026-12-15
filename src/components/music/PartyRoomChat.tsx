@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ImagePlus, Link as LinkIcon, Send, Smile, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -77,6 +77,10 @@ export function PartyRoomChat({
   const { user } = useCurrentUser();
   const { toast } = useToast();
   const upload = useUploadFile();
+  const logRef = useRef<HTMLDivElement>(null);
+  // Whether the reader is close to the bottom. New messages scroll into view only then, so someone
+  // reading older messages is not pulled away from them.
+  const stickToBottom = useRef(true);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
@@ -137,9 +141,25 @@ export function PartyRoomChat({
     }
   };
 
+  // Keep the newest message in view as messages arrive, unless the reader has scrolled up to read older ones.
+  // A message the reader sends always scrolls, so their own line is never left out of sight.
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (!log || !stickToBottom.current) return;
+    log.scrollTop = log.scrollHeight;
+  }, [messages.length]);
+
+  const onLogScroll = () => {
+    const log = logRef.current;
+    if (!log) return;
+    stickToBottom.current = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!draft.trim() && !image) return;
+    // The reader's own message always brings them back to the newest line.
+    stickToBottom.current = true;
     try {
       await onSend({ text: draft, image });
       setDraft("");
@@ -152,7 +172,7 @@ export function PartyRoomChat({
   return (
     <>
       {/* A bounded height keeps a busy chat scrolling inside its panel instead of growing the page. */}
-      <div className="min-h-0 max-h-[min(60dvh,26rem)] flex-1 space-y-4 overflow-y-auto p-4 lg:max-h-none" role="log" aria-live="polite">
+      <div ref={logRef} onScroll={onLogScroll} className="min-h-0 max-h-[min(60dvh,26rem)] flex-1 space-y-4 overflow-y-auto p-4 lg:max-h-none" role="log" aria-live="polite">
         {isLoading && <p className="text-sm text-muted-foreground">Loading messages…</p>}
         {!isLoading && failed && messages.length === 0 && (
           <div role="status" className="space-y-2 text-sm">

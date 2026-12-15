@@ -83,18 +83,48 @@ export interface LiveSubscription {
   signal: AbortSignal;
 }
 
+/** First pause before reconnecting a relay that dropped. Doubles on each failed attempt, up to the maximum. */
+export const RECONNECT_MIN_MS = 3_000;
+/** Longest pause between reconnect attempts to a relay that keeps failing. */
+export const RECONNECT_MAX_MS = 60_000;
+
+/**
+ * How long to wait before reconnecting after `failures` attempts in a row produced nothing. A relay
+ * that is down is retried less and less often, so a dead relay costs little. A little random spread
+ * keeps many open rooms from reconnecting in step.
+ */
+export function reconnectDelay(failures: number, random: () => number = Math.random): number {
+  const base = Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * 2 ** Math.min(Math.max(0, failures), 10));
+  return Math.round(base * (0.8 + random() * 0.4));
+}
+
 /**
  * Keep a live subscription open on each relay until `signal` aborts. Ephemeral events are only
- * delivered to open subscriptions, so a dropped relay is reconnected after a short pause.
+ * delivered to open subscriptions, so a dropped relay is reconnected after a pause. The pause grows
+ * while a relay stays unreachable and resets once it answers. The browser's `online` event retries
+ * straight away instead of waiting out the pause.
  */
 export function subscribeLive({ nostr, relays, filters, onEvent, onRelayState, signal }: LiveSubscription): void {
+  // Wakes every relay that is waiting out a pause, when the network comes back.
+  const wakers = new Set<() => void>();
+  const wakeAll = () => { for (const wake of wakers) wake(); };
+  window.addEventListener("online", wakeAll);
+  signal.addEventListener("abort", () => window.removeEventListener("online", wakeAll), { once: true });
+
   const listen = async (url: string) => {
+    // Consecutive connections that produced nothing at all. Any answer from the relay resets it.
+    let failures = 0;
     while (!signal.aborted) {
+      let answered = false;
       try {
         const since = Math.floor(Date.now() / 1000) - 5;
         for await (const message of nostr.relay(url).req(filters(since), { signal })) {
-          if (message[0] === "EOSE") onRelayState?.(url, true);
+          if (message[0] === "EOSE") {
+            answered = true;
+            onRelayState?.(url, true);
+          }
           if (message[0] === "EVENT") {
+            answered = true;
             onRelayState?.(url, true);
             onEvent(message[2]);
           }
@@ -102,11 +132,18 @@ export function subscribeLive({ nostr, relays, filters, onEvent, onRelayState, s
       } catch {
         // The relay dropped or refused the subscription. Reconnect below.
       }
+      failures = answered ? 0 : failures + 1;
       onRelayState?.(url, false);
       if (signal.aborted) return;
       await new Promise<void>(resolve => {
-        const timer = window.setTimeout(resolve, 3_000);
-        signal.addEventListener("abort", () => { window.clearTimeout(timer); resolve(); }, { once: true });
+        const done = () => {
+          window.clearTimeout(timer);
+          wakers.delete(done);
+          resolve();
+        };
+        const timer = window.setTimeout(done, reconnectDelay(failures));
+        wakers.add(done);
+        signal.addEventListener("abort", done, { once: true });
       });
     }
   };

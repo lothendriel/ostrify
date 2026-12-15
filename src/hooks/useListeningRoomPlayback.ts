@@ -216,26 +216,32 @@ export function useRoomPlaybackFeed(room: ListeningRoom | undefined, enabled: bo
     };
 
     const open = new Set<string>();
-    void (async () => {
-      const ownRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, userPubkey, config.excludedUserRelays);
-      const hostRelays = await outboxRelaysForAuthors(nostr, ownRelays, [roomHost], AbortSignal.timeout(8_000)).catch(() => []);
-      const relays = [...new Set([...ownRelays, ...hostRelays, ...hostWriteRelays(config, roomHost)])];
-      if (controller.signal.aborted) return;
-      subscribeLive({
-        nostr,
-        relays,
-        signal: controller.signal,
-        filters: since => [{ kinds: [ROOM_PLAYBACK_KIND, ROOM_QUEUE_KIND], authors: [roomHost], "#a": [address], since }],
-        onEvent: event => {
-          updateRoomSync(roomId, { lastReceivedAt: Date.now() });
-          handle(event);
-        },
-        onRelayState: (url, connected) => {
-          if (connected) open.add(url); else open.delete(url);
-          updateRoomSync(roomId, { relaysOpen: open.size });
-        },
+    const ownRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, userPubkey, config.excludedUserRelays);
+    const subscribe = (relays: string[]) => subscribeLive({
+      nostr,
+      relays,
+      signal: controller.signal,
+      filters: since => [{ kinds: [ROOM_PLAYBACK_KIND, ROOM_QUEUE_KIND], authors: [roomHost], "#a": [address], since }],
+      onEvent: event => {
+        updateRoomSync(roomId, { lastReceivedAt: Date.now() });
+        handle(event);
+      },
+      onRelayState: (url, connected) => {
+        if (connected) open.add(url); else open.delete(url);
+        updateRoomSync(roomId, { relaysOpen: open.size });
+      },
+    });
+    // Listen on the relays we already know at once. The host's own relays are looked up in the
+    // background and added after, so the first update is not held behind a slow lookup.
+    const known = [...new Set([...ownRelays, ...hostWriteRelays(config, roomHost)])];
+    subscribe(known);
+    void outboxRelaysForAuthors(nostr, ownRelays, [roomHost], AbortSignal.timeout(8_000))
+      .catch(() => [] as string[])
+      .then(hostRelays => {
+        if (controller.signal.aborted) return;
+        const extra = hostRelays.filter(url => !known.includes(url));
+        if (extra.length) subscribe(extra);
       });
-    })();
 
     return () => controller.abort();
   }, [active, userPubkey, roomHost, roomId, roomKey, nostr, relayKey]);
