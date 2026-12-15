@@ -25,6 +25,7 @@ import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { HomeHero } from "@/components/music/HomeHero";
 import { WeeklyDigest } from "@/components/music/WeeklyDigest";
 import { HomeGreetingBanner } from "@/components/music/HomeGreetingBanner";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CATEGORIES, categoriesForTrack, groupTracksByCategory } from "@/lib/categories";
 import { buildVariedHomeShelf } from "@/lib/homeRecommendations";
 import { readHomeShelfHistory, writeHomeShelfHistory } from "@/lib/homeShelfHistory";
@@ -274,6 +275,25 @@ const Index = () => {
         <span>{greeting}</span>
         {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
       </h1>
+      {homeTracksQuery.data?.failedRelays.length ? (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              role="status"
+              aria-label={`${homeTracksQuery.data.failedRelays.length} read relay${homeTracksQuery.data.failedRelays.length === 1 ? '' : 's'} didn't respond. Show details.`}
+              className="home-relay-status inline-flex items-center gap-1.5 self-start rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-amber-300"
+            >
+              <span aria-hidden="true" className="size-2 rounded-full bg-amber-500" />
+              {homeTracksQuery.data.failedRelays.length} relay{homeTracksQuery.data.failedRelays.length === 1 ? '' : 's'} offline
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-72 text-sm">
+            <p className="font-semibold">Some read relays didn't respond</p>
+            <p className="mt-1 text-muted-foreground">Showing available music while they're unavailable.</p>
+          </PopoverContent>
+        </Popover>
+      ) : null}
 
       <HomeGreetingBanner />
 
@@ -312,7 +332,6 @@ const Index = () => {
       </div>
 
       {homeTracksQuery.isError && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-muted-foreground">Couldn’t load music from your read relays. Genre shelves may be unavailable. <button type="button" className="font-semibold text-primary underline" onClick={() => void homeTracksQuery.refetch()}>Try again</button></div>}
-      {homeTracksQuery.data?.failedRelays.length ? <p role="status" className="text-xs text-muted-foreground">Some read relays didn’t respond; showing available music while they’re unavailable.</p> : null}
       {wavlake.isError && <p role="status" className="text-xs text-muted-foreground">Wavlake catalog results aren’t available right now; genre shelves use other available music sources.</p>}
       {(tuniverse.catalogFailed || tuniverse.isError || !!tuniverse.data?.failed) && <p role="status" className="text-xs text-muted-foreground">Some Tuniverse music couldn’t be loaded; Home shows music from available sources. <button type="button" className="font-semibold text-primary underline" onClick={() => void (tuniverse.catalogFailed ? tuniverse.catalogRefetch() : tuniverse.refetch())}>Retry</button></p>}
       <section aria-label="Browse music by genre" className="grid grid-cols-1 gap-6 sm:grid-cols-2 2xl:grid-cols-3">
