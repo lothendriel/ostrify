@@ -272,8 +272,18 @@ export function setApplyingRevision(revision: number | null): void {
   }
 }
 
+/**
+ * Nothing sets this flag any more: a snapshot is no longer applied automatically, so there is no reload that
+ * could overwrite it. A stale value from an earlier version is cleared on startup (see clearStaleApplyingFlag),
+ * so it cannot block publishing or the player's own saves.
+ */
 export function isDeviceSyncApplying(): boolean {
-  return readApplyingRevision() !== null;
+  return false;
+}
+
+/** Remove a leftover applying flag from an earlier version of this feature, which would otherwise block syncing. */
+export function clearStaleApplyingFlag(): void {
+  setApplyingRevision(null);
 }
 
 /** A random, one-time code for one pairing QR. It is shown only on the desktop and never sent to a server. */

@@ -9,6 +9,7 @@ import { hasRealState, mayPublish } from '@/lib/deviceSyncPolicy';
 import {
   DEVICE_SYNC_ALT,
   DEVICE_SYNC_KIND,
+  clearStaleApplyingFlag,
   deviceSnapshotId,
   isDeviceSyncApplying,
   readDeviceId,
@@ -62,6 +63,7 @@ export function useDeviceSync(): void {
     }
     const signer = user.signer;
     const owner = pubkey;
+    clearStaleApplyingFlag();
     const dTag = deviceSnapshotId(readDeviceId());
     let cancelled = false;
     let lastPushedFingerprint: string | null = null;
