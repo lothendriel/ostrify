@@ -269,7 +269,7 @@ const Index = () => {
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
       {!user && <HomeHero tracks={allMusic} onStartListening={() => document.getElementById('browse-genres-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />}
-      <div className="home-hero relative isolate space-y-8 py-6">
+      <div className="home-hero relative isolate space-y-8 pt-6 pb-2">
       <h1 className="home-greeting flex items-center gap-3 text-3xl font-bold tracking-tight">
         <span>{greeting}</span>
         {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
@@ -289,7 +289,7 @@ const Index = () => {
       </section>
       </div>
 
-      <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
+      <div ref={discoveryTriggerRef} aria-hidden="true" className="-my-8 h-px" />
       <WeeklyDigest candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <LiveStreamPills />
       <div id="home-jump-back-in" className="scroll-mt-4">
