@@ -105,7 +105,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
         {current && <PlayerZapButton key={current.id} track={current} />}
         <div className="flex shrink-0 items-center gap-1 sm:hidden">
           <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
-          {current?.kind === 'audiobook' ? <DropdownMenu>
+          {current?.kind === 'audiobook' ? <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More playback options" className="size-8 rounded-full text-muted-foreground"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end">
               <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleShuffleSmart}>{player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}</DropdownMenuItem>

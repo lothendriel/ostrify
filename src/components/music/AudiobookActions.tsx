@@ -40,7 +40,7 @@ export function AudiobookActions({ book, compact = false }: { book: SavedAudiobo
   };
 
   return <>
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant={compact ? 'secondary' : 'outline'} size={compact ? 'icon' : 'default'} aria-label={saved ? `Manage saved audiobook ${book.title}` : `Save ${book.title}`} title={saved ? 'Manage saved audiobook' : 'Save audiobook'}>
           {compact ? <ListPlus className="size-4" /> : <>{saved ? <Check className="size-4" /> : <ListPlus className="size-4" />}{saved ? favorite ? ' Favorited' : inCollection ? ' In collection' : ' Saved audiobook' : ' Save audiobook'}</>}

@@ -19,7 +19,7 @@ export function AudiobookControls() {
   const timerStatus = sleepTimer?.type === "chapter" ? "End of chapter" : sleepTimer ? `${remaining} min remaining` : "Off";
 
   return <div className="flex shrink-0 items-center gap-0.5">
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={videoActive} aria-label={`Sleep timer: ${timerStatus}`} title={`Sleep timer: ${timerStatus}`} className={cn("size-8 rounded-full", sleepTimer ? "text-primary" : "text-muted-foreground")}><Moon className="size-4" />{sleepTimer && <span className="absolute mt-5 ml-5 size-1.5 rounded-full bg-primary" />}</Button></DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="w-48">
         <DropdownMenuLabel>Sleep timer</DropdownMenuLabel>
@@ -29,7 +29,7 @@ export function AudiobookControls() {
         {sleepTimer && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setSleepTimer(null)}>Turn timer off</DropdownMenuItem></>}
       </DropdownMenuContent>
     </DropdownMenu>
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild><Button variant="ghost" disabled={videoActive} aria-label={`Audiobook playback speed: ${audiobookSpeed}×`} title="Audiobook playback speed" className="h-8 min-w-9 rounded-full px-1 text-xs font-semibold tabular-nums text-muted-foreground">{audiobookSpeed}×</Button></DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="w-44">
         <DropdownMenuLabel>Playback speed</DropdownMenuLabel>

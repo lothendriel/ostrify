@@ -13,7 +13,7 @@ export function QueueActionsMenu({ track }: { track: Track }) {
   const radio = useRadio();
   const alreadyQueued = player.queue.slice(player.index + 1).some(item => item.id === track.id);
 
-  return <DropdownMenu>
+  return <DropdownMenu modal={false}>
     <DropdownMenuTrigger asChild>
       <Button
         type="button"

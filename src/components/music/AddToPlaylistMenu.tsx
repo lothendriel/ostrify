@@ -33,7 +33,7 @@ export function AddToPlaylistMenu({ trackId, trigger }: AddToPlaylistMenuProps) 
 
   return (
     <>
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
         {trigger ?? (
           <Button
