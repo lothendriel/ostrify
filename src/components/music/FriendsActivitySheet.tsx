@@ -85,6 +85,18 @@ function odyseeVideoFromTags(tags: string[][] | undefined): OdyseeVideo | undefi
 /** Statuses older than this are shown as possibly out of date; the friend's client may have stopped without clearing. */
 const STALE_STATUS_SECONDS = 2 * 60 * 60;
 
+/**
+ * Whether a status was published by Ostrify. Ostrify adds `audio` and `fallback` tags that other apps
+ * do not use, and its `client` tag is the Ostrify hostname. Tags are self-reported, so this is a
+ * best-effort label, not proof of where the track was played.
+ */
+function isOstrifyStatus(tags: string[][] | undefined): boolean {
+  if (!tags) return false;
+  if (tags.some(([name, value]) => (name === 'audio' || name === 'fallback') && !!value)) return true;
+  const client = tags.find(([name]) => name === 'client')?.[1] ?? '';
+  return client.toLowerCase() === 'ostrify.studio314.us';
+}
+
 function formatAge(seconds: number): string {
   if (seconds < 60) return 'just now';
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
@@ -238,6 +250,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   const ageSeconds = updatedAt === undefined ? undefined : Math.max(0, Math.floor(Date.now() / 1000) - updatedAt);
   // A status can linger if the friend's app closed without clearing it. Say so instead of presenting it as live.
   const stale = !!listening && ageSeconds !== undefined && ageSeconds > STALE_STATUS_SECONDS;
+  const ostrifyStatus = !!listening && isOstrifyStatus(tags);
   return <article className="flex items-center gap-3 rounded-xl border border-border/70 bg-card p-2.5">
     <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-sm font-semibold">{avatar ? <img src={avatar} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : name.slice(0, 1)}</div>
     <div className="min-w-0 flex-1">
@@ -252,7 +265,10 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
               : trackPath
                 ? <Link to={trackPath} onClick={close} title={stationPath ? `Open ${station?.name ?? 'the live station'}` : `Open ${listening.title}`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
                 : <span className="font-medium text-foreground">{listening.title}</span>}{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p>
-          {stale ? <p className="truncate text-amber-700 dark:text-amber-400" title="This status hasn’t been updated in a while and may be out of date.">Possibly out of date · updated {formatAge(ageSeconds!)}</p> : ageSeconds !== undefined && <p className="truncate text-muted-foreground">Updated {formatAge(ageSeconds)}</p>}
+          <p className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+            {stale ? <span className="truncate text-amber-700 dark:text-amber-400" title="This status hasn’t been updated in a while and may be out of date.">Possibly out of date · updated {formatAge(ageSeconds!)}</span> : ageSeconds !== undefined && <span className="truncate">Updated {formatAge(ageSeconds)}</span>}
+            <span className={`shrink-0 rounded-full border px-1.5 text-[10px] font-medium leading-4 ${ostrifyStatus ? 'border-primary/40 text-primary' : 'border-border'}`} title={ostrifyStatus ? 'Published by Ostrify' : 'Published by another app; the track may have played elsewhere'}>{ostrifyStatus ? 'On Ostrify' : 'Other app'}</span>
+          </p>
         </div> : <>
           <p className="min-w-0 truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found' : 'Not listening right now'}</p>
           {!checking && (statusUnavailable || statusPartial) && <Popover>
