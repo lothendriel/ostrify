@@ -68,19 +68,39 @@ export function useDeviceSync(): void {
     // pull failed could publish its default state over a newer snapshot from another device.
     let pulled = false;
 
-    const pull = async () => {
+    const fetchLatest = async () => {
       const { nostr: pool, relays: targets } = latest.current;
-      if (!targets.length || cancelled) return;
       const result = await queryLibraryEventsSafe(
         pool,
         targets,
         [{ kinds: [DEVICE_SYNC_KIND], authors: [owner], '#d': [DEVICE_SYNC_ID], limit: 5 }],
         AbortSignal.timeout(8000),
       );
+      return { result, event: newestEventForCoordinate(result.events, owner, DEVICE_SYNC_KIND, DEVICE_SYNC_ID) };
+    };
+
+    const pull = async () => {
+      const { relays: targets } = latest.current;
+      if (!targets.length || cancelled) return;
+      let { result, event } = await fetchLatest();
       if (cancelled || result.completedRelays.length === 0) return;
+      // A relay can answer before a snapshot published moments ago is visible. Ask once more before
+      // concluding that nothing exists, so an empty first answer does not publish over real data.
+      if (!event) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        if (cancelled) return;
+        ({ result, event } = await fetchLatest());
+        if (result.completedRelays.length === 0) return;
+      }
       pulled = true;
-      const event = newestEventForCoordinate(result.events, owner, DEVICE_SYNC_KIND, DEVICE_SYNC_ID);
-      if (!event || event.created_at <= readAppliedRevision(owner)) return;
+      if (!event) {
+        // Nothing is on the relays yet, so this device's current state is the first snapshot. Publish it now
+        // rather than waiting for a change, or a device that has been idle never shares its settings.
+        lastPushedFingerprint = null;
+        void publish(readLocalSnapshot(owner), snapshotFingerprint(readLocalSnapshot(owner)));
+        return;
+      }
+      if (event.created_at <= readAppliedRevision(owner)) return;
       const text = await signer.nip44!.decrypt(owner, event.content).catch(() => null);
       if (cancelled || text === null) return;
       const snapshot = parseSnapshot(text);
@@ -99,8 +119,13 @@ export function useDeviceSync(): void {
       const text = serializeSnapshot(snapshot);
       if (text === null) return;
       try {
+        // Never publish over a newer snapshot another device saved. Read the relays first. If a newer one is
+        // there, a later pull applies it instead.
+        const { event: remote } = await fetchLatest();
+        if (cancelled) return;
+        if (remote && remote.created_at > readAppliedRevision(owner)) return;
         const content = await signer.nip44!.encrypt(owner, text);
-        const createdAt = await nextLibraryTimestamp(readAppliedRevision(owner));
+        const createdAt = await nextLibraryTimestamp(Math.max(readAppliedRevision(owner), remote?.created_at ?? 0));
         const event = await signer.signEvent({
           kind: DEVICE_SYNC_KIND,
           content,
