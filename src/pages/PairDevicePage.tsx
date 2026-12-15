@@ -42,17 +42,26 @@ export default function PairDevicePage() {
     setStatus('confirming');
     setMessage('');
     try {
+      const now = Math.floor(Date.now() / 1000);
       const event = await user.signer.signEvent({
         kind: DEVICE_LINK_KIND,
         content: '',
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [['n', link.nonce], ['alt', DEVICE_LINK_ALT]],
+        created_at: now,
+        // NIP-40: relays may drop the confirmation once the pairing code has expired.
+        tags: [['n', link.nonce], ['alt', DEVICE_LINK_ALT], ['expiration', String(now + 10 * 60)]],
       });
       const relays = link.relays.length ? link.relays : [DEFAULT_LINK_RELAY];
-      const results = await Promise.allSettled(
+      const publish = () => Promise.allSettled(
         relays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(8000) })),
       );
+      const results = await publish();
       if (!results.some(result => result.status === 'fulfilled')) throw new Error('No relay accepted the confirmation.');
+      // The desktop may not be listening yet. Publish again for a short time, so it finds the confirmation
+      // whenever it looks. The event is identical, so relays keep only one copy.
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        await publish();
+      }
       setStatus('done');
       setMessage('Linked. Your computer will now sync your settings and playback with this device.');
     } catch (error) {

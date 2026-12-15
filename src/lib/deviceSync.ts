@@ -5,8 +5,8 @@ import { accountStorageKey } from '@/lib/utils';
 export const DEVICE_SYNC_KIND = 30078;
 export const DEVICE_SYNC_ID = 'ostrify-device-sync-v1';
 export const DEVICE_SYNC_ALT = 'Encrypted Ostrify device sync snapshot';
-/** Ephemeral confirmation sent by a device that scanned a pairing code. Relays do not store it. */
-export const DEVICE_LINK_KIND = 22799;
+/** Confirmation sent by a device that scanned a pairing code. Stored by relays, so the desktop can find it after the fact. */
+export const DEVICE_LINK_KIND = 1697;
 export const DEVICE_LINK_ALT = 'Ostrify device link confirmation';
 
 /** Longest plaintext snapshot (in characters) that is published. Larger snapshots drop history first. */

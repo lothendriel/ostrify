@@ -48,7 +48,9 @@ export function LinkDevicePanel() {
     void (async () => {
       try {
         for await (const message of latestNostr.current.group(targets).req(
-          [{ kinds: [DEVICE_LINK_KIND], authors: [pubkey], '#n': [nonce], since: Math.floor(Date.now() / 1000) - 30 }],
+          // The one-time code scopes this query, so no time window is needed. A time window would drop a
+          // confirmation whose phone clock is slightly behind.
+          [{ kinds: [DEVICE_LINK_KIND], authors: [pubkey], '#n': [nonce], limit: 20 }],
           { signal: controller.signal },
         )) {
           if (message[0] !== 'EVENT') continue;

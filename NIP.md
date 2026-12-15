@@ -254,13 +254,14 @@ audiobook speed, visualiser), `player` (the saved queue, index, progress, and pl
 last one it saw, and only at startup. A snapshot over 60,000 characters drops `history` before it is
 published. Relays may retain older copies.
 
-### Device link confirmation — ephemeral event (kind `22799`)
+### Device link confirmation — regular event (kind `1697`)
 
 Linking a phone uses no keys. The desktop shows a QR code holding the account's public key, a random
-one-time code, and relay hints. The phone signs in with its own signer and publishes a kind `22799`
-event with `n` = the one-time code and an `alt` tag, to the relays in the code. The desktop accepts
-only an event signed by its own account carrying that code, and only within five minutes. Ephemeral
-events are not stored by relays, and the code contains no secret.
+one-time code, and relay hints. The phone signs in with its own signer and publishes a kind `1697`
+event with `n` = the one-time code, an `alt` tag, and an `expiration` tag (NIP-40, ten minutes), to
+the relays in the code. It is repeated a few times so a desktop that starts listening late still finds
+it. The desktop accepts only an event signed by its own account carrying that code, and only while the
+code is valid (five minutes). The code contains no secret.
 
 ### Ostrify friends — NIP-17 private messages
 
