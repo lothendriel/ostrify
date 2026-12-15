@@ -562,6 +562,13 @@ function cachedPodcastPage<T>(client: ReturnType<typeof useQueryClient>, key: re
   return index >= 0 ? existing?.pages[index] : undefined;
 }
 
+/** The cursor a page already had before this refetch, used when a refetch yields none. */
+function previousNextUntil(client: ReturnType<typeof useQueryClient>, key: readonly unknown[], pageParam: number): number | undefined {
+  const existing = client.getQueryData<InfiniteData<{ nextUntil?: number }, number | undefined>>(key);
+  const index = existing?.pageParams.findIndex(param => param === pageParam) ?? -1;
+  return index >= 0 ? existing?.pages[index]?.nextUntil : undefined;
+}
+
 function podcastNextUntil(eventsByRelay: Record<string, NostrEvent[]>, kinds: number[], limit = NOSTR_SHOW_PAGE_SIZE): number | undefined {
   const boundaries = Object.values(eventsByRelay).flatMap(events => kinds.flatMap(kind => {
     const matching = events.filter(event => event.kind === kind);
@@ -1407,7 +1414,9 @@ export function useNostrPodcastShows(enabled = true) {
           event: event ?? episode,
         });
       }
-      const cached = result.incompleteRelays.length ? cachedPodcastPage<{ shows: PodcastShow[]; nextUntil?: number }>(queryClient, queryKey, pageParam) : undefined;
+      // Always merge with what this page already showed: a refetch can add or update shows, but it should
+      // never make a page shrink. Losing shows on refetch is what made the list drop from 41 to 14.
+      const cached = cachedPodcastPage<{ shows: PodcastShow[]; nextUntil?: number }>(queryClient, queryKey, pageParam);
       const merged = new Map((cached?.shows ?? []).map(show => [show.id, show]));
       for (const show of shows.values()) {
         const previous = merged.get(show.id);
@@ -1416,8 +1425,10 @@ export function useNostrPodcastShows(enabled = true) {
       const pageShows = [...merged.values()].filter(show => !isMockPodcastTitle(show.title)).sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title));
       const nextBoundary = podcastNextUntil(result.eventsByRelay, [NOSTR_PODCAST_SHOW_KIND, NOSTR_PODCAST_EPISODE_KIND, 1063, NOSTR_NOTE_KIND], limit);
       const mergedUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
-      // Ends pagination unless the cursor is a past timestamp that moves strictly backward.
-      const nextUntil = safeNextUntil(mergedUntil, until, now);
+      // A refetch can return fewer events than the first load did. If it yields no usable cursor,
+      // keep the cursor we already had for this page, so later pages stay reachable.
+      const previousUntil = until !== undefined ? previousNextUntil(queryClient, queryKey, until) : undefined;
+      const nextUntil = safeNextUntil(mergedUntil, until, now) ?? safeNextUntil(previousUntil, until, now);
       // Save the first page whenever it has shows. A partial page is still real data, and the next refresh replaces it.
       // Slow relays are common, so requiring a complete answer would rarely save anything.
       if (until === undefined && pageShows.length > 0) {
