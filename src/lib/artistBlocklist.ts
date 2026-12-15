@@ -114,6 +114,7 @@ function readStored(): Set<string> {
 }
 
 let blockedSet = readStored();
+const blockListeners = new Set<() => void>();
 
 /** True when the artist is blocked from every Ostrify surface. */
 export function isBlockedArtist(pubkey: string | undefined): boolean {
@@ -129,5 +130,19 @@ export function setBlockedArtists(pubkeys: Iterable<string>): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...next]));
   } catch { /* Storage can be unavailable; the list is still applied for this session. */ }
+  for (const listener of blockListeners) listener();
   return true;
+}
+
+/** Run `listener` whenever the blocked set changes. Returns a function that stops listening. */
+export function subscribeBlockedArtists(listener: () => void): () => void {
+  blockListeners.add(listener);
+  return () => {
+    blockListeners.delete(listener);
+  };
+}
+
+/** Snapshot of the blocked set, for `useSyncExternalStore`. Changes identity only when the set changes. */
+export function getBlockedArtistsSnapshot(): ReadonlySet<string> {
+  return blockedSet;
 }

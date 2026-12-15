@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { verifyEvent } from 'nostr-tools';
@@ -7,15 +7,27 @@ import { useChatRelays } from '@/hooks/useChatRelays';
 import {
   blocklistTemplate,
   fetchBlocklists,
+  getBlockedArtistsSnapshot,
   isBlocklistModerator,
   resolveBlockedArtists,
   setBlockedArtists,
+  subscribeBlockedArtists,
   type BlockedArtist,
   type BlocklistEntry,
   type BlocklistList,
 } from '@/lib/artistBlocklist';
 
 const QUERY_ROOT = 'artist-blocklist';
+
+/**
+ * Returns the tracks without any artist the moderators have blocked. Re-renders when the blocklist
+ * changes, so already-mounted shelves update at once. Use it wherever a list is built from
+ * cached or local data, since query-level filters alone don't cover those.
+ */
+export function useWithoutBlockedArtists<T extends { pubkey: string }>(tracks: T[]): T[] {
+  const blocked = useSyncExternalStore(subscribeBlockedArtists, getBlockedArtistsSnapshot, getBlockedArtistsSnapshot);
+  return useMemo(() => (blocked.size ? tracks.filter(track => !blocked.has(track.pubkey.toLowerCase())) : tracks), [blocked, tracks]);
+}
 
 /**
  * Push the resolved blocklist into the shared store. If it changed, cached discovery
@@ -36,8 +48,9 @@ export function useArtistBlocklistQuery(enabled = true) {
   return useQuery({
     queryKey: [QUERY_ROOT, relays.join('|')],
     enabled,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    staleTime: 30_000,
+    // Open tabs pick up new blocks within a minute. The list is a tiny query, so this is cheap.
+    refetchInterval: 60_000,
     queryFn: async () => fetchBlocklists(nostr, relays),
   });
 }

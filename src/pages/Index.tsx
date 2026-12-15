@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useHomeTracks } from "@/hooks/useHomeTracks";
 import { useWavlakeCatalog, useWavlakeGenreCatalog } from "@/hooks/useWavlake";
 import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
+import { useWithoutBlockedArtists } from "@/hooks/useArtistBlocklist";
 import { useNearViewport } from "@/hooks/useNearViewport";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useFollowedArtists } from "@/hooks/useFollowedArtists";
@@ -122,7 +123,9 @@ function HomeFreshTracks({ candidates, enabled, sessionScope }: { candidates: Tr
     if (!enabled || query.isFetching || !query.isSuccess || !liveTracks.length) return;
     writeHomeSessionSnapshot(snapshotKey, liveTracks);
   }, [enabled, query.isFetching, query.isSuccess, liveTracks, snapshotKey]);
-  const shown = query.data === undefined && stored ? stored : liveTracks;
+  const shownRaw = query.data === undefined && stored ? stored : liveTracks;
+  // Snapshots and cached queries can predate a block, so filter at render time too.
+  const shown = useWithoutBlockedArtists(shownRaw);
   return <FreshTracksCarousel tracks={shown} isLoading={query.isLoading && shown.length === 0} />;
 }
 
@@ -163,6 +166,7 @@ const Index = () => {
   const genreCatalogTracks = useMemo(() => genreCatalogQueries.flatMap(query => query.data ?? []), [genreCatalogVersion]);
   const genreCatalogTracksByGenre = useMemo(() => new Map(HOME_WAVLAKE_GENRES.map((genre, index) => [genre, genreCatalogQueries[index]?.data ?? []] as const)), [genreCatalogVersion]);
   const player = usePlayer();
+  const recentHistory = useWithoutBlockedArtists(useMemo(() => player.history.slice(0, 10), [player.history]));
   const followedArtists = useFollowedArtists(discoveryEnabled, homeAccountScope);
   const [pageSeed] = useState(() => crypto.randomUUID());
   const [genreShelfVariations, setGenreShelfVariations] = useState<Record<string, number>>({});
@@ -327,7 +331,7 @@ const Index = () => {
       <WeeklyDigest className="mt-4!" candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <LiveStreamPills />
       <div id="home-jump-back-in" className="scroll-mt-4">
-        <Shelf title="Jump back in" subtitle="Your recent listening" tracks={player.history.slice(0, 10)} dense compactCards />
+        <Shelf title="Jump back in" subtitle="Your recent listening" tracks={recentHistory} dense compactCards />
       </div>
       <div id="home-made-for-you" className="scroll-mt-4">
         <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
