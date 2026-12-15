@@ -546,9 +546,11 @@ function podcastReadRelays(config: AppConfig): string[] {
   return [...new Map(urls.map(url => [normalizeRelayAddress(url), url])).values()].sort();
 }
 
+// Returns once relays have answered plus a short grace period, instead of waiting for the slowest relay.
+// Relays still outstanding are reported in incompleteRelays; callers merge any cached results for them.
 async function queryPodcastRelays(nostr: NPool, relays: string[], filters: NostrFilter[], signal: AbortSignal) {
-  const result = await queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: true });
-  if (!result.events.length && (!result.completedRelays.length || !result.complete)) throw new Error('Not all podcast relays responded. Check your relay settings and try again.');
+  const result = await queryLibraryEvents(nostr, relays, filters, signal, { waitForAll: false });
+  if (!result.events.length && !result.completedRelays.length) throw new Error('No podcast relay responded. Check your relay settings and try again.');
   return result;
 }
 
