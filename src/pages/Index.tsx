@@ -272,6 +272,7 @@ const Index = () => {
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
       {!user && <HomeHero tracks={allMusic} onStartListening={() => document.getElementById('browse-genres-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />}
       <div className="home-hero relative isolate space-y-8 pt-6 pb-2">
+      <div className="flex flex-wrap items-center gap-3">
       <h1 className="home-greeting flex items-center gap-3 text-3xl font-bold tracking-tight">
         <span>{greeting}</span>
         {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
@@ -283,7 +284,7 @@ const Index = () => {
               type="button"
               role="status"
               aria-label={`${homeTracksQuery.data.failedRelays.length} read relay${homeTracksQuery.data.failedRelays.length === 1 ? '' : 's'} didn't respond. Show details.`}
-              className="home-relay-status inline-flex items-center gap-1.5 self-start rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-amber-300"
+              className="home-relay-status inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-amber-300"
             >
               <span aria-hidden="true" className="size-2 rounded-full bg-amber-500" />
               {homeTracksQuery.data.failedRelays.length} relay{homeTracksQuery.data.failedRelays.length === 1 ? '' : 's'} offline
@@ -306,6 +307,7 @@ const Index = () => {
           </PopoverContent>
         </Popover>
       ) : null}
+      </div>
 
       <HomeGreetingBanner />
 
