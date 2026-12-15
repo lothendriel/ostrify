@@ -321,8 +321,18 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
       player.attachMedia(video);
       player.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal || disposed) return;
-        setError('The live stream could not be loaded. Please try opening the stream source directly.');
+        // Log the hls.js failure reason so a desktop-only failure can be diagnosed from the console.
+        console.warn('[TuneStr] fatal HLS error', { type: data.type, details: data.details, status: data.response?.code, url: data.url });
         player?.destroy();
+        player = undefined;
+        // hls.js can fail on a manifest that the browser's own HLS support still plays, as on mobile
+        // Safari. Hand the stream to the native player before giving up.
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = sourceUrl;
+          setError(null);
+          return;
+        }
+        setError('The live stream could not be loaded. Please try opening the stream source directly.');
       });
     }).catch(() => { if (!disposed) setError('The HLS player could not be loaded. Open the stream source in a new tab.'); });
     return () => { disposed = true; player?.destroy(); video.pause(); video.removeAttribute('src'); video.load(); };
