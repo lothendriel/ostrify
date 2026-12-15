@@ -930,10 +930,14 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
   const progressTracks = (Array.isArray(progressQuery.data.tracks) ? progressQuery.data.tracks : []).filter((track): track is Track => !!track && typeof track === "object" && "url" in track);
   const fountainFailures = (Array.isArray(progressQuery.data.failures) ? progressQuery.data.failures : []).map(normalizeFountainEpisodeLookupFailure).filter((item): item is FountainEpisodeLookupFailure => !!item);
 
+  const homeCacheKey = `${limit}:${fountainLimit}:${relayKey}`;
   const query = useQuery<Track[]>({
     queryKey,
     enabled,
     placeholderData: (previousData) => previousData,
+    // Repeat visits start from the last saved list, then refresh in the background.
+    initialData: () => readHomeEpisodeCache(homeCacheKey)?.tracks,
+    initialDataUpdatedAt: () => readHomeEpisodeCache(homeCacheKey)?.savedAt,
     retry: 1,
     staleTime: sessionScope ? Infinity : 5 * 60 * 1000,
     refetchOnMount: sessionScope ? false : true,
@@ -947,7 +951,8 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
         // lives in an unindexed tag value and must be resolved via Fountain.
         { kinds: [1], "#k": ["podcast:item:guid"], limit: Math.min(limit, Math.max(30, fountainLimit)) },
       ];
-      const { events: discoveredEvents } = await queryPodcastRelays(nostr, relayKey.split('|').filter(Boolean), filters, signal);
+      const discovery = await queryPodcastRelays(nostr, relayKey.split('|').filter(Boolean), filters, signal);
+      const discoveredEvents = discovery.events;
       captureDiscoveredAudioEvents(nostr, discoveredEvents, user?.pubkey);
       const tracks: Track[] = [];
       const seen = new Set<string>();
@@ -957,6 +962,15 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
         if (!track || seen.has(track.url)) continue;
         seen.add(track.url);
         tracks.push({ ...track, kind: "podcast" });
+      }
+      // A partial answer (silent relays) only adds to the previous list, so a slow load can't shrink it.
+      // A complete answer is taken as-is.
+      const previousTracks = queryClient.getQueryData<Track[]>(queryKey) ?? [];
+      const partial = discovery.incompleteRelays.length > 0 && previousTracks.length > 0;
+      if (partial) {
+        const merged = new Map(previousTracks.map(track => [track.url, track]));
+        for (const track of tracks) merged.set(track.url, track);
+        tracks.splice(0, tracks.length, ...merged.values());
       }
 
       const fountainReferences = new Map<string, string | undefined>();
@@ -1014,7 +1028,16 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
         failures: lookupFailures,
         isResolving: false,
       });
-      return [...provisionalTracks.values()].sort((left, right) => right.createdAt - left.createdAt).slice(0, limit);
+      const finalTracks = [...provisionalTracks.values()].sort((left, right) => right.createdAt - left.createdAt).slice(0, limit);
+      // Save only when the list has content, and only as a complete replacement or a partial merge (see above).
+      if (finalTracks.length > 0 && !sessionScope) {
+        const saved = readHomeEpisodeCache(homeCacheKey);
+        const toSave = partial && saved
+          ? [...new Map([...saved.tracks, ...finalTracks].map(track => [track.url, track])).values()].sort((left, right) => right.createdAt - left.createdAt).slice(0, limit)
+          : finalTracks;
+        writeHomeEpisodeCache(homeCacheKey, { savedAt: Date.now(), tracks: toSave });
+      }
+      return finalTracks;
     },
   });
   const retryFountainLookups = async () => {
@@ -1192,6 +1215,49 @@ function writeEpisodeCache(relayKey: string, page: CachedEpisodePage): void {
         pubkey: track.pubkey, artist: track.artist, id: track.id, source: track.source, kind: track.kind,
       })),
       nextUntil: page.nextUntil,
+    }));
+  } catch {
+    // Storage may be full or disabled; the cache is an optimization only.
+  }
+}
+
+// Last good home-page episode list, per relay set and list size. Uses the same validation as the episode feed.
+const HOME_CACHE_PREFIX = "ostrify-home-episodes-v1:";
+
+function readHomeEpisodeCache(key: string): { savedAt: number; tracks: Track[] } | undefined {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(`${HOME_CACHE_PREFIX}${key}`) ?? "null");
+    if (!isRecord(raw) || typeof raw.savedAt !== "number" || !Array.isArray(raw.tracks)) return undefined;
+    if (Date.now() - raw.savedAt > SHOW_CACHE_MAX_AGE_MS || raw.savedAt > Date.now() + NOSTR_SHOW_FUTURE_SKEW_S * 1000) return undefined;
+    const tracks: Track[] = [];
+    const seen = new Set<string>();
+    for (const value of raw.tracks.slice(0, 200)) {
+      if (!isRecord(value) || typeof value.url !== "string" || typeof value.title !== "string" || typeof value.createdAt !== "number") continue;
+      const url = sanitizeUrl(value.url);
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      tracks.push({
+        ...(value as unknown as Track),
+        url,
+        title: clampText(text(value.title), NOSTR_SHOW_TITLE_MAX) ?? "Episode",
+        image: sanitizeUrl(typeof value.image === "string" ? value.image : undefined),
+        kind: "podcast",
+      });
+    }
+    return tracks.length ? { savedAt: raw.savedAt, tracks } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeHomeEpisodeCache(key: string, page: { savedAt: number; tracks: Track[] }): void {
+  try {
+    localStorage.setItem(`${HOME_CACHE_PREFIX}${key}`, JSON.stringify({
+      savedAt: page.savedAt,
+      tracks: page.tracks.slice(0, 200).map(track => ({
+        url: track.url, title: track.title, image: track.image, createdAt: track.createdAt, duration: track.duration,
+        pubkey: track.pubkey, artist: track.artist, id: track.id, source: track.source, kind: track.kind, showId: track.showId,
+      })),
     }));
   } catch {
     // Storage may be full or disabled; the cache is an optimization only.
