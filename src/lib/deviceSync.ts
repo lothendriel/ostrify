@@ -62,6 +62,22 @@ export function writeSyncStatus(owner: string, status: SyncStep): void {
   window.dispatchEvent(new CustomEvent(SYNC_STATUS_EVENT, { detail: owner }));
 }
 
+const HEARTBEAT_PREFIX = 'ostrify-device-sync-heartbeat:';
+
+/** Written on every sync check. If it stops moving, the sync loop is not running in this browser. */
+export function writeHeartbeat(owner: string): void {
+  try {
+    localStorage.setItem(`${HEARTBEAT_PREFIX}${owner}`, String(Date.now()));
+  } catch {
+    // Storage is unavailable, so the heartbeat cannot be shown.
+  }
+}
+
+export function readHeartbeat(owner: string): number | null {
+  const value = Number(localStorage.getItem(`${HEARTBEAT_PREFIX}${owner}`));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
 /** Subscribe to status changes for any account. Returns an unsubscribe function. */
 export function subscribeSyncStatus(listener: (owner: string) => void): () => void {
   const handler = (event: Event) => listener(String((event as CustomEvent<string>).detail));

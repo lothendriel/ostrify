@@ -12,6 +12,7 @@ import {
   clearStaleApplyingFlag,
   describeLocalState,
   deviceSnapshotId,
+  writeHeartbeat,
   isDeviceSyncApplying,
   readDeviceId,
   readLocalSnapshot,
@@ -116,6 +117,7 @@ export function useDeviceSync(): void {
     };
 
     const check = () => {
+      writeHeartbeat(owner);
       const snapshot = readLocalSnapshot(owner);
       const hasState = hasRealState({
         queueLength: Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0,

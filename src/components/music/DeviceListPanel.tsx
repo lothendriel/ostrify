@@ -11,6 +11,7 @@ import {
   DEVICE_SYNC_PREFIX,
   parseSnapshot,
   readDeviceId,
+  readHeartbeat,
   readSyncStatus,
   subscribeSyncStatus,
   writeLocalSnapshot,
@@ -80,6 +81,11 @@ export function DeviceListPanel() {
     // A browser has just published, so the list should show it without a page refresh.
     void queryClient.invalidateQueries({ queryKey: ['device-sync-list', pubkey ?? ''] });
   }), [pubkey, queryClient]);
+  // Re-read the saved status every two seconds while the panel is open, so the text can never be stale.
+  useEffect(() => {
+    const timer = setInterval(() => setTick(value => value + 1), 2000);
+    return () => clearInterval(timer);
+  }, []);
 
   const query = useQuery({
     queryKey: ['device-sync-list', pubkey ?? '', relays.join('|')],
@@ -136,11 +142,16 @@ export function DeviceListPanel() {
   const entries = query.data ?? [];
   const status = pubkey ? readSyncStatus(pubkey) : null;
   const statusText = describeStatus(status);
+  const heartbeat = pubkey ? readHeartbeat(pubkey) : null;
+  const heartbeatText = heartbeat
+    ? `Sync last checked at ${new Date(heartbeat).toLocaleTimeString()}.`
+    : 'Sync has never checked in this browser. Reload the page once after the newest version is loaded.';
 
   return (
     <div className="space-y-3">
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
       <p role="status" className="text-sm text-muted-foreground">{statusText}</p>
+      <p className="text-xs text-muted-foreground">{heartbeatText}</p>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">{entries.length === 0 ? 'No browsers have synced yet.' : `${entries.length} browser${entries.length === 1 ? '' : 's'} found.`}</p>
         <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
