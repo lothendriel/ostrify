@@ -275,6 +275,8 @@ const Index = () => {
         {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
       </h1>
 
+      <HomeGreetingBanner />
+
       <section aria-labelledby="browse-genres-heading" className="home-genres relative space-y-3 text-center">
         {isOctober && <img src="/images/october-ghost.webp" alt="" aria-hidden="true" className="october-ghost pointer-events-none absolute left-0 top-0 hidden w-20 lg:block" />}
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
@@ -288,7 +290,6 @@ const Index = () => {
       </div>
 
       <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
-      <HomeGreetingBanner />
       <WeeklyDigest candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <LiveStreamPills />
       <div id="home-jump-back-in" className="scroll-mt-4">
