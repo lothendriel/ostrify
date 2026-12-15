@@ -747,6 +747,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Cached tracks may predate `topics` or hold malformed values; always return a string array. */
+function cachedTopics(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((topic): topic is string => typeof topic === "string").slice(0, 12) : [];
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -1206,6 +1211,7 @@ function readEpisodeCache(relayKey: string): CachedEpisodePage | undefined {
         title: clampText(text(value.title), NOSTR_SHOW_TITLE_MAX) ?? "Episode",
         image: sanitizeUrl(typeof value.image === "string" ? value.image : undefined),
         kind: "podcast",
+        topics: cachedTopics(value.topics),
       });
     }
     const nextUntil = typeof raw.nextUntil === "number" && Number.isSafeInteger(raw.nextUntil) ? raw.nextUntil : undefined;
@@ -1221,7 +1227,7 @@ function writeEpisodeCache(relayKey: string, page: CachedEpisodePage): void {
       savedAt: page.savedAt,
       tracks: page.tracks.slice(0, NOSTR_SHOW_PAGE_SIZE * 3).map(track => ({
         url: track.url, title: track.title, image: track.image, createdAt: track.createdAt, duration: track.duration,
-        pubkey: track.pubkey, artist: track.artist, id: track.id, source: track.source, kind: track.kind,
+        pubkey: track.pubkey, artist: track.artist, id: track.id, source: track.source, kind: track.kind, topics: track.topics,
       })),
       nextUntil: page.nextUntil,
     }));
@@ -1251,6 +1257,7 @@ function readHomeEpisodeCache(key: string): { savedAt: number; tracks: Track[] }
         title: clampText(text(value.title), NOSTR_SHOW_TITLE_MAX) ?? "Episode",
         image: sanitizeUrl(typeof value.image === "string" ? value.image : undefined),
         kind: "podcast",
+        topics: cachedTopics(value.topics),
       });
     }
     return tracks.length ? { savedAt: raw.savedAt, tracks } : undefined;
@@ -1265,7 +1272,7 @@ function writeHomeEpisodeCache(key: string, page: { savedAt: number; tracks: Tra
       savedAt: page.savedAt,
       tracks: page.tracks.slice(0, 200).map(track => ({
         url: track.url, title: track.title, image: track.image, createdAt: track.createdAt, duration: track.duration,
-        pubkey: track.pubkey, artist: track.artist, id: track.id, source: track.source, kind: track.kind, showId: track.showId,
+        pubkey: track.pubkey, artist: track.artist, id: track.id, source: track.source, kind: track.kind, showId: track.showId, topics: track.topics,
       })),
     }));
   } catch {

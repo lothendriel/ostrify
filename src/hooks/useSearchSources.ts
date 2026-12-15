@@ -191,5 +191,5 @@ function hasData(id: string, data: {
 }
 
 function trackFields(track: Track): SearchableFields {
-  return { title: track.title, subtitle: track.artist, detail: `${track.album ?? ''} ${track.topics.join(' ')}` };
+  return { title: track.title, subtitle: track.artist, detail: `${track.album ?? ''} ${(track.topics ?? []).join(' ')}` };
 }

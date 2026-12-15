@@ -54,7 +54,7 @@ export function useNostrAudioSearch(term: string) {
         const track = eventToTrack(event);
         if (!track) continue;
         track.eventKind = event.kind;
-        const haystack = `${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${track.topics.join(' ')}`;
+        const haystack = `${track.title} ${track.artist ?? ''} ${track.album ?? ''} ${(track.topics ?? []).join(' ')}`;
         if (!matchesQueryTerms(haystack, terms)) continue;
         if (track.kind === 'music' && !isTrackVisibleInOstrify(track, user?.pubkey)) continue;
         const previous = byUrl.get(track.url);

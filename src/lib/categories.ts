@@ -167,7 +167,7 @@ export const SUBGENRES: Record<string, Subgenre[]> = {
 /** Match only explicit tags, never infer a subgenre from titles or artist names. */
 export function trackMatchesSubgenre(track: Track, subgenre: Subgenre): boolean {
   const tags = new Set(subgenre.match.map(normalizeGenreTag));
-  return track.topics.some(topic => tags.has(normalizeGenreTag(topic)));
+  return (track.topics ?? []).some(topic => tags.has(normalizeGenreTag(topic)));
 }
 
 /** Normalize hashtags and genre values so punctuation/case variants share a mapping. */
@@ -193,7 +193,7 @@ for (const category of CATEGORY_MATCHES) {
 /** All genre/topic categories assigned by explicit track or source metadata. */
 export function categoriesForTrack(track: Pick<Track, 'topics'>): string[] {
   const matched = new Set<string>();
-  for (const topic of track.topics) {
+  for (const topic of track.topics ?? []) {
     for (const categoryId of CATEGORY_IDS_BY_TAG.get(normalizeGenreTag(topic)) ?? []) matched.add(categoryId);
   }
   const orderedMatches = CATEGORY_MATCHES.filter(category => matched.has(category.id)).map(category => category.id);
@@ -215,7 +215,7 @@ export function groupTracksByCategory(tracks: Track[]): Map<string, Track[]> {
 
 /** Build searchable text for recommendation heuristics, not genre shelf assignment. */
 function trackText(track: Track): string {
-  return [track.title, track.artist ?? "", track.topics.join(" "), track.event?.content ?? ""]
+  return [track.title, track.artist ?? "", (track.topics ?? []).join(" "), track.event?.content ?? ""]
     .join(" ")
     .toLowerCase();
 }
