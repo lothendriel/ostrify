@@ -9,6 +9,7 @@ import { PlayerProvider } from "./components/PlayerProvider";
 import { RadioProvider } from "./components/RadioProvider";
 import { AppLayout } from "./components/music/AppLayout";
 import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
+import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
 import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
 import { HolidayThemeSync } from "./hooks/useHolidayThemes";
 
@@ -58,6 +59,7 @@ const ListenPage = lazy(() => import("./pages/ListenPage"));
 const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const ArtistDashboardPage = lazy(() => import("./pages/ArtistDashboardPage"));
+const ArtistBlocklistPage = lazy(() => import("./pages/ArtistBlocklistPage"));
 
 /**
  * Profiles now live at the root (`/:nip19`). Older `/artist/:id` and `/friends/:id` links
@@ -87,10 +89,17 @@ function RouteErrorBoundary({ children }: { children: ReactNode }) {
   return <ErrorBoundary key={pathname}>{children}</ErrorBoundary>;
 }
 
+/** Keeps the site-wide artist blocklist loaded for every page, signed in or not. */
+function ArtistBlocklistSync() {
+  useArtistBlocklistSync();
+  return null;
+}
+
 export function AppRouter() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <ArtistBlocklistSync />
       <PlayerProvider>
         <RadioProvider>
           <TunestrPlayerProvider>
@@ -159,6 +168,7 @@ export function AppRouter() {
                     <Route path="/friends/:nip19" element={<LegacyProfileRedirect prefix="friends" />} />
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
+                    <Route path="/artist-blocklist" element={<ArtistBlocklistPage />} />
                     {/* NIP-19 route for npub1, note1, naddr1, nevent1, nprofile1 */}
                     <Route path="/:nip19" element={<NIP19Page />} />
                     {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

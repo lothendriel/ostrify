@@ -1,0 +1,102 @@
+import { useEffect, useMemo } from 'react';
+import { useNostr } from '@nostrify/react';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { verifyEvent } from 'nostr-tools';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useChatRelays } from '@/hooks/useChatRelays';
+import {
+  blocklistTemplate,
+  fetchBlocklists,
+  isBlocklistModerator,
+  resolveBlockedArtists,
+  setBlockedArtists,
+  type BlockedArtist,
+  type BlocklistEntry,
+  type BlocklistList,
+} from '@/lib/artistBlocklist';
+
+const QUERY_ROOT = 'artist-blocklist';
+
+/**
+ * Push the resolved blocklist into the shared store. If it changed, cached discovery
+ * results are refetched so already-loaded tracks from newly blocked artists disappear.
+ */
+export function applyBlocklistLists(queryClient: QueryClient, lists: BlocklistList[]): void {
+  const blocked = resolveBlockedArtists(lists);
+  const changed = setBlockedArtists(blocked.keys());
+  if (changed) {
+    void queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== QUERY_ROOT });
+  }
+}
+
+/** Reads both moderators' blocklists. Any visitor may read; only the moderators can write. */
+export function useArtistBlocklistQuery(enabled = true) {
+  const { nostr } = useNostr();
+  const relays = useChatRelays();
+  return useQuery({
+    queryKey: [QUERY_ROOT, relays.join('|')],
+    enabled,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+    queryFn: async () => fetchBlocklists(nostr, relays),
+  });
+}
+
+/** Keeps the shared blocked-artist store in sync with the relays. Mount once, app-wide. */
+export function useArtistBlocklistSync(): void {
+  const queryClient = useQueryClient();
+  const query = useArtistBlocklistQuery();
+  const lists = query.data?.lists;
+  useEffect(() => {
+    if (lists) applyBlocklistLists(queryClient, lists);
+  }, [lists, queryClient]);
+}
+
+/** Moderator-only: block or unblock an artist by publishing the moderator's full list. */
+export function useArtistBlocklistEditor() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const relays = useChatRelays();
+  const queryClient = useQueryClient();
+  const queryKey = [QUERY_ROOT, relays.join('|')];
+
+  const save = useMutation({
+    mutationFn: async ({ pubkey, action }: { pubkey: string; action: BlocklistEntry['action'] }) => {
+      if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the two moderators can change the artist blocklist.');
+      // Read the latest lists first so this write doesn't drop entries from another device.
+      const { lists, answered } = await fetchBlocklists(nostr, relays);
+      if (!answered) throw new Error('No relay responded, so the blocklist could not be updated. Try again.');
+      const own = lists.find(list => list.pubkey === user.pubkey);
+      const entries = new Map(own?.entries);
+      entries.set(pubkey, { action, at: Math.floor(Date.now() / 1000) });
+
+      const event = await user.signer.signEvent(blocklistTemplate(entries));
+      if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
+      const outcomes = await Promise.allSettled(relays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
+      const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
+      if (!accepted) throw new Error('No relay confirmed the change. It may still have arrived; check before retrying.');
+
+      const updated: BlocklistList = { pubkey: user.pubkey, createdAt: event.created_at, entries };
+      return { lists: [...lists.filter(list => list.pubkey !== user.pubkey), updated], accepted, total: relays.length };
+    },
+    onSuccess: ({ lists }) => {
+      const prior = queryClient.getQueryData<{ lists: BlocklistList[]; answered: number }>(queryKey);
+      queryClient.setQueryData(queryKey, { lists, answered: prior?.answered ?? 0 });
+      applyBlocklistLists(queryClient, lists);
+    },
+  });
+
+  return {
+    canModerate: isBlocklistModerator(user?.pubkey),
+    save: (pubkey: string, action: BlocklistEntry['action']) => save.mutateAsync({ pubkey, action }),
+    saving: save.isPending,
+  };
+}
+
+/** Artists currently blocked, after combining both moderators' lists. */
+export function useBlockedArtists(): { blocked: Array<[string, BlockedArtist]>; isLoading: boolean; isError: boolean; lists: BlocklistList[]; refetch: () => void } {
+  const query = useArtistBlocklistQuery();
+  const lists = query.data?.lists ?? [];
+  const blocked = useMemo(() => [...resolveBlockedArtists(lists)].sort((a, b) => b[1].at - a[1].at), [lists]);
+  return { blocked, isLoading: query.isLoading, isError: query.isError, lists, refetch: () => void query.refetch() };
+}

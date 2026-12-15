@@ -2,6 +2,7 @@ import type { NostrEvent, NostrFilter, NPool } from '@nostrify/nostrify';
 import { eventToTrack, parsePodcastEpisodeTrack } from '@/lib/music';
 import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import { beginAudioCatalogScan } from '@/lib/audioCatalogCapture';
+import { isBlockedArtist } from '@/lib/artistBlocklist';
 
 // The relay returns fewer events than requested for large pages and stalls on
 // very large limits, so keep pages small. Short pages do not mean the end of data.
@@ -62,7 +63,7 @@ export function writeLastCompleteAudioCatalogCount(value: SavedAudioCatalogCount
 
 function isAudioCatalogEvent(event: NostrEvent): boolean {
   const track = event.kind === 54 ? parsePodcastEpisodeTrack(event) : eventToTrack(event);
-  return !!track && track.visibility !== 'hidden' && !event.tags.some(([name, value]) => name === 'ostrify_visibility' && value === 'hidden');
+  return !!track && track.visibility !== 'hidden' && !isBlockedArtist(event.pubkey) && !event.tags.some(([name, value]) => name === 'ostrify_visibility' && value === 'hidden');
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

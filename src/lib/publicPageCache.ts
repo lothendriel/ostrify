@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { isBlockedArtist } from "@/lib/artistBlocklist";
 
 const DATABASE_NAME = "ostrify-public-page-cache";
 const DATABASE_VERSION = 1;
@@ -63,6 +64,7 @@ function removeHiddenMusic(value: unknown): unknown {
   const record = value as Record<string, unknown>;
   if (record.visibility === "hidden") return undefined;
   if (Array.isArray(record.tags) && record.tags.some((tag: unknown) => Array.isArray(tag) && tag[0] === "ostrify_visibility" && tag[1] === "hidden")) return undefined;
+  if (typeof record.pubkey === "string" && isBlockedArtist(record.pubkey)) return undefined;
   const sanitized: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(record)) {
     const safeItem = removeHiddenMusic(item);

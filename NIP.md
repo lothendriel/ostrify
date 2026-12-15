@@ -13,6 +13,12 @@ Replies are NIP-22 kind `1111` comments that keep the community root (`A`, `K`, 
 
 Two moderators (`0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed` and `266872954d8054eef7af09b06bc0b950f73da500553e192aa700532a4d94119a`) can hide and restore chat messages. Each moderator publishes one replaceable NIP-78 event, kind `30078`, with `d` = `ostrify-chat-moderation-v1`. Each event has one `e` tag per decision: `["e", <message id>, "hide" | "show", <unix seconds>]`. Reasons for hidden messages are a NIP-44 encrypted JSON object (`{ "<message id>": "<reason>" }`) addressed to the other moderator, and are empty when no reasons are set. Ostrify ignores lists from any other pubkey. For each message, the newest decision across both moderators wins, and a tie resolves to hidden. Hidden messages are removed from the chat view for everyone. Only moderators can see them, through the "Show hidden messages" toggle, and can restore them. This is a client-side filter: the messages stay on the chat relays and other clients may still show them.
 
+### Artist blocklist
+
+Two accounts (`0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed` and `266872954d8054eef7af09b06bc0b950f73da500553e192aa700532a4d94119a`) can block and unblock artists site-wide. Each publishes one replaceable NIP-78 event, kind `30078`, with `d` = `ostrify-artist-blocklist-v1`. Each event has one `p` tag per decision: `["p", <artist pubkey hex>, "block" | "unblock", <unix seconds>]`. For each artist the newest decision across both moderators wins, and a tie resolves to blocked. Ostrify ignores lists from any other pubkey.
+
+A blocked artist's tracks are excluded for every visitor, including their own profile and the shared audio catalog forwarding. This is a client-side filter: the events stay public on relays and other clients may still show them. The blocked set is cached in the browser so blocks apply from the first render. The moderator page is at `/artist-blocklist`.
+
 ## Event kinds consumed
 
 | Kind    | Source                                   | Used for                                        |

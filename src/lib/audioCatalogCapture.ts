@@ -2,6 +2,7 @@ import type { NostrEvent, NPool } from '@nostrify/nostrify';
 import { verifyEvent } from 'nostr-tools';
 import { eventToTrack, parsePodcastEpisodeTrack } from '@/lib/music';
 import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
+import { isBlockedArtist } from '@/lib/artistBlocklist';
 
 export const AUDIO_CATALOG_CAPTURE_KEY_PREFIX = 'ostrify:audio-catalog-capture:v1:';
 export const AUDIO_CATALOG_CAPTURE_STATUS_EVENT = 'ostrify-audio-catalog-capture-status';
@@ -149,7 +150,7 @@ function isEligiblePlayableEvent(event: NostrEvent): boolean {
   if (!verifyEvent(event)) return false;
   if (event.kind === 1053) return false;
   const track = event.kind === 54 ? parsePodcastEpisodeTrack(event) : eventToTrack(event);
-  if (!track || track.visibility === 'hidden') return false;
+  if (!track || track.visibility === 'hidden' || isBlockedArtist(event.pubkey)) return false;
   if (event.tags.some(([name, value]) => name === 'ostrify_visibility' && value === 'hidden')) return false;
   return true;
 }
