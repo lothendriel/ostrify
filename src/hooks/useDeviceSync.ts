@@ -56,6 +56,9 @@ export function useDeviceSync(): void {
 
   useEffect(() => {
     if (!pubkey) return;
+    // Record that the sync started for this account, even if it cannot run. A blank status then means the
+    // sync never started, not that it stopped silently after starting.
+    writeSyncStatus(pubkey, { kind: 'waiting-for-state', at: Date.now() });
     if (!user?.signer.nip44) {
       // The signer cannot encrypt, so nothing can be synced. Say so instead of doing nothing.
       writeSyncStatus(pubkey, { kind: 'no-encryption', at: Date.now() });
