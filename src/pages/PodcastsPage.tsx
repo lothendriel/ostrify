@@ -517,6 +517,7 @@ const PodcastsPage = () => {
                 {fountainShows.isResolvingFountainShows && fountainRssShows.length > 0 && <p role="status" className="text-sm text-muted-foreground">Loading more Fountain show references…</p>}
                 {fountainShows.isLoading && !fountainShows.data?.length ? <ShowSkeletonGrid /> : filteredFountainShows.length ? <><div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">{(normalizedFountainCatalogSearch ? filteredFountainShows : filteredFountainShows.slice(0, 8)).map(show => <ShowCard key={show.id} show={show} tracks={[]} favorites={podcastFavorites.data} onToggleFavorite={(favorite, saved) => podcastFavoriteActions.toggleFavorite.mutate({ favorite, saved })} userLoggedIn={podcastFavorites.isEnabled} />)}</div>{fountainShows.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">Couldn’t load more Fountain shows. <button className="underline" onClick={() => void fountainShows.fetchNextPage()}>Try again</button></p>}</> : normalizedFountainCatalogSearch && fountainShows.hasNextPage ? <div className="rounded-xl border border-dashed p-8 text-center"><p className="text-muted-foreground">No matching Fountain shows in the results loaded so far.</p><Button className="mt-4" variant="outline" disabled={fountainShows.isFetchingNextPage} onClick={() => void fountainShows.fetchNextPage()}>{fountainShows.isFetchingNextPage ? "Searching…" : "Search more Fountain shows"}</Button></div> : normalizedFountainCatalogSearch ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No Fountain shows match “{fountainCatalogSearch.trim()}”. Try another search.</div> : fountainShows.isError && !fountainRssShows.length ? <p role="alert" className="text-sm text-destructive">Couldn’t load Fountain shows. <button className="underline" onClick={() => void fountainShows.refetch()}>Try again</button></p> : fountainShows.hasNextPage ? <div className="rounded-xl border border-dashed p-8 text-center"><p className="text-muted-foreground">Searching Nostr for Fountain shows…</p><Button className="mt-4" variant="outline" disabled={fountainShows.isFetchingNextPage} onClick={() => void fountainShows.fetchNextPage()}>{fountainShows.isFetchingNextPage ? "Searching…" : "Search for shows"}</Button></div> : fountainShows.lookupFailures.length > 0 ? null : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No Fountain shows with a public RSS feed were found in the Nostr references currently loaded.</div>}
               </section>}
+              {source === "nostr" && nostrShows.incompleteRelays > 0 && nostrShows.isFetching && <p role="status" className="text-sm text-muted-foreground">Still loading shows from slower relays. Results will fill in as they arrive.</p>}
               {source === "nostr" && (nostrShows.isRefetchError || nostrEpisodes.isRefetchError) && <p role="status" className="text-sm text-muted-foreground">Couldn’t refresh all podcast results; previously loaded items are still shown. <button type="button" className="underline" onClick={() => { void nostrShows.refetch(); void nostrEpisodes.refetch(); }}>Retry</button></p>}
               {source === "nostr" && <section className="space-y-4">
                 <div className="flex flex-wrap items-end justify-between gap-3">
@@ -620,7 +621,7 @@ function ShowCatalog({ source, shows, isLoading, error, onLoadMore, hasMore, isL
 /** Collects the problems affecting the main podcasts page for the active source. */
 function usePodcastPageIssues({ source, nostrShows, nostrEpisodes, fountainShows, fountainEpisodes }: {
   source: "nostr" | "fountain" | "directory";
-  nostrShows: { incompleteRelays: number; isError: boolean; data?: unknown[] };
+  nostrShows: { incompleteRelays: number; isError: boolean; isFetching: boolean; data?: unknown[] };
   nostrEpisodes: { data?: { pages: { incompleteRelays?: number }[] }; isError: boolean; isRefetchError: boolean; isFetchNextPageError: boolean };
   fountainShows: { lookupFailures: unknown[]; isError: boolean; data?: unknown[] };
   fountainEpisodes: { fountainLookupFailures: unknown[]; isError: boolean };
@@ -628,7 +629,8 @@ function usePodcastPageIssues({ source, nostrShows, nostrEpisodes, fountainShows
   const issues: PageStatusIssue[] = [];
   if (source === "nostr") {
     const incompleteRelays = Math.max(nostrShows.incompleteRelays, ...(nostrEpisodes.data?.pages.map(page => page.incompleteRelays ?? 0) ?? [0]));
-    if (incompleteRelays > 0) issues.push({ label: `${incompleteRelays} relay${incompleteRelays === 1 ? "" : "s"} didn't respond` });
+    // While a query is still running, slow relays are loading, not failed.
+    if (incompleteRelays > 0) issues.push({ label: `${incompleteRelays} relay${incompleteRelays === 1 ? "" : "s"} ${nostrShows.isFetching ? "still loading" : "didn't respond"}` });
     if (nostrShows.isError && !(nostrShows.data?.length)) issues.push({ label: "Nostr shows couldn't be loaded" });
     if (nostrEpisodes.isError && !(nostrEpisodes.data?.pages.length)) issues.push({ label: "Nostr episodes couldn't be loaded" });
     if (nostrEpisodes.isRefetchError || nostrEpisodes.isFetchNextPageError) issues.push({ label: "Some Nostr results couldn't be refreshed" });
