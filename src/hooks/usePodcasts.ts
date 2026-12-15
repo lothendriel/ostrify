@@ -1249,15 +1249,19 @@ export function useNostrPodcastShows(enabled = true) {
         else if (cached.event) metadata.set(pubkey, cached.event);
       }
 
-      // Metadata lookups run one batch at a time, each bounded and timed out.
+      // Batches run concurrently so the whole lookup costs one relay round trip, not one per batch.
+      const batches: string[][] = [];
       for (let index = 0; index < toLookUp.length; index += NOSTR_SHOW_METADATA_BATCH) {
-        const batch = toLookUp.slice(index, index + NOSTR_SHOW_METADATA_BATCH);
+        batches.push(toLookUp.slice(index, index + NOSTR_SHOW_METADATA_BATCH));
+      }
+      const lookupSignal = AbortSignal.any([querySignal, AbortSignal.timeout(NOSTR_SHOW_LOOKUP_TIMEOUT_MS)]);
+      await Promise.all(batches.map(async batch => {
         try {
           const metadataResult = await queryLibraryEvents(
             nostr,
             relayList,
             [{ kinds: [NOSTR_PODCAST_SHOW_KIND], authors: batch, limit: batch.length * 3 }],
-            AbortSignal.any([querySignal, AbortSignal.timeout(NOSTR_SHOW_LOOKUP_TIMEOUT_MS)]),
+            lookupSignal,
           );
           for (const event of metadataResult.events) {
             if (event.kind !== NOSTR_PODCAST_SHOW_KIND || event.created_at > now + NOSTR_SHOW_FUTURE_SKEW_S) continue;
@@ -1273,7 +1277,7 @@ export function useNostrPodcastShows(enabled = true) {
           // A failed lookup must not break the page; episode-derived shows still show.
           if (querySignal.aborted) throw error;
         }
-      }
+      }));
 
       const shows = new Map<string, PodcastShow>();
       const showAuthors = new Set([...authors, ...metadata.keys()]);
