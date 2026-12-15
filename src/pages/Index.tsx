@@ -289,7 +289,7 @@ const Index = () => {
       </section>
       </div>
 
-      <div ref={discoveryTriggerRef} aria-hidden="true" className="-my-8 h-px" />
+      <div ref={discoveryTriggerRef} aria-hidden="true" className="-mt-8 -mb-4 h-px" />
       <WeeklyDigest candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <LiveStreamPills />
       <div id="home-jump-back-in" className="scroll-mt-4">
