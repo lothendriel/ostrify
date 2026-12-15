@@ -514,10 +514,12 @@ function podcastNextUntil(eventsByRelay: Record<string, NostrEvent[]>, kinds: nu
   }));
   return boundaries.length ? Math.max(...boundaries) : undefined;
 }
-const FOUNTAIN_SHOWS_PER_LOOKUP_BATCH = 5;
+// TEST: lower concurrency to ease rate limiting on Fountain lookups. Revert after diagnosis.
+const FOUNTAIN_SHOWS_PER_LOOKUP_BATCH = 2;
 const FOUNTAIN_MAX_REFERENCE_BATCH = 16;
 const FOUNTAIN_LOOKUP_TIMEOUT_MS = 10_000;
-const FOUNTAIN_LOOKUP_RETRY_DELAYS_MS: readonly number[] = [500, 1_500];
+// TEST: longer backoff between retries. Revert after diagnosis.
+const FOUNTAIN_LOOKUP_RETRY_DELAYS_MS: readonly number[] = [3_000, 8_000];
 const FOUNTAIN_LOOKUP_CACHE_TTL_MS = 30 * 60 * 1000;
 const FOUNTAIN_LOOKUP_MISS_TTL_MS = 2 * 60 * 1000;
 const FOUNTAIN_LOOKUP_CACHE_MAX_ENTRIES = 500;
