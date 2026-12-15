@@ -289,8 +289,8 @@ const Index = () => {
 
       <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
       <WeeklyDigest candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
-      <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <Shelf title="Jump back in" subtitle="Your recent listening" tracks={player.history.slice(0, 10)} dense compactCards />
+      <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <div ref={featuredAudiobooksRef}>
         <FeaturedAudiobooks enabled={featuredAudiobooksEnabled} />
       </div>
