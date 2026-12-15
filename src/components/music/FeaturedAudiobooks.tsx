@@ -120,14 +120,14 @@ function PickCard({ book }: { book: FeaturedBook }) {
   };
 
   return (
-    <article className={`flex min-w-0 flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center transition-colors sm:px-2 ${isPlaying ? "border-emerald-300 bg-emerald-950/60" : "border-white/15 bg-black/15 hover:bg-black/25"}`}>
-      <Link to={audiobookPath(book)} className="flex min-w-0 flex-col items-center gap-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300">
-        <span className="relative"><AudiobookCover key={book.id} book={book} className="h-40 w-28 shrink-0 rounded-lg border border-white/20 bg-white/10 shadow-md sm:h-52 sm:w-36 xl:h-60 xl:w-40" /><span className="absolute right-1.5 top-1.5 rounded-full bg-black/80 px-2 py-1 text-[10px] font-semibold leading-none text-white">{isPlaying ? "Playing" : "Audiobook"}</span></span>
+    <article className={`flex min-w-0 flex-col items-center gap-1 rounded-xl border px-1 py-2 sm:px-2 text-center transition-colors sm:px-2 ${isPlaying ? "border-emerald-300 bg-emerald-950/60" : "border-white/15 bg-black/15 hover:bg-black/25"}`}>
+      <Link to={audiobookPath(book)} className="flex w-full min-w-0 flex-col items-center gap-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300">
+        <span className="relative block w-full max-w-36"><AudiobookCover key={book.id} book={book} className="aspect-[2/3] w-full max-w-36 rounded-lg border border-white/20 bg-white/10 shadow-md" /><span className="absolute right-1.5 top-1.5 rounded-full bg-black/80 px-2 py-1 text-[10px] font-semibold leading-none text-white">{isPlaying ? "Playing" : "Audiobook"}</span></span>
         <span className="line-clamp-2 min-h-10 max-w-full text-base font-semibold leading-tight text-white hover:underline sm:text-lg">{book.title}</span>
       </Link>
       <p className="max-w-full truncate text-sm leading-tight text-white/75">{book.author}</p>
       <p className="text-xs font-medium leading-none text-emerald-100/90">{sourceLabel}</p>
-      <Button type="button" size="sm" variant="secondary" disabled={!canPlay} onClick={playBook} className="mt-0.5 h-9 min-w-28 rounded-full border border-white/20 bg-white/90 px-4 text-sm text-slate-950 hover:bg-white disabled:bg-white/70 disabled:text-slate-600">
+      <Button type="button" size="sm" variant="secondary" disabled={!canPlay} onClick={playBook} className="mt-0.5 h-9 w-full max-w-36 rounded-full border border-white/20 bg-white/90 px-3 text-sm text-slate-950 hover:bg-white disabled:bg-white/70 disabled:text-slate-600">
         {isPlaying ? <Pause className="size-3.5 fill-current" /> : <Play className="size-3.5 fill-current" />}
         {isPlaying ? "Pause" : details.isLoading ? "Loading" : details.isError || !canPlay ? "Unavailable" : "Listen"}
       </Button>
@@ -137,11 +137,11 @@ function PickCard({ book }: { book: FeaturedBook }) {
 
 function PickSkeleton() {
   return (
-    <div className="flex flex-col items-center gap-1 px-1.5 py-1">
-      <Skeleton className="h-40 w-28 rounded-lg bg-white/20 sm:h-52 sm:w-36 xl:h-60 xl:w-40" />
+    <div className="flex min-w-0 flex-col items-center gap-1 px-1 py-1">
+      <Skeleton className="aspect-[2/3] w-full max-w-36 rounded-lg bg-white/20" />
       <Skeleton className="h-4 w-24 bg-white/20" />
       <Skeleton className="h-3 w-16 bg-white/20" />
-      <Skeleton className="h-9 w-28 rounded-full bg-white/20" />
+      <Skeleton className="h-9 w-24 rounded-full bg-white/20" />
     </div>
   );
 }
@@ -186,13 +186,13 @@ export function FeaturedAudiobooks({ enabled }: { enabled: boolean }) {
         <div className="relative grid grid-cols-1 divide-y divide-white/20 lg:grid-cols-[2fr_4fr] lg:divide-x lg:divide-y-0">
           <section aria-labelledby="weekly-featured-audiobooks" className="min-w-0 space-y-1.5 px-3 py-3 sm:px-4">
             <h3 id="weekly-featured-audiobooks" className="text-center text-xs font-bold uppercase tracking-[0.16em] text-emerald-200">This Week’s Favorites</h3>
-            <div className="grid grid-cols-2 divide-x divide-white/15">
+            <div className="grid min-w-0 grid-cols-2 divide-x divide-white/15">
               {showSkeletons ? Array.from({ length: WEEKLY_PICK_COUNT }, (_, index) => <PickSkeleton key={`weekly-skeleton-${index}`} />) : picks?.weekly.map(book => <PickCard key={book.id} book={book} />)}
             </div>
           </section>
           <section aria-labelledby="daily-featured-audiobooks" className="min-w-0 space-y-1.5 px-3 py-3 sm:px-4">
             <h3 id="daily-featured-audiobooks" className="text-center text-xs font-bold uppercase tracking-[0.16em] text-emerald-200">Today’s Winners</h3>
-            <div className="grid grid-cols-2 xl:grid-cols-4">
+            <div className="grid min-w-0 grid-cols-2 xl:grid-cols-4">
               {showSkeletons ? Array.from({ length: DAILY_PICK_COUNT }, (_, index) => <div key={`daily-skeleton-${index}`} className={index === 0 ? "" : index % 2 === 1 ? "border-l border-white/15" : "xl:border-l xl:border-white/15"}><PickSkeleton /></div>) : picks?.daily.map((book, index) => <div key={book.id} className={index === 0 ? "" : index % 2 === 1 ? "border-l border-white/15" : "xl:border-l xl:border-white/15"}><PickCard book={book} /></div>)}
             </div>
           </section>
