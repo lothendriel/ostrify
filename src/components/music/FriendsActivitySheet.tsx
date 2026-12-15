@@ -209,20 +209,6 @@ function listeningStatusTrackPath(tags: string[][] | undefined, listening: Liste
   return audioTag ? audioUrlTrackPath(audioTag, listening) : undefined;
 }
 
-/**
- * Build a search query from a status with no track reference. The title comes first so the link
- * lands on the song itself; the artist narrows it to the right song when titles repeat. Search
- * matches terms across title and artist, so both can be in one query.
- */
-function listeningStatusSearchQuery(listening: ListeningStatus): string {
-  // A station name identifies live radio; the artist after it is whatever is playing right now.
-  if (listening.station) return listening.station;
-  // Search the title, which is what the link names. Adding the artist drops results to zero whenever a
-  // publisher writes the label or several collaborators there, and the title alone has the best recall.
-  const stripped = listening.title.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim();
-  return (stripped || listening.title).split(' ').filter(Boolean).slice(0, 8).join(' ');
-}
-
 function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; tags?: string[][]; updatedAt?: number; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
@@ -237,12 +223,10 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   const streamQuery = useTunestrStreamById(streamEventId, !!streamEventId);
   const videoStream = odyseeVideo ?? streamQuery.data ?? undefined;
   const { openStream, openOdysee } = useTunestrPlayer();
-  // Without a track reference (older statuses, other apps), open the live station or search Ostrify.
-  const searchQuery = listening ? listeningStatusSearchQuery(listening) : '';
-  // A resolved station opens its own page; otherwise a station search lands on the radio tab.
-  const searchPath = searchQuery ? `/search?q=${encodeURIComponent(searchQuery)}${listening?.station ? '&type=radio' : ''}` : undefined;
+  // Only a direct reference or a resolved live station is clickable. A status without one came from
+  // another app or an older client, and a search for its title would usually find nothing in Ostrify.
   const stationPath = station ? `/audio?radio=${station.id.toLowerCase()}` : undefined;
-  const trackPath = trackReference ?? stationPath ?? searchPath;
+  const trackPath = trackReference ?? stationPath;
   // A referenced event may still turn out to be a stream; do not offer the track page meanwhile.
   const awaitingStream = !!streamEventId && !videoStream && streamQuery.isLoading;
   const openVideo = () => {
@@ -266,7 +250,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
             : awaitingStream
               ? <span className="font-medium text-foreground">{listening.title}</span>
               : trackPath
-                ? <Link to={trackPath} onClick={close} title={stationPath ? `Open ${station?.name ?? 'the live station'}` : trackReference ? `Open ${listening.title}` : `Search Ostrify for “${searchQuery}”`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
+                ? <Link to={trackPath} onClick={close} title={stationPath ? `Open ${station?.name ?? 'the live station'}` : `Open ${listening.title}`} className="font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary rounded-sm">{listening.title}</Link>
                 : <span className="font-medium text-foreground">{listening.title}</span>}{listening.artist && <span className="text-muted-foreground"> · {listening.artist}</span>}</p>
           {stale ? <p className="truncate text-amber-700 dark:text-amber-400" title="This status hasn’t been updated in a while and may be out of date.">Possibly out of date · updated {formatAge(ageSeconds!)}</p> : ageSeconds !== undefined && <p className="truncate text-muted-foreground">Updated {formatAge(ageSeconds)}</p>}
         </div> : <>
