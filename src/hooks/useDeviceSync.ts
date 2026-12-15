@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useNostr } from '@nostrify/react';
+import { useLocation } from 'react-router-dom';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import type { AppConfig } from '@/contexts/AppContext';
@@ -53,6 +54,8 @@ export function useDeviceSync(): void {
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const pubkey = user?.pubkey;
+  const { pathname } = useLocation();
+  const onSettings = pathname === '/settings';
   const relays = pubkey ? syncRelays(config, pubkey) : [];
   const relayKey = relays.join('|');
 
@@ -61,7 +64,9 @@ export function useDeviceSync(): void {
   latest.current = { nostr, relays };
 
   useEffect(() => {
-    if (!pubkey) return;
+    // Sync runs only on the Settings page, when someone is looking to link or compare browsers. Elsewhere it
+    // does nothing: no publishing, no signing, no decrypting, so ordinary listening never prompts the signer.
+    if (!pubkey || !onSettings) return;
     // Record that the sync started for this account, even if it cannot run. A blank status then means the
     // sync never started, not that it stopped silently after starting.
     writeSyncStatus(pubkey, { kind: 'waiting-for-state', at: Date.now() });
@@ -209,5 +214,5 @@ export function useDeviceSync(): void {
     };
     // relayKey is the stable identity of the relay list; the refs above carry the live value.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pubkey, user?.signer, relayKey]);
+  }, [pubkey, user?.signer, relayKey, onSettings]);
 }
