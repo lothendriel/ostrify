@@ -31,7 +31,7 @@ function readLocalDeletion(pubkey: string, id: string): number | undefined {
 
 /** Playlist events seen so far, plus the cursor for the next, older batch. */
 type PlaylistPageParam = { until?: number; seen: NostrEvent[] };
-type PlaylistPage = PublicMusicPlaylistDiscovery & { seen: NostrEvent[]; nextUntil?: number };
+type PlaylistPage = PublicMusicPlaylistDiscovery & { failedRelays: string[]; seen: NostrEvent[]; nextUntil?: number };
 /** Cached shape of the `['ostrify-public-playlists', ...]` infinite query. */
 export type PublicMusicPlaylistInfiniteData = { pages: PlaylistPage[]; pageParams: PlaylistPageParam[] };
 
@@ -159,6 +159,7 @@ export function usePublicMusicPlaylists(enabled = true) {
       const activeRelays = relays.filter(url => !isRelayCoolingDown(url));
       const dormantRelays = relays.filter(url => isRelayCoolingDown(url));
       const dormantFetched: NostrEvent[][] = [];
+      const dormantFailed: string[] = [];
       const dormantPromises = dormantRelays.map(url => queryRelay(url).then(
         value => {
           dormantFetched.push(value);
@@ -166,6 +167,7 @@ export function usePublicMusicPlaylists(enabled = true) {
         },
         () => {
           if (!signal.aborted) recordRelayOutcome(url, false);
+          dormantFailed.push(url);
         },
       ));
       const results = await Promise.allSettled(activeRelays.map(queryRelay));
@@ -173,6 +175,7 @@ export function usePublicMusicPlaylists(enabled = true) {
       if (signal.aborted) throw signal.reason;
       results.forEach((result, index) => recordRelayOutcome(activeRelays[index], result.status === 'fulfilled'));
       const failedRelayCount = results.filter(result => result.status === 'rejected').length + dormantRelays.length - dormantFetched.length;
+      const failedRelays = [...activeRelays.filter((_, index) => results[index].status === 'rejected'), ...dormantFailed];
       if (!results.some(result => result.status === 'fulfilled') && dormantFetched.length === 0) throw new Error('Could not query any read relays');
       const fetched = [...results.flatMap(result => result.status === 'fulfilled' ? result.value : []), ...dormantFetched.flat()];
       const seenById = new Map([...pageParam.seen, ...fetched].map(event => [event.id, event]));
@@ -183,13 +186,13 @@ export function usePublicMusicPlaylists(enabled = true) {
       const oldest = fetched.reduce<number | undefined>((min, event) => min === undefined || event.created_at < min ? event.created_at : min, undefined);
       // Stop when a batch adds nothing new, so Next can't keep loading empty pages.
       const addedNew = events.length > pageParam.seen.length;
-      return { ...discovery, seen: events, nextUntil: relayFilled && addedNew && oldest !== undefined ? oldest : undefined };
+      return { ...discovery, failedRelays, seen: events, nextUntil: relayFilled && addedNew && oldest !== undefined ? oldest : undefined };
     },
   });
 
   const last = query.data?.pages.at(-1);
   return {
     ...query,
-    data: last ? { playlists: last.playlists, failedRelayCount: last.failedRelayCount } : undefined,
+    data: last ? { playlists: last.playlists, failedRelayCount: last.failedRelayCount, failedRelays: last.failedRelays } : undefined,
   };
 }

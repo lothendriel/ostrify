@@ -2,10 +2,13 @@ import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { relayDomain } from "@/lib/relayDomain";
 
 export interface PageStatusIssue {
   /** Short description shown in the popover, e.g. "3 relays didn't respond". */
   label: string;
+  /** Relay URLs affected by this issue. Shown as short domain names. */
+  relays?: string[];
 }
 
 interface PageStatusBadgeProps {
@@ -49,8 +52,19 @@ export function PageStatusBadge({ issues, onRetry, isRetrying = false, count, sh
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 text-sm">
         <p className="font-semibold">Some results may be incomplete</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-          {issues.map(issue => <li key={issue.label}>{issue.label}</li>)}
+        <ul className="mt-2 space-y-2 text-muted-foreground">
+          {issues.map(issue => (
+            <li key={issue.label}>
+              <span className="block">{issue.label}</span>
+              {issue.relays && issue.relays.length > 0 && (
+                <ul className="mt-1 flex flex-wrap gap-1">
+                  {issue.relays.map(relay => (
+                    <li key={relay} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs" title={relay}>{relayDomain(relay)}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
         </ul>
         <Button
           type="button"

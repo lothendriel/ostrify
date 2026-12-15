@@ -40,7 +40,7 @@ function ReleaseLinks({ items }: { items: WavlakeRelease[] }) {
   ))}</div>;
 }
 
-function CatalogTracks({ artistId, onTracksChange }: { artistId?: string; onTracksChange?: (tracks: Track[]) => void }) {
+function CatalogTracks({ artistId, onTracksChange, embedded = false }: { artistId?: string; onTracksChange?: (tracks: Track[]) => void; embedded?: boolean }) {
   const catalog = useWavlakeCatalog(artistId);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPage = Number(searchParams.get('page') ?? '1');
@@ -71,7 +71,7 @@ function CatalogTracks({ artistId, onTracksChange }: { artistId?: string; onTrac
   };
   return <section className="space-y-4">
     <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-2xl font-bold">{artistId ? 'Songs' : 'Latest tracks'}</h2><span className="text-sm text-muted-foreground">{catalog.data?.pages[0]?.total != null ? `${catalog.data.pages[0].total.toLocaleString()} tracks in this catalog` : 'From Wavlake'}</span></div>
-    {catalog.isError && <p role="alert" className="text-sm text-destructive">Could not load Wavlake tracks. {catalog.error.message} <button className="underline" onClick={() => catalog.refetch()}>Try again</button></p>}
+    {catalog.isError && !embedded && <p role="alert" className="text-sm text-destructive">Could not load Wavlake tracks. {catalog.error.message} <button className="underline" onClick={() => catalog.refetch()}>Try again</button></p>}
     <TrackList tracks={tracks} isLoading={catalog.isLoading && tracks.length === 0} emptyMessage="No playable tracks found in this catalog." hasMore={catalog.hasNextPage} isLoadingMore={catalog.isFetchingNextPage} onLoadMore={loadWavlakeTracks} page={visiblePage} onPageChange={nextPageNumber => updatePage(Math.max(1, Math.min(pageCount + (catalog.hasNextPage ? 1 : 0), nextPageNumber)))} />
 
   </section>;
@@ -85,8 +85,9 @@ function RankedReleaseCard({ item }: { item: CatalogItem }) {
   </Link>;
 }
 
-function FeaturedRankings() {
+function FeaturedRankings({ inlineErrors = true }: { inlineErrors?: boolean }) {
   const rankings = useWavlakeRankedReleases();
+  if (rankings.isError && !inlineErrors) return null;
   if (rankings.isLoading && !rankings.data) return <section className="space-y-3"><h2 className="text-2xl font-bold">From Wavlake’s top tracks</h2><div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="aspect-square rounded-lg" />)}</div></section>;
   if (rankings.isError) return <p className="text-sm text-muted-foreground">Wavlake rankings are unavailable right now. <button className="underline" onClick={() => void rankings.refetch()}>Try again</button></p>;
   if (!rankings.data?.artists.length && !rankings.data?.albums.length) return <p className="text-sm text-muted-foreground">No ranked artists or albums are available right now.</p>;
@@ -165,7 +166,11 @@ export function RankedReleasesPage({ type }: { type: 'artist' | 'album' }) {
   </div>;
 }
 
-export function WavlakeDiscovery() {
+/**
+ * Wavlake discovery. When `embedded` (used on the Music page), source-level errors are
+ * left to the page's status badge instead of rendering inline.
+ */
+export function WavlakeDiscovery({ embedded = false }: { embedded?: boolean } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') ?? '';
   const [query, setQuery] = useState(initialQuery);
@@ -193,7 +198,7 @@ export function WavlakeDiscovery() {
     <p className="text-sm text-muted-foreground">Like tracks and follow artists in Ostrify. Your library is stored publicly on Nostr.</p>
     {query.trim().length >= 2 ? <section className="space-y-4"><h2 className="text-2xl font-bold">Search results</h2>
       {(debounced !== query.trim() || (search.isFetching && !results.length)) ? <Skeleton className="h-24 w-full" /> : search.isError && !results.length ? <p role="alert" className="text-destructive">Wavlake search is unavailable. <button className="underline" onClick={() => search.refetch()}>Try again</button></p> : <><CatalogLinks items={links} /><TrackList tracks={tracks} emptyMessage={links.length ? 'No playable tracks in these results.' : 'No matching Wavlake results.'} /></>}
-    </section> : <><FeaturedRankings /><CatalogTracks /></>}
+    </section> : <><FeaturedRankings inlineErrors={!embedded} /><CatalogTracks embedded={embedded} /></>}
   </div>;
 }
 

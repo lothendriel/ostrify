@@ -430,9 +430,12 @@ export function useTunestrLiveStreams(enabled = true) {
   }).sort((a, b) => b.createdAt - a.createdAt));
   const completed = results.filter(result => result.data?.complete && !result.isError).length;
   const incomplete = results.filter(result => result.isError || result.data?.complete === false).length;
+  // Relays that did not finish a live check, for the page status badge (DROPS and Ostrify are not counted).
+  const incompleteRelays = results.flatMap((result, index) => (result.isError || result.data?.complete === false ? [relays[index]] : []))
+    .filter((url): url is string => !!url && url !== OSTRIFY_RELAY_URL);
   const revisionIncomplete = authors.length > 250 || (revisionFilters.length > 0 && checks.some(result => result.isError || result.data?.complete === false || result.isPending));
   return {
-    streams, completed, incomplete: incomplete + (revisionIncomplete ? 1 : 0), relayCount: relays.length,
+    streams, completed, incomplete: incomplete + (revisionIncomplete ? 1 : 0), incompleteRelays, relayCount: relays.length,
     isLoading: enabled && results.some(result => result.isPending && result.isFetching),
     isFetching: enabled && [...results, ...checks, ...outboxChecks].some(result => result.isFetching),
     refetch: () => Promise.all([...results, ...checks.filter(() => revisionFilters.length > 0), ...outboxChecks.filter(() => revisionFilters.length > 0)].map(result => result.refetch())),

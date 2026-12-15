@@ -27,7 +27,7 @@ import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { HomeHero } from "@/components/music/HomeHero";
 import { WeeklyDigest } from "@/components/music/WeeklyDigest";
 import { HomeGreetingBanner } from "@/components/music/HomeGreetingBanner";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { PageStatusBadge } from "@/components/music/PageStatusBadge";
 import { CATEGORIES, categoriesForTrack, groupTracksByCategory } from "@/lib/categories";
 import { buildVariedHomeShelf } from "@/lib/homeRecommendations";
 import { readHomeShelfHistory, writeHomeShelfHistory } from "@/lib/homeShelfHistory";
@@ -281,36 +281,14 @@ const Index = () => {
         <span>{greeting}</span>
         {isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />}
       </h1>
-      {homeTracksQuery.data?.failedRelays.length ? (
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              role="status"
-              aria-label={`${homeTracksQuery.data.failedRelays.length} read relay${homeTracksQuery.data.failedRelays.length === 1 ? '' : 's'} didn't respond. Show details.`}
-              className="home-relay-status inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-amber-300"
-            >
-              <span aria-hidden="true" className="size-2 rounded-full bg-amber-500" />
-              {homeTracksQuery.data.failedRelays.length} relay{homeTracksQuery.data.failedRelays.length === 1 ? '' : 's'} offline
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-72 text-sm">
-            <p className="font-semibold">Some read relays didn't respond</p>
-            <p className="mt-1 text-muted-foreground">Showing available music while they're unavailable.</p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="mt-3 w-full"
-              disabled={homeTracksQuery.isFetching}
-              onClick={() => { void homeTracksQuery.refetch(); }}
-            >
-              <RefreshCw aria-hidden="true" className={`size-4 ${homeTracksQuery.isFetching ? 'animate-spin' : ''}`} />
-              {homeTracksQuery.isFetching ? 'Trying again…' : 'Try again'}
-            </Button>
-          </PopoverContent>
-        </Popover>
-      ) : null}
+      <PageStatusBadge
+        className="home-relay-status"
+        showRelaySettingsLink
+        issues={homeTracksQuery.data?.failedRelays.length ? [{ label: "Some read relays didn't respond. Showing available music while they're unavailable.", relays: homeTracksQuery.data.failedRelays }] : []}
+        count={homeTracksQuery.data?.failedRelays.length ?? 0}
+        onRetry={() => { void homeTracksQuery.refetch(); }}
+        isRetrying={homeTracksQuery.isFetching}
+      />
       </div>
 
       <HomeGreetingBanner />

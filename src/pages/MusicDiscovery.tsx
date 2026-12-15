@@ -6,6 +6,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
 import { ChevronLeft, ChevronRight, ExternalLink, Music2, Play, Radio, RefreshCw, Search, Video } from 'lucide-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { PageStatusBadge, type PageStatusIssue } from '@/components/music/PageStatusBadge';
+import { uniqueCountedRelays } from '@/lib/relayDomain';
+import { useWavlakeCatalog, useWavlakeRankedReleases } from '@/hooks/useWavlake';
+import { usePublicMusicPlaylists } from '@/hooks/usePublicMusicPlaylists';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { WavlakeDiscovery } from '@/pages/WavlakePage';
 import { NostrCollections } from '@/components/music/NostrCollections';
@@ -101,15 +105,21 @@ async function fetchOdyseeMusic(page: number, signal: AbortSignal) {
   return { videos: data.result.items.flatMap(claim => { if (!claim || typeof claim !== 'object') return []; const video = parseOdyseeVideo(claim); return video ? [video] : []; }), hasMore: typeof data.result.total_pages === 'number' ? page < data.result.total_pages : data.result.items.length === 24 };
 }
 
-function OdyseeDiscovery() {
-  const { openOdysee } = useTunestrPlayer();
-  const [page, setPage] = usePageParam('opage');
-  const query = useInfiniteQuery({
+/** Odysee music videos. Shared by the page status badge and the Odysee tab (same query key). */
+function useOdyseeMusicQuery(enabled = true) {
+  return useInfiniteQuery({
     queryKey: ['odysee-music'], initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => fetchOdyseeMusic(pageParam, signal),
     getNextPageParam: (lastPage, pages) => lastPage.hasMore ? pages.length + 1 : undefined,
     staleTime: 5 * 60 * 1000,
+    enabled,
   });
+}
+
+function OdyseeDiscovery() {
+  const { openOdysee } = useTunestrPlayer();
+  const [page, setPage] = usePageParam('opage');
+  const query = useOdyseeMusicQuery();
   const videos = Array.from(new Map((query.data?.pages.flatMap(batch => batch.videos) ?? []).map(video => [video.id, video])).values());
   const pageCount = Math.max(1, Math.ceil(videos.length / RESULTS_PER_PAGE));
   const currentPage = Math.min(page, pageCount);
@@ -134,7 +144,6 @@ function OdyseeDiscovery() {
   return <div className="space-y-6">
     <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-semibold uppercase tracking-wider text-primary">Discover on Odysee</p><h2 className="mt-2 text-2xl font-bold">Music videos</h2><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Recent videos from Odysee’s Music category. Play in Ostrify using Odysee’s embedded player, or visit the original video.</p></div><a href="https://odysee.com/$/music" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">Explore on Odysee <ExternalLink className="size-4" /></a></div>
     {query.isLoading && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading Odysee videos">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="aspect-video rounded-xl" />)}</div>}
-    {query.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Odysee videos couldn’t be loaded. Please try again. <button type="button" className="font-semibold underline" onClick={() => void (query.isFetchNextPageError ? next() : query.refetch())}>Retry</button></div>}
     {!query.isLoading && !query.isError && !videos.length && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">No videos were found in Odysee’s Music category right now.</div>}
     {pagination('top')}
     {visibleVideos.length > 0 && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{visibleVideos.map(video => <article key={video.id} className="ostrify-audio-card overflow-hidden rounded-xl">
@@ -247,7 +256,6 @@ function PodcastIndexMusicDiscovery() {
       <section className="space-y-4" aria-label="Podcast Index releases">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-xl font-bold">Discover releases</h3>{!releases.isLoading && !releases.isError && <p className="text-sm text-muted-foreground">{items.length} releases returned</p>}</div>
       {releases.isLoading && <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" aria-label="Loading music releases">{Array.from({ length: 10 }, (_, index) => <Skeleton key={index} className="aspect-square rounded-xl" />)}</div>}
-      {releases.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Podcast Index music couldn’t be loaded. The music endpoints require an updated Ostrify Worker and configured Podcast Index credentials. <button className="font-semibold underline" onClick={() => void releases.refetch()}>Retry</button></div>}
       {!releases.isLoading && !releases.isError && !items.length && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">No music releases found. Try another artist or release.</div>}
       {pagination('releases', 'top')}
       {visible.length > 0 && <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">{visible.map(release => <article key={release.feedId} className="ostrify-audio-card relative min-w-0 rounded-xl p-3"><button type="button" onClick={() => setSelected(release)} className="group block w-full min-w-0 text-left focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Open release ${release.title}`}>{release.image ? <img src={release.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-square w-full rounded-lg object-cover" /> : <div className="flex aspect-square items-center justify-center rounded-lg bg-secondary"><Music2 className="size-10 text-muted-foreground" /></div>}<span className="mt-3 block truncate font-semibold group-hover:text-primary">{release.title}</span></button>{release.artist ? <Link to={`/tuniverse/artist/${release.feedId}`} state={returnState} className="mt-1 block truncate text-sm text-muted-foreground hover:text-primary hover:underline">{release.artist}</Link> : <span className="mt-1 block text-sm text-muted-foreground">Unknown artist</span>}{release.trackCount !== undefined && <span className="mt-1 block text-xs text-muted-foreground">{release.trackCount} {release.trackCount === 1 ? 'track' : 'tracks'}</span>}<SaveAlbumButton compact tuniverseFeedId={release.feedId} album={{ title: release.title }} artist={release.artist} image={release.image} className="absolute right-4 top-4" /></article>)}</div>}
@@ -413,8 +421,54 @@ export default function MusicDiscovery() {
   const [trackPage, setTrackPage] = usePageParam('npage');
   const currentTrackPage = Math.min(trackPage, trackPageCount);
   const filteredTracks = matchingTracks;
-  const latest = feed.data?.pages.at(-1);
-  const failed = latest?.failed ?? [];
+  // Failures are combined across every loaded page, so earlier batches still count.
+  const failed = useMemo(() => uniqueCountedRelays(feed.data?.pages.flatMap(page => page.failed) ?? []), [feed.data]);
+  const playlists = usePublicMusicPlaylists(activeTab === 'nostr');
+  const playlistFailed = uniqueCountedRelays(playlists.data?.failedRelays ?? []);
+  // Discovery and playlist relay failures are merged into one list per source.
+  const nostrFailed = uniqueCountedRelays([...failed, ...playlistFailed]);
+  const nostrHasFailed = feed.isError || nostrFailed.length > 0;
+  // Wavlake and Tuniverse fetch their data inside their tab components. These are the same
+  // query keys, so reading them here shares the cache and does not add requests.
+  const wavlakeCatalog = useWavlakeCatalog(undefined, activeTab === 'wavlake');
+  const wavlakeRankings = useWavlakeRankedReleases();
+  const tuniverseReleases = usePodcastIndexMusic('', activeTab === 'podcast-index');
+  const odysee = useOdyseeMusicQuery(activeTab === 'odysee');
+  const liveFailedRelays = uniqueCountedRelays(live.incompleteRelays);
+  const liveNeverCompleted = !live.isLoading && live.completed === 0;
+  const tunestrFailed = useMemo(() => uniqueCountedRelays(tunestr.data?.pages.flatMap(page => page.failed) ?? []), [tunestr.data]);
+  const tunestrRevisionsUnconfirmed = tunestr.data?.pages.some(page => page.unconfirmed) ?? false;
+
+  // Only the active tab's sources feed the badge, matching how the Podcasts page works.
+  const pageIssues: PageStatusIssue[] = (() => {
+    if (activeTab === 'nostr') return [
+      ...(nostrHasFailed ? [{ label: nostrFailed.length ? `${nostrFailed.length} relay${nostrFailed.length === 1 ? '' : 's'} didn't respond` : "Nostr music couldn't be loaded", relays: nostrFailed }] : []),
+    ];
+    if (activeTab === 'streams') return [
+      ...(liveFailedRelays.length > 0 || liveNeverCompleted ? [{ label: liveFailedRelays.length ? `${liveFailedRelays.length} live relay${liveFailedRelays.length === 1 ? '' : 's'} didn't finish` : 'Live streams could not be checked', relays: liveFailedRelays }] : []),
+      ...(tunestr.isError ? [{ label: "TuneStr recordings couldn't be loaded" }] : []),
+      ...(tunestrFailed.length || tunestrRevisionsUnconfirmed ? [{ label: tunestrFailed.length ? `${tunestrFailed.length} recording relay${tunestrFailed.length === 1 ? '' : 's'} didn't respond` : 'Some recording revisions could not be checked', relays: tunestrFailed }] : []),
+    ];
+    if (activeTab === 'wavlake') return [
+      ...(wavlakeCatalog.isError ? [{ label: "Wavlake tracks couldn't be loaded" }] : []),
+      ...(wavlakeRankings.isError ? [{ label: "Wavlake rankings couldn't be loaded" }] : []),
+    ];
+    if (activeTab === 'podcast-index') return [
+      ...(tuniverseReleases.isError ? [{ label: "Tuniverse music couldn't be loaded" }] : []),
+    ];
+    if (activeTab === 'odysee') return [
+      ...(odysee.isError && !odysee.data ? [{ label: "Odysee videos couldn't be loaded" }] : []),
+    ];
+    return [];
+  })();
+  const retryActiveTab = () => {
+    if (activeTab === 'nostr') void feed.refetch();
+    else if (activeTab === 'streams') { void live.refetch(); void tunestr.refetch(); }
+    else if (activeTab === 'wavlake') { void wavlakeCatalog.refetch(); void wavlakeRankings.refetch(); }
+    else if (activeTab === 'podcast-index') void tuniverseReleases.refetch();
+    else if (activeTab === 'odysee') void odysee.refetch();
+  };
+  const retryingActiveTab = activeTab === 'nostr' ? feed.isFetching : activeTab === 'streams' ? live.isFetching || tunestr.isFetching : activeTab === 'wavlake' ? wavlakeCatalog.isFetching || wavlakeRankings.isFetching : activeTab === 'podcast-index' ? tuniverseReleases.isFetching : activeTab === 'odysee' ? odysee.isFetching : false;
   const tunedStreams = useMemo(() => mergeTunestrPages(tunestr.data?.pages ?? []), [tunestr.data]);
   const liveStreams = live.streams;
   const recordings = tunedStreams.filter(stream => !stream.isLive);
@@ -450,6 +504,7 @@ export default function MusicDiscovery() {
       <div className="flex items-center gap-2 text-emerald-200 text-sm font-semibold uppercase tracking-wider"><Music2 className="size-4" /> Music for every listener</div>
       <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mt-3">Music</h1>
       <p className="text-muted-foreground mt-3 max-w-2xl">Explore music from Nostr, Wavlake, and Podcast Index, plus TuneStr and Odysee videos.</p>
+      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={pageIssues} onRetry={retryActiveTab} isRetrying={retryingActiveTab} />
     </header>
     <Tabs value={activeTab} onValueChange={value => setSearchParams(value === 'nostr' ? {} : { source: value }, { replace: true })} className="space-y-6">
       <TabsList aria-label="Music and video sources" className="group-data-[orientation=horizontal]/tabs:h-auto grid w-full max-w-4xl items-start gap-4 bg-transparent p-0 sm:grid-cols-[3fr_2fr]">
@@ -475,13 +530,11 @@ export default function MusicDiscovery() {
           <div className="space-y-2"><div className="relative max-w-xl"><Search className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input className="h-12 rounded-full bg-secondary pl-11" aria-label="Search Nostr music" placeholder="Search tracks, artists, albums, and tags" value={nostrSearch} onChange={event => { setNostrSearch(event.target.value); setTrackPage(1); }} /></div><p className="text-sm text-muted-foreground">Searches loaded relay tracks by title, artist, album, and tags. Use Next to search older batches.</p></div>
           {feed.isLoading && tracks.length === 0 && <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" aria-label="Loading artist discoveries">{Array.from({ length: 4 }, (_, i) => <div key={i} className="aspect-square rounded-lg bg-muted animate-pulse motion-reduce:animate-none" />)}</div>}
           {!nostrSearch.trim() && tracks.length > 0 && <NostrCollections tracks={tracks} showAllPublishersOption />}
-          {!nostrSearch.trim() && <PublicMusicPlaylists enabled={activeTab === 'nostr'} />}
+          {!nostrSearch.trim() && <PublicMusicPlaylists enabled={activeTab === 'nostr'} hideStatus />}
           <div className="flex flex-wrap gap-2 items-baseline justify-between"><h2 className="text-2xl font-bold">Discover tracks</h2><p className="text-sm text-muted-foreground">{matchingTracks.length}{nostrSearch.trim() ? ` of ${tracks.length}` : ''} tracks available · discovered from your read relays</p></div>
           <label className="inline-flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={hideClips} onChange={event => { setHideClips(event.target.checked); setTrackPage(1); }} className="accent-green-500 size-4" /> Hide clips shorter than 30 seconds (when duration is known)</label>
           {!relayCount && <div className="rounded-lg border border-dashed p-6 text-muted-foreground">No read relays enabled. <Link className="text-primary underline" to="/settings">Choose read relays in Settings.</Link></div>}
-          {feed.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">Some relays could not be queried. <Button variant="link" onClick={() => feed.refetch()}><RefreshCw className="size-4" /> Retry</Button></div>}
 
-          {failed.length > 0 && <div className="rounded-lg border border-border bg-secondary/30 p-4 text-sm text-muted-foreground">{failed.length} {failed.length === 1 ? 'relay did' : 'relays did'} not respond in the latest batch. Results from responding relays are shown. <Link to="/settings" className="text-primary underline">Check relay settings</Link>.</div>}
           {relayCount > 0 && <TrackList tracks={filteredTracks} isLoading={feed.isLoading && tracks.length === 0} emptyMessage={nostrSearch.trim() ? 'No loaded tracks match that search. Try another title, artist, album, or tag.' : 'No playable tracks were found in this batch. Try loading older music or checking your read relays.'} hasMore={feed.hasNextPage} isLoadingMore={feed.isFetchingNextPage} onLoadMore={loadMusicTracks} page={currentTrackPage} onPageChange={nextPage => setTrackPage(Math.max(1, Math.min(trackPageCount + (feed.hasNextPage ? 1 : 0), nextPage)))} />}
           {(filteredTracks.length > 0 || feed.hasNextPage) && <p className="text-xs text-muted-foreground">Results depend on relay availability and the formats each relay stores. Older batches appear after currently loaded tracks.</p>}
         </div>
@@ -494,11 +547,8 @@ export default function MusicDiscovery() {
             {live.isLoading && liveStreams.length === 0 && live.completed === 0 && <div className="grid gap-3 sm:grid-cols-2" aria-label="Checking for live streams">{Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
             {(!live.isLoading || live.completed > 0) && !liveStreams.length && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{live.completed === 0 ? 'Live streams could not be checked right now. Try refreshing or checking your relay settings.' : live.isLoading ? 'No live streams found so far. Still checking other relays…' : live.incomplete ? 'No live streams found in the available relay results. Some relays did not finish, so results may be incomplete.' : 'No live music streams found in this relay sample right now.'}</div>}
             {liveStreams.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{liveStreams.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
-            {!live.isLoading && (live.incomplete > 0 || live.completed === 0) && <p role="status" className="text-sm text-muted-foreground">Some relays or stream revisions could not be checked. Available results may be incomplete or out of date. <Link to="/settings" className="text-primary underline">Relay settings</Link></p>}
             {liveStreams.some(stream => stream.format === 'nip53' && stream.createdAt < Date.now() / 1000 - 60 * 60) && <p className="text-xs text-muted-foreground">Some live announcements have not been updated in over an hour and may have ended.</p>}
           </section>
-          {tunestr.isError && <div role="alert" className="rounded-lg border border-destructive/50 p-4 text-sm">TuneStr recordings couldn’t be loaded. <button className="underline" onClick={() => void tunestr.refetch()}>Try again</button></div>}
-          {tunestr.data?.pages.some(page => page.failed.length > 0 || page.unconfirmed) ? <p role="status" className="text-sm text-muted-foreground">Some recording relays or revisions could not be checked. Results may be incomplete or out of date.</p> : null}
 
           <section aria-labelledby="tunestr-recordings-heading" className="space-y-4">
             <div><h2 id="tunestr-recordings-heading" className="text-2xl font-bold">Recordings</h2><p className="text-sm text-muted-foreground">Recent recordings appear first. Load older recordings to browse further back.</p></div>
@@ -510,7 +560,7 @@ export default function MusicDiscovery() {
           </section>
         </div>
       </TabsContent>
-      <TabsContent value="wavlake" className="mt-0"><WavlakeDiscovery /></TabsContent>
+      <TabsContent value="wavlake" className="mt-0"><WavlakeDiscovery embedded /></TabsContent>
       <TabsContent value="podcast-index" className="mt-0"><PodcastIndexMusicDiscovery /></TabsContent>
       <TabsContent value="odysee" className="mt-0"><OdyseeDiscovery /></TabsContent>
     </Tabs>
