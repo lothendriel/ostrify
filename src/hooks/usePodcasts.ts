@@ -1241,6 +1241,67 @@ function useNostrShowMetadata(relayKey: string, pubkeys: string[], enabled: bool
   });
 }
 
+// Last good first page of Nostr shows, per relay set, so repeat visits render immediately.
+// Only plain show fields are stored (no raw events), and every value is re-validated when read.
+const SHOW_CACHE_PREFIX = "ostrify-podcast-shows-v1:";
+const SHOW_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+interface CachedShowPage {
+  savedAt: number;
+  shows: PodcastShow[];
+  nextUntil?: number;
+  pendingAuthors: string[];
+}
+
+function showCacheKey(relayKey: string): string {
+  return `${SHOW_CACHE_PREFIX}${relayKey}`;
+}
+
+function isHexPubkey(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/i.test(value);
+}
+
+function readShowCache(relayKey: string): CachedShowPage | undefined {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(showCacheKey(relayKey)) ?? "null");
+    if (!isRecord(raw) || typeof raw.savedAt !== "number" || !Array.isArray(raw.shows)) return undefined;
+    if (Date.now() - raw.savedAt > SHOW_CACHE_MAX_AGE_MS || raw.savedAt > Date.now() + NOSTR_SHOW_FUTURE_SKEW_S * 1000) return undefined;
+    const shows: PodcastShow[] = [];
+    for (const value of raw.shows.slice(0, NOSTR_SHOW_AUTHOR_CAP)) {
+      if (!isRecord(value) || !isHexPubkey(value.pubkey) || typeof value.title !== "string") continue;
+      const title = clampText(text(value.title), NOSTR_SHOW_TITLE_MAX);
+      if (!title || isMockPodcastTitle(title)) continue;
+      shows.push({
+        id: `nostr:${value.pubkey.toLowerCase()}`,
+        pubkey: value.pubkey.toLowerCase(),
+        title,
+        image: sanitizeUrl(typeof value.image === "string" ? value.image : undefined),
+        description: clampText(typeof value.description === "string" ? value.description : undefined, NOSTR_SHOW_DESCRIPTION_MAX),
+        source: "nostr",
+        episodeCount: typeof value.episodeCount === "number" && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined,
+      });
+    }
+    const nextUntil = typeof raw.nextUntil === "number" && Number.isSafeInteger(raw.nextUntil) ? raw.nextUntil : undefined;
+    const pendingAuthors = Array.isArray(raw.pendingAuthors) ? raw.pendingAuthors.filter(isHexPubkey).map(value => value.toLowerCase()) : [];
+    return { savedAt: raw.savedAt, shows, nextUntil, pendingAuthors };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeShowCache(relayKey: string, page: CachedShowPage): void {
+  try {
+    localStorage.setItem(showCacheKey(relayKey), JSON.stringify({
+      savedAt: page.savedAt,
+      shows: page.shows.map(show => ({ pubkey: show.pubkey, title: show.title, image: show.image, description: show.description, episodeCount: show.episodeCount })),
+      nextUntil: page.nextUntil,
+      pendingAuthors: page.pendingAuthors,
+    }));
+  } catch {
+    // Storage may be full or disabled; the cache is an optimization only.
+  }
+}
+
 export function useNostrPodcastShows(enabled = true) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
@@ -1253,6 +1314,17 @@ export function useNostrPodcastShows(enabled = true) {
     enabled,
     initialPageParam: undefined as number | undefined,
     retry: 1,
+    // Seed the first page from the last good copy. It's marked with its save time, so it refetches in the
+    // background once older than the query's staleTime (5 minutes), and is ignored after 24 hours.
+    initialData: () => {
+      const cached = readShowCache(relayKey);
+      if (!cached) return undefined;
+      return {
+        pages: [{ shows: cached.shows, pendingAuthors: cached.pendingAuthors, nextUntil: cached.nextUntil, hasMore: cached.nextUntil !== undefined, incompleteRelays: 0 }],
+        pageParams: [undefined],
+      };
+    },
+    initialDataUpdatedAt: () => readShowCache(relayKey)?.savedAt,
     queryFn: async ({ pageParam, signal: querySignal }) => {
       const signal = AbortSignal.any([querySignal, AbortSignal.timeout(NOSTR_SHOW_LOOKUP_TIMEOUT_MS)]);
       const until = pageParam;
@@ -1346,6 +1418,11 @@ export function useNostrPodcastShows(enabled = true) {
       const mergedUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
       // Ends pagination unless the cursor is a past timestamp that moves strictly backward.
       const nextUntil = safeNextUntil(mergedUntil, until, now);
+      // Save the first page whenever it has shows. A partial page is still real data, and the next refresh replaces it.
+      // Slow relays are common, so requiring a complete answer would rarely save anything.
+      if (until === undefined && pageShows.length > 0) {
+        writeShowCache(relayKey, { savedAt: Date.now(), shows: pageShows, nextUntil, pendingAuthors });
+      }
       return { shows: pageShows, pendingAuthors, nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
     },
     getNextPageParam: (lastPage) => lastPage.nextUntil,
