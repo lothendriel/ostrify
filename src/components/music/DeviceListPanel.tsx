@@ -69,6 +69,7 @@ export function DeviceListPanel() {
   const { config } = useAppContext();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [lastReadNote, setLastReadNote] = useState<string | null>(null);
   const pubkey = user?.pubkey;
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
   const relays = [...new Set([
@@ -115,9 +116,14 @@ export function DeviceListPanel() {
       for (const [dTag, event] of newest) {
         const text = await user.signer.nip44.decrypt(pubkey, event.content).catch(() => null);
         const snapshot = text === null ? null : parseSnapshot(text);
-        if (!snapshot) continue;
+        if (!snapshot) {
+          // Report snapshots that exist but cannot be read, instead of hiding them.
+          setLastReadNote(`A browser's snapshot was found but could not be decrypted or read (${dTag.slice(0, 40)}…).`);
+          continue;
+        }
         entries.push({ dTag, deviceId: dTag.slice(DEVICE_SYNC_PREFIX.length), createdAt: event.created_at, snapshot });
       }
+      setLastReadNote(`Read ${result.events.length} sync event(s) from ${result.completedRelays.length} of ${relays.length} relays.`);
       return entries.sort((a, b) => b.createdAt - a.createdAt);
     },
   });
@@ -154,6 +160,7 @@ export function DeviceListPanel() {
   return (
     <div className="space-y-3">
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
+      {lastReadNote && <p className="text-xs text-muted-foreground">{lastReadNote}</p>}
       <p role="status" className="text-sm text-muted-foreground">{statusText}</p>
       <p className="text-xs text-muted-foreground">{heartbeatText}</p>
       <div className="flex items-center justify-between gap-3">
