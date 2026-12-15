@@ -24,6 +24,9 @@ import { audioDetailPath } from "@/lib/audioDetail";
 import { SharePageButton } from "@/components/music/SharePageButton";
 import { PlayerZapButton } from "@/components/music/PlayerZapButton";
 import { RESULTS_PER_PAGE } from "@/lib/pagination";
+
+// Upper bound on relay fetches triggered by one "load more" click.
+const MAX_LOAD_ATTEMPTS = 25;
 import { PageBanner } from "@/components/music/PageBanner";
 import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 
@@ -193,7 +196,8 @@ export function PodcastBrowsePage({ type }: { type: "shows" | "episodes" }) {
     if (!hasNextPage || isFetchingNextPage) return;
     let count = itemsCount;
     let more: boolean = hasNextPage;
-    while (count <= effectivePage * pageSize && more) {
+    // Hard cap on fetches per click, so a misbehaving relay can't keep this loop running.
+    for (let attempts = 0; count <= effectivePage * pageSize && more && attempts < MAX_LOAD_ATTEMPTS; attempts++) {
       if (type === "shows") {
         const result = await showsQuery.fetchNextPage();
         if (result.isFetchNextPageError) break;
@@ -215,7 +219,7 @@ export function PodcastBrowsePage({ type }: { type: "shows" | "episodes" }) {
     if (episodesQuery.isFetchingNextPage) return false;
     let count = tracks.length;
     let more: boolean = episodesQuery.hasNextPage;
-    while (count < requiredCount && more) {
+    for (let attempts = 0; count < requiredCount && more && attempts < MAX_LOAD_ATTEMPTS; attempts++) {
       const result = await episodesQuery.fetchNextPage();
       if (result.isFetchNextPageError) break;
       count = [...new Set((result.data?.pages.flatMap(batch => batch.tracks) ?? []).map(track => track.url))].length;
@@ -277,7 +281,7 @@ function FountainShowsPage() {
     if (!showsQuery.hasNextPage || showsQuery.isFetchingNextPage) return;
     let count = shows.length;
     let hasMore: boolean = showsQuery.hasNextPage;
-    while (count <= page * RESULTS_PER_PAGE && hasMore) {
+    for (let attempts = 0; count <= page * RESULTS_PER_PAGE && hasMore && attempts < MAX_LOAD_ATTEMPTS; attempts++) {
       const result = await showsQuery.fetchNextPage();
       const allShows = result.data?.pages.flatMap(batch => batch.shows) ?? [];
       count = [...new Map(allShows.filter(show => show.feedUrl && show.feedGuid).map(show => [show.id, show])).values()].length;

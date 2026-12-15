@@ -484,6 +484,57 @@ async function withFountainLookupCache<T extends PodcastShow | Track>(
 
 const EPISODE_GUID_RE = /^[^\s]{1,512}$/;
 const NOSTR_SHOW_PAGE_SIZE = 120;
+// Bounds for untrusted relay data: author fan-out per page, metadata lookups per request,
+// how long a metadata result is reused, and how much text a show may carry.
+const NOSTR_SHOW_AUTHOR_CAP = 300;
+const NOSTR_SHOW_METADATA_BATCH = 50;
+const NOSTR_SHOW_METADATA_TTL_MS = 10 * 60 * 1000;
+const NOSTR_SHOW_METADATA_MAX_ENTRIES = 5000;
+const NOSTR_SHOW_LOOKUP_TIMEOUT_MS = 12_000;
+const NOSTR_SHOW_FUTURE_SKEW_S = 300;
+const NOSTR_SHOW_TITLE_MAX = 200;
+const NOSTR_SHOW_DESCRIPTION_MAX = 2000;
+
+type ShowMetadataEntry = { event: NostrEvent | null; checkedAt: number };
+/** Show metadata per relay set and author. A null event means a complete lookup found none. */
+const showMetadataCache = new Map<string, ShowMetadataEntry>();
+
+function showMetadataKey(relayKey: string, pubkey: string): string {
+  return `${relayKey}|${pubkey}`;
+}
+
+function readShowMetadataCache(key: string): ShowMetadataEntry | undefined {
+  const entry = showMetadataCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() - entry.checkedAt > NOSTR_SHOW_METADATA_TTL_MS) {
+    showMetadataCache.delete(key);
+    return undefined;
+  }
+  return entry;
+}
+
+function rememberShowMetadata(key: string, event: NostrEvent | null): void {
+  const previous = showMetadataCache.get(key)?.event;
+  const next = event && previous && !isNewerReplaceableEvent(event, previous) ? previous : event;
+  showMetadataCache.delete(key);
+  showMetadataCache.set(key, { event: next, checkedAt: Date.now() });
+  while (showMetadataCache.size > NOSTR_SHOW_METADATA_MAX_ENTRIES) {
+    const oldest = showMetadataCache.keys().next().value;
+    if (oldest === undefined) break;
+    showMetadataCache.delete(oldest);
+  }
+}
+
+/** Accept a pagination cursor only if it is a past timestamp that moves strictly backward. */
+function safeNextUntil(candidate: number | undefined, pageParam: number | undefined, now: number): number | undefined {
+  if (candidate === undefined || !Number.isSafeInteger(candidate) || candidate <= 0 || candidate > now) return undefined;
+  if (pageParam !== undefined && candidate >= pageParam) return undefined;
+  return candidate;
+}
+
+function clampText(value: string | undefined, max: number): string | undefined {
+  return value ? value.slice(0, max) : undefined;
+}
 
 function podcastReadRelays(config: AppConfig): string[] {
   const excluded = new Set(config.excludedUserRelays.read.map(normalizeRelayAddress));
@@ -1140,19 +1191,23 @@ export function useNostrPodcastShows(enabled = true) {
     initialPageParam: undefined as number | undefined,
     retry: 1,
     queryFn: async ({ pageParam, signal: querySignal }) => {
-      const signal = AbortSignal.any([querySignal, AbortSignal.timeout(12000)]);
+      const signal = AbortSignal.any([querySignal, AbortSignal.timeout(NOSTR_SHOW_LOOKUP_TIMEOUT_MS)]);
       const until = pageParam;
+      const now = Math.floor(Date.now() / 1000);
+      const relayList = relayKey.split('|').filter(Boolean);
       const filters = [
         { kinds: [NOSTR_PODCAST_SHOW_KIND], limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
         { kinds: [NOSTR_PODCAST_EPISODE_KIND], limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
         { kinds: [1063], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
         { kinds: [1], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
       ];
-      const result = await queryPodcastRelays(nostr, relayKey.split('|').filter(Boolean), filters, signal);
+      const result = await queryPodcastRelays(nostr, relayList, filters, signal);
       const podcastEvents = result.events;
       captureDiscoveredAudioEvents(nostr, podcastEvents, user?.pubkey);
       const episodesByAuthor = new Map<string, NostrEvent[]>();
       for (const event of podcastEvents) {
+        // Ignore untrusted far-future timestamps, which would otherwise skew the cursor and sorting.
+        if (event.created_at > now + NOSTR_SHOW_FUTURE_SKEW_S) continue;
         const isNativePodcastEpisode = event.kind === NOSTR_PODCAST_EPISODE_KIND && !!parsePodcastEpisodeTrack(event);
         const hasPodcastTopic = event.tags.some(([name, value]) => name === "t" && value && PODCAST_TOPICS.includes(value.toLowerCase()));
         const referencesFountain = event.tags.some(([name, value]) => name === "i" && (value?.startsWith("podcast:guid:") || value?.startsWith("podcast:item:guid:")));
@@ -1165,37 +1220,75 @@ export function useNostrPodcastShows(enabled = true) {
         episodesByAuthor.set(event.pubkey, list);
       }
 
-      // Metadata and episodes often appear in different relay pages. Resolve the
-      // discovered authors explicitly, without treating an unverified p tag as ownership.
-      const authors = [...episodesByAuthor.keys()];
-      const metadataFilters = Array.from({ length: Math.ceil(authors.length / 50) }, (_, index) => {
-        const batch = authors.slice(index * 50, (index + 1) * 50);
-        return { kinds: [NOSTR_PODCAST_SHOW_KIND], authors: batch, limit: batch.length * 3 };
+      // Cap fan-out from untrusted notes. Authors with native episodes get priority.
+      const allAuthors = [...episodesByAuthor.keys()].sort((a, b) => {
+        const nativeA = (episodesByAuthor.get(a) ?? []).some(event => event.kind === NOSTR_PODCAST_EPISODE_KIND) ? 0 : 1;
+        const nativeB = (episodesByAuthor.get(b) ?? []).some(event => event.kind === NOSTR_PODCAST_EPISODE_KIND) ? 0 : 1;
+        return nativeA - nativeB;
       });
-      let lookedUp: NostrEvent[] = [];
-      if (metadataFilters.length) {
-        const metadataResult = await queryLibraryEvents(nostr, relayKey.split('|').filter(Boolean), metadataFilters, querySignal);
-        lookedUp = metadataResult.events;
-      }
+      const authors = allAuthors.slice(0, NOSTR_SHOW_AUTHOR_CAP);
       const metadata = new Map<string, NostrEvent>();
-      for (const event of [...podcastEvents, ...lookedUp]) {
-        if (event.kind !== NOSTR_PODCAST_SHOW_KIND) continue;
+      const rememberMetadata = (event: NostrEvent) => {
         const previous = metadata.get(event.pubkey);
         if (!previous || isNewerReplaceableEvent(event, previous)) metadata.set(event.pubkey, event);
+      };
+      // Metadata seen on episode pages is fresh; remember it for later pages.
+      for (const event of podcastEvents) {
+        if (event.kind === NOSTR_PODCAST_SHOW_KIND && event.created_at <= now + NOSTR_SHOW_FUTURE_SKEW_S) {
+          rememberMetadata(event);
+          rememberShowMetadata(showMetadataKey(relayKey, event.pubkey), metadata.get(event.pubkey) ?? event);
+        }
       }
+
+      // Reuse cached metadata; only query authors we have not checked recently.
+      const toLookUp: string[] = [];
+      for (const pubkey of authors) {
+        if (metadata.has(pubkey)) continue;
+        const cached = readShowMetadataCache(showMetadataKey(relayKey, pubkey));
+        if (!cached) toLookUp.push(pubkey);
+        else if (cached.event) metadata.set(pubkey, cached.event);
+      }
+
+      // Metadata lookups run one batch at a time, each bounded and timed out.
+      for (let index = 0; index < toLookUp.length; index += NOSTR_SHOW_METADATA_BATCH) {
+        const batch = toLookUp.slice(index, index + NOSTR_SHOW_METADATA_BATCH);
+        try {
+          const metadataResult = await queryLibraryEvents(
+            nostr,
+            relayList,
+            [{ kinds: [NOSTR_PODCAST_SHOW_KIND], authors: batch, limit: batch.length * 3 }],
+            AbortSignal.any([querySignal, AbortSignal.timeout(NOSTR_SHOW_LOOKUP_TIMEOUT_MS)]),
+          );
+          for (const event of metadataResult.events) {
+            if (event.kind !== NOSTR_PODCAST_SHOW_KIND || event.created_at > now + NOSTR_SHOW_FUTURE_SKEW_S) continue;
+            rememberMetadata(event);
+          }
+          // Only a complete answer proves an author has no metadata; partial answers are retried later.
+          for (const pubkey of batch) {
+            const event = metadata.get(pubkey);
+            if (event) rememberShowMetadata(showMetadataKey(relayKey, pubkey), event);
+            else if (metadataResult.complete) rememberShowMetadata(showMetadataKey(relayKey, pubkey), null);
+          }
+        } catch (error) {
+          // A failed lookup must not break the page; episode-derived shows still show.
+          if (querySignal.aborted) throw error;
+        }
+      }
+
       const shows = new Map<string, PodcastShow>();
-      const showAuthors = new Set([...episodesByAuthor.keys(), ...metadata.keys()]);
+      const showAuthors = new Set([...authors, ...metadata.keys()]);
       for (const pubkey of showAuthors) {
         const episodes = episodesByAuthor.get(pubkey) ?? [];
         const event = metadata.get(pubkey);
         const episode = episodes.sort((a, b) => b.created_at - a.created_at)[0];
-        const title = text(event?.tags.find(([name]) => name === "title")?.[1]) || text(episode?.tags.find(([name]) => name === "podcast")?.[1]) || "Podcast";
+        // Episode tags are untrusted; they are only a fallback when no show metadata exists.
+        const title = clampText(text(event?.tags.find(([name]) => name === "title")?.[1]), NOSTR_SHOW_TITLE_MAX) || clampText(text(episode?.tags.find(([name]) => name === "podcast")?.[1]), NOSTR_SHOW_TITLE_MAX) || "Podcast";
         shows.set(pubkey, {
           id: `nostr:${pubkey}`,
           pubkey,
           title,
           image: sanitizeUrl(event?.tags.find(([name]) => name === "image")?.[1]) ?? sanitizeUrl(episode?.tags.find(([name]) => name === "image")?.[1]),
-          description: event?.tags.find(([name]) => name === "description")?.[1],
+          description: clampText(event?.tags.find(([name]) => name === "description")?.[1], NOSTR_SHOW_DESCRIPTION_MAX),
           source: "nostr",
           episodeCount: episodes.length,
           event: event ?? episode,
@@ -1209,7 +1302,9 @@ export function useNostrPodcastShows(enabled = true) {
       }
       const pageShows = [...merged.values()].filter(show => !isMockPodcastTitle(show.title)).sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title));
       const nextBoundary = podcastNextUntil(result.eventsByRelay, [NOSTR_PODCAST_SHOW_KIND, NOSTR_PODCAST_EPISODE_KIND, 1063, NOSTR_NOTE_KIND]);
-      const nextUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
+      const mergedUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
+      // Ends pagination unless the cursor is a past timestamp that moves strictly backward.
+      const nextUntil = safeNextUntil(mergedUntil, until, now);
       return { shows: pageShows, nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
     },
     getNextPageParam: (lastPage) => lastPage.nextUntil,
