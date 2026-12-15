@@ -322,7 +322,7 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
       player.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal || disposed) return;
         // Log the hls.js failure reason so a desktop-only failure can be diagnosed from the console.
-        console.warn('[TuneStr] fatal HLS error', { type: data.type, details: data.details, status: data.response?.code, url: data.url });
+        console.warn(`[TuneStr] fatal HLS error: ${JSON.stringify({ type: data.type, details: data.details, status: data.response?.code, url: data.url, reason: data.err?.message })}`);
         player?.destroy();
         player = undefined;
         // hls.js can fail on a manifest that the browser's own HLS support still plays, as on mobile
