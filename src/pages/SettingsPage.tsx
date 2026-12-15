@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useNostr } from "@nostrify/react";
 import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Ban, Smartphone } from "lucide-react";
 import { LinkDevicePanel } from "@/components/music/LinkDevicePanel";
+import { DeviceListPanel } from "@/components/music/DeviceListPanel";
 import { isBlocklistModerator } from "@/lib/artistBlocklist";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -236,8 +237,13 @@ const SettingsPage = () => {
           <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link another device</CardTitle>
           <CardDescription>Scan a code with your phone to sync this account&rsquo;s settings, queue, and playback between devices. Ostrify does not send your key. Your phone confirms the link with its own signer.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-6">
           <LinkDevicePanel />
+          <div className="space-y-3">
+            <h3 className="text-sm font-medium">Your browsers</h3>
+            <p className="text-xs text-muted-foreground">Each browser saves its own settings and playback. Continue on a browser to copy its state into this one. Nothing changes until you choose.</p>
+            <DeviceListPanel />
+          </div>
         </CardContent>
       </Card>
 

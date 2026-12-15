@@ -1,10 +1,39 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { accountStorageKey } from '@/lib/utils';
 
-/** Encrypted, replaceable snapshot of this account's settings and playback (NIP-78 application data). */
+/**
+ * Encrypted, replaceable snapshot of one browser's settings and playback (NIP-78 application data).
+ * Each browser has its own snapshot, identified by a random device ID kept in its local storage. Two browsers
+ * on one account (for example, a preview tab and the production site) therefore never overwrite each other.
+ */
 export const DEVICE_SYNC_KIND = 30078;
-export const DEVICE_SYNC_ID = 'ostrify-device-sync-v1';
+export const DEVICE_SYNC_PREFIX = 'ostrify-device-sync-v2:';
 export const DEVICE_SYNC_ALT = 'Encrypted Ostrify device sync snapshot';
+const DEVICE_ID_KEY = 'ostrify-device-sync-device-id';
+
+/** The random ID for this browser. It is created once and kept in local storage. */
+export function readDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_KEY);
+    if (existing && /^[0-9a-f]{32}$/.test(existing)) return existing;
+  } catch {
+    // Storage is unavailable. A new ID for this session still works, but it cannot be remembered.
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const id = bytesToHex(bytes);
+  try {
+    localStorage.setItem(DEVICE_ID_KEY, id);
+  } catch {
+    // Without storage the device gets a new snapshot each visit. The next visit is still correct.
+  }
+  return id;
+}
+
+/** The `d` tag for this browser's snapshot. */
+export function deviceSnapshotId(deviceId: string): string {
+  return `${DEVICE_SYNC_PREFIX}${deviceId}`;
+}
 /** Confirmation sent by a device that scanned a pairing code. Stored by relays, so the desktop can find it after the fact. */
 export const DEVICE_LINK_KIND = 1697;
 export const DEVICE_LINK_ALT = 'Ostrify device link confirmation';
