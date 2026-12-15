@@ -284,13 +284,13 @@ const Index = () => {
         <nav aria-label="Browse music genres" className="flex flex-wrap justify-center gap-2 pb-1">
           {CATEGORIES.map(category => <Link key={category.id} to={`/category/${category.id}`} className="genre-pill rounded-full border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">{category.label}</Link>)}
         </nav>
-        <LiveStreamPills />
       </section>
       </div>
 
       <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
       <HomeGreetingBanner />
       <WeeklyDigest candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
+      <LiveStreamPills />
       <div id="home-jump-back-in" className="scroll-mt-4">
         <Shelf title="Jump back in" subtitle="Your recent listening" tracks={player.history.slice(0, 10)} dense compactCards />
       </div>
