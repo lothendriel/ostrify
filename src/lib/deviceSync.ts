@@ -304,12 +304,11 @@ export function setApplyingRevision(revision: number | null): void {
 }
 
 /**
- * Nothing sets this flag any more: a snapshot is no longer applied automatically, so there is no reload that
- * could overwrite it. A stale value from an earlier version is cleared on startup (see clearStaleApplyingFlag),
- * so it cannot block publishing or the player's own saves.
+ * True while a snapshot is being copied into this browser and the page is about to reload. The unloading
+ * player would otherwise save its old queue over the copy. Cleared on startup, so a stale value cannot block saves.
  */
 export function isDeviceSyncApplying(): boolean {
-  return false;
+  return readApplyingRevision() !== null;
 }
 
 /** Remove a leftover applying flag from an earlier version of this feature, which would otherwise block syncing. */

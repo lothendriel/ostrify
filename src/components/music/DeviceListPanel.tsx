@@ -13,6 +13,7 @@ import {
   readDeviceId,
   readHeartbeat,
   readSyncStatus,
+  setApplyingRevision,
   subscribeSyncStatus,
   writeLocalSnapshot,
   type DeviceSnapshot,
@@ -129,7 +130,8 @@ export function DeviceListPanel() {
     setBusy(entry.dTag);
     setMessage(null);
     try {
-      // Copies the chosen browser's state into this one. This browser's own snapshot is not changed.
+      // Stop the player from saving its old queue while the page unloads, or it overwrites the copy below.
+      setApplyingRevision(entry.createdAt);
       writeLocalSnapshot(pubkey, entry.snapshot);
       window.location.reload();
     } catch {
