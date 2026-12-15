@@ -4,97 +4,18 @@ import { accountStorageKey } from '@/lib/utils';
 /**
  * Encrypted, replaceable snapshot of one browser's settings and playback (NIP-78 application data).
  * Each browser has its own snapshot, identified by a random device ID kept in its local storage. Two browsers
- * on one account (for example, a preview tab and the production site) therefore never overwrite each other.
+ * on one account (for example, a preview tab and the production site) never overwrite each other.
  */
 export const DEVICE_SYNC_KIND = 30078;
 export const DEVICE_SYNC_PREFIX = 'ostrify-device-sync-v2:';
 export const DEVICE_SYNC_ALT = 'Encrypted Ostrify device sync snapshot';
 const DEVICE_ID_KEY = 'ostrify-device-sync-device-id';
 
-/** The random ID for this browser. It is created once and kept in local storage. */
-export function readDeviceId(): string {
-  try {
-    const existing = localStorage.getItem(DEVICE_ID_KEY);
-    if (existing && /^[0-9a-f]{32}$/.test(existing)) return existing;
-  } catch {
-    // Storage is unavailable. A new ID for this session still works, but it cannot be remembered.
-  }
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  const id = bytesToHex(bytes);
-  try {
-    localStorage.setItem(DEVICE_ID_KEY, id);
-  } catch {
-    // Without storage the device gets a new snapshot each visit. The next visit is still correct.
-  }
-  return id;
-}
-
-/**
- * What this browser's sync last did. Stored per account so Settings can show where publishing stopped.
- * Nothing here is sent to relays.
- */
-export type SyncStep =
-  | { kind: 'no-encryption'; at: number }
-  | { kind: 'waiting-for-state'; at: number; detail?: string }
-  | { kind: 'scheduled'; at: number }
-  | { kind: 'publishing'; at: number }
-  | { kind: 'published'; at: number; accepted: number; total: number }
-  | { kind: 'failed'; at: number; reason: string };
-
-const SYNC_STATUS_PREFIX = 'ostrify-device-sync-status:';
-const SYNC_STATUS_EVENT = 'ostrify-device-sync-status';
-
-export function readSyncStatus(owner: string): SyncStep | null {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(`${SYNC_STATUS_PREFIX}${owner}`) ?? 'null');
-    return isRecord(parsed) && typeof parsed.kind === 'string' && typeof parsed.at === 'number' ? (parsed as unknown as SyncStep) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeSyncStatus(owner: string, status: SyncStep): void {
-  try {
-    localStorage.setItem(`${SYNC_STATUS_PREFIX}${owner}`, JSON.stringify(status));
-  } catch {
-    // Storage is unavailable. The status is then only visible in this session.
-  }
-  window.dispatchEvent(new CustomEvent(SYNC_STATUS_EVENT, { detail: owner }));
-}
-
-const HEARTBEAT_PREFIX = 'ostrify-device-sync-heartbeat:';
-
-/** Written on every sync check. If it stops moving, the sync loop is not running in this browser. */
-export function writeHeartbeat(owner: string): void {
-  try {
-    localStorage.setItem(`${HEARTBEAT_PREFIX}${owner}`, String(Date.now()));
-  } catch {
-    // Storage is unavailable, so the heartbeat cannot be shown.
-  }
-}
-
-export function readHeartbeat(owner: string): number | null {
-  const value = Number(localStorage.getItem(`${HEARTBEAT_PREFIX}${owner}`));
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-/** Subscribe to status changes for any account. Returns an unsubscribe function. */
-export function subscribeSyncStatus(listener: (owner: string) => void): () => void {
-  const handler = (event: Event) => listener(String((event as CustomEvent<string>).detail));
-  window.addEventListener(SYNC_STATUS_EVENT, handler);
-  return () => window.removeEventListener(SYNC_STATUS_EVENT, handler);
-}
-
-/** The `d` tag for this browser's snapshot. */
-export function deviceSnapshotId(deviceId: string): string {
-  return `${DEVICE_SYNC_PREFIX}${deviceId}`;
-}
 /** Confirmation sent by a device that scanned a pairing code. Stored by relays, so the desktop can find it after the fact. */
 export const DEVICE_LINK_KIND = 1697;
 export const DEVICE_LINK_ALT = 'Ostrify device link confirmation';
 
-/** Longest plaintext snapshot (in characters) that is published. Larger snapshots drop history first. */
+/** Longest plaintext snapshot (in characters) that is sent. Larger snapshots drop history first. */
 export const MAX_SNAPSHOT_CHARS = 60_000;
 
 const APP_CONFIG_KEY = 'nostr:app-config';
@@ -106,7 +27,6 @@ const SPEED_KEY = 'ostrify-audiobook-speed';
 const VISUALISER_KEY = 'ostrify:visualiser-mode';
 const PLAYER_STATE_PREFIX = 'ostrify-player-state:';
 const HISTORY_PREFIX = 'ostrify-player-history:';
-const APPLIED_PREFIX = 'ostrify-device-sync-applied:';
 const APPLYING_KEY = 'ostrify-device-sync-applying';
 
 export interface DeviceSnapshot {
@@ -123,6 +43,30 @@ export interface DeviceSnapshot {
   /** The saved player state as the player stores it. The player validates it when restoring. */
   player: Record<string, unknown> | null;
   history: unknown[] | null;
+}
+
+/** The random ID for this browser. It is created once and kept in local storage. */
+export function readDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_KEY);
+    if (existing && /^[0-9a-f]{32}$/.test(existing)) return existing;
+  } catch {
+    // Storage is unavailable. A new ID for this session still works, but it cannot be remembered.
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const id = bytesToHex(bytes);
+  try {
+    localStorage.setItem(DEVICE_ID_KEY, id);
+  } catch {
+    // Without storage the browser gets a new snapshot each visit.
+  }
+  return id;
+}
+
+/** The `d` tag for a browser's snapshot. */
+export function deviceSnapshotId(deviceId: string): string {
+  return `${DEVICE_SYNC_PREFIX}${deviceId}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -143,21 +87,7 @@ function readFlag(key: string): boolean | undefined {
   return raw === 'true' ? true : raw === 'false' ? false : undefined;
 }
 
-/**
- * A plain account of what this browser's storage holds for the account, for the Settings status line.
- * It names each key checked, so a mismatch between the saved data and what sync reads is visible.
- */
-export function describeLocalState(owner: string): string {
-  const snapshot = readLocalSnapshot(owner);
-  const queue = Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0;
-  const history = snapshot.history?.length ?? 0;
-  const settings = Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length;
-  const playerSaved = localStorage.getItem(`${PLAYER_STATE_PREFIX}${owner}`) !== null;
-  const configSaved = localStorage.getItem(accountStorageKey(localStorage, APP_CONFIG_KEY, owner)) !== null;
-  return `Found ${queue} queued, ${history} in history, ${settings} settings. Player state ${playerSaved ? 'saved' : 'not saved'}; app config ${configSaved ? 'saved' : 'not saved'}.`;
-}
-
-/** Collect this account's synced settings and playback from browser storage. */
+/** Collect this account's synced settings and playback from this browser's storage. */
 export function readLocalSnapshot(owner: string): DeviceSnapshot {
   const config = readJson(accountStorageKey(localStorage, APP_CONFIG_KEY, owner));
   const app: DeviceSnapshot['app'] = {};
@@ -193,16 +123,7 @@ export function readLocalSnapshot(owner: string): DeviceSnapshot {
   };
 }
 
-/** Compare snapshots without treating every second of playback as a change. */
-export function snapshotFingerprint(snapshot: DeviceSnapshot): string {
-  // Playback position is left out on purpose. Position moves every second while a track plays, so including it
-  // would publish (and ask the signer to sign) during ordinary listening. Position is still stored in the
-  // snapshot, but a change in position alone does not trigger a publish.
-  const player = snapshot.player;
-  return JSON.stringify({ ...snapshot, player: player ? { ...player, progress: null } : null });
-}
-
-/** Write a snapshot into this device's storage. The caller reloads so the player and settings pick it up. */
+/** Write a snapshot into this browser's storage. The page must reload for the player and settings to pick it up. */
 export function writeLocalSnapshot(owner: string, snapshot: DeviceSnapshot): void {
   const configKey = accountStorageKey(localStorage, APP_CONFIG_KEY, owner);
   const current = readJson(configKey);
@@ -261,57 +182,28 @@ export function serializeSnapshot(snapshot: DeviceSnapshot): string | null {
   return text.length > MAX_SNAPSHOT_CHARS ? null : text;
 }
 
-/** The newest snapshot timestamp this device has already applied or published for an account. */
-export function readAppliedRevision(owner: string): number {
-  const value = Number(localStorage.getItem(`${APPLIED_PREFIX}${owner}`));
-  return Number.isFinite(value) ? value : 0;
-}
-
-/** Returns false when the revision could not be saved. Callers must not reload in that case, or the same snapshot would apply forever. */
-export function writeAppliedRevision(owner: string, createdAt: number): boolean {
-  try {
-    localStorage.setItem(`${APPLIED_PREFIX}${owner}`, String(createdAt));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Set while a snapshot is being applied. The page is about to reload, and the unloading player must not
- * overwrite the snapshot with its old queue. The value is the snapshot revision, so a reload that cannot
- * persist the applied revision does not reapply the same snapshot forever.
+ * Set while a copied state is being written and the page is about to reload. The unloading player would
+ * otherwise save its old queue over the copy. Cleared when the page starts again.
  */
-export function readApplyingRevision(): number | null {
-  try {
-    const value = sessionStorage.getItem(APPLYING_KEY);
-    return value === null ? null : Number(value);
-  } catch {
-    return null;
-  }
-}
-
 export function setApplyingRevision(revision: number | null): void {
   try {
     if (revision === null) sessionStorage.removeItem(APPLYING_KEY);
     else sessionStorage.setItem(APPLYING_KEY, String(revision));
   } catch {
-    // Storage is unavailable, so the guard cannot be kept. The reload still applies the snapshot.
+    // Storage is unavailable, so the guard cannot be kept. The reload still applies the copy.
   }
 }
 
-/**
- * True while a snapshot is being copied into this browser and the page is about to reload. The unloading
- * player would otherwise save its old queue over the copy. Cleared on startup, so a stale value cannot block saves.
- */
+/** True only during the short window between writing a copied state and the reload that follows it. */
 export function isDeviceSyncApplying(): boolean {
-  return readApplyingRevision() !== null;
+  try {
+    return sessionStorage.getItem(APPLYING_KEY) !== null;
+  } catch {
+    return false;
+  }
 }
 
-/** Remove a leftover applying flag from an earlier version of this feature, which would otherwise block syncing. */
-export function clearStaleApplyingFlag(): void {
-  setApplyingRevision(null);
-}
 
 /** A random, one-time code for one pairing QR. It is shown only on the desktop and never sent to a server. */
 export function createLinkNonce(): string {

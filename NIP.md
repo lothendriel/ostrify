@@ -246,7 +246,8 @@ reader's relays and may be incomplete. No directory event is published by defaul
 
 ### Device sync snapshot — NIP-78 application data (kind `30078`)
 
-Each browser has its own replaceable snapshot, with `d=ostrify-device-sync-v2:<device id>` (the device
+Each browser sends its snapshot only when its user presses "Send this browser's state". The snapshot is a
+replaceable event, with `d=ostrify-device-sync-v2:<device id>` (the device
 id is a random 16-byte hex value kept in that browser's storage) and an `alt` tag. Browsers never write
 each other's snapshot, so two browsers on one account cannot overwrite each other. The
 `content` is a NIP-44 ciphertext encrypted to the account's own pubkey. Its plaintext is JSON with

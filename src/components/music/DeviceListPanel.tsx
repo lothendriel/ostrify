@@ -1,23 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
 import { queryLibraryEventsSafe } from '@/lib/libraryQuery';
+import { sendThisBrowserState, describeSnapshot } from '@/lib/deviceSyncActions';
 import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
   parseSnapshot,
   readDeviceId,
-  readHeartbeat,
-  readSyncStatus,
   setApplyingRevision,
-  subscribeSyncStatus,
   writeLocalSnapshot,
   type DeviceSnapshot,
-  type SyncStep,
 } from '@/lib/deviceSync';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -28,72 +25,36 @@ interface DeviceEntry {
   snapshot: DeviceSnapshot;
 }
 
-function nowPlayingTitle(snapshot: DeviceSnapshot): string | undefined {
-  const queue = Array.isArray(snapshot.player?.queue) ? snapshot.player.queue : [];
-  const index = typeof snapshot.player?.index === 'number' ? snapshot.player.index : -1;
-  const track = queue[index];
-  if (!track || typeof track !== 'object' || !('title' in track) || typeof track.title !== 'string') return undefined;
-  return track.title;
-}
-
-/** A plain-language account of this browser's last sync step, for the Settings page. */
-function describeStatus(status: SyncStep | null): string {
-  if (!status) return 'This browser has not tried to sync yet. Change something, like your theme or a song, then wait about 30 seconds.';
-  switch (status.kind) {
-    case 'no-encryption':
-      return 'This browser cannot sync: your signer does not support encryption (NIP-44).';
-    case 'waiting-for-state':
-      return `Nothing to sync yet. ${status.detail ?? 'Play a song or change a setting to start.'}`;
-    case 'scheduled':
-      return 'Changes found. This browser will sync in about 20 seconds.';
-    case 'publishing':
-      return 'Syncing this browser…';
-    case 'published':
-      return `Last synced ${formatWhen(Math.floor(status.at / 1000))}, accepted by ${status.accepted} of ${status.total} relays.`;
-    case 'failed':
-      return `Sync failed: ${status.reason}`;
-  }
-}
-
 function formatWhen(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 /**
- * Lists the browsers on this account that have published their state, so the listener can see which one is
- * current and choose to continue from one. Nothing here changes this browser's state until a button is pressed.
+ * The browsers on this account and the explicit sync actions. Nothing runs in the background: a state is sent
+ * only when "Send this browser's state" is pressed, and a browser's state is taken only when "Continue" is pressed.
  */
 export function DeviceListPanel() {
   const { user } = useCurrentUser();
   const { nostr } = useNostr();
   const { config } = useAppContext();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<'send' | string | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const pubkey = user?.pubkey;
+
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
   const relays = [...new Set([
     ...config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url),
     ...(pubkey ? getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, pubkey, 'write', config.excludedUserRelays, 'both') : []),
   ])].sort();
   const ownId = readDeviceId();
-  const queryClient = useQueryClient();
-  const [, setTick] = useState(0);
-  useEffect(() => subscribeSyncStatus(owner => {
-    if (owner !== pubkey) return;
-    setTick(value => value + 1);
-    // A browser has just published, so the list should show it without a page refresh.
-    void queryClient.invalidateQueries({ queryKey: ['device-sync-list', pubkey ?? ''] });
-  }), [pubkey, queryClient]);
-  // Re-read the saved status every two seconds while the panel is open, so the text can never be stale.
-  useEffect(() => {
-    const timer = setInterval(() => setTick(value => value + 1), 2000);
-    return () => clearInterval(timer);
-  }, []);
+  const listKey = ['device-sync-list', pubkey ?? '', relays.join('|')];
 
+  // Reads happen only when the panel opens or when the user presses Refresh, never on a timer.
   const query = useQuery({
-    queryKey: ['device-sync-list', pubkey ?? '', relays.join('|')],
+    queryKey: listKey,
     enabled: !!user?.signer.nip44 && !!pubkey && relays.length > 0,
-    staleTime: 0,
+    staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }): Promise<DeviceEntry[]> => {
       if (!user?.signer.nip44 || !pubkey) return [];
@@ -103,7 +64,7 @@ export function DeviceListPanel() {
         [{ kinds: [DEVICE_SYNC_KIND], authors: [pubkey], limit: 50 }],
         AbortSignal.any([signal, AbortSignal.timeout(8000)]),
       );
-      // Keep only the newest snapshot per device.
+      // Keep only the newest snapshot per browser.
       const newest = new Map<string, NostrEvent>();
       for (const event of result.events) {
         const dTag = event.tags.find(([name]) => name === 'd')?.[1] ?? '';
@@ -122,60 +83,83 @@ export function DeviceListPanel() {
     },
   });
 
-  if (!user) return <p className="text-sm text-muted-foreground">Log in to see your devices.</p>;
-  if (!user.signer.nip44) return <p role="alert" className="text-sm text-destructive">Your signer does not support NIP-44 encryption, so this browser cannot sync. Use a signer that supports NIP-44, such as a current browser extension or Ostrify’s remote signer option.</p>;
+  if (!user) return <p className="text-sm text-muted-foreground">Log in to see your browsers.</p>;
+  if (!user.signer.nip44) return <p role="alert" className="text-sm text-destructive">Your signer does not support encryption (NIP-44), so browsers cannot sync. Use a signer that supports NIP-44.</p>;
 
-  const continueOn = (entry: DeviceEntry) => {
-    if (!pubkey) return;
-    setBusy(entry.dTag);
-    setMessage(null);
+  const send = async () => {
+    setBusy('send');
+    setNotice(null);
     try {
-      // Stop the player from saving its old queue while the page unloads, or it overwrites the copy below.
-      setApplyingRevision(entry.createdAt);
-      writeLocalSnapshot(pubkey, entry.snapshot);
-      window.location.reload();
-    } catch {
+      const result = await sendThisBrowserState(user, nostr, relays);
+      if (result.ok) {
+        setNotice({ tone: 'ok', text: `Sent. Accepted by ${result.accepted} of ${result.total} relays.` });
+        await queryClient.invalidateQueries({ queryKey: ['device-sync-list', pubkey ?? ''] });
+      } else {
+        setNotice({ tone: 'error', text: result.reason });
+      }
+    } catch (error) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Sending failed.' });
+    } finally {
       setBusy(null);
-      setMessage('Could not copy that state to this browser. Check your browser storage and try again.');
     }
   };
 
-  if (query.isPending) return <p role="status" className="text-sm text-muted-foreground">Looking for your devices…</p>;
-  if (query.isError) return <p role="alert" className="text-sm text-destructive">Could not load your devices. Try again later.</p>;
+  const continueOn = (entry: DeviceEntry) => {
+    if (!pubkey) return;
+    // The copy takes effect after a reload. Guard the unloading player so it cannot save its old queue over it.
+    setApplyingRevision(entry.createdAt);
+    try {
+      writeLocalSnapshot(pubkey, entry.snapshot);
+    } catch {
+      setApplyingRevision(null);
+      setNotice({ tone: 'error', text: 'Could not copy that state into this browser. Check browser storage and try again.' });
+      return;
+    }
+    window.location.reload();
+  };
 
   const entries = query.data ?? [];
-  const status = pubkey ? readSyncStatus(pubkey) : null;
-  const statusText = describeStatus(status);
-  const heartbeat = pubkey ? readHeartbeat(pubkey) : null;
-  const heartbeatText = heartbeat
-    ? `Sync last checked at ${new Date(heartbeat).toLocaleTimeString()}.`
-    : 'Sync has never checked in this browser. Reload the page once after the newest version is loaded.';
 
   return (
-    <div className="space-y-3">
-      {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
-      <p role="status" className="text-sm text-muted-foreground">{statusText}</p>
-      <p className="text-xs text-muted-foreground">{heartbeatText}</p>
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <Button onClick={() => void send()} disabled={busy !== null || relays.length === 0}>
+          {busy === 'send' ? 'Sending…' : "Send this browser's state"}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          Sends the queue, history and settings saved in this browser, once. Nothing is sent until you press this.
+        </p>
+        {notice && (
+          <p role={notice.tone === 'error' ? 'alert' : 'status'} className={notice.tone === 'error' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+            {notice.text}
+          </p>
+        )}
+      </div>
+
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{entries.length === 0 ? 'No browsers have synced yet.' : `${entries.length} browser${entries.length === 1 ? '' : 's'} found.`}</p>
+        <p className="text-sm text-muted-foreground">
+          {query.isPending && query.fetchStatus !== 'idle' ? 'Looking for browsers…' :
+            query.isError ? 'Could not load browsers. Try Refresh.' :
+              entries.length === 0 ? 'No browsers found yet.' : `${entries.length} browser${entries.length === 1 ? '' : 's'} found.`}
+        </p>
         <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
           {query.isFetching ? 'Refreshing…' : 'Refresh'}
         </Button>
       </div>
+
       <ul className="space-y-2">
         {entries.map(entry => {
           const isThisBrowser = entry.deviceId === ownId;
-          const title = nowPlayingTitle(entry.snapshot);
           return (
             <li key={entry.dTag} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
               <div className="min-w-0">
                 <p className="font-medium">{isThisBrowser ? 'This browser' : 'Another browser'}</p>
-                <p className="text-xs text-muted-foreground">Last synced {formatWhen(entry.createdAt)}</p>
-                <p className="text-xs text-muted-foreground truncate">{title ? `Playing: ${title}` : 'Nothing playing'}</p>
+                <p className="text-xs text-muted-foreground">Sent {formatWhen(entry.createdAt)}</p>
+                <p className="text-xs text-muted-foreground">{describeSnapshot(entry.snapshot)}</p>
               </div>
               {!isThisBrowser && (
                 <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => continueOn(entry)}>
-                  {busy === entry.dTag ? 'Continuing…' : 'Continue on this browser'}
+                  Continue on this browser
                 </Button>
               )}
             </li>

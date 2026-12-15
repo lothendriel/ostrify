@@ -12,7 +12,6 @@ import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
 import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
 import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
 import { HolidayThemeSync } from "./hooks/useHolidayThemes";
-import { useDeviceSync } from "./hooks/useDeviceSync";
 
 const Index = lazy(() => import("./pages/Index"));
 const MusicNewsPage = lazy(() => import("./pages/MusicNewsPage"));
@@ -97,18 +96,12 @@ function ArtistBlocklistSync() {
   return null;
 }
 
-/** Keeps settings and playback in step with the account's other devices. */
-function DeviceSyncRunner() {
-  useDeviceSync();
-  return null;
-}
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <ScrollToTop />
       <ArtistBlocklistSync />
-      <DeviceSyncRunner />
       <PlayerProvider>
         <RadioProvider>
           <TunestrPlayerProvider>
