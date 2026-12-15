@@ -1142,6 +1142,62 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
   });
 }
 
+// Last good first page of Nostr episodes, per relay set, so repeat visits render immediately.
+// Stored as plain track fields only; every value is re-validated when read.
+const EPISODE_CACHE_PREFIX = "ostrify-podcast-episodes-v1:";
+
+interface CachedEpisodePage {
+  savedAt: number;
+  tracks: Track[];
+  nextUntil?: number;
+}
+
+function episodeCacheKey(relayKey: string): string {
+  return `${EPISODE_CACHE_PREFIX}${relayKey}`;
+}
+
+function readEpisodeCache(relayKey: string): CachedEpisodePage | undefined {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(episodeCacheKey(relayKey)) ?? "null");
+    if (!isRecord(raw) || typeof raw.savedAt !== "number" || !Array.isArray(raw.tracks)) return undefined;
+    if (Date.now() - raw.savedAt > SHOW_CACHE_MAX_AGE_MS || raw.savedAt > Date.now() + NOSTR_SHOW_FUTURE_SKEW_S * 1000) return undefined;
+    const tracks: Track[] = [];
+    const seen = new Set<string>();
+    for (const value of raw.tracks.slice(0, NOSTR_SHOW_PAGE_SIZE * 3)) {
+      if (!isRecord(value) || typeof value.url !== "string" || typeof value.title !== "string" || typeof value.createdAt !== "number") continue;
+      const url = sanitizeUrl(value.url);
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      tracks.push({
+        ...(value as unknown as Track),
+        url,
+        title: clampText(text(value.title), NOSTR_SHOW_TITLE_MAX) ?? "Episode",
+        image: sanitizeUrl(typeof value.image === "string" ? value.image : undefined),
+        kind: "podcast",
+      });
+    }
+    const nextUntil = typeof raw.nextUntil === "number" && Number.isSafeInteger(raw.nextUntil) ? raw.nextUntil : undefined;
+    return { savedAt: raw.savedAt, tracks, nextUntil };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeEpisodeCache(relayKey: string, page: CachedEpisodePage): void {
+  try {
+    localStorage.setItem(episodeCacheKey(relayKey), JSON.stringify({
+      savedAt: page.savedAt,
+      tracks: page.tracks.slice(0, NOSTR_SHOW_PAGE_SIZE * 3).map(track => ({
+        url: track.url, title: track.title, image: track.image, createdAt: track.createdAt, duration: track.duration,
+        pubkey: track.pubkey, artist: track.artist, id: track.id, source: track.source, kind: track.kind,
+      })),
+      nextUntil: page.nextUntil,
+    }));
+  } catch {
+    // Storage may be full or disabled; the cache is an optimization only.
+  }
+}
+
 export function useNostrPodcastEpisodeFeed(enabled = true) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
@@ -1155,9 +1211,20 @@ export function useNostrPodcastEpisodeFeed(enabled = true) {
     initialPageParam: undefined as number | undefined,
     retry: 1,
     staleTime: 5 * 60 * 1000,
+    // Seed the first page from the last good copy; it refetches in the background once older than staleTime.
+    initialData: () => {
+      const cached = readEpisodeCache(relayKey);
+      if (!cached) return undefined;
+      return {
+        pages: [{ tracks: cached.tracks, nextUntil: cached.nextUntil, hasMore: cached.nextUntil !== undefined, incompleteRelays: 0 }],
+        pageParams: [undefined],
+      };
+    },
+    initialDataUpdatedAt: () => readEpisodeCache(relayKey)?.savedAt,
     queryFn: async ({ pageParam, signal: querySignal }) => {
-      const signal = AbortSignal.any([querySignal, AbortSignal.timeout(12000)]);
+      const signal = AbortSignal.any([querySignal, AbortSignal.timeout(NOSTR_SHOW_LOOKUP_TIMEOUT_MS)]);
       const until = pageParam;
+      const now = Math.floor(Date.now() / 1000);
       const filters = [
         { kinds: [NOSTR_PODCAST_EPISODE_KIND], limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
         { kinds: [1063], "#t": PODCAST_TOPICS, limit: NOSTR_SHOW_PAGE_SIZE, ...(until ? { until } : {}) },
@@ -1169,6 +1236,8 @@ export function useNostrPodcastEpisodeFeed(enabled = true) {
       const tracks: Track[] = [];
       const seen = new Set<string>();
       for (const event of podcastEvents) {
+        // Ignore untrusted far-future timestamps, which would otherwise skew the cursor and sorting.
+        if (event.created_at > now + NOSTR_SHOW_FUTURE_SKEW_S) continue;
         const referencesFountain = event.tags.some(([name, value]) => name === "i" && (value?.startsWith("podcast:guid:") || value?.startsWith("podcast:item:guid:")));
         if (referencesFountain && event.kind !== NOSTR_PODCAST_EPISODE_KIND) continue;
         const track = event.kind === NOSTR_PODCAST_EPISODE_KIND ? parsePodcastEpisodeTrack(event) : eventToTrack(event);
@@ -1176,12 +1245,25 @@ export function useNostrPodcastEpisodeFeed(enabled = true) {
         seen.add(track.url);
         tracks.push({ ...track, kind: "podcast" });
       }
-      const cached = result.incompleteRelays.length ? cachedPodcastPage<{ tracks: Track[]; nextUntil?: number }>(queryClient, queryKey, pageParam) : undefined;
+      // Always merge with what this page already showed, so a refetch can add or update tracks but never shrink a page.
+      const cached = cachedPodcastPage<{ tracks: Track[]; nextUntil?: number }>(queryClient, queryKey, pageParam);
       const merged = new Map((cached?.tracks ?? []).map(track => [track.url, track]));
       for (const track of tracks) merged.set(track.url, track);
       const nextBoundary = podcastNextUntil(result.eventsByRelay, [NOSTR_PODCAST_EPISODE_KIND, 1063, NOSTR_NOTE_KIND]);
-      const nextUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
-      return { tracks: [...merged.values()].sort((left, right) => right.createdAt - left.createdAt), nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
+      const mergedUntil = cached?.nextUntil === undefined ? nextBoundary : nextBoundary === undefined ? cached.nextUntil : Math.max(cached.nextUntil, nextBoundary);
+      // Keep this page's previous cursor if a refetch yields none, and accept only cursors that move strictly backward.
+      const previousUntil = until !== undefined ? previousNextUntil(queryClient, queryKey, until) : undefined;
+      const nextUntil = safeNextUntil(mergedUntil, until, now) ?? safeNextUntil(previousUntil, until, now);
+      const sorted = [...merged.values()].sort((left, right) => right.createdAt - left.createdAt);
+      // Save the first page. A complete answer replaces the saved copy; a partial one only adds to it.
+      if (until === undefined && sorted.length > 0) {
+        const saved = readEpisodeCache(relayKey);
+        const toSave = result.incompleteRelays.length && saved
+          ? [...new Map([...saved.tracks, ...sorted].map(track => [track.url, track])).values()].sort((left, right) => right.createdAt - left.createdAt)
+          : sorted;
+        writeEpisodeCache(relayKey, { savedAt: Date.now(), tracks: toSave, nextUntil });
+      }
+      return { tracks: sorted, nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
     },
     getNextPageParam: page => page.nextUntil,
     select: data => data,
