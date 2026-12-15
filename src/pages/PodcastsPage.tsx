@@ -149,7 +149,8 @@ export function PodcastBrowsePage({ type }: { type: "shows" | "episodes" }) {
   const page = Number.isInteger(requestedPage) ? Math.max(requestedPage, 1) : 1;
   const favorites = usePodcastFavorites();
   const favoriteActions = usePodcastFavoriteActions();
-  const showsQuery = useNostrPodcastShows();
+  // Only the route's own list runs, so the shows page doesn't load episodes and the episodes page doesn't load shows.
+  const showsQuery = useNostrPodcastShows(type === "shows");
   const episodesQuery = useNostrPodcastEpisodeFeed(type === "episodes");
   const shows = useMemo(() => [...new Map(showsQuery.data.map(show => [show.id, show])).values()].sort((a, b) => (b.episodeCount ?? 0) - (a.episodeCount ?? 0) || a.title.localeCompare(b.title)), [showsQuery.data]);
   const tracks = useMemo(() => {
