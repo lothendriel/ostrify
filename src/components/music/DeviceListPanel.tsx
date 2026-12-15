@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -72,10 +72,14 @@ export function DeviceListPanel() {
     ...(pubkey ? getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, pubkey, 'write', config.excludedUserRelays, 'both') : []),
   ])].sort();
   const ownId = readDeviceId();
+  const queryClient = useQueryClient();
   const [, setTick] = useState(0);
   useEffect(() => subscribeSyncStatus(owner => {
-    if (owner === pubkey) setTick(value => value + 1);
-  }), [pubkey]);
+    if (owner !== pubkey) return;
+    setTick(value => value + 1);
+    // A browser has just published, so the list should show it without a page refresh.
+    void queryClient.invalidateQueries({ queryKey: ['device-sync-list', pubkey ?? ''] });
+  }), [pubkey, queryClient]);
 
   const query = useQuery({
     queryKey: ['device-sync-list', pubkey ?? '', relays.join('|')],
@@ -137,7 +141,12 @@ export function DeviceListPanel() {
     <div className="space-y-3">
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
       <p role="status" className="text-sm text-muted-foreground">{statusText}</p>
-      {entries.length === 0 && <p className="text-sm text-muted-foreground">No browsers have synced yet.</p>}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">{entries.length === 0 ? 'No browsers have synced yet.' : `${entries.length} browser${entries.length === 1 ? '' : 's'} found.`}</p>
+        <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
+          {query.isFetching ? 'Refreshing…' : 'Refresh'}
+        </Button>
+      </div>
       <ul className="space-y-2">
         {entries.map(entry => {
           const isThisBrowser = entry.deviceId === ownId;
