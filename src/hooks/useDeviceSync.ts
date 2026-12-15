@@ -5,6 +5,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import type { AppConfig } from '@/contexts/AppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
 import { newestEventForCoordinate, nextLibraryTimestamp, queryLibraryEventsSafe } from '@/lib/libraryQuery';
+import { decidePull, hasRealState, mayPublish } from '@/lib/deviceSyncPolicy';
 import {
   DEVICE_SYNC_ALT,
   DEVICE_SYNC_ID,
@@ -25,14 +26,6 @@ import {
 const PUSH_DELAY_MS = 20_000;
 /** How often this device checks for local changes. */
 const CHECK_INTERVAL_MS = 10_000;
-
-/** True when a device has real playback state or deliberate settings, as opposed to a fresh default. */
-function hasSyncableState(snapshot: DeviceSnapshot): boolean {
-  const queue = Array.isArray(snapshot.player?.queue) ? snapshot.player.queue : [];
-  const history = snapshot.history ?? [];
-  const deliberateSettings = Object.keys(snapshot.prefs).length > 0 || Object.keys(snapshot.app).length > 0;
-  return queue.length > 0 || history.length > 0 || deliberateSettings;
-}
 
 function syncRelays(config: AppConfig, pubkey: string): string[] {
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
@@ -91,28 +84,33 @@ export function useDeviceSync(): void {
       const { relays: targets } = latest.current;
       if (!targets.length || cancelled) return;
       let { result, event } = await fetchLatest();
-      if (cancelled || result.completedRelays.length === 0) return;
+      if (cancelled) return;
       // A relay can answer before a snapshot published moments ago is visible. Ask once more before
       // concluding that nothing exists, so an empty first answer does not publish over real data.
-      if (!event) {
+      if (!event && result.completedRelays.length > 0) {
         await new Promise(resolve => setTimeout(resolve, 2000));
         if (cancelled) return;
         ({ result, event } = await fetchLatest());
-        if (result.completedRelays.length === 0) return;
       }
+      const local = readLocalSnapshot(owner);
+      const outcome = decidePull({
+        remoteCreatedAt: event?.created_at,
+        appliedRevision: readAppliedRevision(owner),
+        reachedRelays: result.completedRelays.length > 0,
+        hasLocalState: hasRealState({
+          queueLength: Array.isArray(local.player?.queue) ? local.player.queue.length : 0,
+          historyLength: local.history?.length ?? 0,
+          settingCount: Object.keys(local.prefs).length + Object.keys(local.app).length,
+        }),
+      });
+      if (outcome.kind === 'unreachable') return;
       pulled = true;
-      if (!event) {
-        // Nothing is on the relays yet. Publish this device's state as the first snapshot only if it has
-        // something to share. A fresh phone has an empty queue and default settings, and publishing that
-        // would replace the real state on the desktop when it applies the snapshot.
-        const local = readLocalSnapshot(owner);
-        if (hasSyncableState(local)) {
-          lastPushedFingerprint = null;
-          void publish(local, snapshotFingerprint(local));
-        }
+      if (outcome.kind === 'publish-first') {
+        lastPushedFingerprint = null;
+        void publish(local, snapshotFingerprint(local));
         return;
       }
-      if (event.created_at <= readAppliedRevision(owner)) return;
+      if (outcome.kind !== 'apply' || !event) return;
       const text = await signer.nip44!.decrypt(owner, event.content).catch(() => null);
       if (cancelled || text === null) return;
       const snapshot = parseSnapshot(text);
@@ -157,11 +155,17 @@ export function useDeviceSync(): void {
     };
 
     const check = () => {
-      if (cancelled || !pulled || isDeviceSyncApplying()) return;
       const snapshot = readLocalSnapshot(owner);
-      // A device with nothing to share publishes nothing. This keeps a fresh phone from replacing the
-      // desktop's state with its defaults.
-      if (!hasSyncableState(snapshot)) return;
+      const allowed = mayPublish({
+        hasAppliedOnce: pulled,
+        hasLocalState: hasRealState({
+          queueLength: Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0,
+          historyLength: snapshot.history?.length ?? 0,
+          settingCount: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
+        }),
+        isApplying: isDeviceSyncApplying(),
+      });
+      if (cancelled || !allowed) return;
       const fingerprint = snapshotFingerprint(snapshot);
       if (fingerprint === lastPushedFingerprint) return;
       if (pushTimer) clearTimeout(pushTimer);
