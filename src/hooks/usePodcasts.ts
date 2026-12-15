@@ -1315,7 +1315,9 @@ export function useNostrPodcastShows(enabled = true) {
       }
 
       const shows = new Map<string, PodcastShow>();
-      const showAuthors = new Set([...authors, ...metadata.keys()]);
+      // Only authors with episodes in this result become shows. Metadata alone is not enough, so a slow
+      // relay can delay a show but never shows an empty one.
+      const showAuthors = new Set(authors);
       for (const pubkey of showAuthors) {
         const episodes = episodesByAuthor.get(pubkey) ?? [];
         const event = metadata.get(pubkey);
