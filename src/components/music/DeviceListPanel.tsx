@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
@@ -11,8 +11,11 @@ import {
   DEVICE_SYNC_PREFIX,
   parseSnapshot,
   readDeviceId,
+  readSyncStatus,
+  subscribeSyncStatus,
   writeLocalSnapshot,
   type DeviceSnapshot,
+  type SyncStep,
 } from '@/lib/deviceSync';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -29,6 +32,23 @@ function nowPlayingTitle(snapshot: DeviceSnapshot): string | undefined {
   const track = queue[index];
   if (!track || typeof track !== 'object' || !('title' in track) || typeof track.title !== 'string') return undefined;
   return track.title;
+}
+
+/** A plain-language account of this browser's last sync step, for the Settings page. */
+function describeStatus(status: SyncStep | null): string {
+  if (!status) return 'This browser has not tried to sync yet. Change something, like your theme or a song, then wait about 30 seconds.';
+  switch (status.kind) {
+    case 'no-encryption':
+      return 'This browser cannot sync: your signer does not support encryption (NIP-44).';
+    case 'waiting-for-state':
+      return 'Nothing to sync yet. Play a song or change a setting to start.';
+    case 'publishing':
+      return 'Syncing this browser…';
+    case 'published':
+      return `Last synced ${formatWhen(Math.floor(status.at / 1000))}, accepted by ${status.accepted} of ${status.total} relays.`;
+    case 'failed':
+      return `Sync failed: ${status.reason}`;
+  }
 }
 
 function formatWhen(seconds: number): string {
@@ -52,6 +72,10 @@ export function DeviceListPanel() {
     ...(pubkey ? getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, pubkey, 'write', config.excludedUserRelays, 'both') : []),
   ])].sort();
   const ownId = readDeviceId();
+  const [, setTick] = useState(0);
+  useEffect(() => subscribeSyncStatus(owner => {
+    if (owner === pubkey) setTick(value => value + 1);
+  }), [pubkey]);
 
   const query = useQuery({
     queryKey: ['device-sync-list', pubkey ?? '', relays.join('|')],
@@ -86,7 +110,7 @@ export function DeviceListPanel() {
   });
 
   if (!user) return <p className="text-sm text-muted-foreground">Log in to see your devices.</p>;
-  if (!user.signer.nip44) return <p className="text-sm text-muted-foreground">Your signer must support NIP-44 encryption to list your devices.</p>;
+  if (!user.signer.nip44) return <p role="alert" className="text-sm text-destructive">Your signer does not support NIP-44 encryption, so this browser cannot sync. Use a signer that supports NIP-44, such as a current browser extension or Ostrify’s remote signer option.</p>;
 
   const continueOn = (entry: DeviceEntry) => {
     if (!pubkey) return;
@@ -106,11 +130,14 @@ export function DeviceListPanel() {
   if (query.isError) return <p role="alert" className="text-sm text-destructive">Could not load your devices. Try again later.</p>;
 
   const entries = query.data ?? [];
+  const status = pubkey ? readSyncStatus(pubkey) : null;
+  const statusText = describeStatus(status);
 
   return (
     <div className="space-y-3">
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
-      {entries.length === 0 && <p className="text-sm text-muted-foreground">No other devices have synced yet.</p>}
+      <p role="status" className="text-sm text-muted-foreground">{statusText}</p>
+      {entries.length === 0 && <p className="text-sm text-muted-foreground">No browsers have synced yet.</p>}
       <ul className="space-y-2">
         {entries.map(entry => {
           const isThisBrowser = entry.deviceId === ownId;

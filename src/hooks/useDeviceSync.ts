@@ -15,6 +15,7 @@ import {
   readLocalSnapshot,
   serializeSnapshot,
   snapshotFingerprint,
+  writeSyncStatus,
   type DeviceSnapshot,
 } from '@/lib/deviceSync';
 
@@ -53,7 +54,12 @@ export function useDeviceSync(): void {
   latest.current = { nostr, relays };
 
   useEffect(() => {
-    if (!user?.signer.nip44 || !pubkey) return;
+    if (!pubkey) return;
+    if (!user?.signer.nip44) {
+      // The signer cannot encrypt, so nothing can be synced. Say so instead of doing nothing.
+      writeSyncStatus(pubkey, { kind: 'no-encryption', at: Date.now() });
+      return;
+    }
     const signer = user.signer;
     const owner = pubkey;
     const dTag = deviceSnapshotId(readDeviceId());
@@ -63,9 +69,17 @@ export function useDeviceSync(): void {
 
     const publish = async (snapshot: DeviceSnapshot, fingerprint: string) => {
       const { nostr: pool, relays: targets } = latest.current;
-      if (cancelled || !targets.length || isDeviceSyncApplying()) return;
+      if (cancelled || isDeviceSyncApplying()) return;
+      if (!targets.length) {
+        writeSyncStatus(owner, { kind: 'failed', at: Date.now(), reason: 'No write relays are configured.' });
+        return;
+      }
       const text = serializeSnapshot(snapshot);
-      if (text === null) return;
+      if (text === null) {
+        writeSyncStatus(owner, { kind: 'failed', at: Date.now(), reason: 'Your settings are too large to sync.' });
+        return;
+      }
+      writeSyncStatus(owner, { kind: 'publishing', at: Date.now() });
       try {
         const content = await signer.nip44!.encrypt(owner, text);
         const createdAt = await nextLibraryTimestamp(0);
@@ -75,19 +89,34 @@ export function useDeviceSync(): void {
           created_at: createdAt,
           tags: [['d', dTag], ['alt', DEVICE_SYNC_ALT]],
         });
-        if (event.pubkey !== owner) return;
+        if (event.pubkey !== owner) {
+          writeSyncStatus(owner, { kind: 'failed', at: Date.now(), reason: 'Your signer returned a different account.' });
+          return;
+        }
         const outcomes = await Promise.allSettled(
           targets.map(relay => pool.relay(relay).event(event, { signal: AbortSignal.timeout(8000) })),
         );
-        if (!outcomes.some(outcome => outcome.status === 'fulfilled')) return;
+        const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
+        if (!accepted) {
+          writeSyncStatus(owner, { kind: 'failed', at: Date.now(), reason: 'No relay accepted the snapshot.' });
+          return;
+        }
         lastPushedFingerprint = fingerprint;
-      } catch {
-        // The next change retries. A failed publish never blocks playback.
+        writeSyncStatus(owner, { kind: 'published', at: Date.now(), accepted, total: targets.length });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : 'Publishing failed.';
+        writeSyncStatus(owner, { kind: 'failed', at: Date.now(), reason });
       }
     };
 
     const check = () => {
       const snapshot = readLocalSnapshot(owner);
+      const hasState = hasRealState({
+        queueLength: Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0,
+        historyLength: snapshot.history?.length ?? 0,
+        settingCount: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
+      });
+      if (!hasState) writeSyncStatus(owner, { kind: 'waiting-for-state', at: Date.now() });
       const allowed = mayPublish({
         // This browser only ever publishes its own snapshot, so there is nothing remote to read first.
         hasAppliedOnce: true,

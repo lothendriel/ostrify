@@ -30,6 +30,45 @@ export function readDeviceId(): string {
   return id;
 }
 
+/**
+ * What this browser's sync last did. Stored per account so Settings can show where publishing stopped.
+ * Nothing here is sent to relays.
+ */
+export type SyncStep =
+  | { kind: 'no-encryption'; at: number }
+  | { kind: 'waiting-for-state'; at: number }
+  | { kind: 'publishing'; at: number }
+  | { kind: 'published'; at: number; accepted: number; total: number }
+  | { kind: 'failed'; at: number; reason: string };
+
+const SYNC_STATUS_PREFIX = 'ostrify-device-sync-status:';
+const SYNC_STATUS_EVENT = 'ostrify-device-sync-status';
+
+export function readSyncStatus(owner: string): SyncStep | null {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(`${SYNC_STATUS_PREFIX}${owner}`) ?? 'null');
+    return isRecord(parsed) && typeof parsed.kind === 'string' && typeof parsed.at === 'number' ? (parsed as unknown as SyncStep) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSyncStatus(owner: string, status: SyncStep): void {
+  try {
+    localStorage.setItem(`${SYNC_STATUS_PREFIX}${owner}`, JSON.stringify(status));
+  } catch {
+    // Storage is unavailable. The status is then only visible in this session.
+  }
+  window.dispatchEvent(new CustomEvent(SYNC_STATUS_EVENT, { detail: owner }));
+}
+
+/** Subscribe to status changes for any account. Returns an unsubscribe function. */
+export function subscribeSyncStatus(listener: (owner: string) => void): () => void {
+  const handler = (event: Event) => listener(String((event as CustomEvent<string>).detail));
+  window.addEventListener(SYNC_STATUS_EVENT, handler);
+  return () => window.removeEventListener(SYNC_STATUS_EVENT, handler);
+}
+
 /** The `d` tag for this browser's snapshot. */
 export function deviceSnapshotId(deviceId: string): string {
   return `${DEVICE_SYNC_PREFIX}${deviceId}`;
