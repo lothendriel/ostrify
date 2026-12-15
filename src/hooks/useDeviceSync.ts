@@ -9,7 +9,11 @@ import { hasRealState, mayPublish } from '@/lib/deviceSyncPolicy';
 import {
   DEVICE_SYNC_ALT,
   DEVICE_SYNC_KIND,
+  DEVICE_SYNC_PREFIX,
   clearStaleApplyingFlag,
+  parseSnapshot,
+  setApplyingRevision,
+  writeLocalSnapshot,
   describeLocalState,
   deviceSnapshotId,
   writeHeartbeat,
@@ -151,6 +155,52 @@ export function useDeviceSync(): void {
       }, PUSH_DELAY_MS);
     };
 
+    // A device with nothing of its own (for example, a newly linked phone) takes the newest snapshot from the
+    // account's other browsers once, at startup. A device with real state is never changed without a choice.
+    const adoptIfEmpty = async () => {
+      const local = readLocalSnapshot(owner);
+      const localHasState = hasRealState({
+        queueLength: Array.isArray(local.player?.queue) ? local.player.queue.length : 0,
+        historyLength: local.history?.length ?? 0,
+        settingCount: Object.keys(local.prefs).length + Object.keys(local.app).length,
+      });
+      if (localHasState) return;
+      const { nostr: pool, relays: targets } = latest.current;
+      if (!targets.length) return;
+      const result = await queryLibraryEventsSafe(
+        pool,
+        targets,
+        [{ kinds: [DEVICE_SYNC_KIND], authors: [owner], limit: 50 }],
+        AbortSignal.timeout(8000),
+      );
+      if (cancelled) return;
+      const others = result.events
+        .filter(event => {
+          const eventTag = event.tags.find(([name]) => name === 'd')?.[1] ?? '';
+          // Skip this browser's own snapshot; only adopt from other browsers.
+          return eventTag.startsWith(DEVICE_SYNC_PREFIX) && eventTag !== dTag;
+        })
+        .sort((a, b) => b.created_at - a.created_at);
+      const newest = others[0];
+      if (!newest) return;
+      const text = await signer.nip44!.decrypt(owner, newest.content).catch(() => null);
+      const snapshot = text === null ? null : parseSnapshot(text);
+      // Adopt only a snapshot with real state. Adopting an empty one would reload into the same empty state and
+      // could repeat on every page load.
+      if (!snapshot || cancelled) return;
+      const hasState = hasRealState({
+        queueLength: Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0,
+        historyLength: snapshot.history?.length ?? 0,
+        settingCount: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
+      });
+      if (!hasState) return;
+      setApplyingRevision(newest.created_at);
+      writeLocalSnapshot(owner, snapshot);
+      writeSyncStatus(owner, { kind: 'waiting-for-state', at: Date.now(), detail: 'Took the newest state from another browser.' });
+      window.location.reload();
+    };
+
+    void adoptIfEmpty();
     const checkTimer = setInterval(check, CHECK_INTERVAL_MS);
     return () => {
       cancelled = true;

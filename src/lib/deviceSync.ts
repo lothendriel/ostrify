@@ -96,11 +96,6 @@ export const DEVICE_LINK_ALT = 'Ostrify device link confirmation';
 
 /** Longest plaintext snapshot (in characters) that is published. Larger snapshots drop history first. */
 export const MAX_SNAPSHOT_CHARS = 60_000;
-/**
- * Progress is compared in buckets of this many seconds, so ordinary playback does not publish a new
- * snapshot every few seconds. Each publish is a signature, which some signers ask the user to approve.
- */
-export const PROGRESS_BUCKET_SECONDS = 300;
 
 const APP_CONFIG_KEY = 'nostr:app-config';
 const VOLUME_KEY = 'ostrify-player-volume';
@@ -200,9 +195,11 @@ export function readLocalSnapshot(owner: string): DeviceSnapshot {
 
 /** Compare snapshots without treating every second of playback as a change. */
 export function snapshotFingerprint(snapshot: DeviceSnapshot): string {
+  // Playback position is left out on purpose. Position moves every second while a track plays, so including it
+  // would publish (and ask the signer to sign) during ordinary listening. Position is still stored in the
+  // snapshot, but a change in position alone does not trigger a publish.
   const player = snapshot.player;
-  const progress = typeof player?.progress === 'number' ? Math.floor(player.progress / PROGRESS_BUCKET_SECONDS) : null;
-  return JSON.stringify({ ...snapshot, player: player ? { ...player, progress } : null });
+  return JSON.stringify({ ...snapshot, player: player ? { ...player, progress: null } : null });
 }
 
 /** Write a snapshot into this device's storage. The caller reloads so the player and settings pick it up. */
