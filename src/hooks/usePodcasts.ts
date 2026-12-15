@@ -1429,10 +1429,14 @@ export function useNostrPodcastShows(enabled = true) {
       // keep the cursor we already had for this page, so later pages stay reachable.
       const previousUntil = until !== undefined ? previousNextUntil(queryClient, queryKey, until) : undefined;
       const nextUntil = safeNextUntil(mergedUntil, until, now) ?? safeNextUntil(previousUntil, until, now);
-      // Save the first page whenever it has shows. A partial page is still real data, and the next refresh replaces it.
-      // Slow relays are common, so requiring a complete answer would rarely save anything.
+      // Save the first page. A complete answer replaces the saved copy. A partial answer (some relays silent)
+      // only adds to it, so a slow load can never shrink a list that was saved in full earlier.
       if (until === undefined && pageShows.length > 0) {
-        writeShowCache(relayKey, { savedAt: Date.now(), shows: pageShows, nextUntil, pendingAuthors });
+        const saved = readShowCache(relayKey);
+        const toSave = result.incompleteRelays.length && saved
+          ? [...new Map([...saved.shows, ...pageShows].map(show => [show.id, show])).values()]
+          : pageShows;
+        writeShowCache(relayKey, { savedAt: Date.now(), shows: toSave, nextUntil, pendingAuthors });
       }
       return { shows: pageShows, pendingAuthors, nextUntil, hasMore: nextUntil !== undefined, incompleteRelays: result.incompleteRelays.length };
     },
