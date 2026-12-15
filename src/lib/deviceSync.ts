@@ -36,7 +36,7 @@ export function readDeviceId(): string {
  */
 export type SyncStep =
   | { kind: 'no-encryption'; at: number }
-  | { kind: 'waiting-for-state'; at: number }
+  | { kind: 'waiting-for-state'; at: number; detail?: string }
   | { kind: 'publishing'; at: number }
   | { kind: 'published'; at: number; accepted: number; total: number }
   | { kind: 'failed'; at: number; reason: string };
@@ -129,6 +129,20 @@ function readJson(key: string): unknown {
 function readFlag(key: string): boolean | undefined {
   const raw = localStorage.getItem(key);
   return raw === 'true' ? true : raw === 'false' ? false : undefined;
+}
+
+/**
+ * A plain account of what this browser's storage holds for the account, for the Settings status line.
+ * It names each key checked, so a mismatch between the saved data and what sync reads is visible.
+ */
+export function describeLocalState(owner: string): string {
+  const snapshot = readLocalSnapshot(owner);
+  const queue = Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0;
+  const history = snapshot.history?.length ?? 0;
+  const settings = Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length;
+  const playerSaved = localStorage.getItem(`${PLAYER_STATE_PREFIX}${owner}`) !== null;
+  const configSaved = localStorage.getItem(accountStorageKey(localStorage, APP_CONFIG_KEY, owner)) !== null;
+  return `Found ${queue} queued, ${history} in history, ${settings} settings. Player state ${playerSaved ? 'saved' : 'not saved'}; app config ${configSaved ? 'saved' : 'not saved'}.`;
 }
 
 /** Collect this account's synced settings and playback from browser storage. */

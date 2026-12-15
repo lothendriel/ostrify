@@ -41,7 +41,7 @@ function describeStatus(status: SyncStep | null): string {
     case 'no-encryption':
       return 'This browser cannot sync: your signer does not support encryption (NIP-44).';
     case 'waiting-for-state':
-      return 'Nothing to sync yet. Play a song or change a setting to start.';
+      return `Nothing to sync yet. ${status.detail ?? 'Play a song or change a setting to start.'}`;
     case 'publishing':
       return 'Syncing this browser…';
     case 'published':

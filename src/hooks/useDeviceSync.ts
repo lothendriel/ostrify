@@ -10,6 +10,7 @@ import {
   DEVICE_SYNC_ALT,
   DEVICE_SYNC_KIND,
   clearStaleApplyingFlag,
+  describeLocalState,
   deviceSnapshotId,
   isDeviceSyncApplying,
   readDeviceId,
@@ -121,7 +122,7 @@ export function useDeviceSync(): void {
         historyLength: snapshot.history?.length ?? 0,
         settingCount: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
       });
-      if (!hasState) writeSyncStatus(owner, { kind: 'waiting-for-state', at: Date.now() });
+      if (!hasState) writeSyncStatus(owner, { kind: 'waiting-for-state', at: Date.now(), detail: describeLocalState(owner) });
       const allowed = mayPublish({
         // This browser only ever publishes its own snapshot, so there is nothing remote to read first.
         hasAppliedOnce: true,
