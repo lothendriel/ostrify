@@ -462,6 +462,9 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                   Log in to an existing account
                 </Button>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Already signed in on a computer? Open Settings &gt; Privacy there to link this device with a code.
+              </p>
             </div>
           )}
 

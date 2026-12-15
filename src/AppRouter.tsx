@@ -12,6 +12,7 @@ import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
 import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
 import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
 import { HolidayThemeSync } from "./hooks/useHolidayThemes";
+import { useDeviceSync } from "./hooks/useDeviceSync";
 
 const Index = lazy(() => import("./pages/Index"));
 const MusicNewsPage = lazy(() => import("./pages/MusicNewsPage"));
@@ -60,6 +61,7 @@ const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const ArtistDashboardPage = lazy(() => import("./pages/ArtistDashboardPage"));
 const ArtistBlocklistPage = lazy(() => import("./pages/ArtistBlocklistPage"));
+const PairDevicePage = lazy(() => import("./pages/PairDevicePage"));
 
 /**
  * Profiles now live at the root (`/:nip19`). Older `/artist/:id` and `/friends/:id` links
@@ -95,11 +97,18 @@ function ArtistBlocklistSync() {
   return null;
 }
 
+/** Keeps settings and playback in step with the account's other devices. */
+function DeviceSyncRunner() {
+  useDeviceSync();
+  return null;
+}
+
 export function AppRouter() {
   return (
     <BrowserRouter>
       <ScrollToTop />
       <ArtistBlocklistSync />
+      <DeviceSyncRunner />
       <PlayerProvider>
         <RadioProvider>
           <TunestrPlayerProvider>
@@ -169,6 +178,7 @@ export function AppRouter() {
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
                     <Route path="/artist-blocklist" element={<ArtistBlocklistPage />} />
+                    <Route path="/pair" element={<PairDevicePage />} />
                     {/* NIP-19 route for npub1, note1, naddr1, nevent1, nprofile1 */}
                     <Route path="/:nip19" element={<NIP19Page />} />
                     {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

@@ -2,7 +2,8 @@ import { useSeoMeta } from "@unhead/react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useNostr } from "@nostrify/react";
-import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Ban } from "lucide-react";
+import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Ban, Smartphone } from "lucide-react";
+import { LinkDevicePanel } from "@/components/music/LinkDevicePanel";
 import { isBlocklistModerator } from "@/lib/artistBlocklist";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -230,6 +231,16 @@ const SettingsPage = () => {
 
         </TabsContent>
         <TabsContent value="privacy" className="mt-0 space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link another device</CardTitle>
+          <CardDescription>Scan a code with your phone to sync this account&rsquo;s settings, queue, and playback between devices. Ostrify does not send your key. Your phone confirms the link with its own signer.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <LinkDevicePanel />
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Ostrify directory</CardTitle>

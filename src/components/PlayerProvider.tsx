@@ -16,6 +16,7 @@ import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/
 import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismissed, markSmartSaved, recordSmartPlay } from "@/lib/smartShuffleFeedback";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
+import { isDeviceSyncApplying } from "@/lib/deviceSync";
 
 const PLAYER_VOLUME_STORAGE_KEY = "ostrify-player-volume";
 const PLAYER_STATE_STORAGE_PREFIX = "ostrify-player-state:";
@@ -253,6 +254,7 @@ function readSavedHistory(owner: string): Track[] {
 function writeSavedHistory(owner: string, history: Track[]): void {
   try {
     if (typeof window === "undefined") return;
+    if (isDeviceSyncApplying()) return;
     const storedHistory = history.slice(0, PLAYER_HISTORY_LIMIT).map(track => ({
       id: track.id,
       source: track.source,
@@ -351,6 +353,8 @@ function readSavedPlayerState(owner: string): SavedPlayerState | undefined {
 function writeSavedPlayerState(owner: string, state: SavedPlayerState | undefined): void {
   try {
     if (typeof window === "undefined") return;
+    // A synced snapshot is being applied and the page is about to reload. Saving now would overwrite it.
+    if (isDeviceSyncApplying()) return;
     const key = playerStateStorageKey(owner);
     if (!state) {
       window.localStorage.removeItem(key);

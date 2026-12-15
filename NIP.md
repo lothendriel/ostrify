@@ -244,6 +244,24 @@ must not be used to assert another person's participation. Names and avatars com
 from the author's kind 0 profile. Results are limited to listings returned by the
 reader's relays and may be incomplete. No directory event is published by default.
 
+### Device sync snapshot — NIP-78 application data (kind `30078`)
+
+Each account has one replaceable snapshot with `d=ostrify-device-sync-v1` and an `alt` tag. The
+`content` is a NIP-44 ciphertext encrypted to the account's own pubkey. Its plaintext is JSON with
+`v: 1`, `app` (theme and color palette), `prefs` (volume, loudness, track fades, Smart Shuffle,
+audiobook speed, visualiser), `player` (the saved queue, index, progress, and play state), and
+`history` (recent plays). A device applies a snapshot only when its `created_at` is newer than the
+last one it saw, and only at startup. A snapshot over 60,000 characters drops `history` before it is
+published. Relays may retain older copies.
+
+### Device link confirmation — ephemeral event (kind `22799`)
+
+Linking a phone uses no keys. The desktop shows a QR code holding the account's public key, a random
+one-time code, and relay hints. The phone signs in with its own signer and publishes a kind `22799`
+event with `n` = the one-time code and an `alt` tag, to the relays in the code. The desktop accepts
+only an event signed by its own account carrying that code, and only within five minutes. Ephemeral
+events are not stored by relays, and the code contains no secret.
+
 ### Ostrify friends — NIP-17 private messages
 
 Ostrify friend requests use ordinary NIP-17 kind `14` plaintext messages inside

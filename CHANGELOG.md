@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-15
+
+- Link another device. Settings > Privacy shows a QR code. Scan it with your phone, log in with your signer app, and confirm. The code holds no secret, and the link expires after five minutes.
+- Settings, the playback queue, the now-playing position, and listening history sync between devices on the same account. The snapshot is encrypted to your own key, and a device applies a newer snapshot when it starts.
+
 ## Updates — 2026-12-14
 
 - "Listening now" follows a room as it happens. Members' presence beats every 45 seconds instead of every five minutes, and a beat lapses two minutes after the last one, so someone who closes the tab on their way out drops off the count in about two minutes rather than eleven. The count carries a live pulse and is announced by screen readers as it changes.
