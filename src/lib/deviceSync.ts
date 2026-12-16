@@ -39,8 +39,8 @@ export function flushPlayerState(): void {
   window.dispatchEvent(new Event(FLUSH_PLAYER_STATE_EVENT));
 }
 
-/** Largest plaintext snapshot, in UTF-8 bytes, that is sent. Larger snapshots drop history first. */
-export const MAX_SNAPSHOT_BYTES = 60_000;
+/** Longest plaintext snapshot (in characters) that is sent. Larger snapshots drop history first. */
+export const MAX_SNAPSHOT_CHARS = 60_000;
 
 const APP_CONFIG_KEY = 'nostr:app-config';
 const VOLUME_KEY = 'ostrify-player-volume';
@@ -203,11 +203,9 @@ export function parseSnapshot(text: string): DeviceSnapshot | null {
 
 /** Serialize for encryption. Drops listening history first when too large. Returns null if still too large. */
 export function serializeSnapshot(snapshot: DeviceSnapshot): string | null {
-  // NIP-44 limits the encrypted plaintext in bytes, not characters, so the check counts UTF-8 bytes.
-  const sizeOf = (text: string) => new TextEncoder().encode(text).byteLength;
   let text = JSON.stringify(snapshot);
-  if (sizeOf(text) > MAX_SNAPSHOT_BYTES) text = JSON.stringify({ ...snapshot, history: null });
-  return sizeOf(text) > MAX_SNAPSHOT_BYTES ? null : text;
+  if (text.length > MAX_SNAPSHOT_CHARS) text = JSON.stringify({ ...snapshot, history: null });
+  return text.length > MAX_SNAPSHOT_CHARS ? null : text;
 }
 
 /**
