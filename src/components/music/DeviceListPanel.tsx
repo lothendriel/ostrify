@@ -16,7 +16,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
 import { queryLibraryEventsSafe } from '@/lib/libraryQuery';
-import { sendThisBrowserState } from '@/lib/deviceSyncActions';
+import { forgetBrowser, sendThisBrowserState } from '@/lib/deviceSyncActions';
 import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
@@ -101,6 +101,7 @@ export function DeviceListPanel() {
   const [busy, setBusy] = useState<'send' | string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [pending, setPending] = useState<PendingCopy | null>(null);
+  const [removing, setRemoving] = useState<DeviceEntry | null>(null);
   const pubkey = user?.pubkey;
 
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
@@ -241,6 +242,25 @@ export function DeviceListPanel() {
     if (error) setNotice({ tone: 'error', text: error });
   };
 
+  /** Ask the relays to delete another browser's snapshot. The list is re-read afterwards. */
+  const remove = async (entry: DeviceEntry) => {
+    setBusy(`remove:${entry.dTag}`);
+    setNotice(null);
+    try {
+      const result = await forgetBrowser(user, nostr, relays, { dTag: entry.dTag, eventId: entry.event.id, createdAt: entry.createdAt });
+      if (result.ok) {
+        setNotice({ tone: 'ok', text: `Removal requested from ${result.accepted} of ${result.total} relays. Relays that ignore the request may still list this browser.` });
+      } else {
+        setNotice({ tone: 'error', text: result.reason });
+      }
+      await queryClient.invalidateQueries({ queryKey: ['device-sync-list', pubkey ?? ''] });
+    } catch (error) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Could not remove that browser.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const entries = query.data ?? [];
   const backup = readBackup(user.pubkey);
   const pendingSummary = pending ? describeSnapshot(pending.snapshot) : null;
@@ -286,9 +306,14 @@ export function DeviceListPanel() {
                 {entry.olderOn > 0 && <p className="text-xs text-muted-foreground">Some relays have an older copy. Continue uses the newest one found.</p>}
               </div>
               {!isThisBrowser && (
-                <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={() => void continueOn(entry)}>
-                  {busy === entry.dTag ? 'Reading…' : 'Continue on this browser'}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={() => void continueOn(entry)}>
+                    {busy === entry.dTag ? 'Reading…' : 'Continue on this browser'}
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={busy !== null || pending !== null} onClick={() => setRemoving(entry)}>
+                    {busy === `remove:${entry.dTag}` ? 'Removing…' : 'Remove'}
+                  </Button>
+                </div>
               )}
             </li>
           );
@@ -308,6 +333,31 @@ export function DeviceListPanel() {
           </Button>
         </div>
       )}
+
+      <AlertDialog open={removing !== null} onOpenChange={open => { if (!open) setRemoving(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this browser from the list?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This asks your relays to delete the state that browser sent, so it stops appearing here. Relays that ignore the request may keep it.
+              If that browser is still in use, it will be listed again the next time it sends its state.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const target = removing;
+                setRemoving(null);
+                if (target) void remove(target);
+              }}
+            >
+              Remove browser
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={pending !== null} onOpenChange={open => { if (!open) setPending(null); }}>
         <AlertDialogContent>
