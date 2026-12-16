@@ -6,8 +6,8 @@ import {
   DEVICE_SYNC_KIND,
   deviceSnapshotId,
   readDeviceId,
+  encodeSnapshotForSync,
   readLocalSnapshot,
-  serializeSnapshot,
 } from '@/lib/deviceSync';
 
 export type SendResult =
@@ -83,8 +83,8 @@ export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: st
   if (relays.length === 0) return { ok: false, reason: 'No write relays are configured.' };
 
   const snapshot = readLocalSnapshot(user.pubkey);
-  const text = serializeSnapshot(snapshot);
-  if (text === null) return { ok: false, reason: 'Your saved state is too large to send.' };
+  const text = await encodeSnapshotForSync(snapshot);
+  if (text === null) return { ok: false, reason: 'Your saved state is too large to send, even compressed. Remove some queued tracks and try again.' };
 
   const content = await withTimeout(
     user.signer.nip44.encrypt(user.pubkey, text),

@@ -21,8 +21,8 @@ import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
   type DeviceSnapshot,
+  decodeSyncedSnapshot,
   flushPlayerState,
-  parseSnapshot,
   readBackup,
   readDeviceId,
   readLocalSnapshot,
@@ -193,7 +193,7 @@ export function DeviceListPanel() {
 
       // Only this one snapshot is decrypted, and only now. A signer that never answers becomes an error message.
       const text = await withTimeout(user.signer.nip44!.decrypt(user.pubkey, chosen.content), DECRYPT_TIMEOUT_MS);
-      const snapshot = parseSnapshot(text);
+      const snapshot = await decodeSyncedSnapshot(text);
       if (!snapshot) throw new Error('That browser’s saved state could not be read.');
       setPending({ snapshot, sentAt: chosen.created_at, newerFound: chosen.created_at > entry.createdAt });
     } catch (error) {

@@ -211,11 +211,86 @@ export function parseSnapshot(text: string): DeviceSnapshot | null {
   return { v: 1, app, prefs, player: parsed.player, history: parsed.history };
 }
 
-/** Serialize for encryption. Drops listening history first when too large. Returns null if still too large. */
-export function serializeSnapshot(snapshot: DeviceSnapshot): string | null {
-  let text = JSON.stringify(snapshot);
-  if (byteLength(text) > MAX_SNAPSHOT_BYTES) text = JSON.stringify({ ...snapshot, history: null });
-  return byteLength(text) > MAX_SNAPSHOT_BYTES ? null : text;
+/** Version of the compressed envelope. Plain snapshots stay at version 1 so older browsers can still read them. */
+const COMPRESSED_SNAPSHOT_VERSION = 2;
+/** Largest decompressed snapshot accepted when reading. Guards against a crafted payload that expands hugely. */
+const MAX_DECOMPRESSED_BYTES = 5 * 1024 * 1024;
+
+/** Gzip a string and return the bytes as base64, so the result can be encrypted as text. */
+async function gzipToBase64(text: string): Promise<string> {
+  const compressed = new Blob([utf8Encoder.encode(text)]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** Reverse of gzipToBase64. Throws if the data is not valid base64 or gzip, or expands past the limit. */
+async function gunzipFromBase64(data: string): Promise<string> {
+  const binary = atob(data);
+  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_DECOMPRESSED_BYTES) {
+      await reader.cancel();
+      throw new Error('Decompressed snapshot is too large.');
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(out);
+}
+
+/** Plain JSON for a local backup. Listening history is dropped first if the text is too large. */
+export function serializePlainSnapshot(snapshot: DeviceSnapshot): string {
+  const text = JSON.stringify(snapshot);
+  if (byteLength(text) <= MAX_SNAPSHOT_BYTES) return text;
+  return JSON.stringify({ ...snapshot, history: null });
+}
+
+/**
+ * Serialize for encryption. Tries, in order: the full snapshot as plain JSON, the full snapshot compressed,
+ * then the same two without listening history. Compression keeps the queue intact. Returns null only if even
+ * the compressed snapshot without history is too large.
+ */
+export async function encodeSnapshotForSync(snapshot: DeviceSnapshot): Promise<string | null> {
+  const candidates = [snapshot, { ...snapshot, history: null }];
+  for (const candidate of candidates) {
+    const plain = JSON.stringify(candidate);
+    if (byteLength(plain) <= MAX_SNAPSHOT_BYTES) return plain;
+    const envelope = JSON.stringify({ v: COMPRESSED_SNAPSHOT_VERSION, z: 'gzip', data: await gzipToBase64(plain) });
+    if (byteLength(envelope) <= MAX_SNAPSHOT_BYTES) return envelope;
+  }
+  return null;
+}
+
+/** Read decrypted snapshot text in either format. Returns null if it cannot be read or validated. */
+export async function decodeSyncedSnapshot(text: string): Promise<DeviceSnapshot | null> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (isRecord(parsed) && parsed.v === COMPRESSED_SNAPSHOT_VERSION) {
+    if (parsed.z !== 'gzip' || typeof parsed.data !== 'string') return null;
+    try {
+      return parseSnapshot(await gunzipFromBase64(parsed.data));
+    } catch {
+      return null;
+    }
+  }
+  return parseSnapshot(text);
 }
 
 /**
@@ -249,7 +324,7 @@ export interface DeviceBackup {
  * the write, so the caller can stop before overwriting anything. History is dropped first if it is too large.
  */
 export function saveBackup(owner: string, snapshot: DeviceSnapshot): boolean {
-  const text = serializeSnapshot(snapshot) ?? JSON.stringify({ ...snapshot, history: null });
+  const text = serializePlainSnapshot(snapshot);
   try {
     localStorage.setItem(`${BACKUP_PREFIX}${owner}`, JSON.stringify({ savedAt: Math.floor(Date.now() / 1000), text }));
     return true;
