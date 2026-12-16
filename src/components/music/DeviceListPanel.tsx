@@ -2,6 +2,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
@@ -10,10 +20,13 @@ import { sendThisBrowserState } from '@/lib/deviceSyncActions';
 import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
+  type DeviceSnapshot,
   flushPlayerState,
   parseSnapshot,
+  readBackup,
   readDeviceId,
   readLocalSnapshot,
+  saveBackup,
   setApplyingRevision,
   writeLocalSnapshot,
 } from '@/lib/deviceSync';
@@ -25,6 +38,19 @@ interface DeviceEntry {
   deviceId: string;
   createdAt: number;
   event: NostrEvent;
+  /** Relays that answered the list read. */
+  answered: number;
+  /** Relays that returned the newest copy. */
+  newestOn: number;
+  /** Relays that returned an older copy of this browser's snapshot. */
+  olderOn: number;
+}
+
+/** A decrypted copy waiting for the user to confirm before it replaces this browser's state. */
+interface PendingCopy {
+  snapshot: DeviceSnapshot;
+  sentAt: number;
+  newerFound: boolean;
 }
 
 /** How long a single signer decryption may take before it is treated as unavailable. */
@@ -45,11 +71,26 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+function dTagOf(event: NostrEvent): string {
+  return event.tags.find(([name]) => name === 'd')?.[1] ?? '';
+}
+
+/** Counts shown to the user before they copy a state. */
+function describeSnapshot(snapshot: DeviceSnapshot) {
+  return {
+    queue: Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0,
+    history: Array.isArray(snapshot.history) ? snapshot.history.length : 0,
+    settings: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
+    theme: snapshot.app.theme ?? 'not set',
+  };
+}
+
 /**
  * The browsers on this account and the explicit sync actions. Nothing syncs in the background.
  *
- * Listing browsers never calls the signer: snapshots stay encrypted until the user presses Continue, so a
- * slow or unresponsive signer cannot leave the list stuck. Continuing decrypts that one snapshot and reloads.
+ * Listing browsers never calls the signer: snapshots stay encrypted until the user presses Continue. Continue
+ * reads the newest copy from every relay, decrypts it once, and asks for confirmation. Before anything is
+ * replaced, this browser's current state is saved as a backup that can be restored.
  */
 export function DeviceListPanel() {
   const { user } = useCurrentUser();
@@ -58,6 +99,7 @@ export function DeviceListPanel() {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<'send' | string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [pending, setPending] = useState<PendingCopy | null>(null);
   const pubkey = user?.pubkey;
 
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
@@ -82,20 +124,31 @@ export function DeviceListPanel() {
         [{ kinds: [DEVICE_SYNC_KIND], authors: [pubkey], limit: 50 }],
         AbortSignal.any([signal, AbortSignal.timeout(8000)]),
       );
+      const responded = new Set([
+        ...result.completedRelays,
+        ...Object.entries(result.eventsByRelay).filter(([, list]) => list.length > 0).map(([url]) => url),
+      ]);
+
       // Keep only the newest snapshot per browser.
       const newest = new Map<string, NostrEvent>();
       for (const event of result.events) {
-        const dTag = event.tags.find(([name]) => name === 'd')?.[1] ?? '';
+        const dTag = dTagOf(event);
         if (!dTag.startsWith(DEVICE_SYNC_PREFIX)) continue;
         const current = newest.get(dTag);
         if (!current || event.created_at > current.created_at) newest.set(dTag, event);
       }
-      return [...newest].map(([dTag, event]) => ({
-        dTag,
-        deviceId: dTag.slice(DEVICE_SYNC_PREFIX.length),
-        createdAt: event.created_at,
-        event,
-      })).sort((a, b) => b.createdAt - a.createdAt);
+      return [...newest].map(([dTag, event]) => {
+        const perRelay = Object.values(result.eventsByRelay).map(list => list.filter(item => dTagOf(item) === dTag));
+        return {
+          dTag,
+          deviceId: dTag.slice(DEVICE_SYNC_PREFIX.length),
+          createdAt: event.created_at,
+          event,
+          answered: responded.size,
+          newestOn: perRelay.filter(list => list.some(item => item.id === event.id)).length,
+          olderOn: perRelay.filter(list => list.some(item => item.id !== event.id)).length,
+        };
+      }).sort((a, b) => b.createdAt - a.createdAt);
     },
   });
 
@@ -122,28 +175,74 @@ export function DeviceListPanel() {
     }
   };
 
+  /** Read the newest copy from every relay, then decrypt that one copy and ask the user to confirm. */
   const continueOn = async (entry: DeviceEntry) => {
-    if (!pubkey) return;
     setBusy(entry.dTag);
     setNotice(null);
     try {
-      // Only this one snapshot is decrypted, and only now. A signer that never answers becomes an error
-      // message rather than a stuck button.
-      const text = await withTimeout(user.signer.nip44!.decrypt(pubkey, entry.event.content), DECRYPT_TIMEOUT_MS);
+      const fresh = await queryLibraryEventsSafe(
+        nostr,
+        relays,
+        [{ kinds: [DEVICE_SYNC_KIND], authors: [user.pubkey], '#d': [entry.dTag], limit: 20 }],
+        AbortSignal.timeout(8000),
+      );
+      const candidates = [entry.event, ...fresh.events.filter(event => dTagOf(event) === entry.dTag)];
+      const chosen = candidates.reduce((best, event) => (event.created_at > best.created_at ? event : best));
+
+      // Only this one snapshot is decrypted, and only now. A signer that never answers becomes an error message.
+      const text = await withTimeout(user.signer.nip44!.decrypt(user.pubkey, chosen.content), DECRYPT_TIMEOUT_MS);
       const snapshot = parseSnapshot(text);
       if (!snapshot) throw new Error('That browser’s saved state could not be read.');
-      // Guard the unloading player so its old queue cannot be saved over the copy, then reload to apply it.
-      setApplyingRevision(entry.createdAt);
-      writeLocalSnapshot(pubkey, snapshot);
-      window.location.reload();
+      setPending({ snapshot, sentAt: chosen.created_at, newerFound: chosen.created_at > entry.createdAt });
     } catch (error) {
-      setApplyingRevision(null);
-      setBusy(null);
       setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Could not copy that state.' });
+    } finally {
+      setBusy(null);
     }
   };
 
+  /**
+   * Replace this browser's state with a copy. The current state is saved as the backup first, and nothing is
+   * replaced if that backup cannot be saved. Returns an error message, or null once the page is reloading.
+   */
+  const applyCopy = (snapshot: DeviceSnapshot): string | null => {
+    flushPlayerState();
+    if (!saveBackup(user.pubkey, readLocalSnapshot(user.pubkey))) {
+      return 'Could not save a backup of this browser’s current state, so nothing was changed.';
+    }
+    try {
+      // Guard the unloading player so its old queue cannot be saved over the copy, then reload to apply it.
+      setApplyingRevision(Date.now());
+      writeLocalSnapshot(user.pubkey, snapshot);
+    } catch {
+      setApplyingRevision(null);
+      return 'Could not finish copying. Use Restore backup to return this browser to its previous state.';
+    }
+    window.location.reload();
+    return null;
+  };
+
+  /** Swap the backup with this browser's current state. Restoring again undoes the restore. */
+  const restoreBackup = () => {
+    const backup = readBackup(user.pubkey);
+    if (!backup) {
+      setNotice({ tone: 'error', text: 'No backup is saved in this browser.' });
+      return;
+    }
+    const error = applyCopy(backup.snapshot);
+    if (error) setNotice({ tone: 'error', text: error });
+  };
+
+  const confirmCopy = () => {
+    if (!pending) return;
+    const error = applyCopy(pending.snapshot);
+    setPending(null);
+    if (error) setNotice({ tone: 'error', text: error });
+  };
+
   const entries = query.data ?? [];
+  const backup = readBackup(user.pubkey);
+  const pendingSummary = pending ? describeSnapshot(pending.snapshot) : null;
 
   return (
     <div className="space-y-4">
@@ -175,25 +274,66 @@ export function DeviceListPanel() {
       <ul className="space-y-2">
         {entries.map(entry => {
           const isThisBrowser = entry.deviceId === ownId;
-          const local = isThisBrowser ? readLocalSnapshot(pubkey!) : null;
-          const queue = Array.isArray(local?.player?.queue) ? local.player.queue.length : 0;
-          const settings = local ? Object.keys(local.prefs).length + Object.keys(local.app).length : 0;
+          const local = isThisBrowser ? describeSnapshot(readLocalSnapshot(user.pubkey)) : null;
           return (
             <li key={entry.dTag} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
               <div className="min-w-0">
                 <p className="font-medium">{isThisBrowser ? 'This browser' : 'Another browser'}</p>
                 <p className="text-xs text-muted-foreground">Sent {formatWhen(entry.createdAt)}</p>
-                {local && <p className="text-xs text-muted-foreground">{queue} in queue, {settings} settings</p>}
+                {local && <p className="text-xs text-muted-foreground">{local.queue} in queue, {local.settings} settings</p>}
+                {entry.answered > 0 && <p className="text-xs text-muted-foreground">Newest copy on {entry.newestOn} of {entry.answered} relays</p>}
+                {entry.olderOn > 0 && <p className="text-xs text-muted-foreground">Some relays have an older copy. Continue uses the newest one found.</p>}
               </div>
               {!isThisBrowser && (
-                <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void continueOn(entry)}>
-                  {busy === entry.dTag ? 'Continuing…' : 'Continue on this browser'}
+                <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={() => void continueOn(entry)}>
+                  {busy === entry.dTag ? 'Reading…' : 'Continue on this browser'}
                 </Button>
               )}
             </li>
           );
         })}
       </ul>
+
+      {backup && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border p-3">
+          <div className="min-w-0">
+            <p className="font-medium">Backup</p>
+            <p className="text-xs text-muted-foreground">
+              This browser’s state from {formatWhen(backup.savedAt)}, saved before the last copy. Restoring swaps it with the current state.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={restoreBackup}>
+            Restore backup
+          </Button>
+        </div>
+      )}
+
+      <AlertDialog open={pending !== null} onOpenChange={open => { if (!open) setPending(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Copy another browser’s state?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This replaces this browser’s queue, history and settings with the copy sent {pending ? formatWhen(pending.sentAt) : ''}.
+              This browser’s current state is saved as a backup first.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {pendingSummary && (
+            <ul className="space-y-1 text-sm">
+              <li>Queue: {pendingSummary.queue} track{pendingSummary.queue === 1 ? '' : 's'}</li>
+              <li>History: {pendingSummary.history} item{pendingSummary.history === 1 ? '' : 's'}</li>
+              <li>Settings: {pendingSummary.settings}</li>
+              <li>Theme: {pendingSummary.theme}</li>
+            </ul>
+          )}
+          {pending?.newerFound && (
+            <p className="text-sm text-muted-foreground">A newer copy was found on your relays after the list loaded. This is the newest copy.</p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmCopy}>Replace this browser’s state</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

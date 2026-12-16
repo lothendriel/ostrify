@@ -207,6 +207,36 @@ export function clearStaleApplyingFlag(): void {
   setApplyingRevision(null);
 }
 
+const BACKUP_PREFIX = 'ostrify-device-sync-backup:';
+
+export interface DeviceBackup {
+  /** Unix seconds when the backup was saved. */
+  savedAt: number;
+  snapshot: DeviceSnapshot;
+}
+
+/**
+ * Keep one backup of this browser's state, replacing any earlier backup. Returns false when storage refuses
+ * the write, so the caller can stop before overwriting anything. History is dropped first if it is too large.
+ */
+export function saveBackup(owner: string, snapshot: DeviceSnapshot): boolean {
+  const text = serializeSnapshot(snapshot) ?? JSON.stringify({ ...snapshot, history: null });
+  try {
+    localStorage.setItem(`${BACKUP_PREFIX}${owner}`, JSON.stringify({ savedAt: Math.floor(Date.now() / 1000), text }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The saved backup for this account, or null when there is none or it cannot be read. */
+export function readBackup(owner: string): DeviceBackup | null {
+  const raw = readJson(`${BACKUP_PREFIX}${owner}`);
+  if (!isRecord(raw) || typeof raw.savedAt !== 'number' || typeof raw.text !== 'string') return null;
+  const snapshot = parseSnapshot(raw.text);
+  return snapshot ? { savedAt: raw.savedAt, snapshot } : null;
+}
+
 /** True only during the short window between writing a copied state and the reload that follows it. */
 export function isDeviceSyncApplying(): boolean {
   try {
