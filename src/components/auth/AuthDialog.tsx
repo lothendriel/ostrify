@@ -8,18 +8,13 @@ import {
   Loader2,
   FileUp,
   ExternalLink,
-  Puzzle,
+  ShieldCheck,
+  UserPlus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/useToast';
 import {
   useLoginActions,
@@ -32,13 +27,27 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useUploadFile } from '@/hooks/useUploadFile';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools';
+import { cn } from '@/lib/utils';
 
 interface AuthDialogProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-type Step = 'welcome' | 'generate' | 'secure' | 'profile' | 'login';
+type Step = 'signin' | 'generate' | 'secure' | 'profile';
+type LoginTab = 'extension' | 'bunker' | 'key' | 'new';
+
+const LOGIN_TABS: { id: LoginTab; label: string }[] = [
+  { id: 'extension', label: 'Extension' },
+  { id: 'bunker', label: 'Bunker' },
+  { id: 'key', label: 'Key / npub' },
+  { id: 'new', label: 'New' },
+];
+
+/** Shared look for the sign-in dialog's inputs and primary button. */
+const authInputClass = 'h-11 rounded-xl bg-background/60';
+const authPrimaryClass = 'h-12 w-full rounded-xl text-[15px] font-semibold';
+const authBackClass = 'mx-auto block text-sm text-muted-foreground hover:text-foreground';
 
 const validateNsec = (nsec: string) => /^nsec1[a-zA-Z0-9]{58}$/.test(nsec);
 const validateBunkerUri = (uri: string) => uri.startsWith('bunker://');
@@ -81,7 +90,8 @@ function downloadNsecFile(nsec: string) {
 }
 
 const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
-  const [step, setStep] = useState<Step>('welcome');
+  const [step, setStep] = useState<Step>('signin');
+  const [tab, setTab] = useState<LoginTab>('extension');
 
   // Signup state
   const [nsec, setNsec] = useState('');
@@ -89,8 +99,9 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [profileData, setProfileData] = useState({ name: '', about: '', picture: '' });
 
-  // Login state — single input accepting either an nsec or a bunker URI.
+  // Login state — the key tab accepts an nsec, the bunker tab accepts a bunker URI.
   const [loginInput, setLoginInput] = useState('');
+  const [bunkerInput, setBunkerInput] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isExtensionLoggingIn, setIsExtensionLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState('');
@@ -137,9 +148,11 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
   useEffect(() => {
     if (!isOpen) {
       /* eslint-disable react-hooks/set-state-in-effect */
-      setStep('welcome');
+      setStep('signin');
+      setTab('extension');
       setNsec('');
       setLoginInput('');
+      setBunkerInput('');
       setShowKey(false);
       setIsGenerating(false);
       setIsLoggingIn(false);
@@ -268,29 +281,16 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  // Login: submit the entered value — either an nsec or a bunker:// URI.
+  // Login with a secret key (nsec).
   const handleLogin = () => {
     const value = loginInput.trim();
     if (!value) {
-      setLoginError('Enter your secret key or bunker URI.');
-      return;
-    }
-
-    if (validateBunkerUri(value)) {
-      setIsLoggingIn(true);
-      setLoginError('');
-      login
-        .bunker(value)
-        .then(() => onClose())
-        .catch(() => {
-          setLoginError('Failed to connect. Check the bunker URI.');
-          setIsLoggingIn(false);
-        });
+      setLoginError('Enter your secret key.');
       return;
     }
 
     if (!validateNsec(value)) {
-      setLoginError('Enter a valid nsec1… key or bunker://… URI.');
+      setLoginError('Enter a valid nsec1… key.');
       return;
     }
 
@@ -306,6 +306,29 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
         setIsLoggingIn(false);
       }
     }, 50);
+  };
+
+  // Login with a remote signer's bunker:// URI.
+  const handleBunkerConnect = () => {
+    const value = bunkerInput.trim();
+    if (!value) {
+      setLoginError('Enter your bunker URI.');
+      return;
+    }
+    if (!validateBunkerUri(value)) {
+      setLoginError('Enter a valid bunker://… URI.');
+      return;
+    }
+
+    setIsLoggingIn(true);
+    setLoginError('');
+    login
+      .bunker(value)
+      .then(() => onClose())
+      .catch(() => {
+        setLoginError('Failed to connect. Check the bunker URI.');
+        setIsLoggingIn(false);
+      });
   };
 
   const handleExtensionLogin = async () => {
@@ -416,17 +439,21 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
 
   const getTitle = () => {
     switch (step) {
-      case 'welcome':
-        return 'Welcome';
+      case 'signin':
+        return 'Sign In to Ostrify';
       case 'generate':
-        return 'Create a Nostr account';
+        return 'Create an Ostrify Account';
       case 'secure':
         return 'Save your key';
       case 'profile':
-        return 'Your profile';
-      case 'login':
-        return 'Log in';
+        return 'Set up your profile';
     }
+  };
+
+  // Switching tabs clears any error left over from the previous method.
+  const selectTab = (next: LoginTab) => {
+    setTab(next);
+    setLoginError('');
   };
 
   // Once the user launches the signer app we replace the login form with a
@@ -435,37 +462,183 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-[95vw] sm:max-w-sm max-h-[90dvh] p-0 gap-0 overflow-hidden rounded-2xl overflow-y-auto">
-        <DialogHeader className="px-6 pt-6">
-          <DialogTitle className="text-lg font-semibold leading-none tracking-tight text-center">
+      <DialogContent
+        overlayClassName="bg-black/85 backdrop-blur-md"
+        className="max-w-[95vw] sm:max-w-md max-h-[90dvh] p-0 gap-0 overflow-hidden overflow-y-auto rounded-2xl border-border/70 bg-card shadow-2xl"
+      >
+        <DialogHeader className="flex-row items-center gap-2.5 space-y-0 px-6 pt-5 pr-12 pb-1 text-left">
+          <img src="/ostrify-logo-512.webp" alt="" className="size-6 shrink-0 rounded-full object-cover" />
+          <DialogTitle className="text-lg font-semibold leading-none tracking-tight">
             {getTitle()}
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            Sign in to Ostrify with a browser extension, a remote signer, or a secret key, or create a new account.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="px-6 pb-6 pt-4 space-y-5">
-          {/* Welcome step — the unified entry point. */}
-          {step === 'welcome' && (
-            <div className="space-y-5 text-center">
-              <div className="flex size-32 text-6xl bg-primary/10 rounded-full items-center justify-center mx-auto">
-                🔑
-              </div>
-
-              <div className="space-y-2">
-                <Button onClick={() => setStep('generate')} className="w-full h-12 rounded-full">
-                  Create a new Nostr account
-                </Button>
-                <Button
-                  variant="link"
-                  onClick={() => setStep('login')}
-                  className="w-full text-muted-foreground"
+        <div className="space-y-4 px-6 pb-6 pt-4">
+          {/* Sign in step — tabs like the Firewisp login dialog. */}
+          {step === 'signin' && (
+            showProgressView ? (
+              <div className="flex flex-col items-center space-y-4 py-6 w-full">
+                <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                <p className="text-sm text-muted-foreground text-center min-h-[1.25rem]">
+                  {connectStatusLabel(connectStatus) || 'Waiting for your signer…'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleConnectRetry}
+                  className="text-sm text-primary hover:underline underline-offset-4 font-medium"
                 >
-                  Log in to an existing account
-                </Button>
+                  Cancel
+                </button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Already signed in on a computer? Open Settings &gt; Privacy there to link this device with a code.
-              </p>
-            </div>
+            ) : (
+              <>
+                <div
+                  role="tablist"
+                  aria-label="Sign in or create an account"
+                  className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-background/40 p-1"
+                >
+                  {LOGIN_TABS.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === item.id}
+                      onClick={() => selectTab(item.id)}
+                      className={cn(
+                        'h-10 rounded-lg px-1 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none',
+                        tab === item.id
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                {connectError && (
+                  <div className="flex flex-col items-center space-y-3 py-4">
+                    <p className="text-sm text-destructive text-center">{connectError}</p>
+                    <Button variant="outline" onClick={handleConnectRetry} className="rounded-xl">
+                      Try again
+                    </Button>
+                  </div>
+                )}
+
+                {!connectError && tab === 'extension' && (
+                  <div className="space-y-4">
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      Recommended for web: sign in using a NIP-07 Nostr browser extension (Alby, nos2x, Flamingo). Your private key never touches this page.
+                    </p>
+                    {loginError && <p className="text-sm text-destructive" role="alert">{loginError}</p>}
+                    <Button
+                      type="button"
+                      onClick={() => void handleExtensionLogin()}
+                      disabled={isLoggingIn}
+                      className={authPrimaryClass}
+                    >
+                      {isExtensionLoggingIn ? (
+                        <>
+                          <Loader2 className="size-5 animate-spin" />
+                          Connecting to browser extension…
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="size-5" />
+                          Connect Browser Extension (NIP-07)
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                )}
+
+                {!connectError && tab === 'bunker' && (
+                  <div className="space-y-4">
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      Connect with a remote signer such as Amber or nsec.app using its bunker:// URI. Each signature is approved in your signer app.
+                    </p>
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        handleBunkerConnect();
+                      }}
+                      className="space-y-3"
+                    >
+                      <Input
+                        value={bunkerInput}
+                        onChange={(event) => {
+                          setBunkerInput(event.target.value);
+                          if (loginError) setLoginError('');
+                        }}
+                        placeholder="bunker://…"
+                        autoComplete="off"
+                        aria-label="Bunker URI"
+                        className={cn(authInputClass, loginError && 'border-destructive focus-visible:ring-destructive')}
+                      />
+                      {loginError && <p className="text-sm text-destructive" role="alert">{loginError}</p>}
+                      <Button
+                        type="submit"
+                        disabled={isLoggingIn || !bunkerInput.trim()}
+                        className={authPrimaryClass}
+                      >
+                        {isLoggingIn ? (
+                          <>
+                            <Loader2 className="size-5 animate-spin" />
+                            Connecting…
+                          </>
+                        ) : (
+                          'Connect with bunker'
+                        )}
+                      </Button>
+                    </form>
+                    <button
+                      type="button"
+                      onClick={handleOpenSignerApp}
+                      disabled={isLoggingIn}
+                      className="mx-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    >
+                      <ExternalLink className="size-4" />
+                      Open signer app instead
+                    </button>
+                  </div>
+                )}
+
+                {!connectError && tab === 'key' && (
+                  <NsecLoginForm
+                    loginInput={loginInput}
+                    setLoginInput={setLoginInput}
+                    loginError={loginError}
+                    setLoginError={setLoginError}
+                    isLoggingIn={isLoggingIn}
+                    onSubmit={handleLogin}
+                    onFileChange={handleFileUpload}
+                    fileInputRef={fileInputRef}
+                  />
+                )}
+
+                {!connectError && tab === 'new' && (
+                  <div className="space-y-4">
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      New to Nostr? Create a fresh account in this browser. You'll download your secret key and can add a profile before you start listening.
+                    </p>
+                    <Button
+                      type="button"
+                      onClick={() => setStep('generate')}
+                      className={authPrimaryClass}
+                    >
+                      <UserPlus className="size-5" />
+                      Create a new account
+                    </Button>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Already signed in on a computer? Open Settings &gt; Privacy there to link this device with a code.
+                    </p>
+                  </div>
+                )}
+              </>
+            )
           )}
 
           {/* Generate step. */}
@@ -495,14 +668,15 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
               </div>
 
               {!isGenerating && (
-                <Button onClick={generateKey} className="w-full h-12 rounded-full">
+                <Button onClick={generateKey} className={authPrimaryClass}>
                   Generate key
                 </Button>
               )}
 
               <button
-                onClick={() => setStep('welcome')}
-                className="text-sm text-muted-foreground hover:text-foreground"
+                type="button"
+                onClick={() => setStep('signin')}
+                className={authBackClass}
               >
                 Back
               </button>
@@ -525,7 +699,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                   type={showKey ? 'text' : 'password'}
                   value={nsec}
                   readOnly
-                  className="pr-10 font-mono"
+                  className={cn(authInputClass, 'pr-10 font-mono')}
                 />
                 <Button
                   type="button"
@@ -542,13 +716,13 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                 </Button>
               </div>
 
-              <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800">
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800">
                 <p className="text-xs text-amber-900 dark:text-amber-300">
                   This key is your only way to access your account. If you lose it, you lose the account.
                 </p>
               </div>
 
-              <Button onClick={downloadAndProceed} className="w-full h-12 rounded-full">
+              <Button onClick={downloadAndProceed} className={authPrimaryClass}>
                 <Download className="w-4 h-4 mr-2" />
                 Download &amp; continue
               </Button>
@@ -574,6 +748,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                       setProfileData((prev) => ({ ...prev, name: e.target.value }))
                     }
                     placeholder="Your name"
+                    className={authInputClass}
                   />
                 </div>
 
@@ -588,7 +763,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                       setProfileData((prev) => ({ ...prev, about: e.target.value }))
                     }
                     placeholder="A little about you…"
-                    className="resize-none"
+                    className="resize-none rounded-xl"
                     rows={3}
                   />
                 </div>
@@ -605,7 +780,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                         setProfileData((prev) => ({ ...prev, picture: e.target.value }))
                       }
                       placeholder="https://…"
-                      className="flex-1"
+                      className={cn(authInputClass, 'flex-1')}
                     />
                     <input
                       type="file"
@@ -618,6 +793,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                       type="button"
                       variant="outline"
                       size="icon"
+                      className="size-11 rounded-xl"
                       onClick={() => avatarFileInputRef.current?.click()}
                       disabled={isUploading}
                       title="Upload avatar"
@@ -636,7 +812,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                 <Button
                   onClick={() => finishSignup(false)}
                   disabled={isPublishing}
-                  className="w-full h-12 rounded-full"
+                  className={authPrimaryClass}
                 >
                   {isPublishing ? 'Saving…' : 'Finish'}
                 </Button>
@@ -644,62 +820,11 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                   variant="ghost"
                   onClick={() => finishSignup(true)}
                   disabled={isPublishing}
-                  className="w-full rounded-full"
+                  className="w-full rounded-xl"
                 >
                   Skip for now
                 </Button>
               </div>
-            </div>
-          )}
-
-          {/* Login step. */}
-          {step === 'login' && (
-            <div className="space-y-4">
-              {connectError ? (
-                <div className="flex flex-col items-center space-y-3 py-4">
-                  <p className="text-sm text-destructive text-center">{connectError}</p>
-                  <Button variant="outline" onClick={handleConnectRetry} className="rounded-full">
-                    Try again
-                  </Button>
-                </div>
-              ) : showProgressView ? (
-                <div className="flex flex-col items-center space-y-4 py-6 w-full">
-                  <Loader2 className="w-8 h-8 animate-spin text-primary" />
-                  <p className="text-sm text-muted-foreground text-center min-h-[1.25rem]">
-                    {connectStatusLabel(connectStatus) || 'Waiting for your signer…'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleConnectRetry}
-                    className="text-sm text-primary hover:underline underline-offset-4 font-medium"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <NsecLoginForm
-                  loginInput={loginInput}
-                  setLoginInput={setLoginInput}
-                  loginError={loginError}
-                  setLoginError={setLoginError}
-                  isLoggingIn={isLoggingIn}
-                  onSubmit={handleLogin}
-                  onFileChange={handleFileUpload}
-                  onOpenSignerApp={handleOpenSignerApp}
-                  onExtensionLogin={() => void handleExtensionLogin()}
-                  isExtensionLoggingIn={isExtensionLoggingIn}
-                  fileInputRef={fileInputRef}
-                />
-              )}
-
-              {!connectError && !showProgressView && (
-                <button
-                  onClick={() => setStep('welcome')}
-                  className="w-full text-sm text-muted-foreground hover:text-foreground"
-                >
-                  Back
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -708,7 +833,8 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
   );
 };
 
-/** Shared login input (nsec or bunker URI) + submit + actions dropdown. */
+
+/** Sign-in with a secret key (nsec) or a key file. */
 interface NsecLoginFormProps {
   loginInput: string;
   setLoginInput: (v: string) => void;
@@ -717,9 +843,6 @@ interface NsecLoginFormProps {
   isLoggingIn: boolean;
   onSubmit: () => void;
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onOpenSignerApp: () => void;
-  onExtensionLogin: () => void;
-  isExtensionLoggingIn: boolean;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
@@ -731,92 +854,76 @@ const NsecLoginForm: React.FC<NsecLoginFormProps> = ({
   isLoggingIn,
   onSubmit,
   onFileChange,
-  onOpenSignerApp,
-  onExtensionLogin,
-  isExtensionLoggingIn,
   fileInputRef,
 }) => (
-  <form
-    onSubmit={(e) => {
-      e.preventDefault();
-      onSubmit();
-    }}
-    className="space-y-3"
-  >
-    <div className="relative">
-      <Input
-        type="password"
-        value={loginInput}
-        onChange={(e) => {
-          setLoginInput(e.target.value);
-          if (loginError) setLoginError('');
-        }}
-        placeholder="nsec1… or bunker://…"
-        autoComplete="off"
-        className={`pr-10 ${
-          loginError ? 'border-destructive focus-visible:ring-destructive' : ''
-        }`}
-      />
-      <input
-        type="file"
-        accept=".txt"
-        className="hidden"
-        ref={fileInputRef}
-        onChange={onFileChange}
-      />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
-            title="More login options"
-          >
-            <Upload className="h-4 w-4 text-muted-foreground" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-            <FileUp className="h-4 w-4" />
-            Select key file
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onOpenSignerApp}>
-            <ExternalLink className="h-4 w-4" />
-            Open signer app
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-    {loginError && <p className="text-sm text-destructive">{loginError}</p>}
+  <div className="space-y-4">
+    <p className="text-sm leading-relaxed text-muted-foreground">
+      Sign in with your secret key (nsec1…). It stays in this browser. You can also load a key from a text file.
+    </p>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+      className="space-y-3"
+    >
+      <div className="relative">
+        <Input
+          type="password"
+          value={loginInput}
+          onChange={(e) => {
+            setLoginInput(e.target.value);
+            if (loginError) setLoginError('');
+          }}
+          placeholder="nsec1…"
+          autoComplete="off"
+          aria-label="Secret key"
+          className={cn(
+            authInputClass,
+            'pr-11',
+            loginError && 'border-destructive focus-visible:ring-destructive',
+          )}
+        />
+        <input
+          type="file"
+          accept=".txt"
+          className="hidden"
+          ref={fileInputRef}
+          onChange={onFileChange}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+          onClick={() => fileInputRef.current?.click()}
+          title="Select key file"
+          aria-label="Select key file"
+        >
+          <FileUp className="h-4 w-4 text-muted-foreground" />
+        </Button>
+      </div>
+      {loginError && <p className="text-sm text-destructive" role="alert">{loginError}</p>}
 
-    <Button
-      type="submit"
-      disabled={isLoggingIn || !loginInput.trim()}
-      className="w-full rounded-full"
-    >
-      {isLoggingIn && !isExtensionLoggingIn ? 'Logging in…' : 'Log in'}
-    </Button>
-    <Button
-      type="button"
-      variant="outline"
-      onClick={onExtensionLogin}
-      disabled={isLoggingIn}
-      className="w-full rounded-full"
-    >
-      {isExtensionLoggingIn ? (
-        <>
-          <Loader2 className="size-4 animate-spin" />
-          Connecting to browser extension…
-        </>
-      ) : (
-        <>
-          <Puzzle className="size-4" />
-          Log in with browser extension
-        </>
-      )}
-    </Button>
-  </form>
+      <Button
+        type="submit"
+        disabled={isLoggingIn || !loginInput.trim()}
+        className={authPrimaryClass}
+      >
+        {isLoggingIn ? (
+          <>
+            <Loader2 className="size-5 animate-spin" />
+            Logging in…
+          </>
+        ) : (
+          <>
+            <Key className="size-5" />
+            Log in with key
+          </>
+        )}
+      </Button>
+    </form>
+  </div>
 );
 
 export default AuthDialog;

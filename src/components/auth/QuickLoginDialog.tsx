@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -59,60 +60,71 @@ export function QuickLoginDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle className="text-center">Welcome back</DialogTitle>
+      <DialogContent
+        overlayClassName="bg-black/85 backdrop-blur-md"
+        className="max-w-[95vw] sm:max-w-sm max-h-[90dvh] p-0 gap-0 overflow-hidden overflow-y-auto rounded-2xl border-border/70 bg-card shadow-2xl"
+      >
+        <DialogHeader className="flex-row items-center gap-2.5 space-y-0 px-6 pt-5 pr-12 pb-1 text-left">
+          <img src="/ostrify-logo-512.webp" alt="" className="size-6 shrink-0 rounded-full object-cover" />
+          <DialogTitle className="text-lg font-semibold leading-none tracking-tight">
+            Welcome back to Ostrify
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Confirm the account detected from your browser extension, or choose another way to log in.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col items-center gap-3 py-4">
-          {author.isLoading ? (
-            <>
-              <Skeleton className="size-20 rounded-full" />
-              <Skeleton className="h-5 w-32" />
-            </>
-          ) : (
-            <>
-              <Avatar className="size-20">
-                <AvatarImage src={picture} alt={displayName} />
-                <AvatarFallback className="text-xl">
-                  {displayName.slice(0, 2).toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-              <p className="text-lg font-semibold leading-none">{displayName}</p>
-            </>
-          )}
-        </div>
-
-        {error && (
-          <p className="text-sm text-destructive text-center" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="flex flex-col items-center gap-2">
-          <Button
-            className="w-full rounded-full"
-            onClick={handleLogin}
-            disabled={isLoggingIn}
-          >
-            {isLoggingIn ? (
+        <div className="space-y-4 px-6 pb-6 pt-4">
+          <div className="flex flex-col items-center gap-3 py-2">
+            {author.isLoading ? (
               <>
-                <Loader2 className="size-4 animate-spin" />
-                Logging in…
+                <Skeleton className="size-20 rounded-full" />
+                <Skeleton className="h-5 w-32" />
               </>
             ) : (
-              'Log in'
+              <>
+                <Avatar className="size-20">
+                  <AvatarImage src={picture} alt={displayName} />
+                  <AvatarFallback className="text-xl">
+                    {displayName.slice(0, 2).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+                <p className="text-lg font-semibold leading-none">{displayName}</p>
+              </>
             )}
-          </Button>
-          <Button
-            variant="link"
-            size="sm"
-            className="text-muted-foreground"
-            onClick={onOtherLogin}
-            disabled={isLoggingIn}
-          >
-            Other ways to log in
-          </Button>
+          </div>
+
+          {error && (
+            <p className="text-sm text-destructive text-center" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="flex flex-col items-center gap-2">
+            <Button
+              className="h-12 w-full rounded-xl text-[15px] font-semibold"
+              onClick={handleLogin}
+              disabled={isLoggingIn}
+            >
+              {isLoggingIn ? (
+                <>
+                  <Loader2 className="size-5 animate-spin" />
+                  Logging in…
+                </>
+              ) : (
+                'Log in'
+              )}
+            </Button>
+            <Button
+              variant="link"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={onOtherLogin}
+              disabled={isLoggingIn}
+            >
+              Other ways to log in
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

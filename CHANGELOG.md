@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-16
 
+- The sign-in dialog has a new Firewisp-style layout: a left-aligned header with the Ostrify logo, an Extension / Bunker / Key / New tab bar, and one primary action per tab. The page behind it is dimmed and blurred so the dialog stands out. The browser-extension confirmation dialog uses the same look.
 - The Party Rooms page now explains why **Create room** is greyed out: no track is loaded in the player, or the signer does not support NIP-44 encryption. The reason appears right under the button instead of leaving a dead control when a name and friends are filled in.
 - Your NIP-65 relay list is now editable in Settings > Relays. Add a relay by address, remove one, and choose whether each is read from, published to, or both. A bare host is saved as `wss://`, and only WebSocket relay addresses without credentials are accepted.
 - **Import from Nostr** loads the newest kind 10002 list your relays return and shows it on this device. It asks first when you have unpublished changes, and keeps this device's list when nothing can be found.

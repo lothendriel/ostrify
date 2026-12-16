@@ -49,6 +49,7 @@ function DialogOverlay({
 
 function DialogContent({
   className,
+  overlayClassName,
   children,
   showCloseButton = true,
   showOverlay = true,
@@ -58,10 +59,11 @@ function DialogContent({
   showCloseButton?: boolean;
   showOverlay?: boolean;
   showPortal?: boolean;
+  overlayClassName?: string;
 }) {
   const content = (
       <>
-        {showOverlay && <DialogOverlay />}
+        {showOverlay && <DialogOverlay className={overlayClassName} />}
         <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
