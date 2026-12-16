@@ -253,7 +253,8 @@ each other's snapshot, so two browsers on one account cannot overwrite each othe
 `content` is a NIP-44 ciphertext encrypted to the account's own pubkey. Its plaintext is JSON with
 `v: 1`, `app` (theme and color palette), `prefs` (volume, loudness, track fades, Smart Shuffle,
 audiobook speed, visualiser), `player` (the saved queue, index, progress, and play state), and
-`history` (recent plays). A snapshot whose plaintext is at most 60,000 UTF-8 bytes is sent as this plain JSON.
+`history` (recent plays). A snapshot whose plaintext is at most 60,000 UTF-8 bytes after JSON escaping (the size a remote signer's
+request carries) is sent as this plain JSON.
 A larger snapshot is gzipped and sent as `{"v": 2, "z": "gzip", "data": "<base64 gzip of the v: 1 JSON>"}`.
 If even the compressed form is too large, `history` is dropped first. A browser's state is copied to
 another only when its user presses "Continue on this browser", which writes the chosen snapshot locally and

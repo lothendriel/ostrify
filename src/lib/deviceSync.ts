@@ -40,8 +40,8 @@ export function flushPlayerState(): void {
 }
 
 /**
- * Largest plaintext snapshot, in UTF-8 bytes, that is sent. NIP-44 rejects plaintext over 65535 bytes, so this
- * leaves a margin. Larger snapshots drop history first.
+ * Largest plaintext snapshot that is sent, measured in UTF-8 bytes after JSON escaping. NIP-44 rejects
+ * plaintext over 65535 bytes, and a remote signer's request adds JSON escaping, so this leaves a margin.
  */
 export const MAX_SNAPSHOT_BYTES = 60_000;
 
@@ -254,7 +254,7 @@ async function gunzipFromBase64(data: string): Promise<string> {
 /** Plain JSON for a local backup. Listening history is dropped first if the text is too large. */
 export function serializePlainSnapshot(snapshot: DeviceSnapshot): string {
   const text = JSON.stringify(snapshot);
-  if (byteLength(text) <= MAX_SNAPSHOT_BYTES) return text;
+  if (fitsInSync(text)) return text;
   return JSON.stringify({ ...snapshot, history: null });
 }
 
@@ -267,11 +267,20 @@ export async function encodeSnapshotForSync(snapshot: DeviceSnapshot): Promise<s
   const candidates = [snapshot, { ...snapshot, history: null }];
   for (const candidate of candidates) {
     const plain = JSON.stringify(candidate);
-    if (byteLength(plain) <= MAX_SNAPSHOT_BYTES) return plain;
+    if (fitsInSync(plain)) return plain;
     const envelope = JSON.stringify({ v: COMPRESSED_SNAPSHOT_VERSION, z: 'gzip', data: await gzipToBase64(plain) });
-    if (byteLength(envelope) <= MAX_SNAPSHOT_BYTES) return envelope;
+    if (fitsInSync(envelope)) return envelope;
   }
   return null;
+}
+
+/**
+ * Whether text fits the sync limit. Remote signers (for example, a phone wallet over NIP-46) carry the text
+ * inside another JSON request before NIP-44 encrypts it. Quotes and backslashes therefore take up extra bytes,
+ * so the check measures the text as it appears once JSON-escaped, not the raw text.
+ */
+function fitsInSync(text: string): boolean {
+  return byteLength(JSON.stringify(text)) <= MAX_SNAPSHOT_BYTES;
 }
 
 /** Read decrypted snapshot text in either format. Returns null if it cannot be read or validated. */
