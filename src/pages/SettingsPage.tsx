@@ -1,6 +1,6 @@
 import { useSeoMeta } from "@unhead/react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Ban, Smartphone } from "lucide-react";
+import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Ban, Smartphone, ShieldCheck } from "lucide-react";
 import { LinkDevicePanel } from "@/components/music/LinkDevicePanel";
 import { DeviceListPanel } from "@/components/music/DeviceListPanel";
 import { isBlocklistModerator } from "@/lib/artistBlocklist";
@@ -10,6 +10,7 @@ import { getUserRelayUrls } from "@/lib/appRelays";
 import { RelayListManager } from "@/components/RelayListManager";
 import { UserRelayListManager } from "@/components/UserRelayListManager";
 import { RelayHealthPanel } from "@/components/RelayHealthPanel";
+import { RelayAuthenticationPanel } from "@/components/RelayAuthenticationPanel";
 import { CollapsibleSection, CollapsibleSectionControls } from "@/components/CollapsibleSection";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -27,7 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { COLOR_THEMES, DEFAULT_COLOR_THEME, hasFreeHolidayThemes, isHolidayTheme, type ColorTheme } from "@/lib/colorThemes";
 
 /** Collapsible sections on the Relays tab, used by Expand all and Collapse all. */
-const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'blossom-servers'];
+const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'relay-auth', 'blossom-servers'];
 
 const SettingsPage = () => {
   useSeoMeta({ title: "Settings — Ostrify" });
@@ -95,6 +96,23 @@ const SettingsPage = () => {
             {user && config.userRelayPubkey !== user.pubkey && <p role="status" className="text-xs text-muted-foreground">Loading your NIP-65 relay list…</p>}
             {user && config.userRelayPubkey === user.pubkey && <UserRelayListManager />}
           </div>
+          </CollapsibleSection>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldCheck className="size-5 text-primary" />
+            Relay authentication
+          </CardTitle>
+          <CardDescription>
+            Some relays ask you to prove you control your Nostr key before reading or publishing (NIP-42). Choose when Ostrify answers, and per relay.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <CollapsibleSection id="relay-auth" title="Authentication settings">
+            <RelayAuthenticationPanel />
           </CollapsibleSection>
         </CardContent>
       </Card>

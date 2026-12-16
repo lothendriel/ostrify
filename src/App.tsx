@@ -7,6 +7,7 @@ import { InferSeoMetaPlugin } from 'unhead/plugins';
 import { Suspense, useEffect, type ReactNode } from 'react';
 import NostrProvider from '@/components/NostrProvider';
 import { NostrSync } from '@/components/NostrSync';
+import { RelayAuthPrompt } from '@/components/RelayAuthPrompt';
 import { Toaster } from "@/components/ui/toaster";
 import { ZapCelebrationLayer } from "@/components/ZapCelebrationLayer";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -82,6 +83,7 @@ function AccountApp() {
       <QueryClientProvider client={queryClient}>
         <NostrProvider>
           <NostrSync />
+          <RelayAuthPrompt />
           <TooltipProvider>
             <Toaster />
             <ZapCelebrationLayer />

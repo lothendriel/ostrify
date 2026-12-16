@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { type NostrSigner, NostrEvent, NostrFilter, NPool, NRelay1 } from '@nostrify/nostrify';
+import {
+  type NostrClientMsg,
+  type NostrSigner,
+  type NostrEvent,
+  type NostrFilter,
+  type NostrRelayMsg,
+  NPool,
+  NRelay1,
+} from '@nostrify/nostrify';
 import { getEventHash } from 'nostr-tools';
 import { verifyEventCached } from '@/lib/verifiedEvents';
 import { NostrContext } from '@nostrify/react';
@@ -8,6 +16,211 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { setReadSwitchedOffRelays } from '@/lib/outboxRelays';
 import { logAuthRequest } from '@/lib/signerDebug';
+import {
+  approveRelayAuthForSession,
+  getRelayAuthSettings,
+  hasRelayAuthSessionApproval,
+  recordRelayAuthStatus,
+  requestRelayAuthPrompt,
+  resolveRelayAuthMode,
+  setRelayAuthOverride,
+  type RelayAuthMode,
+} from '@/lib/relayAuth';
+
+interface RelayIdentity {
+  signer: NostrSigner;
+  pubkey: string;
+}
+
+interface PendingAuth {
+  challenge: string;
+  resolve: (event: NostrEvent) => void;
+  reject: (error: Error) => void;
+  started: boolean;
+  settled: boolean;
+}
+
+/**
+ * Decides whether to answer a relay's NIP-42 challenge. NRelay1 calls `auth` as soon as the
+ * challenge arrives; the promise is settled later if the account is set to wait for a refused
+ * request (`proactive: false`) or the user has to approve the request first.
+ */
+class RelayAuthGate {
+  private pending: PendingAuth | null = null;
+  private lastAuthEventId: string | null = null;
+  private lastMode: RelayAuthMode | undefined;
+
+  constructor(
+    private readonly url: string,
+    private readonly getIdentity: () => RelayIdentity | undefined,
+  ) {}
+
+  auth(challenge: string): Promise<NostrEvent> {
+    // A new challenge supersedes any earlier unresolved one (for example after a reconnect).
+    this.rejectPending('A newer authentication challenge arrived.');
+    return new Promise<NostrEvent>((resolve, reject) => {
+      const pending: PendingAuth = { challenge, resolve, reject, started: false, settled: false };
+      this.pending = pending;
+      this.decide(pending, false);
+    });
+  }
+
+  /** A relay refused a subscription or event with `auth-required:`. */
+  requireAuth(): void {
+    const pending = this.pending;
+    if (pending) this.decide(pending, true);
+  }
+
+  authSent(event: NostrEvent): void {
+    this.lastAuthEventId = event.id;
+  }
+
+  onOk(id: string, ok: boolean, reason?: string): void {
+    if (!this.lastAuthEventId || id !== this.lastAuthEventId) return;
+    this.lastAuthEventId = null;
+    recordRelayAuthStatus(this.url, ok
+      ? { status: 'authenticated', mode: this.lastMode }
+      : { status: 'failed', mode: this.lastMode, reason: reason || 'The relay rejected the authentication event.' });
+  }
+
+  private decide(pending: PendingAuth, required: boolean): void {
+    if (pending.settled || pending.started) return;
+    const identity = this.getIdentity();
+    if (!identity) {
+      this.fail(pending, 'No signer is available.', undefined, 'failed');
+      return;
+    }
+    const settings = getRelayAuthSettings(identity.pubkey);
+    const mode = resolveRelayAuthMode(settings, this.url);
+    if (mode === 'never') {
+      this.fail(pending, 'Authentication is turned off for this relay.', mode, 'declined');
+      return;
+    }
+    // Without proactive authentication, wait until a relay actually refuses a request.
+    if (!settings.proactive && !required) return;
+    pending.started = true;
+    this.lastMode = mode;
+    recordRelayAuthStatus(this.url, { status: 'requested', mode });
+    void this.complete(pending, identity, mode);
+  }
+
+  private async complete(pending: PendingAuth, identity: RelayIdentity, mode: RelayAuthMode): Promise<void> {
+    let effectiveMode: RelayAuthMode = mode;
+    try {
+      if (mode === 'ask' && !hasRelayAuthSessionApproval(identity.pubkey, this.url)) {
+        const decision = await requestRelayAuthPrompt(this.url, identity.pubkey);
+        if (pending.settled || this.pending !== pending) return;
+        const current = this.getIdentity();
+        if (!current || current.pubkey !== identity.pubkey || current.signer !== identity.signer) {
+          this.fail(pending, 'The account changed before authentication completed.', mode, 'declined');
+          return;
+        }
+        if (decision === 'never') {
+          setRelayAuthOverride(identity.pubkey, this.url, 'never');
+          this.fail(pending, 'Authentication was declined for this relay.', mode, 'declined');
+          return;
+        }
+        if (decision === 'deny') {
+          this.fail(pending, 'Authentication was declined.', mode, 'declined');
+          return;
+        }
+        if (decision === 'always') {
+          setRelayAuthOverride(identity.pubkey, this.url, 'always');
+          effectiveMode = 'always';
+        } else {
+          approveRelayAuthForSession(identity.pubkey, this.url);
+        }
+      }
+      const current = this.getIdentity();
+      if (!current || current.pubkey !== identity.pubkey || current.signer !== identity.signer) {
+        this.fail(pending, 'The account changed before authentication completed.', effectiveMode, 'declined');
+        return;
+      }
+      if (pending.settled || this.pending !== pending) return;
+      logAuthRequest(this.url, identity.pubkey);
+      const event = await identity.signer.signEvent({
+        kind: 22242,
+        content: '',
+        tags: [
+          ['relay', this.url],
+          ['challenge', pending.challenge],
+        ],
+        created_at: Math.floor(Date.now() / 1000),
+      });
+      if (pending.settled || this.pending !== pending) return;
+      if (event.kind !== 22242 || event.pubkey !== identity.pubkey) {
+        throw new Error('The signer returned a different account or event.');
+      }
+      pending.settled = true;
+      this.pending = null;
+      pending.resolve(event);
+    } catch (error) {
+      if (pending.settled || this.pending !== pending) return;
+      const message = error instanceof Error ? error.message : 'The signer could not sign the authentication event.';
+      this.fail(pending, message, effectiveMode, 'failed');
+    }
+  }
+
+  private fail(
+    pending: PendingAuth,
+    reason: string,
+    mode: RelayAuthMode | undefined,
+    kind: 'declined' | 'failed',
+  ): void {
+    if (pending.settled) return;
+    pending.settled = true;
+    if (this.pending === pending) this.pending = null;
+    recordRelayAuthStatus(this.url, { status: kind, mode, reason });
+    pending.reject(new Error(reason));
+  }
+
+  private rejectPending(reason: string): void {
+    const pending = this.pending;
+    if (!pending) return;
+    pending.settled = true;
+    this.pending = null;
+    pending.reject(new Error(reason));
+  }
+}
+
+/** NRelay1 with profile-controlled NIP-42 authentication and auth status reporting. */
+class AuthenticatedRelay extends NRelay1 {
+  private readonly gate: RelayAuthGate;
+
+  constructor(
+    url: string,
+    verifyEvent: (event: NostrEvent) => boolean,
+    getIdentity: () => RelayIdentity | undefined,
+  ) {
+    const gate = new RelayAuthGate(url, getIdentity);
+    super(url, { verifyEvent, auth: (challenge) => gate.auth(challenge) });
+    this.gate = gate;
+  }
+
+  protected override receive(msg: NostrRelayMsg): void {
+    if (msg[0] === 'CLOSED' && typeof msg[2] === 'string' && msg[2].startsWith('auth-required:')) {
+      this.gate.requireAuth();
+    } else if (msg[0] === 'OK' && msg[2] === false && typeof msg[3] === 'string' && msg[3].startsWith('auth-required:')) {
+      this.gate.requireAuth();
+    } else if (msg[0] === 'OK') {
+      this.gate.onOk(msg[1], msg[2], typeof msg[3] === 'string' ? msg[3] : undefined);
+    }
+    super.receive(msg);
+  }
+
+  protected override send(msg: NostrClientMsg): void {
+    if (msg[0] === 'AUTH') this.gate.authSent(msg[1]);
+    super.send(msg);
+  }
+}
+
+/** Verify signatures (gift-wrap outer signatures are skipped; everything else is checked once). */
+function verifyRelayEvent(event: NostrEvent): boolean {
+  if (event.kind === 1059 || event.kind === 21059) {
+    return event.id === getEventHash(event);
+  }
+  return verifyEventCached(event);
+}
 
 interface NostrProviderProps {
   children: React.ReactNode;
@@ -41,38 +254,12 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
   // eslint-disable-next-line react-hooks/refs
   const [pool] = useState<NPool>(() => new NPool({
     open(url: string) {
-      return new NRelay1(url, {
-        // Gift-wrap (1059/21059) outer signatures are redundant on the client
-        // (ephemeral or group-shared key), so skip the Schnorr verify for them.
-        // The event id (content hash) must still be validated so that the id we
-        // index/dedupe on actually matches the event's contents; only the
-        // signature check is redundant. Verify everything else in full.
-        verifyEvent: (event: NostrEvent): boolean => {
-          if (event.kind === 1059 || event.kind === 21059) {
-            return event.id === getEventHash(event);
-          }
-          // Events repeat across relays and queries; an identical event is only verified once.
-          return verifyEventCached(event);
-        },
-
-        // NIP-42: Respond to relay AUTH challenges by signing a kind
-        // 22242 ephemeral event with the current user's signer.
-        auth: async (challenge: string) => {
-          const signer = signerRef.current;
-          if (!signer) {
-            throw new Error('AUTH failed: no signer available (user not logged in)');
-          }
-          logAuthRequest(url, signerPubkeyRef.current);
-          return signer.signEvent({
-            kind: 22242,
-            content: '',
-            tags: [
-              ['relay', url],
-              ['challenge', challenge],
-            ],
-            created_at: Math.floor(Date.now() / 1000),
-          });
-        },
+      // A per-relay request answers AUTH only when the account's settings allow it. It opens
+      // its own socket through NRelay1, so the policy is evaluated for this relay only.
+      return new AuthenticatedRelay(url, verifyRelayEvent, () => {
+        const signer = signerRef.current;
+        const pubkey = signerPubkeyRef.current;
+        return signer && pubkey ? { signer, pubkey } : undefined;
       });
     },
     reqRouter(filters: NostrFilter[]) {
