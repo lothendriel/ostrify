@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNostr } from '@nostrify/react';
-import { Plus, X, Wifi, Settings, RotateCcw } from 'lucide-react';
+import { Plus, X, Wifi, Settings, RotateCcw, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -20,15 +19,16 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useToast } from '@/hooks/useToast';
+import { useRelayHealth } from '@/hooks/useRelayHealth';
 import { APP_RELAYS, isRequiredAppRelay, normalizeRelayAddress } from '@/lib/appRelays';
+import { parseRelayInput } from '@/lib/nip65';
+import { relayProbeDotClass, relayProbeLabel } from '@/lib/relayProbe';
 
 interface Relay {
   url: string;
   read: boolean;
   write: boolean;
 }
-
-type RelayHealth = 'checking' | 'reachable' | 'unreachable';
 
 /** Normalize a relay URL for set membership comparison (ignore trailing slash). */
 function normalizeForCompare(url: string): string {
@@ -42,49 +42,13 @@ const DEFAULT_RELAY_URLS = new Set(
 
 export function RelayListManager() {
   const { config, updateConfig } = useAppContext();
-  const { nostr } = useNostr();
   const { toast } = useToast();
 
   const [relays, setRelays] = useState<Relay[]>(config.appRelayMetadata.relays);
   const [newRelayUrl, setNewRelayUrl] = useState('');
-  const [health, setHealth] = useState<Record<string, RelayHealth>>({});
-
-  // Probe each enabled relay with a small REQ. A successful EOSE means the
-  // WebSocket connected and accepted a Nostr subscription; errors/timeouts are offline.
-  useEffect(() => {
-    let active = true;
-    const checkRelays = async () => {
-      const urls = relays.map(relay => relay.url);
-      setHealth(current => Object.fromEntries(urls.map(url => [url, current[url] ?? 'checking'])));
-      await Promise.all(relays.map(async relay => {
-        try {
-          const controller = new AbortController();
-          const timeout = window.setTimeout(() => controller.abort(), 7000);
-          try {
-            let receivedEose = false;
-            for await (const message of nostr.relay(relay.url).req([{ kinds: [0], limit: 1 }], { signal: controller.signal })) {
-              if (message[0] === 'EOSE') {
-                receivedEose = true;
-                break;
-              }
-            }
-            if (active) setHealth(current => ({ ...current, [relay.url]: receivedEose ? 'reachable' : 'unreachable' }));
-          } finally {
-            window.clearTimeout(timeout);
-          }
-        } catch {
-          if (active) setHealth(current => ({ ...current, [relay.url]: 'unreachable' }));
-        }
-      }));
-    };
-
-    void checkRelays();
-    const interval = window.setInterval(() => { void checkRelays(); }, 60_000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [nostr, relays]);
+  // Check each relay's read connection. Results are keyed by URL, so toggling read/write
+  // does not restart the checks; only the address list does.
+  const { results: health, checkAgain } = useRelayHealth(relays.map(relay => relay.url));
 
   // Sync the editable relay list with its persisted app-specific configuration.
   useEffect(() => {
@@ -92,45 +56,18 @@ export function RelayListManager() {
     setRelays(config.appRelayMetadata.relays);
   }, [config.appRelayMetadata.relays]);
 
-  const normalizeRelayUrl = (url: string): string => {
-    url = url.trim();
-    try {
-      return new URL(url).toString();
-    } catch {
-      try {
-        return new URL(`wss://${url}`).toString();
-      } catch {
-        return url;
-      }
-    }
-  };
-
-  const isValidRelayUrl = (url: string): boolean => {
-    const trimmed = url.trim();
-    if (!trimmed) return false;
-
-    const normalized = normalizeRelayUrl(trimmed);
-    try {
-      new URL(normalized);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   const handleAddRelay = () => {
-    if (!isValidRelayUrl(newRelayUrl)) {
+    const normalized = parseRelayInput(newRelayUrl);
+    if (!normalized) {
       toast({
         title: 'Invalid relay URL',
-        description: 'Please enter a valid relay URL (e.g., wss://relay.example.com)',
+        description: 'Please enter a WebSocket relay address (e.g., wss://relay.example.com)',
         variant: 'destructive',
       });
       return;
     }
 
-    const normalized = normalizeRelayUrl(newRelayUrl);
-
-    if (relays.some(r => r.url === normalized)) {
+    if (relays.some(r => normalizeForCompare(r.url) === normalizeForCompare(normalized))) {
       toast({
         title: 'Relay already exists',
         description: 'This relay is already in your list.',
@@ -215,7 +152,10 @@ export function RelayListManager() {
     <div className="space-y-4">
       {/* Relay List */}
       <div className="grid grid-cols-2 gap-2">
-        {relays.map((relay) => (
+        {relays.map((relay) => {
+          const probe = health[relay.url];
+          const probeLabel = relayProbeLabel(probe);
+          return (
           <div
             key={relay.url}
             className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 rounded-md border bg-muted/20 p-2 sm:p-3"
@@ -226,17 +166,11 @@ export function RelayListManager() {
             </span>
             <span
               role="status"
-              aria-label={`${renderRelayUrl(relay.url)} read connection ${health[relay.url] ?? 'checking'}`}
-              title={`Read connection ${health[relay.url] ?? 'checking'} — write availability is not tested`}
+              aria-label={`${renderRelayUrl(relay.url)} read connection: ${probeLabel}`}
+              title={`${probeLabel}. Publishing is not tested.`}
               className="inline-flex size-3 shrink-0 items-center justify-center rounded-full"
             >
-              <span className={`size-2.5 rounded-full shadow-[0_0_8px_currentColor] ${
-                health[relay.url] === 'reachable'
-                  ? 'bg-emerald-500 text-emerald-500'
-                  : health[relay.url] === 'unreachable'
-                    ? 'bg-red-500 text-red-500'
-                    : 'animate-pulse bg-amber-400 text-amber-400'
-              }`} />
+              <span className={`size-2.5 rounded-full shadow-[0_0_8px_currentColor] ${relayProbeDotClass(probe)}`} />
             </span>
             {isRequiredAppRelay(relay.url) ? (
               <Badge variant="default" className="col-start-2 w-fit shrink-0 px-1.5 py-0 text-[10px]">
@@ -305,12 +239,26 @@ export function RelayListManager() {
               </Button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
-      <p className="text-xs text-muted-foreground">
-        <span className="font-medium text-emerald-600 dark:text-emerald-400">Green</span> means the relay answered a read check;{' '}
-        <span className="font-medium text-red-600 dark:text-red-400">red</span> means it did not respond. Amber means checking. This does not test publishing.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-emerald-600 dark:text-emerald-400">Green</span> means the relay answered a read check;{' '}
+          <span className="font-medium text-amber-600 dark:text-amber-400">amber</span> means checking or that the relay answered but declined the check;{' '}
+          <span className="font-medium text-red-600 dark:text-red-400">red</span> means it did not respond. This does not test publishing.
+        </p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
+          onClick={checkAgain}
+        >
+          <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
+          Check again
+        </Button>
+      </div>
       {/* Add Relay Form */}
       <div className="flex gap-2">
         <div className="flex-1">

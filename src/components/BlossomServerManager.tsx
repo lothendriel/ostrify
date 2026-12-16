@@ -6,7 +6,8 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useToast } from '@/hooks/useToast';
 import { APP_BLOSSOM_SERVERS, getEffectiveBlossomServers, parseBlossomServerList } from '@/lib/appBlossom';
-import { newestEventForCoordinate } from '@/lib/libraryQuery';
+import { getUserDataReadRelays } from '@/lib/appRelays';
+import { newestEventForCoordinate, queryLibraryEvents } from '@/lib/libraryQuery';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -131,9 +132,31 @@ export function BlossomServerManager() {
     const before = JSON.stringify(config.blossomServerMetadata);
     setLoadingPublished(true);
     try {
-      const events = await nostr.query([{ kinds: [10063], authors: [pubkey], limit: 20 }], { signal: AbortSignal.timeout(8000) });
-      const event = newestEventForCoordinate(events, pubkey, 10063);
-      if (!event) throw new Error('No published server list was found on the responding relays. Your local list was kept.');
+      // Read from the app's read relays and the account's own NIP-65 write relays, where the
+      // published list is most likely to be. Wait for responding relays before choosing the newest.
+      const readRelays = getUserDataReadRelays(
+        config.appRelayMetadata,
+        config.userRelayMetadata,
+        config.userRelayPubkey,
+        pubkey,
+        config.excludedUserRelays,
+      );
+      if (!readRelays.length) {
+        throw new Error('Enable a read relay before loading your published server list. Your local list was kept.');
+      }
+      const result = await queryLibraryEvents(
+        nostr,
+        readRelays,
+        [{ kinds: [10063], authors: [pubkey], limit: 20 }],
+        AbortSignal.timeout(8000),
+        { waitForAll: true },
+      );
+      const event = newestEventForCoordinate(result.events, pubkey, 10063);
+      if (!event) {
+        throw new Error(result.complete
+          ? 'No published server list was found on the responding relays. Your local list was kept.'
+          : 'Some relays did not respond and no published server list was found. Your local list was kept; check your relays and try again.');
+      }
       if (activePubkey.current !== pubkey) throw new Error('Your account changed. Your local list was kept.');
       let applied = false;
       updateConfig(current => {
@@ -142,7 +165,13 @@ export function BlossomServerManager() {
         return { ...current, blossomServerMetadata: { servers: parseBlossomServerList(event), updatedAt: event.created_at, eventId: event.id, pubkey, isLocal: false } };
       });
       if (!applied) throw new Error('Your settings changed while loading. Your local list was kept; try again.');
-      toast({ title: 'Published server list loaded', description: 'Your local list was replaced with the newest revision returned by the relays.' });
+      const answered = result.completedRelays.length;
+      toast({
+        title: 'Published server list loaded',
+        description: result.complete
+          ? 'Your local list was replaced with the newest revision returned by the relays.'
+          : `Loaded from ${answered} of ${readRelays.length} relays; some did not respond. Your local list was replaced with the newest revision returned.`,
+      });
     } catch (error) {
       toast({ title: 'Could not load published list', description: error instanceof Error ? error.message : 'Your local list was kept.', variant: 'destructive' });
     } finally {

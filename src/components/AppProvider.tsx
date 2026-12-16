@@ -2,7 +2,8 @@ import { ReactNode, useEffect } from 'react';
 import { z } from 'zod';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { AppContext, type AppConfig, type AppContextType, type Theme, type RelayMetadata, type BlossomServerMetadata, type UserRelayExclusions } from '@/contexts/AppContext';
-import { APP_RELAYS, isRequiredAppRelay } from '@/lib/appRelays';
+import { APP_RELAYS, isRequiredAppRelay, normalizeRelayAddress } from '@/lib/appRelays';
+import { normalizeRelayUrl as parseRelayUrl } from '@/lib/outboxRelays';
 import { BlossomServerMetadataSchema, RelayMetadataSchema, UserRelayExclusionsSchema } from '@/lib/appConfigSchemas';
 import { useOctober } from '@/hooks/useOctober';
 import { useCalendarMonth } from '@/hooks/useCalendarMonth';
@@ -151,7 +152,16 @@ export function AppProvider(props: AppProviderProps) {
   // Reading from the NIP-65 read relays is controlled by the read switch, and publishing by the write switch.
   const effectiveIncludeUserRelays = includeUserRelays && !!userRelayPubkey && userRelayPubkey === excludedUserRelays.pubkey;
   const requiredRelay = APP_RELAYS.relays.find(relay => isRequiredAppRelay(relay.url));
-  const appRelays = appRelayMetadata.relays;
+  // Drop malformed addresses (for example an old https:// entry) and duplicates before they reach
+  // the relay pool: an unusable URL would otherwise fail the whole query that includes it.
+  const seenAppRelays = new Set<string>();
+  const appRelays = appRelayMetadata.relays.filter(relay => {
+    if (!parseRelayUrl(relay.url)) return false;
+    const key = normalizeRelayAddress(relay.url);
+    if (seenAppRelays.has(key)) return false;
+    seenAppRelays.add(key);
+    return true;
+  });
   const normalizedAppRelays = [
     ...(requiredRelay && !appRelays.some(relay => isRequiredAppRelay(relay.url)) ? [requiredRelay] : []),
     ...appRelays.map(relay => isRequiredAppRelay(relay.url) && requiredRelay ? { ...relay, url: requiredRelay.url, read: true, write: true } : relay),
@@ -159,9 +169,19 @@ export function AppProvider(props: AppProviderProps) {
   const readSwitchedOff = new Set(excludedUserRelays.read.map(normalizeRelayUrl));
   const writeSwitchedOff = new Set(excludedUserRelays.write.map(normalizeRelayUrl));
   const appRelayMap = new Map(normalizedAppRelays.map(relay => [normalizeRelayUrl(relay.url), { ...relay }]));
+  // Duplicate entries in a saved list keep their first address and combine both markers.
+  const mergedUserRelays = new Map<string, { url: string; read: boolean; write: boolean }>();
   for (const relay of userRelayMetadata.relays) {
-    if (!userRelayPubkey) continue;
+    if (!userRelayPubkey || !parseRelayUrl(relay.url)) continue;
     const key = normalizeRelayUrl(relay.url);
+    const existing = mergedUserRelays.get(key);
+    mergedUserRelays.set(key, {
+      url: existing?.url ?? relay.url,
+      read: (existing?.read ?? false) || relay.read,
+      write: (existing?.write ?? false) || relay.write,
+    });
+  }
+  for (const [key, relay] of mergedUserRelays) {
     const readOn = effectiveIncludeUserRelays && relay.read && !readSwitchedOff.has(key);
     const writeOn = relay.write && !writeSwitchedOff.has(key);
     if (!readOn && !writeOn) continue;

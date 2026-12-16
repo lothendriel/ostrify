@@ -19,17 +19,15 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useRelayHealth } from '@/hooks/useRelayHealth';
 import { useToast } from '@/hooks/useToast';
 import type { UserRelayExclusions } from '@/contexts/AppContext';
-import { normalizeRelayAddress } from '@/lib/appRelays';
-import { newestEventForCoordinate } from '@/lib/libraryQuery';
+import { getUserDataReadRelays, normalizeRelayAddress } from '@/lib/appRelays';
+import { newestEventForCoordinate, queryLibraryEvents } from '@/lib/libraryQuery';
 import { nip65Tags, parseNip65Relays, parseRelayInput, relayListSignature, type Nip65Relay } from '@/lib/nip65';
+import { relayProbeDotClass, relayProbeLabel } from '@/lib/relayProbe';
 
-type RelayHealth = 'checking' | 'reachable' | 'unreachable';
-
-const HEALTH_CHECK_TIMEOUT_MS = 7_000;
-const HEALTH_CHECK_INTERVAL_MS = 60_000;
-const PUBLISH_TIMEOUT_MS = 6_000;
+const PUBLISH_TIMEOUT_MS = 8_000;
 const LOAD_TIMEOUT_MS = 8_000;
 
 /** Tag other clients read to see where an event was published from. Only set on a real HTTPS origin. */
@@ -65,47 +63,11 @@ export function UserRelayListManager() {
   const writeOff = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
 
   const [newRelayUrl, setNewRelayUrl] = useState('');
-  const [health, setHealth] = useState<Record<string, RelayHealth>>({});
   const [loadingPublished, setLoadingPublished] = useState(false);
   const [publishing, setPublishing] = useState(false);
-
-  const relayKeyList = relays.map(relay => relay.url).join('|');
-
-  // Probe each relay with a small REQ. A successful EOSE means the relay answered a subscription;
-  // publishing is not tested, because a write check would have to send a real event.
-  useEffect(() => {
-    let active = true;
-    const urls = relayKeyList ? relayKeyList.split('|') : [];
-    setHealth(current => Object.fromEntries(urls.map(url => [url, current[url] ?? 'checking'])));
-
-    const check = async (url: string) => {
-      try {
-        let receivedEose = false;
-        const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), HEALTH_CHECK_TIMEOUT_MS);
-        try {
-          for await (const message of nostr.relay(url).req([{ kinds: [0], limit: 1 }], { signal: controller.signal })) {
-            if (message[0] === 'EOSE') {
-              receivedEose = true;
-              break;
-            }
-          }
-        } finally {
-          window.clearTimeout(timeout);
-        }
-        if (active) setHealth(current => ({ ...current, [url]: receivedEose ? 'reachable' : 'unreachable' }));
-      } catch {
-        if (active) setHealth(current => ({ ...current, [url]: 'unreachable' }));
-      }
-    };
-
-    for (const url of urls) void check(url);
-    const interval = window.setInterval(() => { for (const url of urls) void check(url); }, HEALTH_CHECK_INTERVAL_MS);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [nostr, relayKeyList]);
+  // Check each relay's read connection. Results are keyed by URL, so toggling Read or Write
+  // does not restart the checks; only the address list does.
+  const { results: health, checkAgain } = useRelayHealth(relays.map(relay => relay.url));
 
   const saveRelays = (next: Nip65Relay[]) => {
     if (!pubkey) return;
@@ -183,12 +145,31 @@ export function UserRelayListManager() {
     const before = relayListSignature(relays);
     setLoadingPublished(true);
     try {
-      const events = await nostr.query(
-        [{ kinds: [10002], authors: [owner], limit: 20 }],
-        { signal: AbortSignal.timeout(LOAD_TIMEOUT_MS) },
+      // Read from the app's read relays and the account's own NIP-65 write relays, where the
+      // published list is most likely to be. Wait for responding relays before choosing the newest.
+      const readRelays = getUserDataReadRelays(
+        config.appRelayMetadata,
+        config.userRelayMetadata,
+        config.userRelayPubkey,
+        owner,
+        config.excludedUserRelays,
       );
-      const event = newestEventForCoordinate(events, owner, 10002);
-      if (!event) throw new Error('No published relay list was found on the responding relays. Your list on this device was kept.');
+      if (!readRelays.length) {
+        throw new Error('Enable a read relay before importing your published list. Your list on this device was kept.');
+      }
+      const result = await queryLibraryEvents(
+        nostr,
+        readRelays,
+        [{ kinds: [10002], authors: [owner], limit: 20 }],
+        AbortSignal.timeout(LOAD_TIMEOUT_MS),
+        { waitForAll: true },
+      );
+      const event = newestEventForCoordinate(result.events, owner, 10002);
+      if (!event) {
+        throw new Error(result.complete
+          ? 'No published relay list was found on the responding relays. Your list on this device was kept.'
+          : 'Some relays did not respond and no published relay list was found. Your list on this device was kept; check your relays and try again.');
+      }
       if (activePubkey.current !== owner) throw new Error('Your account changed. Your list on this device was kept.');
       const published = parseNip65Relays(event);
       if (!published.length) throw new Error('The published list holds no usable relay addresses. Your list on this device was kept.');
@@ -203,9 +184,12 @@ export function UserRelayListManager() {
         };
       });
       if (!applied) throw new Error('Your list changed while loading. Your list on this device was kept; try again.');
+      const answered = result.completedRelays.length;
       toast({
         title: 'Published relay list loaded',
-        description: 'This device now shows the newest list your relays returned. Publishing is a separate step.',
+        description: result.complete
+          ? 'This device now shows the newest list your relays returned. Publishing is a separate step.'
+          : `Loaded from ${answered} of ${readRelays.length} relays; some did not respond. Publishing is a separate step.`,
       });
     } catch (error) {
       toast({
@@ -307,16 +291,16 @@ export function UserRelayListManager() {
       ) : (
         <ul aria-label="Your NIP-65 relays" className="space-y-2">
           {relays.map(relay => {
-            const status = health[relay.url] ?? 'checking';
+            const probe = health[relay.url];
+            const statusLabel = relayProbeLabel(probe);
             const key = normalizeRelayAddress(relay.url);
-            const label = status === 'reachable' ? 'Read connection reachable' : status === 'unreachable' ? 'Read connection unavailable' : 'Checking read connection';
             const readOn = !readOff.has(key);
             const writeOn = !writeOff.has(key);
             return (
               <li key={relay.url} className="space-y-2 rounded-md border bg-muted/20 px-3 py-2">
                 <div className="flex min-w-0 items-start gap-2">
-                  <span role="status" aria-label={`${relay.url}: ${label}`} title={`${label}; publishing is not tested`} className="mt-1.5 inline-flex size-3 shrink-0 items-center justify-center rounded-full">
-                    <span className={`size-2.5 rounded-full shadow-[0_0_8px_currentColor] ${status === 'reachable' ? 'bg-emerald-500 text-emerald-500' : status === 'unreachable' ? 'bg-red-500 text-red-500' : 'animate-pulse bg-amber-400 text-amber-400'}`} />
+                  <span role="status" aria-label={`${relay.url}: ${statusLabel}`} title={`${statusLabel}. Publishing is not tested.`} className="mt-1.5 inline-flex size-3 shrink-0 items-center justify-center rounded-full">
+                    <span className={`size-2.5 rounded-full shadow-[0_0_8px_currentColor] ${relayProbeDotClass(probe)}`} />
                   </span>
                   <span className="min-w-0 flex-1 break-all font-mono text-xs leading-5">{relay.url}</span>
                 </div>
@@ -434,11 +418,24 @@ export function UserRelayListManager() {
         A bare host is saved as <span className="font-mono">wss://</span>. Only WebSocket relay addresses are accepted.
         New relays are added for both reading and writing.
       </p>
-      <p className="text-xs text-muted-foreground">
-        <span className="font-medium text-emerald-600 dark:text-emerald-400">Green</span> means the relay answered a read
-        check; <span className="font-medium text-red-600 dark:text-red-400">red</span> means it did not respond. Amber means
-        checking. Publishing is not tested.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-emerald-600 dark:text-emerald-400">Green</span> means the relay answered a read
+          check; <span className="font-medium text-amber-600 dark:text-amber-400">amber</span> means checking, or that the
+          relay answered but declined the check; <span className="font-medium text-red-600 dark:text-red-400">red</span> means
+          it did not respond. Publishing is not tested.
+        </p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
+          onClick={checkAgain}
+        >
+          <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
+          Check again
+        </Button>
+      </div>
 
       {isLocalList && relays.length > 0 && (
         <p role="status" className="rounded-md border border-border bg-secondary/30 p-3 text-xs text-muted-foreground">

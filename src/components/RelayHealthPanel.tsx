@@ -91,7 +91,10 @@ export function RelayHealthPanel() {
   const [, setVersion] = useState(0);
 
   useEffect(() => {
-    const bump = () => setVersion(value => value + 1);
+    const bump = () => {
+      setNow(Date.now());
+      setVersion(value => value + 1);
+    };
     const unsubscribeHealth = onRelayHealthChange(bump);
     const unsubscribeOutbox = onOutboxChange(bump);
     // Cooldown times and "cooling down" states change with the clock, so refresh the view regularly.
