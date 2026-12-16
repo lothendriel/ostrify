@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { AppContext, type AppConfig, type AppContextType, type Theme, type RelayMetadata, type BlossomServerMetadata, type UserRelayExclusions } from '@/contexts/AppContext';
 import { APP_RELAYS, isRequiredAppRelay } from '@/lib/appRelays';
+import { BlossomServerMetadataSchema, RelayMetadataSchema, UserRelayExclusionsSchema } from '@/lib/appConfigSchemas';
 import { useOctober } from '@/hooks/useOctober';
 import { useCalendarMonth } from '@/hooks/useCalendarMonth';
 import { useDecember } from '@/hooks/useDecember';
@@ -37,32 +38,6 @@ interface AppProviderProps {
   /** Default app configuration */
   defaultConfig: AppConfig;
 }
-
-// Zod schema for RelayMetadata validation
-const RelayMetadataSchema = z.object({
-  relays: z.array(z.object({
-    url: z.url(),
-    read: z.boolean(),
-    write: z.boolean(),
-  })),
-  updatedAt: z.number(),
-  eventId: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-}) satisfies z.ZodType<RelayMetadata>;
-
-// Zod schema for BlossomServerMetadata validation
-const BlossomServerMetadataSchema = z.object({
-  servers: z.array(z.url()),
-  updatedAt: z.number(),
-  eventId: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-  pubkey: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-  isLocal: z.boolean().optional(),
-}) satisfies z.ZodType<BlossomServerMetadata>;
-
-const UserRelayExclusionsSchema = z.object({
-  pubkey: z.string(),
-  read: z.array(z.url()),
-  write: z.array(z.url()),
-});
 
 // Zod schema for AppConfig validation
 const AppConfigSchema = z.object({

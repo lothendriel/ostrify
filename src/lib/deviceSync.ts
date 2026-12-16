@@ -1,5 +1,22 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
+import type { z } from 'zod';
 import { accountStorageKey } from '@/lib/utils';
+import { SyncedAppSettingsSchema } from '@/lib/appConfigSchemas';
+
+/** App settings carried by a snapshot: appearance, the Privacy-tab likes setting, and the Relays tab. */
+export type SyncedAppSettings = z.infer<typeof SyncedAppSettingsSchema>;
+
+const SYNCED_APP_KEYS = Object.keys(SyncedAppSettingsSchema.shape) as (keyof SyncedAppSettings)[];
+
+/** Keep only the synced app settings that pass their schema. Each field is checked on its own. */
+function pickAppSettings(source: Record<string, unknown>): SyncedAppSettings {
+  const app: SyncedAppSettings = {};
+  for (const key of SYNCED_APP_KEYS) {
+    const parsed = SyncedAppSettingsSchema.shape[key].safeParse(source[key]);
+    if (parsed.success && parsed.data !== undefined) Object.assign(app, { [key]: parsed.data });
+  }
+  return app;
+}
 
 /**
  * Encrypted, replaceable snapshot of one browser's settings and playback (NIP-78 application data).
@@ -38,7 +55,7 @@ const APPLYING_KEY = 'ostrify-device-sync-applying';
 
 export interface DeviceSnapshot {
   v: 1;
-  app: { theme?: string; colorTheme?: string; overrideSeasonalTheme?: boolean };
+  app: SyncedAppSettings;
   prefs: {
     volume?: number;
     loudnessNormalization?: boolean;
@@ -97,12 +114,9 @@ function readFlag(key: string): boolean | undefined {
 /** Collect this account's synced settings and playback from this browser's storage. */
 export function readLocalSnapshot(owner: string): DeviceSnapshot {
   const config = readJson(accountStorageKey(localStorage, APP_CONFIG_KEY, owner));
-  const app: DeviceSnapshot['app'] = {};
-  if (isRecord(config)) {
-    if (typeof config.theme === 'string') app.theme = config.theme;
-    if (typeof config.colorTheme === 'string') app.colorTheme = config.colorTheme;
-    if (typeof config.overrideSeasonalTheme === 'boolean') app.overrideSeasonalTheme = config.overrideSeasonalTheme;
-  }
+  const app: SyncedAppSettings = isRecord(config) ? pickAppSettings(config) : {};
+  // Only this browser's own Blossom list is synced. A list fetched from Nostr is already on the account's relays.
+  if (app.blossomServerMetadata && app.blossomServerMetadata.isLocal !== true) delete app.blossomServerMetadata;
 
   const prefs: DeviceSnapshot['prefs'] = {};
   const volume = readJson(accountStorageKey(localStorage, VOLUME_KEY, owner));
@@ -132,9 +146,17 @@ export function readLocalSnapshot(owner: string): DeviceSnapshot {
 
 /** Write a snapshot into this browser's storage. The page must reload for the player and settings to pick it up. */
 export function writeLocalSnapshot(owner: string, snapshot: DeviceSnapshot): void {
+  // The copy replaces these settings, so a setting the other browser does not have is cleared here too.
+  // A Blossom list fetched from Nostr is kept when the copy has none of its own.
   const configKey = accountStorageKey(localStorage, APP_CONFIG_KEY, owner);
   const current = readJson(configKey);
-  localStorage.setItem(configKey, JSON.stringify({ ...(isRecord(current) ? current : {}), ...snapshot.app }));
+  const next: Record<string, unknown> = isRecord(current) ? { ...current } : {};
+  for (const key of SYNCED_APP_KEYS) {
+    const value = snapshot.app[key];
+    if (value !== undefined) next[key] = value;
+    else if (key !== 'blossomServerMetadata') delete next[key];
+  }
+  localStorage.setItem(configKey, JSON.stringify(next));
 
   const { prefs } = snapshot;
   if (prefs.volume !== undefined) localStorage.setItem(accountStorageKey(localStorage, VOLUME_KEY, owner), JSON.stringify(prefs.volume));
@@ -165,10 +187,7 @@ export function parseSnapshot(text: string): DeviceSnapshot | null {
   if (parsed.player !== null && !isRecord(parsed.player)) return null;
   if (parsed.history !== null && !Array.isArray(parsed.history)) return null;
 
-  const app: DeviceSnapshot['app'] = {};
-  if (typeof parsed.app.theme === 'string') app.theme = parsed.app.theme;
-  if (typeof parsed.app.colorTheme === 'string') app.colorTheme = parsed.app.colorTheme;
-  if (typeof parsed.app.overrideSeasonalTheme === 'boolean') app.overrideSeasonalTheme = parsed.app.overrideSeasonalTheme;
+  const app = pickAppSettings(parsed.app);
 
   const raw = parsed.prefs;
   const prefs: DeviceSnapshot['prefs'] = {};

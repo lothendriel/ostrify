@@ -82,6 +82,7 @@ function describeSnapshot(snapshot: DeviceSnapshot) {
     history: Array.isArray(snapshot.history) ? snapshot.history.length : 0,
     settings: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
     theme: snapshot.app.theme ?? 'not set',
+    relays: snapshot.app.appRelayMetadata?.relays.length ?? null,
   };
 }
 
@@ -323,6 +324,7 @@ export function DeviceListPanel() {
               <li>History: {pendingSummary.history} item{pendingSummary.history === 1 ? '' : 's'}</li>
               <li>Settings: {pendingSummary.settings}</li>
               <li>Theme: {pendingSummary.theme}</li>
+              {pendingSummary.relays !== null && <li>Ostrify relays: {pendingSummary.relays}</li>}
             </ul>
           )}
           {pending?.newerFound && (
