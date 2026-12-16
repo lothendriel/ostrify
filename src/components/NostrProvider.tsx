@@ -98,6 +98,19 @@ class RelayAuthGate {
     return !!this.pending && !this.pending.settled;
   }
 
+  /** Whether the relay is waiting on the user or the signer for an authentication answer. */
+  isAwaitingAuth(): boolean {
+    const pending = this.pending;
+    return !!pending && pending.started && !pending.settled;
+  }
+
+  /** Resolves once the current authentication request has been answered, declined, or failed. */
+  waitUntilAuthSettled(): Promise<void> {
+    const pending = this.pending;
+    if (!pending || pending.settled) return Promise.resolve();
+    return pending.promise.then(() => undefined, () => undefined);
+  }
+
   /** Record a newer challenge for the pending request instead of starting a second auth attempt. */
   updateChallenge(challenge: string): void {
     this.lastChallenge = challenge;
@@ -282,6 +295,44 @@ class AuthenticatedRelay extends NRelay1 {
   protected override send(msg: NostrClientMsg): void {
     if (msg[0] === 'AUTH') this.gate.authSent(msg[1]);
     super.send(msg);
+  }
+
+  /** Whether this relay is waiting for the user or signer to answer an authentication challenge. */
+  authPending(): boolean {
+    return this.gate.isAwaitingAuth();
+  }
+
+  /** Resolves when the current authentication request is answered, declined, or failed. */
+  authSettled(): Promise<void> {
+    return this.gate.waitUntilAuthSettled();
+  }
+}
+
+/**
+ * Publish an event to one relay, waiting for NIP-42 authentication when the relay needs it.
+ *
+ * A relay that requires authentication refuses the event with `auth-required:` until the account
+ * answers its challenge. Waiting for that answer and sending the event again lets the publish
+ * succeed instead of being counted as rejected. A declined or failed authentication still fails.
+ */
+export async function publishWithAuth(
+  pool: Pick<NPool, 'relay'>,
+  url: string,
+  event: NostrEvent,
+  signal: AbortSignal,
+): Promise<void> {
+  const relay = pool.relay(url);
+  const attempt = () => relay.event(event, { signal });
+  try {
+    await attempt();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (!message.startsWith('auth-required:') && !(relay instanceof AuthenticatedRelay && relay.authPending())) {
+      throw error;
+    }
+    if (relay instanceof AuthenticatedRelay) await relay.authSettled();
+    if (signal.aborted) throw signal.reason;
+    await attempt();
   }
 }
 

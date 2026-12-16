@@ -26,9 +26,13 @@ import { getUserDataReadRelays, normalizeRelayAddress } from '@/lib/appRelays';
 import { newestEventForCoordinate, queryLibraryEvents } from '@/lib/libraryQuery';
 import { nip65Tags, parseNip65Relays, parseRelayInput, relayListSignature, type Nip65Relay } from '@/lib/nip65';
 import { relayProbeDotClass, relayProbeLabel } from '@/lib/relayProbe';
+import { publishWithAuth } from '@/components/NostrProvider';
 
-const PUBLISH_TIMEOUT_MS = 8_000;
+/** Longest a publish waits for one relay, including time spent answering an authentication prompt. */
+const PUBLISH_AUTH_TIMEOUT_MS = 60_000;
 const LOAD_TIMEOUT_MS = 8_000;
+/** Public indexers that hold kind 10002 lists for many accounts, so a list published elsewhere can be found. */
+const IMPORT_INDEXER_RELAYS = ['wss://purplepag.es/', 'wss://relay.nostr.net/', 'wss://nos.lol/'];
 
 /** Tag other clients read to see where an event was published from. Only set on a real HTTPS origin. */
 function withClientTag(tags: string[][]): string[][] {
@@ -147,13 +151,15 @@ export function UserRelayListManager() {
     try {
       // Read from the app's read relays and the account's own NIP-65 write relays, where the
       // published list is most likely to be. Wait for responding relays before choosing the newest.
-      const readRelays = getUserDataReadRelays(
-        config.appRelayMetadata,
-        config.userRelayMetadata,
-        config.userRelayPubkey,
-        owner,
-        config.excludedUserRelays,
-      );
+      // Search the app's read relays, the account's own list (its write relays are where a list is
+      // published), and a few public indexers. A new account has no list yet, so the indexers cover
+      // lists that were published elsewhere.
+      const searchRelays = [...new Map([
+        ...getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, owner, config.excludedUserRelays),
+        ...relays.filter(relay => relay.write).map(relay => relay.url),
+        ...IMPORT_INDEXER_RELAYS,
+      ].map(url => [normalizeRelayAddress(url), url] as const)).values()];
+      const readRelays = searchRelays.filter(url => !config.excludedUserRelays.read.some(off => normalizeRelayAddress(off) === normalizeRelayAddress(url)));
       if (!readRelays.length) {
         throw new Error('Enable a read relay before importing your published list. Your list on this device was kept.');
       }
@@ -241,8 +247,10 @@ export function UserRelayListManager() {
       if (event.pubkey !== owner || event.kind !== 10002) {
         throw new Error('The signer returned a different account or event. Check your signer and retry.');
       }
+      // A relay that needs NIP-42 authentication refuses the list until the account answers its
+      // challenge. publishWithAuth waits for that answer and sends again, so it is not counted as rejected.
       const outcomes = await Promise.allSettled(
-        targets.map(url => nostr.relay(url).event(event, { signal: AbortSignal.timeout(PUBLISH_TIMEOUT_MS) })),
+        targets.map(url => publishWithAuth(nostr, url, event, AbortSignal.timeout(PUBLISH_AUTH_TIMEOUT_MS))),
       );
       const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
       if (!accepted) {
