@@ -235,7 +235,7 @@ const SettingsPage = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link another device</CardTitle>
-          <CardDescription>Scan a code with your phone to sync this account&rsquo;s settings, queue, and playback between devices. Ostrify does not send your key. Your phone confirms the link with its own signer.</CardDescription>
+          <CardDescription>Scan a code with your phone to open this account there. Send this browser&rsquo;s state, then continue on the phone to copy it. Ostrify does not send your key, and nothing syncs in the background.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <LinkDevicePanel />

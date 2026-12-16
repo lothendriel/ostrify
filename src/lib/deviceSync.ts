@@ -11,10 +11,6 @@ export const DEVICE_SYNC_PREFIX = 'ostrify-device-sync-v2:';
 export const DEVICE_SYNC_ALT = 'Encrypted Ostrify device sync snapshot';
 const DEVICE_ID_KEY = 'ostrify-device-sync-device-id';
 
-/** Confirmation sent by a device that scanned a pairing code. Stored by relays, so the desktop can find it after the fact. */
-export const DEVICE_LINK_KIND = 1697;
-export const DEVICE_LINK_ALT = 'Ostrify device link confirmation';
-
 /** Longest plaintext snapshot (in characters) that is sent. Larger snapshots drop history first. */
 export const MAX_SNAPSHOT_CHARS = 60_000;
 
@@ -205,30 +201,17 @@ export function isDeviceSyncApplying(): boolean {
 }
 
 
-/** A random, one-time code for one pairing QR. It is shown only on the desktop and never sent to a server. */
-export function createLinkNonce(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return bytesToHex(bytes);
-}
 
 /**
- * Pairing link carried by the QR code. It holds the account's public key, the one-time code, and relay hints.
- * It never holds a key or any secret; the phone must sign in with its own signer to confirm.
+ * Pairing link carried by the QR code. It holds only the account's public key, so it never carries a key or
+ * any secret. The phone logs in with its own signer; nothing is published to confirm the link.
  */
-export function buildLinkUrl(origin: string, pubkey: string, nonce: string, relays: string[]): string {
-  const params = new URLSearchParams();
-  params.set('p', pubkey);
-  params.set('n', nonce);
-  for (const relay of relays) params.append('r', relay);
-  return `${origin}/pair#${params.toString()}`;
+export function buildLinkUrl(origin: string, pubkey: string): string {
+  return `${origin}/pair#p=${pubkey}`;
 }
 
-export function parseLinkHash(hash: string): { pubkey: string; nonce: string; relays: string[] } | null {
+export function parseLinkHash(hash: string): { pubkey: string } | null {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
   const pubkey = params.get('p') ?? '';
-  const nonce = params.get('n') ?? '';
-  if (!/^[0-9a-f]{64}$/.test(pubkey) || !/^[0-9a-f]{32}$/.test(nonce)) return null;
-  const relays = params.getAll('r').filter(relay => /^wss:\/\/[^\s]+$/.test(relay)).slice(0, 8);
-  return { pubkey, nonce, relays };
+  return /^[0-9a-f]{64}$/.test(pubkey) ? { pubkey } : null;
 }

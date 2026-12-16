@@ -253,18 +253,17 @@ each other's snapshot, so two browsers on one account cannot overwrite each othe
 `content` is a NIP-44 ciphertext encrypted to the account's own pubkey. Its plaintext is JSON with
 `v: 1`, `app` (theme and color palette), `prefs` (volume, loudness, track fades, Smart Shuffle,
 audiobook speed, visualiser), `player` (the saved queue, index, progress, and play state), and
-`history` (recent plays). A device applies a snapshot only when its `created_at` is newer than the
-last one it saw, and only at startup. A snapshot over 60,000 characters drops `history` before it is
-published. Relays may retain older copies.
+`history` (recent plays). A browser's state is copied to another only when its user presses "Continue on
+this browser", which writes the chosen snapshot locally and reloads. A snapshot over 60,000 characters
+drops `history` before it is sent. Relays may retain older copies.
 
-### Device link confirmation — regular event (kind `1697`)
+### Device linking
 
-Linking a phone uses no keys. The desktop shows a QR code holding the account's public key, a random
-one-time code, and relay hints. The phone signs in with its own signer and publishes a kind `1697`
-event with `n` = the one-time code, an `alt` tag, and an `expiration` tag (NIP-40, ten minutes), to
-the relays in the code. It is repeated a few times so a desktop that starts listening late still finds
-it. The desktop accepts only an event signed by its own account carrying that code, and only while the
-code is valid (five minutes). The code contains no secret.
+No event kind is used. Ostrify publishes nothing for a link. The desktop shows a QR code holding only the
+account's public key (`/pair#p=<pubkey>`). The phone opens it, logs in with its own signer, and the page
+checks that both are the same account. Copying state between them uses the snapshot above, with the
+explicit Send and Continue buttons. No secret leaves either device.
+
 
 ### Ostrify friends — NIP-17 private messages
 
