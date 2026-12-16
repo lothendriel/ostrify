@@ -7,6 +7,7 @@ import { NUser, useNostrLogin } from '@nostrify/react/login';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { setReadSwitchedOffRelays } from '@/lib/outboxRelays';
+import { logAuthRequest } from '@/lib/signerDebug';
 
 interface NostrProviderProps {
   children: React.ReactNode;
@@ -60,6 +61,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
           if (!signer) {
             throw new Error('AUTH failed: no signer available (user not logged in)');
           }
+          logAuthRequest(url);
           return signer.signEvent({
             kind: 22242,
             content: '',
