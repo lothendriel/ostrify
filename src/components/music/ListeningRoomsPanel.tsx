@@ -59,6 +59,12 @@ export function ListeningRoomsPanel() {
     void mutual.refetch();
   };
   const toggle = (pubkey: string) => setSelected(current => current.includes(pubkey) ? current.filter(item => item !== pubkey) : [...current, pubkey]);
+  // The button is disabled for a reason the form fields cannot satisfy. Say which one next to it.
+  const disabledReason = !track
+    ? "Play a track first. A party room is built around the track loaded in the player."
+    : !user.signer.nip44
+      ? "Your signer does not support NIP-44 encryption, which party rooms need. Switch to a signer that supports NIP-44."
+      : undefined;
 
   const createRoom = () => {
     if (!track) return;
@@ -85,9 +91,7 @@ export function ListeningRoomsPanel() {
           <h2 className="text-xl font-semibold">Start an Ostrify Party Room</h2>
           <p className="mt-1 text-sm text-muted-foreground">Invite friends to press play on the same track together. Only the friends you invite can join, and the room chat is encrypted for them.</p>
         </div>
-        {!track ? (
-          <p className="text-sm text-muted-foreground">Play a track first. The room will be built around the track that is playing.</p>
-        ) : (
+        {track && (
           <p className="text-sm">Track: <span className="font-semibold">{track.title}</span>{track.artist ? <span className="text-muted-foreground"> · {track.artist}</span> : null}</p>
         )}
         <Input value={title} onChange={event => setTitle(event.target.value)} placeholder="Room name (optional)" maxLength={120} aria-label="Room name" />
@@ -115,9 +119,19 @@ export function ListeningRoomsPanel() {
             </>
           )}
         </fieldset>
-        <Button type="button" onClick={createRoom} disabled={!track || create.isPending || !user.signer.nip44}>
-          <Headphones className="size-4" /> {create.isPending ? "Creating…" : "Create room"}
-        </Button>
+        <div className="space-y-2">
+          <Button
+            type="button"
+            onClick={createRoom}
+            disabled={Boolean(disabledReason) || create.isPending}
+            aria-describedby={disabledReason ? "create-room-disabled-reason" : undefined}
+          >
+            <Headphones className="size-4" /> {create.isPending ? "Creating…" : "Create room"}
+          </Button>
+          {disabledReason && (
+            <p id="create-room-disabled-reason" className="text-sm text-muted-foreground">{disabledReason}</p>
+          )}
+        </div>
       </section>
 
       {rooms.isError && (

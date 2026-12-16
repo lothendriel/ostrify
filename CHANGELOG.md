@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-16
 
+- The Party Rooms page now explains why **Create room** is greyed out: no track is loaded in the player, or the signer does not support NIP-44 encryption. The reason appears right under the button instead of leaving a dead control when a name and friends are filled in.
 - Your NIP-65 relay list is now editable in Settings > Relays. Add a relay by address, remove one, and choose whether each is read from, published to, or both. A bare host is saved as `wss://`, and only WebSocket relay addresses without credentials are accepted.
 - **Import from Nostr** loads the newest kind 10002 list your relays return and shows it on this device. It asks first when you have unpublished changes, and keeps this device's list when nothing can be found.
 - **Publish list to Nostr** signs a new kind 10002 event and reports how many write relays accepted it, so a partly delivered list is visible instead of silently assumed. Relays switched off for writing here are not sent it.
