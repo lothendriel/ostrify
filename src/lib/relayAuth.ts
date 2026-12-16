@@ -212,7 +212,7 @@ function relayHost(url: string): string {
 /** Ask the user whether Ostrify may authenticate to a relay. Resolves with their choice. */
 export function requestRelayAuthPrompt(url: string, pubkey: string): Promise<RelayAuthPromptDecision> {
   return new Promise((resolve) => {
-    pendingPrompts.push({ id: nextPromptId++, url, host: relayHost(url), pubkey, resolve });
+    pendingPrompts.push({ id: nextPromptId++, url, host: relayHost(url), pubkey: pubkey.toLowerCase(), resolve });
     syncPromptSnapshot();
     notifyPromptListeners();
   });
@@ -228,10 +228,13 @@ export function answerRelayAuthPrompt(id: number, decision: RelayAuthPromptDecis
   prompt.resolve(decision);
 }
 
-/** Close every open prompt without allowing any of them. Used when the account changes or unmounts. */
-export function cancelAllRelayAuthPrompts(): void {
-  if (!pendingPrompts.length) return;
-  const prompts = pendingPrompts.splice(0, pendingPrompts.length);
+/** Decline open prompts that belong to one account, for example when that account is signed out. */
+export function cancelRelayAuthPromptsFor(pubkey: string | undefined): void {
+  if (!pubkey) return;
+  const key = pubkey.toLowerCase();
+  const prompts = pendingPrompts.filter(prompt => prompt.pubkey.toLowerCase() === key);
+  if (!prompts.length) return;
+  for (const prompt of prompts) pendingPrompts.splice(pendingPrompts.indexOf(prompt), 1);
   syncPromptSnapshot();
   notifyPromptListeners();
   for (const prompt of prompts) prompt.resolve('deny');
