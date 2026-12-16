@@ -103,6 +103,29 @@ export function deviceSnapshotId(deviceId: string): string {
   return `${DEVICE_SYNC_PREFIX}${deviceId}`;
 }
 
+/** Suffix on the `d` tag of a browser's queue event. The settings event keeps the plain browser `d` tag. */
+const QUEUE_DTAG_SUFFIX = ':queue';
+
+/** The `d` tag of the queue event that belongs with a settings event. */
+export function queueDTagFor(settingsDTag: string): string {
+  return `${settingsDTag}${QUEUE_DTAG_SUFFIX}`;
+}
+
+/** True for queue events, which are listed only as part of their browser. */
+export function isQueueDTag(dTag: string): boolean {
+  return dTag.endsWith(QUEUE_DTAG_SUFFIX);
+}
+
+/**
+ * Random ID carried by both events of one send. Continue combines a settings event with a queue event only
+ * when their IDs match, so copies from different sends are never mixed.
+ */
+export function newBatchId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

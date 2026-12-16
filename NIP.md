@@ -248,7 +248,13 @@ reader's relays and may be incomplete. No directory event is published by defaul
 
 Each browser sends its snapshot only when its user presses "Send this browser's state". The snapshot is a
 replaceable event, with `d=ostrify-device-sync-v2:<device id>` (the device
-id is a random 16-byte hex value kept in that browser's storage) and an `alt` tag. Browsers never write
+id is a random 16-byte hex value kept in that browser's storage) and an `alt` tag. Each send publishes two
+such events: a settings event on that `d` tag, with `app` and `prefs` and no `player` or `history`, and a
+queue event on `d=ostrify-device-sync-v2:<device id>:queue`, with `player` and `history` and empty `app` and
+`prefs`. Both carry a `["batch", <random 16-byte hex>]` tag with the same value. A copy reads the settings
+event and only the queue event with the same batch ID. A settings event without a `batch` tag is a copy from
+before the split, and holds everything in one event. The queue event is published first, so a send that is
+interrupted leaves a mismatch that the copy refuses. Browsers never write
 each other's snapshot, so two browsers on one account cannot overwrite each other. The
 `content` is a NIP-44 ciphertext encrypted to the account's own pubkey. Its plaintext is JSON with
 `v: 1`, `app` (theme and color palette), `prefs` (volume, loudness, track fades, Smart Shuffle,

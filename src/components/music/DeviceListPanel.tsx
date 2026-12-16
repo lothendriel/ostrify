@@ -23,6 +23,8 @@ import {
   type DeviceSnapshot,
   decodeSyncedSnapshot,
   flushPlayerState,
+  isQueueDTag,
+  queueDTagFor,
   readBackup,
   readDeviceId,
   readLocalSnapshot,
@@ -75,6 +77,11 @@ function dTagOf(event: NostrEvent): string {
   return event.tags.find(([name]) => name === 'd')?.[1] ?? '';
 }
 
+/** The batch ID of a send, if the event has one. Events from before the queue was split have none. */
+function batchOf(event: NostrEvent): string | undefined {
+  return event.tags.find(([name]) => name === 'batch')?.[1];
+}
+
 /** Counts shown to the user before they copy a state. */
 function describeSnapshot(snapshot: DeviceSnapshot) {
   return {
@@ -123,7 +130,7 @@ export function DeviceListPanel() {
       const result = await queryLibraryEventsSafe(
         nostr,
         relays,
-        [{ kinds: [DEVICE_SYNC_KIND], authors: [pubkey], limit: 50 }],
+        [{ kinds: [DEVICE_SYNC_KIND], authors: [pubkey], limit: 100 }],
         AbortSignal.any([signal, AbortSignal.timeout(8000)]),
       );
       const responded = new Set([
@@ -135,7 +142,7 @@ export function DeviceListPanel() {
       const newest = new Map<string, NostrEvent>();
       for (const event of result.events) {
         const dTag = dTagOf(event);
-        if (!dTag.startsWith(DEVICE_SYNC_PREFIX)) continue;
+        if (!dTag.startsWith(DEVICE_SYNC_PREFIX) || isQueueDTag(dTag)) continue;
         const current = newest.get(dTag);
         if (!current || event.created_at > current.created_at) newest.set(dTag, event);
       }
@@ -182,19 +189,41 @@ export function DeviceListPanel() {
     setBusy(entry.dTag);
     setNotice(null);
     try {
+      const queueDTag = queueDTagFor(entry.dTag);
       const fresh = await queryLibraryEventsSafe(
         nostr,
         relays,
-        [{ kinds: [DEVICE_SYNC_KIND], authors: [user.pubkey], '#d': [entry.dTag], limit: 20 }],
+        [{ kinds: [DEVICE_SYNC_KIND], authors: [user.pubkey], '#d': [entry.dTag, queueDTag], limit: 40 }],
         AbortSignal.timeout(8000),
       );
-      const candidates = [entry.event, ...fresh.events.filter(event => dTagOf(event) === entry.dTag)];
-      const chosen = candidates.reduce((best, event) => (event.created_at > best.created_at ? event : best));
+      const newest = (events: NostrEvent[]) => events.reduce((best, event) => (event.created_at > best.created_at ? event : best));
+      const settingsEvents = [entry.event, ...fresh.events.filter(event => dTagOf(event) === entry.dTag)];
+      const chosen = newest(settingsEvents);
 
-      // Only this one snapshot is decrypted, and only now. A signer that never answers becomes an error message.
-      const text = await withTimeout(user.signer.nip44!.decrypt(user.pubkey, chosen.content), DECRYPT_TIMEOUT_MS);
-      const snapshot = await decodeSyncedSnapshot(text);
-      if (!snapshot) throw new Error('That browser’s saved state could not be read.');
+      // Decrypt only the chosen events, and only now. A signer that never answers becomes an error message.
+      const readEvent = async (event: NostrEvent): Promise<DeviceSnapshot> => {
+        const text = await withTimeout(user.signer.nip44!.decrypt(user.pubkey, event.content), DECRYPT_TIMEOUT_MS);
+        const snapshot = await decodeSyncedSnapshot(text);
+        if (!snapshot) throw new Error('That browser’s saved state could not be read.');
+        return snapshot;
+      };
+
+      const batch = batchOf(chosen);
+      let snapshot: DeviceSnapshot;
+      if (batch === undefined) {
+        // A copy from before the queue had its own event. Its settings and queue are in the one event.
+        snapshot = await readEvent(chosen);
+      } else {
+        // Pair the settings with the queue from the same send. A queue that is not on these relays yet, or
+        // belongs to a different send, is not copied, so the settings are never applied without their queue.
+        const queueEvents = fresh.events.filter(event => dTagOf(event) === queueDTag && batchOf(event) === batch);
+        if (queueEvents.length === 0) {
+          throw new Error('The queue from that browser’s latest send is not on these relays yet. Try Refresh, or send again from that browser.');
+        }
+        const settings = await readEvent(chosen);
+        const queue = await readEvent(newest(queueEvents));
+        snapshot = { v: 1, app: settings.app, prefs: settings.prefs, player: queue.player, history: queue.history };
+      }
       setPending({ snapshot, sentAt: chosen.created_at, newerFound: chosen.created_at > entry.createdAt });
     } catch (error) {
       setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Could not copy that state.' });
