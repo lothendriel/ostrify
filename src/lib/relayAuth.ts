@@ -159,18 +159,33 @@ export function useRelayAuthSettings(pubkey: string | undefined): RelayAuthSetti
 /* ---------- Session approvals ---------- */
 
 const sessionApprovals = new Set<string>();
+const sessionDenials = new Set<string>();
 
 function approvalKey(pubkey: string, url: string): string {
   return `${accountKey(pubkey)}\n${normalizeRelayAddress(url)}`;
 }
 
 export function approveRelayAuthForSession(pubkey: string, url: string): void {
-  sessionApprovals.add(approvalKey(pubkey, url));
+  const key = approvalKey(pubkey, url);
+  sessionDenials.delete(key);
+  sessionApprovals.add(key);
+}
+
+/** Remember a denial for this session so the relay is not prompted again after Deny or the X. */
+export function denyRelayAuthForSession(pubkey: string, url: string): void {
+  const key = approvalKey(pubkey, url);
+  sessionApprovals.delete(key);
+  sessionDenials.add(key);
 }
 
 export function hasRelayAuthSessionApproval(pubkey: string | undefined, url: string): boolean {
   if (!pubkey) return false;
   return sessionApprovals.has(approvalKey(pubkey, url));
+}
+
+export function hasRelayAuthSessionDenial(pubkey: string | undefined, url: string): boolean {
+  if (!pubkey) return false;
+  return sessionDenials.has(approvalKey(pubkey, url));
 }
 
 /* ---------- Auth prompt queue ---------- */
@@ -210,12 +225,14 @@ function relayHost(url: string): string {
 }
 
 /** Ask the user whether Ostrify may authenticate to a relay. Resolves with their choice. */
-export function requestRelayAuthPrompt(url: string, pubkey: string): Promise<RelayAuthPromptDecision> {
-  return new Promise((resolve) => {
-    pendingPrompts.push({ id: nextPromptId++, url, host: relayHost(url), pubkey: pubkey.toLowerCase(), resolve });
+export function requestRelayAuthPrompt(url: string, pubkey: string): { id: number; promise: Promise<RelayAuthPromptDecision> } {
+  const id = nextPromptId++;
+  const promise = new Promise<RelayAuthPromptDecision>((resolve) => {
+    pendingPrompts.push({ id, url, host: relayHost(url), pubkey: pubkey.toLowerCase(), resolve });
     syncPromptSnapshot();
     notifyPromptListeners();
   });
+  return { id, promise };
 }
 
 /** Answer the prompt with the given id. Ignored if it was already closed. */
@@ -226,6 +243,20 @@ export function answerRelayAuthPrompt(id: number, decision: RelayAuthPromptDecis
   syncPromptSnapshot();
   notifyPromptListeners();
   prompt.resolve(decision);
+}
+
+/**
+ * Remove a prompt that no longer has a waiting authentication request (for example it was
+ * replaced by a newer challenge). Its answer is ignored by the caller because the request is gone.
+ */
+export function withdrawRelayAuthPrompt(id: number | undefined): void {
+  if (id === undefined) return;
+  const index = pendingPrompts.findIndex(prompt => prompt.id === id);
+  if (index < 0) return;
+  const [prompt] = pendingPrompts.splice(index, 1);
+  syncPromptSnapshot();
+  notifyPromptListeners();
+  prompt.resolve('deny');
 }
 
 /** Decline open prompts that belong to one account, for example when that account is signed out. */

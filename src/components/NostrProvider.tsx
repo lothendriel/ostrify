@@ -18,12 +18,15 @@ import { setReadSwitchedOffRelays } from '@/lib/outboxRelays';
 import { logAuthRequest } from '@/lib/signerDebug';
 import {
   approveRelayAuthForSession,
+  denyRelayAuthForSession,
   getRelayAuthSettings,
   hasRelayAuthSessionApproval,
+  hasRelayAuthSessionDenial,
   recordRelayAuthStatus,
   requestRelayAuthPrompt,
   resolveRelayAuthMode,
   setRelayAuthOverride,
+  withdrawRelayAuthPrompt,
   type RelayAuthMode,
 } from '@/lib/relayAuth';
 
@@ -34,19 +37,26 @@ interface RelayIdentity {
 
 interface PendingAuth {
   challenge: string;
+  promise: Promise<NostrEvent>;
   resolve: (event: NostrEvent) => void;
   reject: (error: Error) => void;
   started: boolean;
   settled: boolean;
+  promptId?: number;
 }
 
 /**
  * Decides whether to answer a relay's NIP-42 challenge. NRelay1 calls `auth` as soon as the
  * challenge arrives; the promise is settled later if the account is set to wait for a refused
  * request (`proactive: false`) or the user has to approve the request first.
+ *
+ * A relay may send a new challenge while the previous one is still being handled (a reconnect,
+ * or a repeated AUTH). The latest challenge replaces the earlier one, but the pending request is
+ * kept, so an open prompt is answered once and its choice is not discarded.
  */
 class RelayAuthGate {
   private pending: PendingAuth | null = null;
+  private lastChallenge: string | null = null;
   private lastAuthEventId: string | null = null;
   private lastMode: RelayAuthMode | undefined;
 
@@ -56,19 +66,72 @@ class RelayAuthGate {
   ) {}
 
   auth(challenge: string): Promise<NostrEvent> {
-    // A new challenge supersedes any earlier unresolved one (for example after a reconnect).
-    this.rejectPending('A newer authentication challenge arrived.');
-    return new Promise<NostrEvent>((resolve, reject) => {
-      const pending: PendingAuth = { challenge, resolve, reject, started: false, settled: false };
-      this.pending = pending;
-      this.decide(pending, false);
+    this.lastChallenge = challenge;
+    const existing = this.pending;
+    if (existing && !existing.settled) {
+      // Keep the same request and prompt; sign with the newest challenge when it is time to sign.
+      existing.challenge = challenge;
+      if (!existing.started) this.decide(existing, false);
+      return existing.promise;
+    }
+    let resolveFn: (event: NostrEvent) => void = () => {};
+    let rejectFn: (error: Error) => void = () => {};
+    const promise = new Promise<NostrEvent>((resolve, reject) => {
+      resolveFn = resolve;
+      rejectFn = reject;
     });
+    const pending: PendingAuth = {
+      challenge,
+      promise,
+      resolve: resolveFn,
+      reject: rejectFn,
+      started: false,
+      settled: false,
+    };
+    this.pending = pending;
+    this.decide(pending, false);
+    return promise;
+  }
+
+  /** Whether an authentication request is already waiting or signing. */
+  hasPending(): boolean {
+    return !!this.pending && !this.pending.settled;
+  }
+
+  /** Record a newer challenge for the pending request instead of starting a second auth attempt. */
+  updateChallenge(challenge: string): void {
+    this.lastChallenge = challenge;
+    const pending = this.pending;
+    if (!pending || pending.settled) return;
+    pending.challenge = challenge;
+    if (!pending.started) this.decide(pending, false);
   }
 
   /** A relay refused a subscription or event with `auth-required:`. */
   requireAuth(): void {
-    const pending = this.pending;
-    if (pending) this.decide(pending, true);
+    if (this.pending) {
+      this.decide(this.pending, true);
+      return;
+    }
+    // The earlier challenge was already answered or declined. A new refusal means the earlier
+    // outcome no longer satisfies the relay; reuse the last challenge to ask or sign again.
+    if (!this.lastChallenge) return;
+    let resolveFn: (event: NostrEvent) => void = () => {};
+    let rejectFn: (error: Error) => void = () => {};
+    const promise = new Promise<NostrEvent>((resolve, reject) => {
+      resolveFn = resolve;
+      rejectFn = reject;
+    });
+    const pending: PendingAuth = {
+      challenge: this.lastChallenge,
+      promise,
+      resolve: resolveFn,
+      reject: rejectFn,
+      started: false,
+      settled: false,
+    };
+    this.pending = pending;
+    this.decide(pending, true);
   }
 
   authSent(event: NostrEvent): void {
@@ -96,6 +159,10 @@ class RelayAuthGate {
       this.fail(pending, 'Authentication is turned off for this relay.', mode, 'declined');
       return;
     }
+    if (hasRelayAuthSessionDenial(identity.pubkey, this.url)) {
+      this.fail(pending, 'Authentication was declined for this session.', mode, 'declined');
+      return;
+    }
     // Without proactive authentication, wait until a relay actually refuses a request.
     if (!settings.proactive && !required) return;
     pending.started = true;
@@ -108,7 +175,10 @@ class RelayAuthGate {
     let effectiveMode: RelayAuthMode = mode;
     try {
       if (mode === 'ask' && !hasRelayAuthSessionApproval(identity.pubkey, this.url)) {
-        const decision = await requestRelayAuthPrompt(this.url, identity.pubkey);
+        const prompt = requestRelayAuthPrompt(this.url, identity.pubkey);
+        pending.promptId = prompt.id;
+        const decision = await prompt.promise;
+        pending.promptId = undefined;
         if (pending.settled || this.pending !== pending) return;
         const current = this.getIdentity();
         if (!current || current.pubkey !== identity.pubkey || current.signer !== identity.signer) {
@@ -121,6 +191,7 @@ class RelayAuthGate {
           return;
         }
         if (decision === 'deny') {
+          denyRelayAuthForSession(identity.pubkey, this.url);
           this.fail(pending, 'Authentication was declined.', mode, 'declined');
           return;
         }
@@ -170,15 +241,9 @@ class RelayAuthGate {
     if (pending.settled) return;
     pending.settled = true;
     if (this.pending === pending) this.pending = null;
+    withdrawRelayAuthPrompt(pending.promptId);
+    pending.promptId = undefined;
     recordRelayAuthStatus(this.url, { status: kind, mode, reason });
-    pending.reject(new Error(reason));
-  }
-
-  private rejectPending(reason: string): void {
-    const pending = this.pending;
-    if (!pending) return;
-    pending.settled = true;
-    this.pending = null;
     pending.reject(new Error(reason));
   }
 }
@@ -198,6 +263,12 @@ class AuthenticatedRelay extends NRelay1 {
   }
 
   protected override receive(msg: NostrRelayMsg): void {
+    if (msg[0] === 'AUTH' && this.gate.hasPending()) {
+      // The relay re-sent a challenge while we already have a request in progress. Fold it into
+      // that request; starting a second NRelay1 auth attempt would discard the user's answer.
+      this.gate.updateChallenge(msg[1]);
+      return;
+    }
     if (msg[0] === 'CLOSED' && typeof msg[2] === 'string' && msg[2].startsWith('auth-required:')) {
       this.gate.requireAuth();
     } else if (msg[0] === 'OK' && msg[2] === false && typeof msg[3] === 'string' && msg[3].startsWith('auth-required:')) {
