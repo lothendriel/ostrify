@@ -32,6 +32,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
   // The `open()` callback reads from this ref when a relay sends an AUTH
   // challenge, so it always uses the latest signer without recreating the pool.
   const signerRef = useRef<NostrSigner | undefined>(undefined);
+  const signerPubkeyRef = useRef<string | undefined>(undefined);
 
   // Lazily create the pool once, via useState's initializer. This keeps
   // the render body pure (no ref writes) while guaranteeing a single
@@ -61,7 +62,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
           if (!signer) {
             throw new Error('AUTH failed: no signer available (user not logged in)');
           }
-          logAuthRequest(url);
+          logAuthRequest(url, signerPubkeyRef.current);
           return signer.signEvent({
             kind: 22242,
             content: '',
@@ -129,7 +130,8 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
   // Writing refs from an effect (not during render) satisfies purity rules.
   useEffect(() => {
     signerRef.current = currentSigner;
-  }, [currentSigner]);
+    signerPubkeyRef.current = currentLogin?.pubkey;
+  }, [currentSigner, currentLogin?.pubkey]);
 
   // Invalidate user-owned libraries on login changes; the selected account
   // determines the authors filter, and cached account data must not linger.

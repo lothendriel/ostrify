@@ -14,15 +14,15 @@ export function useCurrentUser() {
     switch (login.type) {
       case 'nsec': { // Nostr login with secret key
         const user = NUser.fromNsecLogin(login);
-        return new NUser(user.method, user.pubkey, instrumentSigner(user.signer, 'useCurrentUser'));
+        return new NUser(user.method, user.pubkey, instrumentSigner(user.signer, `useCurrentUser:${user.method}`, user.pubkey));
       }
       case 'bunker': { // Nostr login with NIP-46 "bunker://" URI
         const user = NUser.fromBunkerLogin(login, nostr);
-        return new NUser(user.method, user.pubkey, instrumentSigner(user.signer, 'useCurrentUser'));
+        return new NUser(user.method, user.pubkey, instrumentSigner(user.signer, `useCurrentUser:${user.method}`, user.pubkey));
       }
       case 'extension': { // Nostr login with NIP-07 browser extension
         const user = NUser.fromExtensionLogin(login);
-        return new NUser(user.method, user.pubkey, instrumentSigner(user.signer, 'useCurrentUser'));
+        return new NUser(user.method, user.pubkey, instrumentSigner(user.signer, `useCurrentUser:${user.method}`, user.pubkey));
       }
       // Other login types can be defined here
       default:

@@ -13,6 +13,7 @@ import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
 import { useNetworkPulse } from "@/hooks/useNetworkPulse";
 import { clearListeningRecords, clearVideoRecords, readListeningRecords, readVideoRecords, type ListeningRecord } from "@/lib/listeningAnalytics";
 import { AudioCatalogCapturePanel } from "@/components/AudioCatalogCapturePanel";
+import { SignerLogPanel } from "@/components/SignerLogPanel";
 import { isAllowedAudioCatalogCaptureUser } from "@/lib/audioCatalogCapture";
 
 function formatListeningTime(seconds: number): string {
@@ -236,6 +237,7 @@ export default function AnalyticsPage() {
         {network.data.tracks === 0 && <p className="text-sm text-muted-foreground">No playable audio surfaced in this sample. Results depend on relay coverage and event formats.</p>}
       </>}
       {canViewCatalogStats && <AudioCatalogCapturePanel />}
+      <SignerLogPanel />
     </section>
 
     <section aria-labelledby="library-analytics-heading" className="space-y-3">
