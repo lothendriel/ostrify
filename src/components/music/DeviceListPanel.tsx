@@ -6,32 +6,49 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
 import { queryLibraryEventsSafe } from '@/lib/libraryQuery';
-import { sendThisBrowserState, describeSnapshot } from '@/lib/deviceSyncActions';
+import { sendThisBrowserState } from '@/lib/deviceSyncActions';
 import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
   parseSnapshot,
   readDeviceId,
+  readLocalSnapshot,
   setApplyingRevision,
   writeLocalSnapshot,
-  type DeviceSnapshot,
 } from '@/lib/deviceSync';
 import type { NostrEvent } from '@nostrify/nostrify';
 
+/** A browser's published snapshot. The content stays encrypted until the user continues from it. */
 interface DeviceEntry {
   dTag: string;
   deviceId: string;
   createdAt: number;
-  snapshot: DeviceSnapshot;
+  event: NostrEvent;
 }
+
+/** How long a single signer decryption may take before it is treated as unavailable. */
+const DECRYPT_TIMEOUT_MS = 30_000;
 
 function formatWhen(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** Reject after a time limit, so a signer that never answers cannot hold the page forever. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Your signer did not respond in time.')), ms);
+    promise.then(
+      value => { clearTimeout(timer); resolve(value); },
+      error => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
 /**
- * The browsers on this account and the explicit sync actions. Nothing runs in the background: a state is sent
- * only when "Send this browser's state" is pressed, and a browser's state is taken only when "Continue" is pressed.
+ * The browsers on this account and the explicit sync actions. Nothing syncs in the background.
+ *
+ * Listing browsers never calls the signer: snapshots stay encrypted until the user presses Continue, so a
+ * slow or unresponsive signer cannot leave the list stuck. Continuing decrypts that one snapshot and reloads.
  */
 export function DeviceListPanel() {
   const { user } = useCurrentUser();
@@ -50,14 +67,14 @@ export function DeviceListPanel() {
   const ownId = readDeviceId();
   const listKey = ['device-sync-list', pubkey ?? '', relays.join('|')];
 
-  // Reads happen only when the panel opens or when the user presses Refresh, never on a timer.
+  // Reads happen on open and on Refresh only, and never require the signer.
   const query = useQuery({
     queryKey: listKey,
-    enabled: !!user?.signer.nip44 && !!pubkey && relays.length > 0,
+    enabled: !!pubkey && relays.length > 0,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }): Promise<DeviceEntry[]> => {
-      if (!user?.signer.nip44 || !pubkey) return [];
+      if (!pubkey) return [];
       const result = await queryLibraryEventsSafe(
         nostr,
         relays,
@@ -72,14 +89,12 @@ export function DeviceListPanel() {
         const current = newest.get(dTag);
         if (!current || event.created_at > current.created_at) newest.set(dTag, event);
       }
-      const entries: DeviceEntry[] = [];
-      for (const [dTag, event] of newest) {
-        const text = await user.signer.nip44.decrypt(pubkey, event.content).catch(() => null);
-        const snapshot = text === null ? null : parseSnapshot(text);
-        if (!snapshot) continue;
-        entries.push({ dTag, deviceId: dTag.slice(DEVICE_SYNC_PREFIX.length), createdAt: event.created_at, snapshot });
-      }
-      return entries.sort((a, b) => b.createdAt - a.createdAt);
+      return [...newest].map(([dTag, event]) => ({
+        dTag,
+        deviceId: dTag.slice(DEVICE_SYNC_PREFIX.length),
+        createdAt: event.created_at,
+        event,
+      })).sort((a, b) => b.createdAt - a.createdAt);
     },
   });
 
@@ -104,18 +119,25 @@ export function DeviceListPanel() {
     }
   };
 
-  const continueOn = (entry: DeviceEntry) => {
+  const continueOn = async (entry: DeviceEntry) => {
     if (!pubkey) return;
-    // The copy takes effect after a reload. Guard the unloading player so it cannot save its old queue over it.
-    setApplyingRevision(entry.createdAt);
+    setBusy(entry.dTag);
+    setNotice(null);
     try {
-      writeLocalSnapshot(pubkey, entry.snapshot);
-    } catch {
+      // Only this one snapshot is decrypted, and only now. A signer that never answers becomes an error
+      // message rather than a stuck button.
+      const text = await withTimeout(user.signer.nip44!.decrypt(pubkey, entry.event.content), DECRYPT_TIMEOUT_MS);
+      const snapshot = parseSnapshot(text);
+      if (!snapshot) throw new Error('That browser’s saved state could not be read.');
+      // Guard the unloading player so its old queue cannot be saved over the copy, then reload to apply it.
+      setApplyingRevision(entry.createdAt);
+      writeLocalSnapshot(pubkey, snapshot);
+      window.location.reload();
+    } catch (error) {
       setApplyingRevision(null);
-      setNotice({ tone: 'error', text: 'Could not copy that state into this browser. Check browser storage and try again.' });
-      return;
+      setBusy(null);
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Could not copy that state.' });
     }
-    window.location.reload();
   };
 
   const entries = query.data ?? [];
@@ -138,7 +160,7 @@ export function DeviceListPanel() {
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {query.isPending && query.fetchStatus !== 'idle' ? 'Looking for browsers…' :
+          {query.isFetching ? 'Looking for browsers…' :
             query.isError ? 'Could not load browsers. Try Refresh.' :
               entries.length === 0 ? 'No browsers found yet.' : `${entries.length} browser${entries.length === 1 ? '' : 's'} found.`}
         </p>
@@ -150,16 +172,19 @@ export function DeviceListPanel() {
       <ul className="space-y-2">
         {entries.map(entry => {
           const isThisBrowser = entry.deviceId === ownId;
+          const local = isThisBrowser ? readLocalSnapshot(pubkey!) : null;
+          const queue = Array.isArray(local?.player?.queue) ? local.player.queue.length : 0;
+          const settings = local ? Object.keys(local.prefs).length + Object.keys(local.app).length : 0;
           return (
             <li key={entry.dTag} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
               <div className="min-w-0">
                 <p className="font-medium">{isThisBrowser ? 'This browser' : 'Another browser'}</p>
                 <p className="text-xs text-muted-foreground">Sent {formatWhen(entry.createdAt)}</p>
-                <p className="text-xs text-muted-foreground">{describeSnapshot(entry.snapshot)}</p>
+                {local && <p className="text-xs text-muted-foreground">{queue} in queue, {settings} settings</p>}
               </div>
               {!isThisBrowser && (
-                <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => continueOn(entry)}>
-                  Continue on this browser
+                <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void continueOn(entry)}>
+                  {busy === entry.dTag ? 'Continuing…' : 'Continue on this browser'}
                 </Button>
               )}
             </li>

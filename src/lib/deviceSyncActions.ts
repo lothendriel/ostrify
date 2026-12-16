@@ -8,12 +8,24 @@ import {
   readDeviceId,
   readLocalSnapshot,
   serializeSnapshot,
-  type DeviceSnapshot,
 } from '@/lib/deviceSync';
 
 export type SendResult =
   | { ok: true; accepted: number; total: number }
   | { ok: false; reason: string };
+
+/** A signer that never answers must not leave "Sending…" on screen forever. */
+const SIGNER_TIMEOUT_MS = 60_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      value => { clearTimeout(timer); resolve(value); },
+      error => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
 
 /**
  * Publish this browser's state once. Runs only when the user presses "Send this browser's state".
@@ -27,13 +39,21 @@ export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: st
   const text = serializeSnapshot(snapshot);
   if (text === null) return { ok: false, reason: 'Your saved state is too large to send.' };
 
-  const content = await user.signer.nip44.encrypt(user.pubkey, text);
-  const event = await user.signer.signEvent({
-    kind: DEVICE_SYNC_KIND,
-    content,
-    created_at: await nextLibraryTimestamp(0),
-    tags: [['d', deviceSnapshotId(readDeviceId())], ['alt', DEVICE_SYNC_ALT]],
-  });
+  const content = await withTimeout(
+    user.signer.nip44.encrypt(user.pubkey, text),
+    SIGNER_TIMEOUT_MS,
+    'Your signer did not respond in time. Try again.',
+  );
+  const event = await withTimeout(
+    user.signer.signEvent({
+      kind: DEVICE_SYNC_KIND,
+      content,
+      created_at: await nextLibraryTimestamp(0),
+      tags: [['d', deviceSnapshotId(readDeviceId())], ['alt', DEVICE_SYNC_ALT]],
+    }),
+    SIGNER_TIMEOUT_MS,
+    'Your signer did not respond in time. Try again.',
+  );
   if (event.pubkey !== user.pubkey) return { ok: false, reason: 'Your signer returned a different account.' };
 
   const outcomes = await Promise.allSettled(
@@ -44,9 +64,3 @@ export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: st
   return { ok: true, accepted, total: relays.length };
 }
 
-/** A short, plain description of what a browser's saved state holds, for the list. */
-export function describeSnapshot(snapshot: DeviceSnapshot): string {
-  const queue = Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0;
-  const settings = Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length;
-  return `${queue} in queue, ${settings} settings`;
-}
