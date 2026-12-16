@@ -11,7 +11,7 @@ import {
 } from '@/lib/deviceSync';
 
 export type SendResult =
-  | { ok: true; accepted: number; total: number }
+  | { ok: true; accepted: number; total: number; queueLength: number; settingCount: number }
   | { ok: false; reason: string };
 
 /** A signer that never answers must not leave "Sending…" on screen forever. */
@@ -61,6 +61,12 @@ export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: st
   );
   const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
   if (accepted === 0) return { ok: false, reason: 'No relay accepted the update.' };
-  return { ok: true, accepted, total: relays.length };
+  return {
+    ok: true,
+    accepted,
+    total: relays.length,
+    queueLength: Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0,
+    settingCount: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
+  };
 }
 

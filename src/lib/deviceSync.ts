@@ -11,6 +11,17 @@ export const DEVICE_SYNC_PREFIX = 'ostrify-device-sync-v2:';
 export const DEVICE_SYNC_ALT = 'Encrypted Ostrify device sync snapshot';
 const DEVICE_ID_KEY = 'ostrify-device-sync-device-id';
 
+/** Dispatched so the player writes its current queue and position to storage before a snapshot is read. */
+export const FLUSH_PLAYER_STATE_EVENT = 'ostrify-flush-player-state';
+
+/**
+ * Ask the player to save its current state. The event is handled synchronously, so storage is up to date
+ * as soon as this returns.
+ */
+export function flushPlayerState(): void {
+  window.dispatchEvent(new Event(FLUSH_PLAYER_STATE_EVENT));
+}
+
 /** Longest plaintext snapshot (in characters) that is sent. Larger snapshots drop history first. */
 export const MAX_SNAPSHOT_CHARS = 60_000;
 
@@ -189,6 +200,11 @@ export function setApplyingRevision(revision: number | null): void {
   } catch {
     // Storage is unavailable, so the guard cannot be kept. The reload still applies the copy.
   }
+}
+
+/** Clear the guard. Called at page start, before the player mounts. */
+export function clearStaleApplyingFlag(): void {
+  setApplyingRevision(null);
 }
 
 /** True only during the short window between writing a copied state and the reload that follows it. */

@@ -10,6 +10,7 @@ import { sendThisBrowserState } from '@/lib/deviceSyncActions';
 import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
+  flushPlayerState,
   parseSnapshot,
   readDeviceId,
   readLocalSnapshot,
@@ -105,9 +106,11 @@ export function DeviceListPanel() {
     setBusy('send');
     setNotice(null);
     try {
+      // Save the player's current queue first, so the snapshot is what is playing now, not what was last written.
+      flushPlayerState();
       const result = await sendThisBrowserState(user, nostr, relays);
       if (result.ok) {
-        setNotice({ tone: 'ok', text: `Sent. Accepted by ${result.accepted} of ${result.total} relays.` });
+        setNotice({ tone: 'ok', text: `Sent ${result.queueLength} queued track${result.queueLength === 1 ? '' : 's'} and ${result.settingCount} settings. Accepted by ${result.accepted} of ${result.total} relays.` });
         await queryClient.invalidateQueries({ queryKey: ['device-sync-list', pubkey ?? ''] });
       } else {
         setNotice({ tone: 'error', text: result.reason });

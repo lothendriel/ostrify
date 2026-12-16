@@ -16,7 +16,7 @@ import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/
 import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismissed, markSmartSaved, recordSmartPlay } from "@/lib/smartShuffleFeedback";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
-import { isDeviceSyncApplying } from "@/lib/deviceSync";
+import { FLUSH_PLAYER_STATE_EVENT, isDeviceSyncApplying } from "@/lib/deviceSync";
 
 const PLAYER_VOLUME_STORAGE_KEY = "ostrify-player-volume";
 const PLAYER_STATE_STORAGE_PREFIX = "ostrify-player-state:";
@@ -954,9 +954,10 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     writeSavedHistory(owner, history);
   }, [owner, history]);
 
-  // Capture the latest position and play intent before a browser refresh closes the page.
+  // Capture the latest position and play intent before a browser refresh closes the page, and on request
+  // from the device-sync Send button, so a queue change not yet written is still included in the snapshot.
   useEffect(() => {
-    const saveBeforePageHide = () => {
+    const saveLatestState = () => {
       const latestQueue = queueRef.current;
       const latestIndex = indexRef.current;
       if (!latestQueue[latestIndex]) return;
@@ -972,8 +973,12 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         ...smartShuffleStateRef.current(),
       });
     };
-    window.addEventListener("pagehide", saveBeforePageHide);
-    return () => window.removeEventListener("pagehide", saveBeforePageHide);
+    window.addEventListener("pagehide", saveLatestState);
+    window.addEventListener(FLUSH_PLAYER_STATE_EVENT, saveLatestState);
+    return () => {
+      window.removeEventListener("pagehide", saveLatestState);
+      window.removeEventListener(FLUSH_PLAYER_STATE_EVENT, saveLatestState);
+    };
   }, [queue, index, current, progress, owner, isPlaying, muted, shuffle, repeat]);
 
   // Keep player-bar state in sync with browser storage for refresh recovery.
