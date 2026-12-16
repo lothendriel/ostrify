@@ -3,7 +3,7 @@ import type { BlossomServerMetadata, RelayMetadata } from '@/contexts/AppContext
 import { COLOR_THEME_IDS } from '@/lib/colorThemes';
 
 // Zod schemas for the relay and Blossom settings stored in the account's app config. The app config loader
-// uses these as they are. Device sync snapshots use the stricter versions at the bottom of this file.
+// uses these as they are. Device sync snapshots use the stricter Blossom rules at the bottom of this file.
 
 export const RelayMetadataSchema = z.object({
   relays: z.array(z.object({
@@ -29,16 +29,6 @@ export const UserRelayExclusionsSchema = z.object({
   write: z.array(z.url()),
 });
 
-/** A relay URL must use a WebSocket scheme and must not carry credentials. */
-export function isSafeRelayUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return (parsed.protocol === 'wss:' || parsed.protocol === 'ws:') && !parsed.username && !parsed.password;
-  } catch {
-    return false;
-  }
-}
-
 /** A server URL must use https and must not carry credentials. */
 export function isSafeHttpsUrl(url: string): boolean {
   try {
@@ -49,35 +39,21 @@ export function isSafeHttpsUrl(url: string): boolean {
   }
 }
 
-// Stricter versions for device sync snapshots. A copied relay or server with an unsafe address is dropped on
-// its own. If nothing usable is left, the whole list is dropped, so a copy never leaves the device with no relays.
-
-const SyncedRelayMetadataSchema = RelayMetadataSchema
-  .transform(metadata => ({ ...metadata, relays: metadata.relays.filter(relay => isSafeRelayUrl(relay.url)) }))
-  .refine(metadata => metadata.relays.length > 0);
-
-const SyncedExclusionsSchema = UserRelayExclusionsSchema.transform(exclusions => ({
-  ...exclusions,
-  read: exclusions.read.filter(isSafeRelayUrl),
-  write: exclusions.write.filter(isSafeRelayUrl),
-}));
-
+// A copied Blossom list keeps only https servers. An unsafe entry is dropped on its own, and a list left
+// empty is dropped entirely, so a copy never leaves the device with no servers.
 const SyncedBlossomMetadataSchema = BlossomServerMetadataSchema
   .transform(metadata => ({ ...metadata, servers: metadata.servers.filter(isSafeHttpsUrl) }))
   .refine(metadata => metadata.servers.length > 0);
 
 /**
- * App settings that a device sync snapshot carries: appearance, the Privacy-tab likes setting, and the Relays
- * tab. Each field is validated on its own, so one bad field does not discard the rest.
+ * App settings that a device sync snapshot carries: appearance, the Privacy-tab likes setting, and the Blossom
+ * upload settings. Relay settings are not synced. Each field is validated on its own.
  */
 export const SyncedAppSettingsSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).optional(),
   colorTheme: z.enum(COLOR_THEME_IDS).optional(),
   overrideSeasonalTheme: z.boolean().optional(),
   likeReactionBackfill: z.boolean().optional(),
-  appRelayMetadata: SyncedRelayMetadataSchema.optional(),
-  includeUserRelays: z.boolean().optional(),
-  excludedUserRelays: SyncedExclusionsSchema.optional(),
   useAppBlossomServers: z.boolean().optional(),
   primaryBlossomServer: z.string().refine(isSafeHttpsUrl).optional(),
   blossomServerMetadata: SyncedBlossomMetadataSchema.optional(),

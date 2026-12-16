@@ -84,7 +84,6 @@ function describeSnapshot(snapshot: DeviceSnapshot) {
     history: Array.isArray(snapshot.history) ? snapshot.history.length : 0,
     settings: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
     theme: snapshot.app.theme ?? 'not set',
-    relays: snapshot.app.appRelayMetadata?.relays ?? null,
   };
 }
 
@@ -382,18 +381,6 @@ export function DeviceListPanel() {
               <li>Settings: {pendingSummary.settings}</li>
               <li>Theme: {pendingSummary.theme}</li>
             </ul>
-          )}
-          {pendingSummary?.relays && (
-            <div className="space-y-2 text-sm">
-              <p>This browser will use these Ostrify relays ({pendingSummary.relays.length}):</p>
-              <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border/60 p-2 font-mono text-xs">
-                {pendingSummary.relays.map(relay => (
-                  <li key={relay.url} className="break-all">
-                    {relay.url} <span className="font-sans text-muted-foreground">({relay.read && relay.write ? 'read and write' : relay.read ? 'read' : relay.write ? 'write' : 'off'})</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
           )}
           {pending && pending.answered <= 1 && relays.length > 1 && (
             <p role="alert" className="text-sm text-destructive">
