@@ -13,6 +13,8 @@ export const RelayMetadataSchema = z.object({
   })),
   updatedAt: z.number(),
   eventId: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  pubkey: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  isLocal: z.boolean().optional(),
 }) satisfies z.ZodType<RelayMetadata>;
 
 export const BlossomServerMetadataSchema = z.object({

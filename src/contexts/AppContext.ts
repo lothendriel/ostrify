@@ -20,6 +20,14 @@ export interface RelayMetadata {
   updatedAt: number;
   /** ID of the cached signed NIP-65 event, when known. */
   eventId?: string;
+  /** Author of the published NIP-65 list this copy was read from, when it came from Nostr. */
+  pubkey?: string;
+  /**
+   * The list holds edits made on this device that have not been published. A background read from
+   * Nostr must not replace it; the NIP-65 settings offer to publish it or to load the published list.
+   * Only the account's NIP-65 list uses this.
+   */
+  isLocal?: boolean;
 }
 
 /** Blossom server list metadata (BUD-03 / kind 10063), mirroring RelayMetadata for parity. */

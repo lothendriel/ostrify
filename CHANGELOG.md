@@ -4,6 +4,11 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-16
 
+- Your NIP-65 relay list is now editable in Settings > Relays. Add a relay by address, remove one, and choose whether each is read from, published to, or both. A bare host is saved as `wss://`, and only WebSocket relay addresses without credentials are accepted.
+- **Import from Nostr** loads the newest kind 10002 list your relays return and shows it on this device. It asks first when you have unpublished changes, and keeps this device's list when nothing can be found.
+- **Publish list to Nostr** signs a new kind 10002 event and reports how many write relays accepted it, so a partly delivered list is visible instead of silently assumed. Relays switched off for writing here are not sent it.
+- Edits are saved on this device and marked unpublished. Background relay reads no longer replace them; the section says when changes are waiting and offers to publish them or import the published list over them.
+- The per-relay read and write switches still control only how Ostrify uses a relay on this device. They now sit in each relay's menu, labelled, so they are not confused with the markers that are published.
 - Device sync sends a browser's settings, queue, current track, and listening history as one encrypted event. Each send is encrypted on the device, so a long queue no longer makes the signer fail. Your signer only encrypts a small key that unlocks it.
 - Large queues are compressed before sending. If a snapshot is still too large after compression, the send stops and tells you to remove some queued tracks. Listening history is dropped first if that makes it fit.
 - Continue on this browser reads both the new format and copies sent by earlier builds.

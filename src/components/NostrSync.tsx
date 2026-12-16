@@ -4,8 +4,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { parseBlossomServerList } from '@/lib/appBlossom';
 import { isNewerReplaceableEvent, newestEventForCoordinate } from '@/lib/libraryQuery';
-import { normalizeRelayUrl } from '@/lib/outboxRelays';
-import { relayKey } from '@/lib/relayHealth';
+import { parseNip65Relays } from '@/lib/nip65';
 
 /** Sync NIP-65 and BUD-03 without overwriting unsaved local server choices. */
 export function NostrSync() {
@@ -42,19 +41,16 @@ export function NostrSync() {
         );
         const event = newestEventForCoordinate(events, pubkey, 10002);
         if (!active || !event) return;
-        // Same validation as every other relay list: ws: or wss: only, no credentials.
-        const relays = event.tags.flatMap(([name, value, marker]) => {
-          if (name !== 'r') return [];
-          const url = normalizeRelayUrl(value);
-          return url ? [{ url, read: marker !== 'write', write: marker !== 'read' }] : [];
-        });
-        const deduplicated = [...new Map(relays.map(relay => [relayKey(relay.url), relay])).values()];
+        const relays = parseNip65Relays(event);
         updateConfig(current => {
           if (current.userRelayPubkey !== pubkey) return current;
-          const previous = current.userRelayMetadata;
+          const previous = current.userRelayMetadata ?? { relays: [], updatedAt: 0 };
+          // Edits made on this device that have not been published are kept. Settings shows them and
+          // offers to publish them, or to load the published list in their place.
+          if (previous.isLocal) return current;
           if (previous && (event.created_at < previous.updatedAt ||
             (event.created_at === previous.updatedAt && previous.eventId && !isNewerReplaceableEvent(event, { created_at: previous.updatedAt, id: previous.eventId })))) return current;
-          return { ...current, userRelayMetadata: { relays: deduplicated, updatedAt: event.created_at, eventId: event.id } };
+          return { ...current, userRelayMetadata: { relays, updatedAt: event.created_at, eventId: event.id, pubkey, isLocal: false } };
         });
       } catch (error) {
         if (active) console.error('Failed to sync NIP-65 relays from Nostr:', error);

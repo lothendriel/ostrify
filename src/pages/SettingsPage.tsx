@@ -1,16 +1,14 @@
 import { useSeoMeta } from "@unhead/react";
-import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useNostr } from "@nostrify/react";
 import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Ban, Smartphone } from "lucide-react";
 import { LinkDevicePanel } from "@/components/music/LinkDevicePanel";
 import { DeviceListPanel } from "@/components/music/DeviceListPanel";
 import { isBlocklistModerator } from "@/lib/artistBlocklist";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { getUserRelayUrls, NO_USER_RELAY_EXCLUSIONS, normalizeRelayAddress } from "@/lib/appRelays";
-import type { UserRelayExclusions } from "@/contexts/AppContext";
+import { getUserRelayUrls } from "@/lib/appRelays";
 import { RelayListManager } from "@/components/RelayListManager";
+import { UserRelayListManager } from "@/components/UserRelayListManager";
 import { RelayHealthPanel } from "@/components/RelayHealthPanel";
 import { CollapsibleSection, CollapsibleSectionControls } from "@/components/CollapsibleSection";
 import { useTheme } from "@/hooks/useTheme";
@@ -21,7 +19,6 @@ import { useDirectoryEnrollment } from "@/hooks/useOstrifyDirectory";
 import { useToast } from "@/hooks/useToast";
 import { useProfilePrivacy } from "@/hooks/useProfilePrivacy";
 import { BlossomServerManager } from "@/components/BlossomServerManager";
-import type { NPool } from "@nostrify/nostrify";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
@@ -32,104 +29,11 @@ import { COLOR_THEMES, DEFAULT_COLOR_THEME, hasFreeHolidayThemes, isHolidayTheme
 /** Collapsible sections on the Relays tab, used by Expand all and Collapse all. */
 const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'blossom-servers'];
 
-interface UserRelayStatusListProps {
-  relays: { url: string; read: boolean; write: boolean }[];
-  exclusions: UserRelayExclusions;
-  nostr: NPool;
-  /** Turn a relay's read or write switch on or off for this device. */
-  onSwitch: (url: string, purpose: 'read' | 'write', on: boolean) => void;
-}
-
-type RelayHealth = 'checking' | 'reachable' | 'unreachable';
-
-function UserRelayStatusList({ relays, exclusions, nostr, onSwitch }: UserRelayStatusListProps) {
-  const readOff = new Set(exclusions.read.map(normalizeRelayAddress));
-  const writeOff = new Set(exclusions.write.map(normalizeRelayAddress));
-  const [health, setHealth] = useState<Record<string, RelayHealth>>({});
-  const relayKey = relays.map(relay => relay.url).join('|');
-
-  useEffect(() => {
-    let active = true;
-    const urls = relayKey ? relayKey.split('|') : [];
-    setHealth(current => Object.fromEntries(urls.map(url => [url, current[url] ?? 'checking'])));
-
-    const check = async (url: string) => {
-      try {
-        let receivedEose = false;
-        const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 7000);
-        try {
-          for await (const message of nostr.relay(url).req([{ kinds: [0], limit: 1 }], { signal: controller.signal })) {
-            if (message[0] === 'EOSE') {
-              receivedEose = true;
-              break;
-            }
-          }
-        } finally {
-          window.clearTimeout(timeout);
-        }
-        if (active) setHealth(current => ({ ...current, [url]: receivedEose ? 'reachable' : 'unreachable' }));
-      } catch {
-        if (active) setHealth(current => ({ ...current, [url]: 'unreachable' }));
-      }
-    };
-
-    for (const url of urls) void check(url);
-    const interval = window.setInterval(() => { for (const url of urls) void check(url); }, 60_000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [nostr, relayKey]);
-
-  if (relays.length === 0) {
-    return <p className="pt-2 text-xs text-muted-foreground">Your NIP-65 list has no relays.</p>;
-  }
-
-  return (
-    <>
-      <ul aria-label="Your NIP-65 read and write relays" className="space-y-2 pt-2">
-      {relays.map(relay => {
-        const status = health[relay.url] ?? 'checking';
-        const key = normalizeRelayAddress(relay.url);
-        const readOn = !readOff.has(key);
-        const writeOn = !writeOff.has(key);
-        const label = status === 'reachable' ? 'Read connection reachable' : status === 'unreachable' ? 'Read connection unavailable' : 'Checking read connection';
-        return (
-          <li key={relay.url} className="flex min-w-0 flex-wrap items-center gap-3 rounded-md border bg-muted/20 px-3 py-2">
-            <span role="status" aria-label={`${relay.url}: ${label}`} title={`${label}; publishing is not tested`} className="inline-flex size-3 shrink-0 items-center justify-center rounded-full">
-              <span className={`size-2.5 rounded-full shadow-[0_0_8px_currentColor] ${status === 'reachable' ? 'bg-emerald-500 text-emerald-500' : status === 'unreachable' ? 'bg-red-500 text-red-500' : 'animate-pulse bg-amber-400 text-amber-400'}`} />
-            </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={relay.url}>{relay.url}</span>
-            <div className="flex shrink-0 items-center gap-4">
-              {relay.read && (
-                <span className="flex items-center gap-2 text-xs">
-                  <Switch id={`relay-read-${key}`} checked={readOn} onCheckedChange={(on) => onSwitch(relay.url, 'read', on)} aria-label={`Read from ${relay.url}`} />
-                  <label htmlFor={`relay-read-${key}`} className="text-muted-foreground">Read</label>
-                </span>
-              )}
-              {relay.write && (
-                <span className="flex items-center gap-2 text-xs">
-                  <Switch id={`relay-write-${key}`} checked={writeOn} onCheckedChange={(on) => onSwitch(relay.url, 'write', on)} aria-label={`Write to ${relay.url}`} />
-                  <label htmlFor={`relay-write-${key}`} className="text-muted-foreground">Write</label>
-                </span>
-              )}
-            </div>
-          </li>
-        );
-      })}
-      </ul>
-      <p className="text-xs text-muted-foreground">Switches only change how Ostrify uses each relay on this device. Read off stops reads, outbox lookups, and friend status checks from that relay. Write off stops Ostrify from publishing to it. Your published NIP-65 list is unchanged.</p>
-    </>
-  );
-}
-
 const SettingsPage = () => {
   useSeoMeta({ title: "Settings — Ostrify" });
   const [searchParams] = useSearchParams();
   const { theme, setTheme } = useTheme();
   const { user } = useCurrentUser();
-  const { nostr } = useNostr();
   const { config, updateConfig } = useAppContext();
   const seasonalActive = useSeasonalThemeActive();
   // Holiday themes appear in the chooser only after they are purchased.
@@ -161,7 +65,7 @@ const SettingsPage = () => {
             Relays
           </CardTitle>
           <CardDescription>
-            Ostrify uses these recommended music, podcast, and community relays for discovery and app data. You can add or remove app relays and toggle read or write access. Your NIP-65 relays are separate and can optionally be included below.
+            Ostrify uses these recommended music, podcast, and community relays for discovery and app data. You can add or remove app relays and toggle read or write access. Your own NIP-65 relay list is separate: you can edit it, load the list published to Nostr, and publish this device’s list.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -172,7 +76,7 @@ const SettingsPage = () => {
             <RelayHealthPanel />
           </CollapsibleSection>
           <CollapsibleSection id="nip65-relays" title="NIP-65 relays">
-          <div className="space-y-2">
+          <div className="space-y-3">
             <div className="flex items-start gap-3">
               <Switch
                 id="include-user-relays"
@@ -183,31 +87,13 @@ const SettingsPage = () => {
               <div className="space-y-1">
                 <label htmlFor="include-user-relays" className="text-sm font-medium">Also use my NIP-65 read relays for broader discovery</label>
                 <p className="text-xs text-muted-foreground">
-                  Ostrify uses your NIP-65 write relays to publish and retrieve your own settings, libraries, and music. Enabling this adds your read relays to broader discovery. Relays are independently operated: publishing sends event data to those operators, and public events remain public. Removing a relay here only stops Ostrify from using it; your published NIP-65 list is unchanged. These are NIP-65 read/write relays, not your NIP-17 private-message inbox. Blossom servers are separate and host media uploads.
+                  Ostrify uses your NIP-65 write relays to publish and retrieve your own settings, libraries, and music. Enabling this adds your read relays to broader discovery. Relays are independently operated: publishing sends event data to those operators, and public events remain public. These are NIP-65 read/write relays, not your NIP-17 private-message inbox. Blossom servers are separate and host media uploads.
                 </p>
               </div>
             </div>
-            {!user && <p className="text-xs text-muted-foreground">Log in to use your NIP-65 relays.</p>}
+            {!user && <p className="text-xs text-muted-foreground">Log in to edit, load, and publish your NIP-65 relay list.</p>}
             {user && config.userRelayPubkey !== user.pubkey && <p role="status" className="text-xs text-muted-foreground">Loading your NIP-65 relay list…</p>}
-            {user && config.userRelayPubkey === user.pubkey && !config.userRelayMetadata.relays.some(relay => relay.read || relay.write) && <p className="text-xs text-muted-foreground">No NIP-65 relay list was found for this account. Your Blossom server list is managed separately below.</p>}
-            {user && config.userRelayPubkey === user.pubkey && config.userRelayMetadata.relays.length > 0 && (
-              <UserRelayStatusList
-                relays={config.userRelayMetadata.relays}
-                exclusions={config.excludedUserRelays.pubkey === user.pubkey ? config.excludedUserRelays : NO_USER_RELAY_EXCLUSIONS}
-                nostr={nostr}
-                onSwitch={(url, purpose, on) => updateConfig(current => {
-                  const owned = current.excludedUserRelays?.pubkey === user.pubkey
-                    ? current.excludedUserRelays
-                    : { pubkey: user.pubkey, read: [], write: [] };
-                  const key = normalizeRelayAddress(url);
-                  const others = owned[purpose].filter(item => normalizeRelayAddress(item) !== key);
-                  return {
-                    ...current,
-                    excludedUserRelays: { ...owned, pubkey: user.pubkey, [purpose]: on ? others : [...others, url] },
-                  };
-                })}
-              />
-            )}
+            {user && config.userRelayPubkey === user.pubkey && <UserRelayListManager />}
           </div>
           </CollapsibleSection>
         </CardContent>
