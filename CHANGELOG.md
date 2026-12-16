@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-16
+
+- Device sync sends a browser's settings, queue, current track, and listening history as one encrypted event. Each send is encrypted on the device, so a long queue no longer makes the signer fail. Your signer only encrypts a small key that unlocks it.
+- Large queues are compressed before sending. If a snapshot is still too large after compression, the send stops and tells you to remove some queued tracks. Listening history is dropped first if that makes it fit.
+- Continue on this browser reads both the new format and copies sent by earlier builds.
+- Remove deletes a browser's sync event, including the separate queue events that an earlier build published.
+- Device sync is manual. Nothing syncs in the background. Send and Continue only run when you press them in Settings > Privacy. This corrects the 2026-12-15 entry below, which said a device applies a newer snapshot when it starts.
+
 ## Updates — 2026-12-15
 
 - Link another device. Settings > Privacy shows a QR code. Scan it with your phone, log in with your signer app, and confirm. The code holds no secret, and the link expires after five minutes.

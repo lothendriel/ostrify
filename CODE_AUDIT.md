@@ -1,6 +1,6 @@
 # Ostrify Code Audit
 
-**Last updated:** 2026-12-09 after a read-only full-site audit of the Worker, CSP and headers, URL sinks, CI, and maintainability (see "Session review: 2026-12-09"). Earlier: 2026-12-04 after the canonical-domain fix and a read-only review of first-load performance, NIP-19 routes, and friend-invite sync (see "Session review: 2026-12-04"). Earlier updates (2026-11-25 and before) record library, event-selection, playback, and URL-safety changes; the original re-audit reviewed commit `305d88a`.
+**Last updated:** 2026-12-16 after device sync size and signer-limit changes, verified on live devices (see "Session review: 2026-12-16"). Earlier: 2026-12-09 after a read-only full-site audit of the Worker, CSP and headers, URL sinks, CI, and maintainability (see "Session review: 2026-12-09"). Earlier: 2026-12-04 after the canonical-domain fix and a read-only review of first-load performance, NIP-19 routes, and friend-invite sync (see "Session review: 2026-12-04"). Earlier updates (2026-11-25 and before) record library, event-selection, playback, and URL-safety changes; the original re-audit reviewed commit `305d88a`.
 
 **Scope:** A targeted review of previous audit findings and representative security, Nostr, playback, persistence, accessibility, and catalog code. This is not a complete security assessment or a comprehensive signer, cross-device, accessibility, or performance test. Statuses describe the reviewed implementation and its known limitations; completion of a relay query does not prove that a relay has all events.
 
@@ -266,6 +266,36 @@ This session was a read-only audit of the whole site: the Cloudflare Worker (`wo
 2. **Next:** R1 (Worker tests, starting with proxy and share-link validators), R2 (one CI pipeline, `npm ci`), R3 (centralize Worker URLs), S3 (pin or document the RSS address check).
 3. **Then:** R4 (error reporting), R5 and §11 (player regression tests), C1 and C2 (NIP-19 and friend inbox gaps), S6 (consistent `sanitizeUrl` on image sinks).
 4. **Ongoing:** M1 to M5, C3, C4, and the accessibility items in §12.
+
+## Session review: 2026-12-16 (device sync size and signer limits)
+
+This session changed device sync after live tests on a phone signer (Amber, over NIP-46) and a desktop signer (Sidecar). Verification was manual, on the live site, and is listed under "Verified." Static checks (type check and build) passed. ESLint and Vitest were not available in the authoring environment and were not run.
+
+### Verified
+
+- A 30-, 35-, 40-, and 64-track queue each sent from the phone and was read back on the desktop with the queue, current track, and settings intact.
+- The phone's send succeeds once the plaintext limit is 16,000 bytes. Earlier builds failed with "Invalid plaintext size" (NIP-44) and "Failed to read the response from the remote signer" at larger sizes.
+
+### Changes
+
+- Each send publishes one event. The snapshot is encrypted locally with a random 32-byte key, and the signer encrypts only that key (`key` tag). The signer no longer receives the snapshot.
+- The plaintext limit is 16,000 bytes. Larger snapshots are gzipped (`v: 2` envelope). History is dropped only if the compressed form is still too large.
+- The earlier two-event format (settings plus `:queue` events, paired by `batch`) is still read, and Remove deletes its queue events. It is no longer written.
+
+### Findings and limits
+
+- **Why 16 KB:** The signed event's content travels inside the signer's own NIP-44-encrypted request. NIP-44 pads to power-of-two steps and base64 adds about a third, so a plaintext above about 16 KB pushes the inner request past 65,535 bytes. This is an inference from the observed failures, not a measured relay or signer limit.
+- **Ceiling not found:** The largest queue tested is 64 tracks. Compression ratio depends on track metadata, so the true limit is unknown. "Too large to send, even compressed" is the expected failure.
+- **Relay acceptance:** Relays may reject an event larger than their own limit. No relay rejection was observed in these tests, but the limit was not measured.
+- **Older copies:** Copies from earlier builds may remain on relays after a send. Remove deletes the browser's events, but relays may keep them.
+- **No automated tests:** `encodeSnapshotForSync`, `decodeSyncedSnapshot`, `decryptDeviceEvent`, and the two-event pairing have no unit tests. The compressed round trip was not run in a browser; it was exercised on real devices (the 64-track queue).
+- **Documentation:** The 2026-12-15 changelog entry described background sync. Sync is manual. The changelog and README now say so.
+
+### Recommended next steps
+
+1. Add unit tests for the snapshot encode and decode round trip, including a compressed envelope, a history-drop case, and an oversized snapshot.
+2. Measure how large a sync event can get before a relay rejects it, to decide whether the 16 KB limit can be raised.
+3. Remove the two-event read path once no browser on any account still holds a copy in that format.
 
 ## Validation and review history
 
