@@ -51,6 +51,8 @@ interface PendingCopy {
   snapshot: DeviceSnapshot;
   sentAt: number;
   newerFound: boolean;
+  /** Relays that answered the read for this browser's newest copy. */
+  answered: number;
 }
 
 /** How long a single signer decryption may take before it is treated as unavailable. */
@@ -82,7 +84,7 @@ function describeSnapshot(snapshot: DeviceSnapshot) {
     history: Array.isArray(snapshot.history) ? snapshot.history.length : 0,
     settings: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
     theme: snapshot.app.theme ?? 'not set',
-    relays: snapshot.app.appRelayMetadata?.relays.length ?? null,
+    relays: snapshot.app.appRelayMetadata?.relays ?? null,
   };
 }
 
@@ -195,7 +197,12 @@ export function DeviceListPanel() {
       const text = await withTimeout(user.signer.nip44!.decrypt(user.pubkey, chosen.content), DECRYPT_TIMEOUT_MS);
       const snapshot = parseSnapshot(text);
       if (!snapshot) throw new Error('That browser’s saved state could not be read.');
-      setPending({ snapshot, sentAt: chosen.created_at, newerFound: chosen.created_at > entry.createdAt });
+      setPending({
+        snapshot,
+        sentAt: chosen.created_at,
+        newerFound: chosen.created_at > entry.createdAt,
+        answered: fresh.completedRelays.length,
+      });
     } catch (error) {
       setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Could not copy that state.' });
     } finally {
@@ -374,8 +381,26 @@ export function DeviceListPanel() {
               <li>History: {pendingSummary.history} item{pendingSummary.history === 1 ? '' : 's'}</li>
               <li>Settings: {pendingSummary.settings}</li>
               <li>Theme: {pendingSummary.theme}</li>
-              {pendingSummary.relays !== null && <li>Ostrify relays: {pendingSummary.relays}</li>}
             </ul>
+          )}
+          {pendingSummary?.relays && (
+            <div className="space-y-2 text-sm">
+              <p>This browser will use these Ostrify relays ({pendingSummary.relays.length}):</p>
+              <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border/60 p-2 font-mono text-xs">
+                {pendingSummary.relays.map(relay => (
+                  <li key={relay.url} className="break-all">
+                    {relay.url} <span className="font-sans text-muted-foreground">({relay.read && relay.write ? 'read and write' : relay.read ? 'read' : relay.write ? 'write' : 'off'})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {pending && pending.answered <= 1 && relays.length > 1 && (
+            <p role="alert" className="text-sm text-destructive">
+              {pending.answered === 1
+                ? 'Only one relay answered, so a newer copy may exist on relays that did not respond.'
+                : 'No relay answered the latest read, so this copy may not be the newest one.'}
+            </p>
           )}
           {pending?.newerFound && (
             <p className="text-sm text-muted-foreground">A newer copy was found on your relays after the list loaded. This is the newest copy.</p>
