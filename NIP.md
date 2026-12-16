@@ -259,8 +259,9 @@ NIP-44 ciphertext of the snapshot, encrypted by the signer. Two-event copies fro
 is JSON with
 `v: 1`, `app` (theme and color palette), `prefs` (volume, loudness, track fades, Smart Shuffle,
 audiobook speed, visualiser), `player` (the saved queue, index, progress, and play state), and
-`history` (recent plays). A snapshot whose plaintext is at most 60,000 UTF-8 bytes after JSON escaping (the size a remote signer's
-request carries) is sent as this plain JSON.
+`history` (recent plays). A snapshot whose plaintext is at most 16,000 UTF-8 bytes after JSON escaping is sent as this plain JSON.
+The limit is low because the signed event's content is carried inside a remote signer's NIP-44 request, and
+NIP-44 padding and base64 growth at each layer must stay under 65,535 bytes.
 A larger snapshot is gzipped and sent as `{"v": 2, "z": "gzip", "data": "<base64 gzip of the v: 1 JSON>"}`.
 If even the compressed form is too large, `history` is dropped first. A browser's state is copied to
 another only when its user presses "Continue on this browser", which writes the chosen snapshot locally and

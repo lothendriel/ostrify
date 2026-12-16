@@ -40,10 +40,14 @@ export function flushPlayerState(): void {
 }
 
 /**
- * Largest plaintext snapshot that is sent, measured in UTF-8 bytes after JSON escaping. NIP-44 rejects
- * plaintext over 65535 bytes, and a remote signer's request adds JSON escaping, so this leaves a margin.
+ * Largest plaintext snapshot that is sent, measured in UTF-8 bytes after JSON escaping.
+ *
+ * The signed event's content is the snapshot's NIP-44 ciphertext, and a remote signer (Amber over NIP-46) carries
+ * that content inside its own NIP-44-encrypted request. NIP-44 pads messages to power-of-two steps, and each
+ * encryption adds base64 growth, so a snapshot above 16 KB becomes a request too large for NIP-44 (over 65535
+ * bytes). This limit keeps every layer under that size. Larger snapshots are compressed, then history is dropped.
  */
-export const MAX_SNAPSHOT_BYTES = 60_000;
+export const MAX_SNAPSHOT_BYTES = 16_000;
 
 const utf8Encoder = new TextEncoder();
 
