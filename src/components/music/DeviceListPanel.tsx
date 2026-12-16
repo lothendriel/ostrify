@@ -16,7 +16,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
 import { queryLibraryEventsSafe } from '@/lib/libraryQuery';
-import { forgetBrowser, sendThisBrowserState } from '@/lib/deviceSyncActions';
+import { decryptDeviceEvent, forgetBrowser, SYNC_KEY_TAG, sendThisBrowserState } from '@/lib/deviceSyncActions';
 import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
@@ -55,22 +55,8 @@ interface PendingCopy {
   newerFound: boolean;
 }
 
-/** How long a single signer decryption may take before it is treated as unavailable. */
-const DECRYPT_TIMEOUT_MS = 30_000;
-
 function formatWhen(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-/** Reject after a time limit, so a signer that never answers cannot hold the page forever. */
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Your signer did not respond in time.')), ms);
-    promise.then(
-      value => { clearTimeout(timer); resolve(value); },
-      error => { clearTimeout(timer); reject(error); },
-    );
-  });
 }
 
 function dTagOf(event: NostrEvent): string {
@@ -202,16 +188,17 @@ export function DeviceListPanel() {
 
       // Decrypt only the chosen events, and only now. A signer that never answers becomes an error message.
       const readEvent = async (event: NostrEvent): Promise<DeviceSnapshot> => {
-        const text = await withTimeout(user.signer.nip44!.decrypt(user.pubkey, event.content), DECRYPT_TIMEOUT_MS);
+        const text = await decryptDeviceEvent(user, event);
         const snapshot = await decodeSyncedSnapshot(text);
         if (!snapshot) throw new Error('That browser’s saved state could not be read.');
         return snapshot;
       };
 
+      // A single event holds the whole state. The two-event copies from an earlier build pair up by batch ID.
       const batch = batchOf(chosen);
+      const isTwoEventCopy = batch !== undefined && !chosen.tags.some(([name]) => name === SYNC_KEY_TAG);
       let snapshot: DeviceSnapshot;
-      if (batch === undefined) {
-        // A copy from before the queue had its own event. Its settings and queue are in the one event.
+      if (!isTwoEventCopy) {
         snapshot = await readEvent(chosen);
       } else {
         // Pair the settings with the queue from the same send. A queue that is not on these relays yet, or

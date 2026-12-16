@@ -1,13 +1,13 @@
 import type { NUser } from '@nostrify/react/login';
 import type { NPool, NostrEvent } from '@nostrify/nostrify';
+import { nip44 } from 'nostr-tools';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { nextLibraryTimestamp } from '@/lib/libraryQuery';
 import {
   DEVICE_SYNC_ALT,
   DEVICE_SYNC_KIND,
-  type DeviceSnapshot,
   deviceSnapshotId,
   encodeSnapshotForSync,
-  newBatchId,
   queueDTagFor,
   readDeviceId,
   readLocalSnapshot,
@@ -19,6 +19,9 @@ export type SendResult =
 
 /** A signer that never answers must not leave "Sending…" on screen forever. */
 const SIGNER_TIMEOUT_MS = 60_000;
+
+/** Tag that holds a snapshot's random key, encrypted to the account by the signer. */
+export const SYNC_KEY_TAG = 'key';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -43,8 +46,9 @@ export type ForgetResult =
   | { ok: false; reason: string };
 
 /**
- * Ask the relays to delete a browser's settings and queue events (NIP-09). The request names both snapshots by
- * their addresses and the settings event by its ID. Relays that ignore deletion requests may keep them.
+ * Ask the relays to delete a browser's sync events (NIP-09). The request names the current snapshot by its
+ * address and event ID, and the queue events from the earlier two-event format by their addresses. Relays that
+ * ignore deletion requests may keep them.
  */
 export async function forgetBrowser(
   user: NUser,
@@ -78,65 +82,73 @@ export async function forgetBrowser(
   return { ok: true, accepted, total: relays.length };
 }
 
-/** Encrypt a snapshot with the signer and sign it as a device sync event with the given `d` tag. */
-async function signSnapshotEvent(
-  user: NUser,
-  snapshot: string,
-  dTag: string,
-  batch: string,
-): Promise<NostrEvent> {
+/**
+ * Encrypt a snapshot for the sync event. The text is encrypted locally with a random 32-byte key, so the
+ * signer never sees the snapshot. The signer only encrypts that small key to the account, which is what goes
+ * in the key tag. Decrypting reverses this: the signer opens the key, and the snapshot is read locally.
+ */
+async function encryptForSync(user: NUser, text: string): Promise<{ content: string; keyTag: string }> {
   if (!user.signer.nip44) throw new Error('Your signer cannot encrypt (NIP-44).');
-  const content = await withTimeout(
-    user.signer.nip44.encrypt(user.pubkey, snapshot),
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const content = nip44.v2.encrypt(text, key);
+  const keyTag = await withTimeout(
+    user.signer.nip44.encrypt(user.pubkey, bytesToHex(key)),
     SIGNER_TIMEOUT_MS,
     'Your signer did not respond in time. Try again.',
   );
-  const event = await withTimeout(
-    user.signer.signEvent({
-      kind: DEVICE_SYNC_KIND,
-      content,
-      created_at: await nextLibraryTimestamp(0),
-      tags: [['d', dTag], ['alt', DEVICE_SYNC_ALT], ['batch', batch]],
-    }),
-    SIGNER_TIMEOUT_MS,
-    'Your signer did not respond in time. Try again.',
-  );
-  if (event.pubkey !== user.pubkey) throw new Error('Your signer returned a different account.');
-  return event;
+  return { content, keyTag };
 }
 
 /**
- * Publish this browser's state once. Runs only when the user presses "Send this browser's state".
- *
- * The state goes out as two events so that a large queue cannot make the settings fail to send. The settings
- * event holds the app and preference settings. The queue event holds the queue, the current track and history.
- * Both carry the same batch ID. The queue is published first, so an interrupted send leaves a mismatch that
- * Continue detects, instead of a settings event with no matching queue.
+ * Read the text of a sync event. Events with a key tag are decrypted locally, with only the key sent to the
+ * signer. Older events have no key tag, and the signer decrypts their content directly.
+ */
+export async function decryptDeviceEvent(user: NUser, event: NostrEvent): Promise<string> {
+  if (!user.signer.nip44) throw new Error('Your signer cannot decrypt (NIP-44).');
+  const keyTag = event.tags.find(([name]) => name === SYNC_KEY_TAG)?.[1];
+  if (keyTag === undefined) {
+    return withTimeout(
+      user.signer.nip44.decrypt(user.pubkey, event.content),
+      SIGNER_TIMEOUT_MS,
+      'Your signer did not respond in time. Try again.',
+    );
+  }
+  const keyHex = await withTimeout(
+    user.signer.nip44.decrypt(user.pubkey, keyTag),
+    SIGNER_TIMEOUT_MS,
+    'Your signer did not respond in time. Try again.',
+  );
+  if (!/^[0-9a-f]{64}$/.test(keyHex)) throw new Error('That browser’s saved state could not be read.');
+  return nip44.v2.decrypt(event.content, hexToBytes(keyHex));
+}
+
+/**
+ * Publish this browser's state once, as a single event. Runs only when the user presses "Send this browser's
+ * state". The settings, queue, current track and history all go in one encrypted event.
  */
 export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: string[]): Promise<SendResult> {
   if (!user.signer.nip44) return { ok: false, reason: 'Your signer cannot encrypt (NIP-44), so this browser cannot send its state.' };
   if (relays.length === 0) return { ok: false, reason: 'No write relays are configured.' };
 
   const snapshot = readLocalSnapshot(user.pubkey);
-  const settingsSnapshot: DeviceSnapshot = { ...snapshot, player: null, history: null };
-  const queueSnapshot: DeviceSnapshot = { v: 1, app: {}, prefs: {}, player: snapshot.player, history: snapshot.history };
+  const text = await encodeSnapshotForSync(snapshot);
+  if (text === null) return { ok: false, reason: 'Your saved state is too large to send, even compressed. Remove some queued tracks and try again.' };
 
-  const settingsText = await encodeSnapshotForSync(settingsSnapshot);
-  if (settingsText === null) return { ok: false, reason: 'Your settings are too large to send.' };
-  const queueText = await encodeSnapshotForSync(queueSnapshot);
-  if (queueText === null) return { ok: false, reason: 'Your queue is too large to send, even compressed. Remove some queued tracks and try again.' };
+  const { content, keyTag } = await encryptForSync(user, text);
+  const event = await withTimeout(
+    user.signer.signEvent({
+      kind: DEVICE_SYNC_KIND,
+      content,
+      created_at: await nextLibraryTimestamp(0),
+      tags: [['d', deviceSnapshotId(readDeviceId())], ['alt', DEVICE_SYNC_ALT], [SYNC_KEY_TAG, keyTag]],
+    }),
+    SIGNER_TIMEOUT_MS,
+    'Your signer did not respond in time. Try again.',
+  );
+  if (event.pubkey !== user.pubkey) return { ok: false, reason: 'Your signer returned a different account.' };
 
-  const dTag = deviceSnapshotId(readDeviceId());
-  const batch = newBatchId();
-
-  const queueEvent = await signSnapshotEvent(user, queueText, queueDTagFor(dTag), batch);
-  const queueAccepted = await publishToRelays(nostr, queueEvent, relays);
-  if (queueAccepted === 0) return { ok: false, reason: 'No relay accepted the queue update. Nothing was changed.' };
-
-  const settingsEvent = await signSnapshotEvent(user, settingsText, dTag, batch);
-  const accepted = await publishToRelays(nostr, settingsEvent, relays);
-  if (accepted === 0) return { ok: false, reason: 'No relay accepted the settings update. Send again before copying this browser.' };
-
+  const accepted = await publishToRelays(nostr, event, relays);
+  if (accepted === 0) return { ok: false, reason: 'No relay accepted the update.' };
   return {
     ok: true,
     accepted,

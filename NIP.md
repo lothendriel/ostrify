@@ -248,15 +248,15 @@ reader's relays and may be incomplete. No directory event is published by defaul
 
 Each browser sends its snapshot only when its user presses "Send this browser's state". The snapshot is a
 replaceable event, with `d=ostrify-device-sync-v2:<device id>` (the device
-id is a random 16-byte hex value kept in that browser's storage) and an `alt` tag. Each send publishes two
-such events: a settings event on that `d` tag, with `app` and `prefs` and no `player` or `history`, and a
-queue event on `d=ostrify-device-sync-v2:<device id>:queue`, with `player` and `history` and empty `app` and
-`prefs`. Both carry a `["batch", <random 16-byte hex>]` tag with the same value. A copy reads the settings
-event and only the queue event with the same batch ID. A settings event without a `batch` tag is a copy from
-before the split, and holds everything in one event. The queue event is published first, so a send that is
-interrupted leaves a mismatch that the copy refuses. Browsers never write
-each other's snapshot, so two browsers on one account cannot overwrite each other. The
-`content` is a NIP-44 ciphertext encrypted to the account's own pubkey. Its plaintext is JSON with
+id is a random 16-byte hex value kept in that browser's storage) and an `alt` tag. Each send publishes one
+such event. Browsers never write each other's snapshot, so two browsers on one account cannot overwrite
+each other. The `content` is NIP-44 ciphertext of the snapshot, encrypted locally with a random 32-byte key.
+The event carries a `["key", <NIP-44 ciphertext of that key, encrypted to the account's own pubkey>]` tag, so
+the signer only ever handles the 32-byte key and never the snapshot. A reader decrypts the key with its
+signer, then decrypts `content` locally. Events without a `key` tag are older copies: their `content` is
+NIP-44 ciphertext of the snapshot, encrypted by the signer. Two-event copies from an earlier build, with a
+`batch` tag and a sibling `<device id>:queue` event, are still read by pairing them on batch ID. The plaintext
+is JSON with
 `v: 1`, `app` (theme and color palette), `prefs` (volume, loudness, track fades, Smart Shuffle,
 audiobook speed, visualiser), `player` (the saved queue, index, progress, and play state), and
 `history` (recent plays). A snapshot whose plaintext is at most 60,000 UTF-8 bytes after JSON escaping (the size a remote signer's
