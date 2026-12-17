@@ -27,6 +27,23 @@ function setPendingClear(pubkey: string, value: boolean): void {
     // Storage can be unavailable (private mode); the in-session clear still runs.
   }
 }
+/**
+ * Remember, per account on this device, that an automatic clear of an old status failed (signer
+ * denied or unanswered, or no relay accepted it). A failed clear is not retried on every load;
+ * any successful status publish clears this again, and an explicit clear always runs.
+ */
+const failedClearKey = (pubkey: string) => `ostrify:listening-status-clear-failed:${pubkey}`;
+function hasFailedClear(pubkey: string): boolean {
+  try { return localStorage.getItem(failedClearKey(pubkey)) === 'true'; } catch { return false; }
+}
+function setFailedClear(pubkey: string, value: boolean): void {
+  try {
+    if (value) localStorage.setItem(failedClearKey(pubkey), 'true');
+    else localStorage.removeItem(failedClearKey(pubkey));
+  } catch {
+    // Storage can be unavailable (private mode); the in-session marker still avoids a retry loop.
+  }
+}
 
 /**
  * Send a status to every relay it belongs on. One relay refusing is not a failure: the status is live
@@ -79,6 +96,9 @@ export function ListeningStatusSync() {
     lastPublishedAt.current = createdAt;
     await sendStatus(nostr, statusRelays.current, signed);
     if (!content) setPendingClear(user.pubkey, false);
+    // A publish that reached a relay means the signer and relays are working again: let the next
+    // load's clear-on-load try once if a status is still marked as possibly live.
+    setFailedClear(user.pubkey, false);
     return true;
   }, [user, nostr]);
   const [refresh, setRefresh] = useState(0);
@@ -106,6 +126,8 @@ export function ListeningStatusSync() {
         publishResult({ state: published ? 'published' : 'superseded' });
       } catch (error) {
         console.warn('Could not clear listening status after privacy change', error);
+        // An explicit clear that failed is still remembered, so a later load does not repeat it automatically.
+        setFailedClear(user.pubkey, true);
         if (sequenceAtStart !== sequence.current) {
           publishResult({ state: 'superseded' });
           return;
@@ -118,14 +140,21 @@ export function ListeningStatusSync() {
   }, [user, publishStatus]);
 
   // A status left by an earlier session is cleared on load, unless a track or video is live now.
+  // A clear that already failed is not repeated on every load: that only re-signed for nothing.
   useEffect(() => {
-    if (!user || !hasPendingClear(user.pubkey)) return;
+    if (!user || !hasPendingClear(user.pubkey) || hasFailedClear(user.pubkey)) return;
     if (enabled && (current && isPlaying || stream)) return;
     const pubkey = user.pubkey;
     const sequenceAtStart = ++sequence.current;
     void publishStatus('', [['d', 'music']], sequenceAtStart).then(
-      () => setPendingClear(pubkey, false),
-      (error: unknown) => console.warn('Could not clear a listening status left from an earlier session', error),
+      (published) => {
+        // A superseded clear is handled by the status update that replaced it.
+        if (published) setPendingClear(pubkey, false);
+      },
+      (error: unknown) => {
+        setFailedClear(pubkey, true);
+        console.warn('Could not clear a listening status left from an earlier session', error);
+      },
     );
     // Runs once per account on load; playback changes are handled by the sync effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps

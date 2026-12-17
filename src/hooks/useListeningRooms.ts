@@ -5,7 +5,7 @@ import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
-import { newestEventForCoordinate, queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
+import { queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
@@ -13,11 +13,24 @@ import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { AppConfig } from "@/contexts/AppContext";
 import type { Track } from "@/lib/music";
+import {
+  forgetWrapByAuthor,
+  forgetWrapFailures,
+  hasWrapFailure,
+  readRumor,
+  readSeal,
+  rememberWrapFailure,
+  rememberWrapLabel,
+  ROOM_INVITE_TAG,
+  rumorHasFriendTag,
+  wrapLedgerFor,
+  type Rumor,
+} from "@/lib/wrapLedger";
 
 const HEX = /^[0-9a-f]{64}$/;
 /** Room identifiers are a random 24-hex value. */
 const IDENTIFIER = /^[0-9a-f]{24}$/;
-const INVITE_TAG = "ostrify-listening-room-invite-v1";
+const INVITE_TAG = ROOM_INVITE_TAG;
 
 /** Room details that are encrypted with the room key. Only invited members can read them. */
 /** The playable fields of a track, kept so a room plays the same track the host had in the player. */
@@ -357,7 +370,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         ? await queryClient.fetchQuery({
           queryKey: ["listening-room-invites", user.pubkey, options.pollMs ? "polling" : "opening"],
           staleTime: options.pollMs ? 5 * 60_000 : 20_000,
-          queryFn: () => readInvites(user, nostr, AbortSignal.timeout(15_000), selfInviteRelays),
+          queryFn: async () => (await readInvites(user, nostr, AbortSignal.timeout(15_000), selfInviteRelays)).invites,
         }).catch(() => [] as RoomInvite[])
         : [];
       // Every readable invite is remembered on this device. A scan sees only the newest messages, and
@@ -799,8 +812,6 @@ function parseInvitePayload(value: string | undefined): InvitePayload | undefine
   }
 }
 
-/** Invites already unwrapped in this session, so a signer is not asked to decrypt the same message twice. */
-const inviteCache = new Map<string, RoomInvite | null>();
 /** Most gift wraps opened for one scan. Each unwrap may need a signer round trip, so this stays bounded. */
 const MAX_WRAP_SCAN = 60;
 
@@ -832,49 +843,95 @@ async function inviteRelays(
     .filter((url): url is string => typeof url === "string" && url.startsWith("wss://")))].slice(0, 5);
 }
 
-/** Unwrap one gift wrap into a room invite, or null when it is not one. Cached per session. */
+/** What looking at one gift wrap turned up. */
+type InviteUnwrapResult =
+  | { status: "invite"; invite: RoomInvite }
+  | { status: "none" }
+  | { status: "failed" };
+
+/** Read a verified kind-14 rumor as a room invite, when it carries a valid invite tag. */
+function inviteFromRumor(rumor: Rumor): RoomInvite | undefined {
+  const tag = rumor.tags.find(([name]) => name === INVITE_TAG);
+  if (!tag || tag.length < 5 || !/^[0-9a-f]{24}$/.test(tag[1]) || !isRoomKey(tag[2])) return undefined;
+  const roomId = tag[1];
+  const roomKey = tag[2];
+  const payload = parseInvitePayload(tag[4]);
+  const host = payload && HEX.test(tag[3]) ? tag[3] : (HEX.test(tag[4]) ? tag[4] : "");
+  if (!HEX.test(host)) return undefined;
+  return payload
+    ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, queue: normalizeRoomQueue(payload.queue), queueVersion: payload.queueVersion, members: payload.members }
+    : {
+      id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
+      title: tag[3].slice(0, 200), track: { id: "", url: "", title: "", kind: "music", pubkey: "", topics: [], createdAt: 0 }, queue: [],
+      members: [rumor.pubkey, ...(HEX.test(tag[4]) ? [tag[4]] : [])],
+    };
+}
+
+/**
+ * Unwrap one gift wrap into a room invite. What a wrap turned out to be is remembered per account
+ * (its classification only, never its contents), so later scans skip it without asking the signer.
+ * A wrap the signer could not open is only set aside for this session: it is never stored as
+ * "not an invite", because that would hide the room for good.
+ */
 async function unwrapInvite(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   wrap: NostrEvent,
-): Promise<RoomInvite | null> {
-  if (inviteCache.has(wrap.id)) return inviteCache.get(wrap.id) ?? null;
-  let invite: RoomInvite | null = null;
-  // Whether the wrap itself opened. A message that opens but is not an invite can be skipped for the rest
-  // of the session; a message the signer could not open must be retried, or one failure hides the room.
-  let decrypted = false;
-  try {
-    const sealJson = await user.signer.nip44!.decrypt(wrap.pubkey, wrap.content);
-    decrypted = true;
-    const seal = JSON.parse(sealJson) as NostrEvent;
-    if (seal.kind === 13 && verifyEvent(seal)) {
-      const rumorJson = await user.signer.nip44!.decrypt(seal.pubkey, seal.content);
-      const rumor = JSON.parse(rumorJson) as { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string };
-      if (rumor.kind === 14 && rumor.pubkey === seal.pubkey && getEventHash(rumor) === rumor.id) {
-        const tag = rumor.tags.find(([name]) => name === INVITE_TAG);
-        if (tag && tag.length >= 5 && /^[0-9a-f]{24}$/.test(tag[1]) && isRoomKey(tag[2])) {
-          const roomId = tag[1];
-          const roomKey = tag[2];
-          const payload = parseInvitePayload(tag[4]);
-          const host = payload && HEX.test(tag[3]) ? tag[3] : (HEX.test(tag[4]) ? tag[4] : "");
-          if (HEX.test(host)) {
-            invite = payload
-              ? { id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey, title: payload.title, track: payload.track, queue: normalizeRoomQueue(payload.queue), queueVersion: payload.queueVersion, members: payload.members }
-              : {
-                id: rumor.id, from: rumor.pubkey, createdAt: rumor.created_at, roomId, host, key: roomKey,
-                title: tag[3].slice(0, 200), track: { id: "", url: "", title: "", kind: "music", pubkey: "", topics: [], createdAt: 0 }, queue: [],
-                members: [rumor.pubkey, ...(HEX.test(tag[4]) ? [tag[4]] : [])],
-              };
-          }
-        }
-      }
-    }
-  } catch {
-    // Not a room invite, or a message this signer cannot decrypt. Skip it.
+): Promise<InviteUnwrapResult> {
+  const known = wrapLedgerFor(user.pubkey).get(wrap.id);
+  if (known) {
+    if (known.label !== "room-invite") return { status: "none" };
+    // A remembered invite is rebuilt from this device's own copy of the joined room.
+    const joined = known.roomId && known.host
+      ? readJoinedRooms(user.pubkey).find(room => room.id === known.roomId && room.host === known.host)
+      : undefined;
+    if (joined) return { status: "invite", invite: joinedRoomToInvite(joined) };
+    // No device copy to rebuild from: open it again below rather than lose the room.
   }
-  // Only a wrap that opened is remembered as "not an invite". One the signer failed to open is left
-  // uncached, so a later attempt can still find the room instead of being shut out for the session.
-  if (decrypted) inviteCache.set(wrap.id, invite);
-  return invite;
+  if (hasWrapFailure(user.pubkey, wrap.id)) return { status: "failed" };
+  if (!user.signer.nip44) return { status: "none" };
+
+  let sealJson: string;
+  try {
+    sealJson = await user.signer.nip44.decrypt(wrap.pubkey, wrap.content);
+  } catch {
+    rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
+    return { status: "failed" };
+  }
+
+  // The seal opened. Anything that fails to parse or verify from here on is not a room invite.
+  const seal = readSeal(sealJson);
+  if (!seal) {
+    rememberWrapLabel(user.pubkey, { id: wrap.id, label: "other", author: wrap.pubkey });
+    return { status: "none" };
+  }
+
+  let rumorJson: string;
+  try {
+    rumorJson = await user.signer.nip44.decrypt(seal.pubkey, seal.content);
+  } catch {
+    // The seal was readable but the message inside was not. That is a failed request, not a
+    // message this account cannot read, so it is left to be tried again rather than skipped.
+    rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
+    return { status: "failed" };
+  }
+
+  // Both layers opened, so whatever the message is, this wrap needs no further work.
+  const rumor = readRumor(rumorJson, seal.pubkey);
+  const invite = rumor ? inviteFromRumor(rumor) : undefined;
+  if (invite) {
+    rememberWrapLabel(user.pubkey, { id: wrap.id, label: "room-invite", author: wrap.pubkey, roomId: invite.roomId, host: invite.host });
+    return { status: "invite", invite };
+  }
+  // A friend message is labelled as such so the friends inbox still opens it (its contents are kept
+  // in memory only). Everything else is opened and skipped by both inboxes from now on.
+  rememberWrapLabel(user.pubkey, { id: wrap.id, label: rumor && rumorHasFriendTag(rumor.tags) ? "friend-message" : "other", author: wrap.pubkey });
+  return { status: "none" };
+}
+
+interface InviteScan {
+  invites: RoomInvite[];
+  /** The signer could not open at least one message, so a room may still be waiting behind it. */
+  signerFailed: boolean;
 }
 
 /**
@@ -887,23 +944,28 @@ async function scanInvites(
   signal: AbortSignal,
   readRelays: string[],
   options: { stopWhen?: (invite: RoomInvite) => boolean; limit?: number } = {},
-): Promise<RoomInvite[]> {
-  if (!user.signer.nip44) return [];
+): Promise<InviteScan> {
+  if (!user.signer.nip44) return { invites: [], signerFailed: false };
   const dmRelays = await inviteRelays(user, nostr, signal, readRelays);
-  if (dmRelays.length === 0) return [];
+  if (dmRelays.length === 0) return { invites: [], signerFailed: false };
   const wraps = (await queryLibraryEvents(nostr, dmRelays, [{ kinds: [1059], "#p": [user.pubkey], limit: 300 }], signal, { waitForAll: true })).events
     .filter(wrap => verifyEvent(wrap))
     .sort((left, right) => right.created_at - left.created_at)
     .slice(0, options.limit ?? MAX_WRAP_SCAN);
   const invites: RoomInvite[] = [];
+  let signerFailed = false;
   for (const wrap of wraps) {
     if (signal.aborted) break;
-    const invite = await unwrapInvite(user, wrap);
-    if (!invite) continue;
-    invites.push(invite);
-    if (options.stopWhen?.(invite)) break;
+    const result = await unwrapInvite(user, wrap);
+    if (result.status === "failed") {
+      signerFailed = true;
+      continue;
+    }
+    if (result.status !== "invite") continue;
+    invites.push(result.invite);
+    if (options.stopWhen?.(result.invite)) break;
   }
-  return invites.sort((left, right) => right.createdAt - left.createdAt);
+  return { invites: invites.sort((left, right) => right.createdAt - left.createdAt), signerFailed };
 }
 
 /**
@@ -918,8 +980,24 @@ async function readInvites(
   nostr: ReturnType<typeof useNostr>["nostr"],
   signal: AbortSignal,
   readRelays: string[],
-): Promise<RoomInvite[]> {
+): Promise<InviteScan> {
   return scanInvites(user, nostr, signal, readRelays);
+}
+
+/**
+ * Let a person check again for a room invite: forget what was remembered about the link's own
+ * message, and this session's failed attempts, so the signer is really asked again.
+ */
+export function retryRoomInviteLookup(pubkey: string, wrapAuthor?: string): void {
+  if (wrapAuthor && HEX.test(wrapAuthor)) forgetWrapByAuthor(pubkey, wrapAuthor);
+  forgetWrapFailures(pubkey);
+}
+
+/** Result of looking for the invite to one room. */
+export interface RoomInviteLookup {
+  invite: RoomInvite | null;
+  /** The signer could not open at least one message; checking again may still find the room. */
+  signerFailed: boolean;
 }
 
 /** Find the invite for one room, for a join link opened in a fresh tab. */
@@ -933,25 +1011,28 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
     queryKey: ["party-room-invite", user?.pubkey ?? "", roomId, host ?? "", wrap],
     enabled: enabled && !!user?.signer.nip44 && /^[0-9a-f]{24}$/.test(roomId),
     staleTime: 5 * 60_000,
-    queryFn: async ({ signal }) => {
-      if (!user) return null;
+    queryFn: async ({ signal }): Promise<RoomInviteLookup> => {
+      if (!user) return { invite: null, signerFailed: false };
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
       const matches = (invite: RoomInvite) => invite.roomId === roomId && (!host || invite.host === host);
+      let signerFailed = false;
       // A link that names its invite needs one fetch and one decrypt, so no inbox scan is required.
       if (wrap) {
-        const direct = await readInviteByWrap(user, nostr, wrap, timeout, relayUrls).catch(() => null);
-        if (direct && matches(direct)) {
-          rememberJoined(user, direct);
-          return direct;
+        const direct = await readInviteByWrap(user, nostr, wrap, timeout, relayUrls).catch((): InviteUnwrapResult => ({ status: "none" }));
+        if (direct.status === "invite" && matches(direct.invite)) {
+          rememberJoined(user, direct.invite);
+          return { invite: direct.invite, signerFailed: false };
         }
+        signerFailed = direct.status === "failed";
       }
       // Older links, or a message the relays did not return, fall back to scanning the newest messages.
-      const invites = await scanInvites(user, nostr, timeout, relayUrls, { stopWhen: matches }).catch(() => [] as RoomInvite[]);
-      const found = invites.find(matches) ?? null;
+      const scan = await scanInvites(user, nostr, timeout, relayUrls, { stopWhen: matches })
+        .catch((): InviteScan => ({ invites: [], signerFailed: true }));
+      const found = scan.invites.find(matches) ?? null;
       // Opening a join link is often the only time an invite is read. Keeping it means the room stays
       // listed and openable after the message has scrolled out of the scan.
       if (found) rememberJoined(user, found);
-      return found;
+      return { invite: found, signerFailed: signerFailed || scan.signerFailed };
     },
   });
 }
@@ -1036,12 +1117,12 @@ async function readInviteByWrap(
   wrapPubkey: string,
   signal: AbortSignal,
   readRelays: string[],
-): Promise<RoomInvite | null> {
+): Promise<InviteUnwrapResult> {
   const dmRelays = await inviteRelays(user, nostr, signal, readRelays);
-  if (dmRelays.length === 0) return null;
+  if (dmRelays.length === 0) return { status: "none" };
   const [wrap] = (await queryLibraryEvents(nostr, dmRelays, [{ kinds: [1059], authors: [wrapPubkey], "#p": [user.pubkey], limit: 1 }], signal, { waitForAll: true })).events
     .filter(event => verifyEvent(event));
-  return wrap ? unwrapInvite(user, wrap) : null;
+  return wrap ? unwrapInvite(user, wrap) : { status: "none" };
 }
 
 /** Close a room: republish its record with status ended. History stays and the host can reopen. */

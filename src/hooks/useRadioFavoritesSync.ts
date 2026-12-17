@@ -9,7 +9,24 @@ import { newestEventForCoordinate, nextLibraryTimestamp, queryLibraryEvents, rec
 const KIND = 30078;
 const ID = 'ostrify-radio-favorites-v1';
 const baselineKey = (pubkey: string) => `ostrify:radio-favorites-baseline:${pubkey}`;
+/** The remote record the saved baseline was synchronized from, per account. */
+const remoteIdKey = (pubkey: string) => `ostrify:radio-favorites-remote-id:${pubkey}`;
+/** A burst of favorite edits is encrypted and published once, after the last one settles. */
+const LOCAL_EDIT_SYNC_DELAY_MS = 1800;
 const serialize = (stations: RadioStation[]) => JSON.stringify([...stations].sort((a, b) => a.id.localeCompare(b.id)));
+
+function readStored(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writeStored(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Storage is optional: without it the next sync reads and decrypts the remote record once more.
+  }
+}
 
 type SyncState = { status: 'local' | 'syncing' | 'synced' | 'partial' | 'error'; message?: string };
 
@@ -35,6 +52,7 @@ function useCoordinator() {
   const [state, setState] = useState<SyncState>({ status: 'local' });
   const [retry, setRetry] = useState(0);
   const lastMergedRaw = useRef<{ pubkey: string; raw: string } | null>(null);
+  const claimedLegacy = useRef(false);
   const activeIdentity = useRef(user?.pubkey);
   useEffect(() => { activeIdentity.current = user?.pubkey; }, [user?.pubkey]);
   const latest = useRef({ user, nostr });
@@ -46,7 +64,11 @@ function useCoordinator() {
   const writeKey = writeRelays.sort().join('|');
   useEffect(() => {
     if (!user?.pubkey) return;
+    const before = radioFavoritesSnapshot(user.pubkey);
     try { initializeRadioFavorites(user.pubkey); } catch { /* The coordinator reports storage errors on sync. */ }
+    // Claiming this browser's older favorites for the first account is not an edit; the sync that
+    // starts on sign-in already reads them, so no separate debounced sync is scheduled for it.
+    if (radioFavoritesSnapshot(user.pubkey) !== before) claimedLegacy.current = true;
   }, [user?.pubkey]);
   const requestSync = useCallback(() => setRetry(value => value + 1), []);
 
@@ -73,17 +95,23 @@ function useCoordinator() {
         if (!result.completedRelays.length) throw new Error('No library relay finished checking your favorites. Nothing was published; check your relays and try again.');
         const recent = recentLibraryEvent(pubkey, KIND, ID);
         const event = newestEventForCoordinate(recent ? [...result.events, recent] : result.events, pubkey, KIND, ID);
+        const baselineRaw = readStored(baselineKey(pubkey));
+        const baseline = baselineRaw === null ? null : parseRadioFavorites(baselineRaw);
         let remote: RadioStation[] = [];
         if (event) {
-          const plaintext = await current.signer.nip44.decrypt(pubkey, event.content);
-          checkActive();
-          let parsed: unknown;
-          try { parsed = JSON.parse(plaintext); } catch { throw new Error('The encrypted radio favorites could not be decoded.'); }
-          if (!Array.isArray(parsed) || parseRadioFavorites(plaintext).length !== parsed.length) throw new Error('The encrypted radio favorites have an unsupported format. Nothing was overwritten.');
-          remote = parseRadioFavorites(plaintext);
+          // The record on the relays is the one this device last synchronized. The saved baseline is
+          // that exact copy, so the signer is not asked to decrypt it again.
+          if (readStored(remoteIdKey(pubkey)) === event.id && baselineRaw !== null) {
+            remote = parseRadioFavorites(baselineRaw);
+          } else {
+            const plaintext = await current.signer.nip44.decrypt(pubkey, event.content);
+            checkActive();
+            let parsed: unknown;
+            try { parsed = JSON.parse(plaintext); } catch { throw new Error('The encrypted radio favorites could not be decoded.'); }
+            if (!Array.isArray(parsed) || parseRadioFavorites(plaintext).length !== parsed.length) throw new Error('The encrypted radio favorites have an unsupported format. Nothing was overwritten.');
+            remote = parseRadioFavorites(plaintext);
+          }
         }
-        const baselineRaw = localStorage.getItem(baselineKey(pubkey));
-        const baseline = baselineRaw === null ? null : parseRadioFavorites(baselineRaw);
         const local = parseRadioFavorites(radioFavoritesSnapshot(pubkey));
         const merged = reconcile(local, remote, baseline);
         const serialized = serialize(merged);
@@ -91,6 +119,7 @@ function useCoordinator() {
         const targets = writeKey.split('|').filter(relay => completed.has(normalizeRelayAddress(relay)));
         let accepted = 0;
         let partial = !result.complete;
+        let publishedId: string | null = null;
         const shouldPublish = serialized !== serialize(remote);
         if (shouldPublish) {
           if (!targets.length) throw new Error('No writable relay finished checking your favorites. Nothing was published; check your relay settings and try again.');
@@ -118,11 +147,14 @@ function useCoordinator() {
           partial ||= accepted < verifiedTargets.length;
           if (!accepted) throw new Error('No checked write relay confirmed the update. Your changes remain in this browser; try again.');
           rememberLibraryWrite(published, ID);
+          publishedId = published.id;
         }
         // Changes made while encryption or publishing was pending must remain local.
         const currentLocal = parseRadioFavorites(radioFavoritesSnapshot(pubkey));
         const next = reconcile(currentLocal, merged, local);
         localStorage.setItem(baselineKey(pubkey), serialized);
+        // The baseline now matches the newest remote record: the one just published, or the one read.
+        writeStored(remoteIdKey(pubkey), publishedId ?? event?.id ?? null);
         checkActive();
         if (serialize(currentLocal) !== serialize(next)) {
           lastMergedRaw.current = { pubkey, raw: JSON.stringify(next) };
@@ -136,8 +168,37 @@ function useCoordinator() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [user?.pubkey, user?.signer, relayKey, writeKey, retry, requestSync]);
 
-  // Local changes request a fresh read before writing.
+  // Local changes request a fresh read before writing, once a burst of edits has settled.
   const lastRaw = useRef({ raw, pubkey: user?.pubkey });
+  const pendingSync = useRef<number | null>(null);
+  const scheduleSync = useCallback(() => {
+    if (pendingSync.current !== null) window.clearTimeout(pendingSync.current);
+    pendingSync.current = window.setTimeout(() => {
+      pendingSync.current = null;
+      requestSync();
+    }, LOCAL_EDIT_SYNC_DELAY_MS);
+  }, [requestSync]);
+  // Leaving the page sends a pending edit straight away instead of waiting out the delay.
+  const flushSync = useCallback(() => {
+    if (pendingSync.current === null) return;
+    window.clearTimeout(pendingSync.current);
+    pendingSync.current = null;
+    requestSync();
+  }, [requestSync]);
+  useEffect(() => {
+    const onPageHide = () => flushSync();
+    const onVisibilityChange = () => { if (document.visibilityState === 'hidden') flushSync(); };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (pendingSync.current !== null) {
+        window.clearTimeout(pendingSync.current);
+        pendingSync.current = null;
+      }
+    };
+  }, [flushSync]);
   useEffect(() => {
     const previous = lastRaw.current;
     lastRaw.current = { raw, pubkey: user?.pubkey };
@@ -145,13 +206,19 @@ function useCoordinator() {
       lastMergedRaw.current = null;
       return;
     }
-    if (previous.pubkey === user?.pubkey && previous.raw !== raw && user?.pubkey) requestSync();
-  }, [raw, user?.pubkey, requestSync]);
+    if (claimedLegacy.current) {
+      claimedLegacy.current = false;
+      if (previous.pubkey === user?.pubkey && previous.raw !== raw) return;
+    }
+    if (previous.pubkey === user?.pubkey && previous.raw !== raw && user?.pubkey) scheduleSync();
+  }, [raw, user?.pubkey, scheduleSync]);
   useEffect(() => {
-    const onFocus = () => { if (user?.pubkey) requestSync(); };
+    // Returning to the tab checks for changes from another device. Changes already on this device are
+    // still coalesced, so a focus arriving mid-edit does not publish ahead of the debounce.
+    const onFocus = () => { if (user?.pubkey) scheduleSync(); };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [user?.pubkey, requestSync]);
+  }, [user?.pubkey, scheduleSync]);
   return { ...state, isSignedIn: !!user, requestSync };
 }
 

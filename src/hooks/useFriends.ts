@@ -4,34 +4,17 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { finalizeEvent, generateSecretKey, getEventHash, nip19, nip44, verifyEvent } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { newestEventForCoordinate } from '@/lib/libraryQuery';
+import { FRIEND_MESSAGE_TAG, hasWrapFailure, rememberWrapFailure, rememberWrapLabel, ROOM_INVITE_TAG, wrapLedgerFor } from '@/lib/wrapLedger';
 
-const APP_TAG = 'ostrify-friends-v1';
+const APP_TAG = FRIEND_MESSAGE_TAG;
 const HEX = /^[0-9a-f]{64}$/;
 type Action = 'request' | 'accept' | 'decline' | 'remove';
 interface Message { id: string; from: string; to: string; token: string; action: Action; created_at: number }
 interface Rumor { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string }
-type UnwrapResult = { status: 'processed'; message: Message | null } | { status: 'retry' };
+type UnwrapResult =
+  | { status: 'processed'; message: Message | null; remember: 'friend-message' | 'other' | null }
+  | { status: 'retry' };
 const MAX_PROCESSED_WRAP_IDS = 1500;
-const ignoredWrapCacheKey = (pubkey: string) => `ostrify:friend-ignored-wraps:v1:${pubkey}`;
-
-// Only cache IDs of successfully processed non-Ostrify messages on disk. The
-// contents and metadata of private invitations remain in memory only.
-function readIgnoredWrapIds(pubkey: string): string[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(ignoredWrapCacheKey(pubkey)) ?? '[]');
-    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && HEX.test(id)).slice(-MAX_PROCESSED_WRAP_IDS) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveIgnoredWrapIds(pubkey: string, ids: Set<string>): void {
-  try {
-    localStorage.setItem(ignoredWrapCacheKey(pubkey), JSON.stringify([...ids].slice(-MAX_PROCESSED_WRAP_IDS)));
-  } catch {
-    // Storage is optional; the in-memory query cache still works this session.
-  }
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -102,16 +85,17 @@ async function unwrapMessage(
   user: NonNullable<ReturnType<typeof useCurrentUser>['user']>,
   wrap: NostrEvent,
 ): Promise<UnwrapResult> {
+  // Shapes that never reach the signer: nothing to remember, since opening them costs nothing.
   if (!user.signer.nip44
     || !isSignedEvent(wrap)
     || wrap.kind !== 1059
-    || !verifyEvent(wrap)) return { status: 'processed', message: null };
+    || !verifyEvent(wrap)) return { status: 'processed', message: null, remember: null };
 
   const recipientTags = wrap.tags.filter(([name]) => name === 'p');
   if (recipientTags.length !== 1
     || (recipientTags[0].length !== 2 && recipientTags[0].length !== 3)
     || !HEX.test(recipientTags[0][1])
-    || recipientTags[0][1] !== user.pubkey) return { status: 'processed', message: null };
+    || recipientTags[0][1] !== user.pubkey) return { status: 'processed', message: null, remember: null };
 
   let sealValue: unknown;
   try {
@@ -124,7 +108,7 @@ async function unwrapMessage(
   if (!isSignedEvent(sealValue)
     || sealValue.kind !== 13
     || sealValue.tags.length !== 0
-    || !verifyEvent(sealValue)) return { status: 'processed', message: null };
+    || !verifyEvent(sealValue)) return { status: 'processed', message: null, remember: 'other' };
 
   let rumorValue: unknown;
   try {
@@ -134,15 +118,20 @@ async function unwrapMessage(
   }
   if (!isRumor(rumorValue)
     || rumorValue.pubkey !== sealValue.pubkey
-    || getEventHash(rumorValue) !== rumorValue.id) return { status: 'processed', message: null };
+    || getEventHash(rumorValue) !== rumorValue.id) return { status: 'processed', message: null, remember: 'other' };
+
+  // A room invite is left for the rooms inbox to open and save, so its room is not lost when this
+  // inbox happens to read the message first.
+  if (rumorValue.tags.some(([name]) => name === ROOM_INVITE_TAG)) return { status: 'processed', message: null, remember: null };
 
   const recipientTagsInRumor = rumorValue.tags.filter(([name]) => name === 'p');
   const appTags = rumorValue.tags.filter(([name]) => name === APP_TAG);
+  const notAFriendMessage = { status: 'processed' as const, message: null, remember: 'other' as const };
   if (recipientTagsInRumor.length !== 1
     || (recipientTagsInRumor[0].length !== 2 && recipientTagsInRumor[0].length !== 3)
     || !HEX.test(recipientTagsInRumor[0][1])
     || appTags.length !== 1
-    || appTags[0].length !== 3) return { status: 'processed', message: null };
+    || appTags[0].length !== 3) return notAFriendMessage;
 
   const recipient = recipientTagsInRumor[0][1];
   const action = appTags[0][1];
@@ -150,10 +139,11 @@ async function unwrapMessage(
   if (!HEX.test(rumorValue.pubkey)
     || !isAction(action)
     || !/^[0-9a-f]{32}$/.test(token)
-    || (rumorValue.pubkey !== user.pubkey && recipient !== user.pubkey)) return { status: 'processed', message: null };
+    || (rumorValue.pubkey !== user.pubkey && recipient !== user.pubkey)) return notAFriendMessage;
 
   return {
     status: 'processed',
+    remember: 'friend-message',
     message: { id: rumorValue.id, from: rumorValue.pubkey, to: recipient, token, action, created_at: rumorValue.created_at },
   };
 }
@@ -214,23 +204,31 @@ export function useFriends() {
       const cached = queryClient.getQueryData<Message[]>(['ostrify-friend-messages', user.pubkey]) ?? [];
       const seen = new Set(cached.map(message => message.id));
       const messages: Message[] = [...cached];
-      const ignoredWrapIds = new Set(readIgnoredWrapIds(user.pubkey));
-      const processedWrapIds = new Set([
-        ...ignoredWrapIds,
-        ...(queryClient.getQueryData<string[]>(['ostrify-friend-wrap-ids', user.pubkey]) ?? []).filter(id => HEX.test(id)),
-      ]);
+      const processedWrapIds = new Set(
+        (queryClient.getQueryData<string[]>(['ostrify-friend-wrap-ids', user.pubkey]) ?? []).filter(id => HEX.test(id)),
+      );
+      // What either inbox already learned about a wrap: only the classification is stored, never contents.
+      const ledger = wrapLedgerFor(user.pubkey);
       // Signer requests can be interactive; do not decrypt hundreds in parallel.
       for (const event of events) {
         if (signal.aborted) break;
         if (processedWrapIds.has(event.id)) continue;
+        // A wrap already opened by either inbox that is not a friend message is skipped. Friend
+        // messages are still opened once per load, because their contents stay in memory only.
+        const known = ledger.get(event.id)?.label;
+        if (known === 'other' || known === 'room-invite') continue;
+        // The signer could not open this wrap this session. Do not ask again automatically.
+        if (hasWrapFailure(user.pubkey, event.id)) continue;
         const result = await unwrapMessage(user, event);
-        if (result.status === 'retry') continue;
+        if (result.status === 'retry') {
+          rememberWrapFailure(user.pubkey, event.id, event.pubkey);
+          continue;
+        }
         processedWrapIds.add(event.id);
-        if (!result.message && isSignedEvent(event) && verifyEvent(event)) {
-          ignoredWrapIds.add(event.id);
-          // Save as we go, so completed work survives navigation or reload.
-          saveIgnoredWrapIds(user.pubkey, ignoredWrapIds);
-        } else if (result.message && !seen.has(result.message.id)) {
+        if (result.remember) {
+          rememberWrapLabel(user.pubkey, { id: event.id, label: result.remember, author: event.pubkey });
+        }
+        if (result.message && !seen.has(result.message.id)) {
           seen.add(result.message.id);
           messages.push(result.message);
         }

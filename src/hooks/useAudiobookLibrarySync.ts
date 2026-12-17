@@ -38,6 +38,10 @@ function mergeLibraries(local: AudiobookLibraryState, remote: AudiobookLibrarySt
 }
 
 const baselineKey = (pubkey: string) => `ostrify-audiobook-library-sync-baseline:${pubkey}`;
+/** The remote record the saved baseline was synchronized from, per account. */
+const remoteIdKey = (pubkey: string) => `ostrify:audiobook-library-remote-id:${pubkey}`;
+/** A burst of library edits is encrypted and published once, after the last one settles. */
+const LOCAL_EDIT_SYNC_DELAY_MS = 1800;
 let syncBaseline: string | null = null;
 let syncCanPublish = false;
 let syncInFlight = false;
@@ -55,6 +59,35 @@ function saveBaseline(pubkey: string, value: string): void {
     localStorage.setItem(baselineKey(pubkey), value);
   } catch {
     // The Nostr event remains the durable copy if browser storage is unavailable.
+  }
+}
+
+function readSavedRemoteId(pubkey: string): string | null {
+  try {
+    return localStorage.getItem(remoteIdKey(pubkey));
+  } catch {
+    return null;
+  }
+}
+
+function saveRemoteId(pubkey: string, id: string | null): void {
+  try {
+    if (id) localStorage.setItem(remoteIdKey(pubkey), id);
+    else localStorage.removeItem(remoteIdKey(pubkey));
+  } catch {
+    // Storage is optional: without it the next sync reads and decrypts the record once more.
+  }
+}
+
+/** A saved baseline read back as a library, when it is a complete serialized library at all. */
+function parseSavedLibrary(value: string | null): AudiobookLibraryState | null {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object' || !('books' in parsed) || !('favoriteIds' in parsed) || !('collections' in parsed)) return null;
+    return parseAudiobookLibrary(value);
+  } catch {
+    return null;
   }
 }
 
@@ -127,6 +160,12 @@ function useAudiobookSyncCoordinator() {
       const recent = recentLibraryEvent(user.pubkey, LIBRARY_KIND, LIBRARY_ID);
       const latest = newestEventForCoordinate(recent ? [...events, recent] : events, user.pubkey, LIBRARY_KIND, LIBRARY_ID);
       if (!latest) return { library: null, complete, eventId: null, incompleteRelays };
+      // The record on the relays is the one this device last synchronized: the saved baseline is
+      // that exact copy, so the signer is not asked to decrypt it again.
+      if (latest.id === readSavedRemoteId(user.pubkey)) {
+        const remembered = parseSavedLibrary(readSavedBaseline(user.pubkey));
+        if (remembered) return { library: remembered, complete, eventId: latest.id, incompleteRelays };
+      }
       return { library: await parseRemoteLibrary(latest, user.pubkey, (peer, ciphertext) => user.signer.nip44!.decrypt(peer, ciphertext)), complete, eventId: latest.id, incompleteRelays };
     },
   });
@@ -137,6 +176,8 @@ function useAudiobookSyncCoordinator() {
   const identityRef = useRef(user?.pubkey);
   useEffect(() => { identityRef.current = user?.pubkey; }, [user?.pubkey]);
   const previousQueryResult = useRef<{ pubkey?: string; dataUpdatedAt: number }>({ dataUpdatedAt: 0 });
+  // A pending debounced sync requested by a local library edit.
+  const pendingSync = useRef<number | null>(null);
 
   useEffect(() => {
     syncRequestedRef.current = syncRequested;
@@ -151,6 +192,10 @@ function useAudiobookSyncCoordinator() {
     syncRequestedRef.current = false;
     queryRequestedByLibrary.current = false;
     previousEnabled.current = enabled;
+    if (pendingSync.current !== null) {
+      window.clearTimeout(pendingSync.current);
+      pendingSync.current = null;
+    }
     setSyncRequested(false);
     setSyncReadyFor(null);
     setSyncReadyRelayKey(null);
@@ -167,6 +212,41 @@ function useAudiobookSyncCoordinator() {
     setSyncRequested(true);
     if (wasRequested) void query.refetch();
   }, [enabled, query.refetch]);
+
+  /**
+   * Ask for a sync after a local edit. Several saves in a row are coalesced: the library is
+   * encrypted and published once, after the last edit settles. An explicit retry or "Sync now"
+   * still uses requestSync and runs straight away.
+   */
+  const requestSyncSoon = useCallback(() => {
+    if (!enabled) return;
+    if (pendingSync.current !== null) window.clearTimeout(pendingSync.current);
+    pendingSync.current = window.setTimeout(() => {
+      pendingSync.current = null;
+      requestSync();
+    }, LOCAL_EDIT_SYNC_DELAY_MS);
+  }, [enabled, requestSync]);
+
+  // Leaving the page sends a pending edit straight away instead of waiting out the delay.
+  useEffect(() => {
+    const flush = () => {
+      if (pendingSync.current === null) return;
+      window.clearTimeout(pendingSync.current);
+      pendingSync.current = null;
+      requestSync();
+    };
+    const onVisibilityChange = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (pendingSync.current !== null) {
+        window.clearTimeout(pendingSync.current);
+        pendingSync.current = null;
+      }
+    };
+  }, [requestSync]);
 
   // Start after sign-in and whenever the set of library relays changes. This also
   // migrates saves made before private sync existed without needing another edit.
@@ -201,11 +281,13 @@ function useAudiobookSyncCoordinator() {
       }
       syncBaseline = remoteLibrarySerialized;
       if (!savedBaseline) saveBaseline(user.pubkey, remoteLibrarySerialized);
+      saveRemoteId(user.pubkey, query.data.eventId);
       syncCanPublish = true;
     } else {
       // Absence is only used as a baseline after every selected relay completed.
       syncBaseline = serializeLibrary(EMPTY_LIBRARY);
       saveBaseline(user.pubkey, syncBaseline);
+      saveRemoteId(user.pubkey, null);
       syncCanPublish = true;
     }
     const currentSerialized = serializeLibrary(getAudiobookLibrarySnapshot());
@@ -241,8 +323,11 @@ function useAudiobookSyncCoordinator() {
       const event = await publish({ kind: LIBRARY_KIND, content, created_at, tags: [['d', LIBRARY_ID], ['alt', LIBRARY_ALT]] });
       if (event.pubkey !== publishingPubkey) throw new Error('The signer returned a different account. Check your signer.');
       rememberLibraryWrite(event, LIBRARY_ID);
-    }).then(() => {
+      return event.id;
+    }).then((publishedId) => {
       saveBaseline(publishingPubkey, serialized);
+      // The baseline now matches the record just published, so an unchanged record is not decrypted again.
+      saveRemoteId(publishingPubkey, publishedId);
       if (identityRef.current === publishingPubkey) {
         syncBaseline = serialized;
         setPublishError(null);
@@ -266,6 +351,7 @@ function useAudiobookSyncCoordinator() {
   return {
     isSignedIn: !!user,
     requestSync,
+    requestSyncSoon,
     isRequested: syncRequested,
     isReady: !!user && syncRequested && syncReadyFor === user.pubkey,
     isLoading: !!user && syncRequested && (query.isFetching || syncInFlight),

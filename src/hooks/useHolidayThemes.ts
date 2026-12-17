@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
@@ -8,6 +8,30 @@ import { isHolidayTheme } from '@/lib/colorThemes';
 const OWNERSHIP_KIND = 30078;
 const OWNERSHIP_ID = 'ostrify-holiday-themes-v1';
 const OWNERSHIP_ALT = 'Encrypted Ostrify holiday theme purchases';
+
+/**
+ * The remote record this device last read and merged, per account, with the theme IDs it carried.
+ * When the newest record on the relays is still that one and those themes are still on this device,
+ * its contents were already merged here and need not be decrypted again.
+ */
+interface RememberedOwnership { id: string; owned: string[] }
+const remoteKey = (pubkey: string) => `ostrify:holiday-themes-remote:${pubkey}`;
+function readRemembered(pubkey: string): RememberedOwnership | undefined {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(remoteKey(pubkey)) ?? 'null') as Partial<RememberedOwnership> | null;
+    if (!parsed || typeof parsed.id !== 'string' || !Array.isArray(parsed.owned)) return undefined;
+    return { id: parsed.id, owned: parsed.owned.filter((value): value is string => typeof value === 'string' && isHolidayTheme(value)) };
+  } catch {
+    return undefined;
+  }
+}
+function rememberRemote(pubkey: string, id: string, owned: string[]): void {
+  try {
+    localStorage.setItem(remoteKey(pubkey), JSON.stringify({ id, owned }));
+  } catch {
+    // Storage is optional; the next load reads the record once more.
+  }
+}
 
 /** Merges two lists of owned theme IDs, keeping only real holiday themes. */
 function mergeOwned(a: string[], b: string[]): string[] {
@@ -21,7 +45,9 @@ function mergeOwned(a: string[], b: string[]): string[] {
 export function HolidayThemeSync(): null {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { updateConfig } = useAppContext();
+  const { config, updateConfig } = useAppContext();
+  const ownedRef = useRef<string[]>(config.ownedHolidayThemes ?? []);
+  ownedRef.current = config.ownedHolidayThemes ?? [];
 
   useEffect(() => {
     if (!user?.signer.nip44) return;
@@ -37,11 +63,15 @@ export function HolidayThemeSync(): null {
         );
         const newest = events.sort((a, b) => b.created_at - a.created_at)[0];
         if (!newest || !active) return;
+        // Already merged this exact record and its themes are still here: decrypting it again would change nothing.
+        const remembered = readRemembered(user.pubkey);
+        if (remembered && remembered.id === newest.id && remembered.owned.every(theme => ownedRef.current.includes(theme))) return;
         const plaintext = await user.signer.nip44!.decrypt(user.pubkey, newest.content);
         const parsed = JSON.parse(plaintext) as { owned?: unknown };
         const remote = Array.isArray(parsed.owned) ? parsed.owned.filter((id): id is string => typeof id === 'string') : [];
         if (!active) return;
         updateConfig((current) => ({ ...current, ownedHolidayThemes: mergeOwned(current.ownedHolidayThemes ?? [], remote) }));
+        rememberRemote(user.pubkey, newest.id, mergeOwned([], remote));
       } catch {
         // Relays or the signer may be unavailable. Purchases stay on this device until the next successful read.
       } finally {
@@ -76,10 +106,12 @@ export function useGrantHolidayTheme() {
     const owned = mergeOwned(config.ownedHolidayThemes ?? [], [themeId]);
     updateConfig((current) => ({ ...current, ownedHolidayThemes: owned }));
     const content = await user.signer.nip44.encrypt(user.pubkey, JSON.stringify({ owned, updatedAt: Math.floor(Date.now() / 1000) }));
-    await publish({
+    const event = await publish({
       kind: OWNERSHIP_KIND,
       content,
       tags: [['d', OWNERSHIP_ID], ['alt', OWNERSHIP_ALT]],
     });
+    // This device just wrote the newest record; its contents are already merged here.
+    rememberRemote(user.pubkey, event.id, mergeOwned([], owned));
   }, [user, config.ownedHolidayThemes, updateConfig, publish]);
 }

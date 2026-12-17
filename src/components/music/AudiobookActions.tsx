@@ -32,7 +32,7 @@ export function AudiobookActions({ book, compact = false }: { book: SavedAudiobo
   const createCollection = () => {
     const title = collectionTitle.trim();
     if (!title) return;
-    sync.requestSync();
+    sync.requestSyncSoon();
     const id = library.createCollection(title);
     library.toggleInCollection(id, savedBook);
     setCollectionTitle('');
@@ -48,7 +48,7 @@ export function AudiobookActions({ book, compact = false }: { book: SavedAudiobo
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel>Save audiobook</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => { sync.requestSync(); library.toggleFavorite(savedBook); }}>
+        <DropdownMenuItem onSelect={() => { sync.requestSyncSoon(); library.toggleFavorite(savedBook); }}>
           <Heart className={`size-4 ${favorite ? 'fill-current text-primary' : ''}`} />
           <span className="flex-1">{favorite ? 'Remove from favorites' : 'Favorite audiobook'}</span>
           {favorite && <Check className="size-4 text-primary" />}
@@ -57,7 +57,7 @@ export function AudiobookActions({ book, compact = false }: { book: SavedAudiobo
         <DropdownMenuLabel>Collections</DropdownMenuLabel>
         {library.collections.length ? library.collections.map(collection => {
           const isInCollection = library.isInCollection(collection.id, savedBook.id);
-          return <DropdownMenuItem key={collection.id} onSelect={() => { sync.requestSync(); library.toggleInCollection(collection.id, savedBook); }}>
+          return <DropdownMenuItem key={collection.id} onSelect={() => { sync.requestSyncSoon(); library.toggleInCollection(collection.id, savedBook); }}>
             <span className="truncate flex-1">{collection.title}</span>
             {isInCollection && <Check className="size-4 text-primary" />}
           </DropdownMenuItem>;

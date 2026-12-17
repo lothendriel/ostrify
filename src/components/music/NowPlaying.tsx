@@ -831,7 +831,7 @@ function AudiobookFavoriteButton({ track, source, catalogId }: { track: Track; s
   const details = source === 'librivox' ? librivox.data : gutenberg.data;
   const cover = sanitizeUrl(track.image);
   const book: SavedAudiobook = existing ?? { id: `${source}:${catalogId}`, source, catalogId, title: details?.title ?? track.album ?? track.title, author: details?.author ?? track.artist ?? 'Unknown author', covers: details?.covers ?? (cover ? [cover] : []), language: details?.language, duration: details?.duration, sectionCount: details?.sectionCount ?? 0 };
-  return <Button type="button" variant="ghost" size="icon" className={cn(actionClass, favorite && 'text-green-300')} aria-label={`${favorite ? 'Remove' : 'Add'} ${book.title} ${favorite ? 'from' : 'to'} favorite audiobooks`} aria-pressed={favorite} onClick={() => { sync.requestSync(); library.toggleFavorite(book); }}><Heart className={cn('size-5', favorite && 'fill-current')} /></Button>;
+  return <Button type="button" variant="ghost" size="icon" className={cn(actionClass, favorite && 'text-green-300')} aria-label={`${favorite ? 'Remove' : 'Add'} ${book.title} ${favorite ? 'from' : 'to'} favorite audiobooks`} aria-pressed={favorite} onClick={() => { sync.requestSyncSoon(); library.toggleFavorite(book); }}><Heart className={cn('size-5', favorite && 'fill-current')} /></Button>;
 }
 
 function ListeningRoomLike({ track }: { track: Track }) {
