@@ -33,3 +33,6 @@ yarn.lock
 .env
 .env.*
 !.env.example
+
+# Script output
+lyrics-tracks.json
