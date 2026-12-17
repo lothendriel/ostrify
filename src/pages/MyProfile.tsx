@@ -72,7 +72,7 @@ export default function MyProfile() {
     ...(savedAlbums.isError ? [{ label: "Couldn't load saved albums" }] : []),
     ...(podcastFavorites.isError ? [{ label: "Couldn't load saved podcasts" }] : []),
     ...(playlists.isError ? [{ label: "Couldn't load playlists and liked songs" }] : []),
-    ...(!!savedTracks.data?.unavailable ? [{ label: `${savedTracks.data.unavailable} saved track${savedTracks.data.unavailable === 1 ? '' : 's'} couldn't be loaded` }] : []),
+    ...(savedTracks.data?.unavailable ? [{ label: `${savedTracks.data.unavailable} saved track${savedTracks.data.unavailable === 1 ? '' : 's'} couldn't be loaded` }] : []),
   ];
   const retryProfile = () => {
     void privacy.refetch();

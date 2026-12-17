@@ -161,6 +161,8 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope, o
   useEffect(() => {
     if (retrySignal === undefined || retrySignal === lastRetrySignal.current) return;
     lastRetrySignal.current = retrySignal;
+    // The manual retry handler sets its loading flag before refetching.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (enabled) void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retrySignal]);
