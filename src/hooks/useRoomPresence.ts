@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNostr } from "@nostrify/react";
-import { useNostrLogin } from "@nostrify/react/login";
 import { verifyEvent } from "nostr-tools";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
-import { appWriteRelays, ROOM_PRESENCE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
+import { appWriteRelays, beatWaitMs, noteSignedBeat, ROOM_PRESENCE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
+import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
 
 /**
  * How long a member's heartbeat stays good for. Someone who closes the tab without saying goodbye
@@ -24,7 +24,7 @@ export const PRESENCE_HEARTBEAT_MS = 45_000;
  * less often and declares a longer window. Readers age each member by what that member promised, so a
  * slow beat does not make the member flicker in and out.
  */
-export const PRESENCE_REMOTE_HEARTBEAT_MS = 5 * 60_000;
+export const PRESENCE_REMOTE_HEARTBEAT_MS = REMOTE_SIGNER_BEAT_MS;
 export const PRESENCE_REMOTE_TTL_MS = 11 * 60_000;
 /** The window a sender may claim for itself: wide enough to be useful, narrow enough to still expire. */
 const MIN_PRESENCE_TTL_MS = 45_000;
@@ -38,6 +38,17 @@ const MAX_PRESENCE_TTL_MS = 15 * 60_000;
 const PRESENCE_REPLY_COOLDOWN_MS = 5_000;
 /** One page asks who is here at most this often, however many relays reconnect. */
 const PRESENCE_REQUEST_COOLDOWN_MS = 30_000;
+/** Remote signers: asks are spaced further apart, so each one is not a fresh approval. */
+const PRESENCE_REMOTE_REQUEST_COOLDOWN_MS = 2 * 60_000;
+/** The first beat after a page starts listening waits this long, so the handover and subscription settle. */
+const JOIN_BEAT_DELAY_MS = 2_500;
+/**
+ * Remote signers: two beats from one account closer together than this are one approval's worth. The
+ * page's join, its settle, and a return from the background land inside this window and merge.
+ */
+const PRESENCE_REMOTE_MIN_SPACING_MS = 30_000;
+/** Remote signers: a catch-up on return is sent only when the last beat is older than this. */
+const PRESENCE_REMOTE_CATCH_UP_MS = 5 * 60_000;
 
 /** What one page can tell the room about itself. */
 export interface PresenceActions {
@@ -198,8 +209,13 @@ export function useRoomPresenceFeed(
 }
 
 /**
- * Tell the room we are here. Sends a heartbeat once the page is listening and every few seconds after
- * that, and a short "leaving" note when the page closes, so others drop us from the count at once.
+ * Tell the room we are here. One scheduler sends every beat (the join ask, the settle after a handover,
+ * the answer to a new page's ask, and the periodic beat), so a burst of them costs one signature. A
+ * short "leaving" note is sent when the page closes, so others drop us from the count at once.
+ *
+ * The app shell runs this for a followed room while the member browses elsewhere. The room page and the
+ * shell never both beat for the same room: the shell stands down while that room's page is open
+ * (MemberRoomFollowing passes `enabled = !onRoomPage`), so only one of them is ever active.
  */
 export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): PresenceActions {
   const { nostr } = useNostr();
@@ -207,22 +223,29 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
   const { config } = useAppContext();
   // A remote signer may prompt for every event, so an account behind one beats rarely and claims a
   // longer window. Readers honour that claim, so the member stays visible between slow beats.
-  const remoteSigner = useNostrLogin().logins[0]?.type === "bunker";
+  // Local keys and extensions keep their timings on every screen.
+  const remoteSigner = useRemoteSigner();
   const heartbeat = remoteSigner ? PRESENCE_REMOTE_HEARTBEAT_MS : PRESENCE_HEARTBEAT_MS;
   const ttl = remoteSigner ? PRESENCE_REMOTE_TTL_MS : PRESENCE_TTL_MS;
+  const requestCooldown = remoteSigner ? PRESENCE_REMOTE_REQUEST_COOLDOWN_MS : PRESENCE_REQUEST_COOLDOWN_MS;
   const latest = useRef({ room, user, config, ttl });
   latest.current = { room, user, config, ttl };
   const active = enabled && !!user?.signer.nip44 && room.details.members.includes(user.pubkey);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const pubkeyRef = useRef(user?.pubkey ?? "");
+  pubkeyRef.current = user?.pubkey ?? "";
   const lastSent = useRef(0);
   const lastReply = useRef(0);
   const lastRequest = useRef(0);
+  /** The one beat waiting to go out, if any. Joins, settles, and requests that arrive meanwhile merge into it. */
+  const pending = useRef<{ timer: number; request: boolean } | null>(null);
 
   const send = useCallback((extra: { leaving?: true; request?: true } = {}) => {
     const { room: current, user: signedIn, config: appConfig, ttl: claimed } = latest.current;
     if (!signedIn?.signer.nip44) return;
     lastSent.current = Date.now();
+    noteSignedBeat(signedIn.pubkey);
     void sendLiveRoomEvent({
       nostr,
       relays: appWriteRelays(appConfig),
@@ -237,47 +260,79 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
     }).catch(() => { /* A missed heartbeat is covered by the next one. */ });
   }, [nostr]);
 
+  /**
+   * Queue one beat `delay` ms from now. A beat already waiting absorbs this one (its request flag is
+   * merged), so a join, its settle, and a return from the background cost one signature.
+   * A remote signer's beat waits until its account's last room beat is far enough back, so presence
+   * and playback never stack approvals. Local signers are never delayed by this.
+   */
+  const schedule = useCallback((request: boolean, delay: number) => {
+    if (!activeRef.current) return;
+    if (pending.current) {
+      pending.current.request ||= request;
+      return;
+    }
+    const wait = remoteSigner ? Math.max(delay, beatWaitMs(pubkeyRef.current, PRESENCE_REMOTE_MIN_SPACING_MS)) : delay;
+    const entry = { timer: 0, request };
+    pending.current = entry;
+    entry.timer = window.setTimeout(() => {
+      pending.current = null;
+      send(entry.request ? { request: true } : {});
+    }, wait);
+  }, [remoteSigner, send]);
+
   /** Another page has just opened and cannot see anyone yet, so answer it. */
   const announce = useCallback(() => {
     if (!activeRef.current) return;
     if (Date.now() - lastReply.current < PRESENCE_REPLY_COOLDOWN_MS) return;
     lastReply.current = Date.now();
-    send();
-  }, [send]);
+    // Answers go out at once, as they always have. A remote signer's answer still waits its spacing.
+    schedule(false, 0);
+  }, [schedule]);
 
   /** We have just subscribed, so ask the room who is here instead of waiting for the next heartbeat. */
   const request = useCallback(() => {
     if (!activeRef.current) return;
-    if (Date.now() - lastRequest.current < PRESENCE_REQUEST_COOLDOWN_MS) return;
+    if (Date.now() - lastRequest.current < requestCooldown) return;
     lastRequest.current = Date.now();
-    send({ request: true });
-  }, [send]);
+    // The ask goes out after the subscription has settled; for a local key it is sent at once, as before.
+    schedule(true, remoteSigner ? JOIN_BEAT_DELAY_MS : 0);
+  }, [schedule, requestCooldown, remoteSigner]);
 
   useEffect(() => {
     if (!active) return;
-    // The first heartbeat is the "who is here?" ask, sent once the subscription is open. The page has to
-    // be listening before others answer, or their replies would be missed. The second, a couple of
-    // seconds later, also settles the handover between the room page and the app shell, whose leaving
-    // note and first heartbeat can cross.
-    const settle = window.setTimeout(() => send(), 2_500);
-    const timer = window.setInterval(() => send(), heartbeat);
+    // The first beat is the "who is here?" ask. It waits a moment, so the page is listening before others
+    // answer, and the handover from the room page or the shell is settled: the other page's leaving note
+    // can arrive after this one's first beat, and a later beat is what puts this page back in the count.
+    // Asks that arrive meanwhile merge into this one beat.
+    schedule(false, JOIN_BEAT_DELAY_MS);
+    const timer = window.setInterval(() => {
+      // A remote signer's account is not refreshed while the tab is hidden; returning sends one beat.
+      if (remoteSigner && document.visibilityState !== "visible") return;
+      schedule(false, 0);
+    }, heartbeat);
     // Mobile browsers suspend the page in the background, so the interval does not run. Returning to the
-    // app sends a heartbeat at once, instead of letting the host think nobody is listening.
+    // app sends a heartbeat at once, instead of letting the host think nobody is listening. A remote
+    // signer only catches up when its last beat is old enough to have expired at the host.
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
-      if (Date.now() - lastSent.current < Math.max(10_000, Math.min(30_000, heartbeat / 3))) return;
-      send();
+      const threshold = remoteSigner ? PRESENCE_REMOTE_CATCH_UP_MS : Math.max(10_000, Math.min(30_000, heartbeat / 3));
+      if (Date.now() - lastSent.current < threshold) return;
+      schedule(false, 0);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
-      window.clearTimeout(settle);
       window.clearInterval(timer);
+      if (pending.current) {
+        window.clearTimeout(pending.current.timer);
+        pending.current = null;
+      }
       // Only a page that is closing says goodbye. A page that just stopped announcing because another
       // part of the app took over (the shell while the host browses) must not remove itself.
       if (activeRef.current) send({ leaving: true });
     };
-  }, [active, heartbeat, nostr, send]);
+  }, [active, heartbeat, remoteSigner, nostr, send, schedule]);
 
   return { announce, request };
 }

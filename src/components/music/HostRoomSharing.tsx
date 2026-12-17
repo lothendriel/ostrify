@@ -9,9 +9,12 @@ import { usePublishRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 import { isPresenceFresh, usePresenceHeartbeat, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
 import { useNow } from "@/hooks/useNow";
 import { HOST_SESSION_LIMIT_MS, setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
+import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
 
 /** While someone is listening, the host re-sends the queue this often, for anyone who reconnects. */
 const QUEUE_RESEND_MS = 10 * 60_000;
+/** Remote signers: the queue resend runs on the shared remote beat, one approval per beat at most. */
+const QUEUE_RESEND_REMOTE_MS = REMOTE_SIGNER_BEAT_MS;
 
 /**
  * Keeps a host's playback and queue shared while they use the rest of Ostrify. Mounted once in the app
@@ -46,6 +49,7 @@ export function HostRoomSharing() {
 function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: boolean }) {
   const player = usePlayer();
   const sendLive = useLiveRoomQueueSender();
+  const remoteSigner = useRemoteSigner();
   const latest = useRef(room);
   latest.current = room;
   // The room page keeps the host's presence current while it is open. Elsewhere, sharing continues, so
@@ -64,7 +68,8 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
     progress: player.progress,
   }, listening);
 
-  // Send the queue when someone starts listening, then every 10 minutes while they are.
+  // Send the queue when someone starts listening, then every 10 minutes while they are. A remote
+  // signer's queue resend runs on the shared remote beat, so it is not an extra approval every ten minutes.
   useEffect(() => {
     if (!listening) return;
     const send = () => {
@@ -72,9 +77,10 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
       if (current.details.queue.length) sendLive(current, current.details);
     };
     send();
-    const timer = window.setInterval(send, QUEUE_RESEND_MS);
+    const timer = window.setInterval(send, remoteSigner ? QUEUE_RESEND_REMOTE_MS : QUEUE_RESEND_MS);
     return () => window.clearInterval(timer);
-  }, [listening]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listening, remoteSigner]);
 
   return null;
 }

@@ -10,6 +10,12 @@ import { VIDEO_STATUS_SECONDS, musicStatusSeconds } from '@/lib/listeningStatus'
 import { classifyStreamPlayback, sanitizeUrl } from '@/lib/sanitize';
 import { encodeAudioDetailFallback } from '@/lib/audioDetail';
 import { CLEAR_LISTENING_STATUS_EVENT, LISTENING_STATUS_CLEAR_RESULT_EVENT, useListeningSharing, type ListeningStatusClearResult } from '@/hooks/useListeningSharing';
+import { useRemoteSigner } from '@/lib/remoteSigner';
+
+/** Local keys and extensions keep the original coalescing windows (milliseconds). */
+const LOCAL_STATUS_COALESCE_MS = { active: 3000, inactive: 1500 } as const;
+/** Remote signers wait longer, so rapid skips and play/pause presses are one approval. */
+const REMOTE_STATUS_COALESCE_MS = { active: 6000, inactive: 3000 } as const;
 
 /**
  * Remember, per account on this device, that a non-empty status may still be live. A page reload or
@@ -102,14 +108,33 @@ export function ListeningStatusSync() {
     return true;
   }, [user, nostr]);
   const [refresh, setRefresh] = useState(0);
+  // A remote signer is asked to approve each status, so its changes are merged over a longer pause and
+  // its expiry refresh is only worth an approval while a track plays in a visible tab.
+  const remoteSigner = useRemoteSigner();
+  const coalesceMs = remoteSigner ? REMOTE_STATUS_COALESCE_MS : LOCAL_STATUS_COALESCE_MS;
+  const playingNow = enabled && !!current && isPlaying && !videoActive && !stream;
+  const playingRef = useRef(playingNow);
+  playingRef.current = playingNow;
 
   useEffect(() => {
     if (!enabled || !user) return;
     // A track's status expires when it ends. Long tracks, live video, and a status whose length is
     // unknown are republished so their window is extended while playback continues.
-    const timer = window.setInterval(() => setRefresh(value => value + 1), 25 * 60 * 1000);
-    return () => window.clearInterval(timer);
-  }, [enabled, user]);
+    const timer = window.setInterval(() => {
+      if (remoteSigner && (!playingRef.current || document.visibilityState !== 'visible')) return;
+      setRefresh(value => value + 1);
+    }, 25 * 60 * 1000);
+    // A remote signer's refresh was skipped while the tab was hidden. Returning to a track that is still
+    // playing renews the window once, so a status does not lapse behind a backgrounded tab.
+    const onVisible = () => {
+      if (remoteSigner && playingRef.current && document.visibilityState === 'visible') setRefresh(value => value + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [enabled, user, remoteSigner]);
 
   useEffect(() => {
     const clearStatus = async () => {
@@ -236,9 +261,9 @@ export function ListeningStatusSync() {
         finished = true;
       }
     };
-    // Coalesce rapid play/pause and track skips before asking the signer. A
-    // privacy-triggered clear uses the separate immediate path above.
-    const timer = window.setTimeout(() => void publish(), active ? 3000 : 1500);
+    // Coalesce rapid play/pause and track skips before asking the signer. A remote signer waits longer,
+    // so a burst of skips is one approval. A privacy-triggered clear uses the separate immediate path above.
+    const timer = window.setTimeout(() => void publish(), active ? coalesceMs.active : coalesceMs.inactive);
     return () => {
       window.clearTimeout(timer);
       if (!finished && sequence.current === seq) {
@@ -248,6 +273,6 @@ export function ListeningStatusSync() {
         if (started && last.current === state) last.current = '';
       }
     };
-  }, [current, isPlaying, duration, videoActive, stream, playback, refresh, enabled, user, publishStatus]);
+  }, [current, isPlaying, duration, videoActive, stream, playback, refresh, enabled, user, publishStatus, coalesceMs]);
   return null;
 }

@@ -9,8 +9,9 @@ import { normalizeRoomQueue, roomQueue, roomTrackKey, type ListeningRoom, type R
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { decryptForRoom, ROOM_APP_TAG, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
-import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
+import { beatWaitMs, hostWriteRelays, noteSignedBeat, ROOM_QUEUE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
+import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
 
 /**
  * Host playback state, encrypted with the room key. Positions are seconds into the track at `sentAt`.
@@ -25,11 +26,21 @@ export interface RoomPlaybackPayload {
   playing: boolean;
   /** Host clock in milliseconds. Only used to ignore out-of-order updates. */
   sentAt: number;
+  /**
+   * How long, in milliseconds, this host's updates may be silent before members stop following. Set by
+   * a remote signer's host, which beats less often. Absent on older clients: members use PLAYBACK_STALE_MS.
+   */
+  stale?: number;
 }
 
 export interface ReceivedRoomPlayback extends RoomPlaybackPayload {
   /** Member clock when the update arrived. */
   receivedAt: number;
+}
+
+/** The silence a member accepts from this update's host before it counts as stale. */
+export function playbackStaleMs(update: Pick<RoomPlaybackPayload, "stale">): number {
+  return update.stale !== undefined && update.stale > PLAYBACK_STALE_MS ? Math.min(update.stale, MAX_PLAYBACK_STALE_MS) : PLAYBACK_STALE_MS;
 }
 
 /** The host's queue as sent over the live channel. Applied only when its version is newer than the record's. */
@@ -45,8 +56,30 @@ export interface LiveRoomQueue {
  * Track, play, pause, and seek changes are still sent at once.
  */
 export const PLAYBACK_HEARTBEAT_MS = 2 * 60_000;
+/**
+ * Remote signers: the host's playback heartbeat runs on the same schedule as presence, so an
+ * approval-per-event signer is not prompted every two minutes.
+ */
+export const PLAYBACK_REMOTE_HEARTBEAT_MS = REMOTE_SIGNER_BEAT_MS;
 /** A member who has heard nothing from the host for this long stops correcting their playback. */
 export const PLAYBACK_STALE_MS = 6 * 60_000;
+/**
+ * Remote signers: how long a member may go without a host update before following stops correcting.
+ * Longer than the remote heartbeat, so a beat that is merely slow does not look like a host who left.
+ */
+export const PLAYBACK_REMOTE_STALE_MS = 11 * 60_000;
+/** The longest silence a host may claim, so a claim cannot keep a silent host "live" for ever. */
+const MAX_PLAYBACK_STALE_MS = 15 * 60_000;
+/**
+ * Remote signers: quick play, pause, track, and seek changes are merged into one update sent after this
+ * pause, since each one is a fresh approval. Local keys send each change at once, as before.
+ */
+export const PLAYBACK_REMOTE_COALESCE_MS = 5_000;
+/**
+ * Remote signers: spacing between this account's room beats, so presence and playback do not stack.
+ * Matches the presence spacing in useRoomPresence.
+ */
+const PLAYBACK_REMOTE_MIN_SPACING_MS = 30_000;
 /** Host sends an extra update when its position moves this far from what members can predict. */
 const HOST_SEEK_THRESHOLD_SECONDS = 2;
 /** Members correct their position only when they are this far from the host's predicted position. */
@@ -61,12 +94,14 @@ export function parsePlayback(value: unknown): RoomPlaybackPayload | undefined {
   if (typeof payload.trackKey !== "string" || payload.trackKey.length > 3000) return undefined;
   if (typeof payload.position !== "number" || !Number.isFinite(payload.position) || payload.position < 0) return undefined;
   if (typeof payload.sentAt !== "number" || !Number.isFinite(payload.sentAt)) return undefined;
+  const stale = typeof payload.stale === "number" && Number.isFinite(payload.stale) && payload.stale > 0 ? payload.stale : undefined;
   return {
     active: payload.active,
     trackKey: payload.active ? payload.trackKey : "",
     position: payload.position,
     playing: payload.active && payload.playing,
     sentAt: payload.sentAt,
+    ...(stale !== undefined ? { stale } : {}),
   };
 }
 
@@ -100,23 +135,34 @@ export function usePublishRoomPlayback(
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const latest = useRef({ room, snapshot, config, nostr, user, listening });
-  latest.current = { room, snapshot, config, nostr, user, listening };
+  const remoteSigner = useRemoteSigner();
+  const latest = useRef({ room, snapshot, config, nostr, user, listening, remoteSigner });
+  latest.current = { room, snapshot, config, nostr, user, listening, remoteSigner };
   const last = useRef<RoomPlaybackPayload | undefined>(undefined);
   const wasActive = useRef(false);
   const lastSent = useRef(0);
+  /** The state change waiting to go out. Quick changes made meanwhile merge into it (remote signers only). */
+  const pending = useRef<number | undefined>(undefined);
 
-  const publish = useCallback((nextActive: boolean) => {
+  const send = useCallback((nextActive: boolean, heartbeat: boolean) => {
     const { room: current, snapshot: state, config: appConfig, nostr: pool, user: signedIn, listening: someoneListening } = latest.current;
     if (!signedIn?.signer.nip44 || signedIn.pubkey !== current.host) return;
     // With nobody listening, updates would only cost signatures. The next one sent after someone joins is current.
     if (!someoneListening) return;
+    // A remote signer's host beats less often, so it says how long its updates may be silent.
+    const stale = latest.current.remoteSigner ? PLAYBACK_REMOTE_STALE_MS : undefined;
+    const next = nextActive
+      ? { active: true, trackKey: state.trackKey, position: Math.max(0, state.progress), playing: state.playing, ...(stale ? { stale } : {}) }
+      : { active: false, trackKey: "", position: 0, playing: false };
+    // Remote signers skip a change that says nothing new, since each send is an approval. Heartbeats always
+    // go, so a late member gets the state. Local keys send every change, as before.
+    const sent = last.current;
+    if (latest.current.remoteSigner && !heartbeat && sent && sameUpdate(sent, next)) return;
     const sentAt = Math.max(Date.now(), lastSent.current + 1);
     lastSent.current = sentAt;
-    const payload: RoomPlaybackPayload = nextActive
-      ? { active: true, trackKey: state.trackKey, position: Math.max(0, state.progress), playing: state.playing, sentAt }
-      : { active: false, trackKey: "", position: 0, playing: false, sentAt };
+    const payload: RoomPlaybackPayload = { ...next, sentAt };
     last.current = payload;
+    noteSignedBeat(signedIn.pubkey);
     // Best effort: the next change or heartbeat sends again.
     void sendLiveRoomEvent({
       nostr: pool,
@@ -133,36 +179,99 @@ export function usePublishRoomPlayback(
       .catch(() => { /* Playback updates are best effort. */ });
   }, []);
 
-  // Track, play state, sharing, or listeners changed: send at once. A new listener gets the current state.
+  /**
+   * Queue one update `delay` ms from now. Changes made while one is waiting merge into it, so a burst
+   * of skips or play/pause presses costs one approval. A remote signer's update also waits until the
+   * account's last room beat is far enough back, so it does not stack on a presence beat.
+   */
+  const schedule = useCallback((nextActive: boolean, heartbeat: boolean, delay: number) => {
+    if (!remoteSigner) {
+      // Local keys send at once, as before: no merging and no spacing.
+      send(nextActive, heartbeat);
+      return;
+    }
+    if (pending.current !== undefined) return;
+    const wait = Math.max(delay, beatWaitMs(latest.current.user?.pubkey ?? "", PLAYBACK_REMOTE_MIN_SPACING_MS));
+    pending.current = window.setTimeout(() => {
+      pending.current = undefined;
+      // Read the state now, not when the change was queued, so the update carries what is playing.
+      send(nextActive, heartbeat);
+    }, wait);
+  }, [remoteSigner, send]);
+
+  // Local keys send changes at once, as they always have. Remote signers merge a short burst into one approval.
+  const coalesce = remoteSigner ? PLAYBACK_REMOTE_COALESCE_MS : 0;
+  const cancelPending = useCallback(() => {
+    if (pending.current !== undefined) window.clearTimeout(pending.current);
+    pending.current = undefined;
+  }, []);
+
+  // Track, play state, sharing, or listeners changed: send soon. A new listener gets the current state.
   useEffect(() => {
     if (active) {
-      publish(true);
       wasActive.current = true;
+      schedule(true, false, coalesce);
     } else if (wasActive.current) {
-      publish(false);
       wasActive.current = false;
+      // Stopping is sent at once, so members do not keep following a host who has stopped.
+      cancelPending();
+      send(false, false);
     }
-  }, [active, snapshot.trackKey, snapshot.playing, listening, publish]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, snapshot.trackKey, snapshot.playing, listening, schedule, send, coalesce]);
 
-  // A position far from what members predict means the host seeked.
+  // A position far from what members predict means the host seeked. The prediction comes from the last
+  // update actually sent, so normal playback drift is not mistaken for a seek.
   useEffect(() => {
     const sent = last.current;
     if (!active || !sent || !sent.active) return;
     const predicted = sent.position + (sent.playing ? (Date.now() - sent.sentAt) / 1000 : 0);
-    if (Math.abs(snapshot.progress - predicted) > HOST_SEEK_THRESHOLD_SECONDS) publish(true);
-  }, [active, snapshot.progress, publish]);
+    if (Math.abs(snapshot.progress - predicted) > HOST_SEEK_THRESHOLD_SECONDS) schedule(true, false, coalesce);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, snapshot.progress, schedule, coalesce]);
 
   useEffect(() => {
     if (!active) return;
-    const timer = window.setInterval(() => publish(true), PLAYBACK_HEARTBEAT_MS);
-    return () => window.clearInterval(timer);
-  }, [active, publish]);
+    const beat = () => {
+      // A remote signer's account is not refreshed while the tab is hidden; returning sends one catch-up.
+      if (remoteSigner && document.visibilityState !== "visible") return;
+      schedule(true, true, 0);
+    };
+    const timer = window.setInterval(beat, remoteSigner ? PLAYBACK_REMOTE_HEARTBEAT_MS : PLAYBACK_HEARTBEAT_MS);
+    // A remote signer's account pauses while hidden and sends one catch-up on return, if its last update is
+    // old enough to have gone stale. Local signers keep their existing timing (no catch-up is added).
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!remoteSigner) return;
+      if (Date.now() - lastSent.current < PLAYBACK_REMOTE_HEARTBEAT_MS) return;
+      schedule(true, true, 0);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+  }, [active, remoteSigner, schedule]);
 
   // Leaving the room page stops sharing, so members see the host has stopped rather than a stale position.
   useEffect(() => () => {
-    if (wasActive.current) publish(false);
+    cancelPending();
+    if (wasActive.current) send(false, false);
     wasActive.current = false;
-  }, [publish]);
+  }, [send, cancelPending]);
+}
+
+/**
+ * Whether an update repeats the last one sent. The same track and play state, with the position where
+ * a member would predict it from that send, adds nothing. Compared on the sender's own clock, which is
+ * what members use too, so a playing track is not mistaken for a changed one as time passes.
+ */
+function sameUpdate(sent: RoomPlaybackPayload, next: Omit<RoomPlaybackPayload, "sentAt">, now = Date.now()): boolean {
+  if (sent.active !== next.active || sent.trackKey !== next.trackKey || sent.playing !== next.playing) return false;
+  if (sent.stale !== next.stale) return false;
+  if (!next.active) return true;
+  const predicted = sent.position + (sent.playing ? Math.max(0, now - sent.sentAt) / 1000 : 0);
+  return Math.abs(predicted - next.position) <= HOST_SEEK_THRESHOLD_SECONDS;
 }
 
 export interface RoomLiveFeed {
@@ -262,7 +371,7 @@ export function followStatus(following: boolean, feed: ReceivedRoomPlayback | un
   if (!following) return { state: "off" };
   if (!feed) return { state: "waiting" };
   if (!feed.active) return { state: "stopped" };
-  if (now - feed.receivedAt > PLAYBACK_STALE_MS) return { state: "stale" };
+  if (now - feed.receivedAt > playbackStaleMs(feed)) return { state: "stale" };
   const track = queue.find(item => roomTrackKey(item) === feed.trackKey);
   if (!track || track.kind !== "music") return { state: "outside" };
   return { state: "following", playing: feed.playing };
@@ -285,7 +394,7 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
       const { player: current, queue: tracks, feed: state } = latest.current;
       if (!state || !state.active || !state.trackKey) return;
       const now = Date.now();
-      if (now - state.receivedAt > PLAYBACK_STALE_MS) return;
+      if (now - state.receivedAt > playbackStaleMs(state)) return;
       if (now - lastAction.current < MEMBER_ACTION_COOLDOWN_MS) return;
       const index = tracks.findIndex(item => roomTrackKey(item) === state.trackKey);
       if (index < 0 || tracks[index].kind !== "music") return;
@@ -315,7 +424,7 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
     const { player: current, queue: tracks, feed: state } = latest.current;
     const now = Date.now();
     lastAction.current = now;
-    const index = state && state.active && now - state.receivedAt <= PLAYBACK_STALE_MS
+    const index = state && state.active && now - state.receivedAt <= playbackStaleMs(state)
       ? tracks.findIndex(item => roomTrackKey(item) === state.trackKey)
       : -1;
     if (state && index >= 0 && tracks[index].kind === "music") {

@@ -8,7 +8,7 @@ import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, RO
 import { queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
-import { hostWriteRelays, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
+import { hostWriteRelays, noteSignedBeat, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { AppConfig } from "@/contexts/AppContext";
@@ -1244,6 +1244,7 @@ export function useLiveRoomQueueSender() {
   const { config } = useAppContext();
   return (room: ListeningRoom, details: RoomDetails) => {
     if (!user?.signer.nip44 || user.pubkey !== room.host || details.queue.length === 0) return;
+    noteSignedBeat(user.pubkey);
     void sendLiveRoomEvent({
       nostr,
       relays: hostWriteRelays(config, user.pubkey),

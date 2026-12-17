@@ -3,7 +3,7 @@ import { useNostr } from "@nostrify/react";
 import { verifyEvent } from "nostr-tools";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
-import { parsePlayback, PLAYBACK_STALE_MS } from "@/hooks/useListeningRoomPlayback";
+import { parsePlayback, playbackStaleMs } from "@/hooks/useListeningRoomPlayback";
 import { isPresenceFresh, parsePresence, type PresenceEntry } from "@/hooks/useRoomPresence";
 import { decryptForRoom, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
 import { appWriteRelays, hostWriteRelays, ROOM_PRESENCE_KIND, subscribeLive } from "@/lib/roomLiveChannel";
@@ -19,7 +19,7 @@ export interface RoomListStatus {
 
 interface Heard {
   presence: Record<string, PresenceEntry>;
-  playback?: { trackKey: string; playing: boolean; receivedAt: number; sentAt: number };
+  playback?: { trackKey: string; playing: boolean; receivedAt: number; sentAt: number; stale?: number };
 }
 
 /**
@@ -92,7 +92,7 @@ export function useRoomListStatus(rooms: ListeningRoom[]): { statuses: Record<st
               ...state,
               [room.id]: {
                 ...entry,
-                playback: { trackKey: payload.trackKey, playing: payload.playing, receivedAt: Date.now(), sentAt: payload.sentAt },
+                playback: { trackKey: payload.trackKey, playing: payload.playing, receivedAt: Date.now(), sentAt: payload.sentAt, stale: payload.stale },
               },
             };
           });
@@ -112,7 +112,7 @@ export function useRoomListStatus(rooms: ListeningRoom[]): { statuses: Record<st
             .length
         : 0;
       // Playback counts only while it is fresh. A host who stops sharing goes quiet after the stale window.
-      const fresh = !!entry?.playback && now - entry.playback.receivedAt <= PLAYBACK_STALE_MS;
+      const fresh = !!entry?.playback && now - entry.playback.receivedAt <= playbackStaleMs(entry.playback);
       result[room.id] = {
         listeners,
         trackKey: fresh ? entry?.playback?.trackKey || undefined : undefined,

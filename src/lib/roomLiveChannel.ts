@@ -16,6 +16,23 @@ export const ROOM_PRESENCE_KIND = 27193;
 /** Ephemeral kind for a quick reaction to the room's current track. Relays do not store it. */
 export const ROOM_REACTION_KIND = 26777;
 
+/** When each account last signed a room heartbeat (presence or playback), in this tab. */
+const lastSignedBeat = new Map<string, number>();
+
+/** Record that an account is about to sign a room heartbeat. */
+export function noteSignedBeat(pubkey: string): void {
+  lastSignedBeat.set(pubkey, Date.now());
+}
+
+/**
+ * Milliseconds until an account may sign another heartbeat, given the spacing it wants between them.
+ * Presence and playback are separate kinds, but one account's two beats close together are one burst
+ * of approvals for a remote signer, so each one waits for the other.
+ */
+export function beatWaitMs(pubkey: string, spacingMs: number): number {
+  return Math.max(0, (lastSignedBeat.get(pubkey) ?? 0) + spacingMs - Date.now());
+}
+
 /** The relay settings a host publishes with, so a room's live events reach the same relays as its record. */
 export interface RoomRelayConfig {
   relayMetadata: RelayMetadata;
