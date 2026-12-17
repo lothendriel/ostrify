@@ -13,6 +13,7 @@ import { usePlayer } from "@/hooks/usePlayer";
 import { useArtistDashboard } from "@/hooks/useArtistDashboard";
 import { useOstrifyFollowers } from "@/hooks/useOstrifyFollowers";
 import { SharePageButton } from "@/components/music/SharePageButton";
+import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 import { audioKindLabel, MAX_ENGAGEMENT_TRACKS, summarizeCatalog, type TrackEngagement } from "@/lib/artistStats";
 import { deriveArtistProfileDetails, formatActiveYears } from "@/lib/artistProfile";
 import type { Track } from "@/lib/music";
@@ -148,6 +149,16 @@ export default function ArtistDashboardPage() {
   const boundedCount = Math.min(dashboard.tracks.length, MAX_ENGAGEMENT_TRACKS);
   const followerCount = followers.data?.pubkeys.length;
   const followersIncomplete = !!followers.data?.failedRelays.length || !!followers.data?.unconfirmed;
+  const dashboardIssues: PageStatusIssue[] = [
+    ...(dashboard.isError ? [{ label: "Your catalog stats couldn't be loaded from your relays" }] : []),
+    ...(followersIncomplete ? [{ label: "Some follow lists could not be read; follower counts may be incomplete" }] : []),
+    ...(dashboard.catalog.isError ? [{ label: "The Ostrify catalog status couldn't be checked right now" }] : []),
+  ];
+  const retryDashboard = () => {
+    dashboard.refetch();
+    void followers.refetch();
+  };
+  const dashboardRetrying = dashboard.isRefetching || followers.isFetching;
 
   if (invalidIdentifier) {
     return <main className="p-4 sm:p-6">
@@ -197,6 +208,7 @@ export default function ArtistDashboardPage() {
           ? "This page is public. Anyone with the link sees the same numbers, so share it when you want listeners to see what your catalog has earned."
           : "These numbers come from public relay data, so anyone can look at them. Nothing about individual listeners is shown."}
       </p>
+      <PageStatusBadge className="relative mt-4" showRelaySettingsLink issues={dashboardIssues} onRetry={retryDashboard} isRetrying={dashboardRetrying} />
     </header>
 
     <section aria-labelledby="publisher-stats-heading" className="space-y-4">
@@ -225,10 +237,9 @@ export default function ArtistDashboardPage() {
       </div>
 
       {dashboard.isLoading ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div>
-        : dashboard.isError ? <div className="rounded-xl border border-destructive/40 p-5 text-sm" role="alert">
+        : dashboard.isError ? <div className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground" role="status">
           <p className="font-semibold">Could not load this catalog.</p>
-          <p className="mt-1 text-muted-foreground">{dashboard.error instanceof Error ? dashboard.error.message : "Your relays did not answer."}</p>
-          <Button type="button" variant="link" className="px-0" onClick={dashboard.refetch}>Try again</Button>
+          <p className="mt-1">Your relays did not answer.</p>
         </div>
         : <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

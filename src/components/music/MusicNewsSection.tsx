@@ -1,5 +1,5 @@
 import { useReturnState } from "@/lib/returnPath";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { Link } from "react-router-dom";
 import { nip19 } from "nostr-tools";
@@ -10,6 +10,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readHomeSessionSnapshot, writeHomeSessionSnapshot } from "@/lib/homeSession";
 import { genUserName } from "@/lib/sanitize";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { PageStatusIssue } from "@/components/music/PageStatusBadge";
 import { newsTitle } from "@/lib/newsTitle";
 
 function newsExcerpt(event: NostrEvent): string {
@@ -96,7 +97,7 @@ function isNewsEventsSnapshot(value: unknown): value is NewsEventsSnapshot {
   return snapshot.news !== undefined || snapshot.events !== undefined;
 }
 
-export function MusicNewsSection({ enabled = true, home = false, sessionScope }: { enabled?: boolean; home?: boolean; sessionScope?: string } = {}) {
+export function MusicNewsSection({ enabled = true, home = false, sessionScope, onIssuesChange, retrySignal }: { enabled?: boolean; home?: boolean; sessionScope?: string; onIssuesChange?: (issues: PageStatusIssue[]) => void; retrySignal?: number } = {}) {
   const { user } = useCurrentUser();
   const snapshotKey = `music-news-events:${user?.pubkey ?? "public"}`;
   const stored = useMemo(() => home ? readHomeSessionSnapshot(snapshotKey, isNewsEventsSnapshot) : null, [home, snapshotKey]);
@@ -156,6 +157,28 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope }:
     }
   };
 
+  const lastRetrySignal = useRef(retrySignal);
+  useEffect(() => {
+    if (retrySignal === undefined || retrySignal === lastRetrySignal.current) return;
+    lastRetrySignal.current = retrySignal;
+    if (enabled) void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retrySignal]);
+
+  useEffect(() => {
+    if (!onIssuesChange) return;
+    if (!enabled) {
+      onIssuesChange([]);
+      return;
+    }
+    const issues: PageStatusIssue[] = [];
+    if (!snapshot?.news && news.isError && news.events.length === 0) issues.push({ label: "Music news couldn't be loaded from your relays" });
+    if (!hasCurrentEvents && !calendar.loading && calendar.relayCount > 0 && calendar.completed === 0) issues.push({ label: "Music events couldn't be loaded from your relays" });
+    if (news.relayCount > 0 && !news.isFetching && news.incomplete > 0) issues.push({ label: `${news.incomplete} relay${news.incomplete === 1 ? "" : "s"} didn't finish checking; music news may be incomplete` });
+    if (!calendar.loading && calendar.incomplete > 0) issues.push({ label: `${calendar.incomplete} relay${calendar.incomplete === 1 ? "" : "s"} didn't finish checking; music events may be incomplete` });
+    onIssuesChange(issues);
+  }, [onIssuesChange, enabled, snapshot?.news, news.isError, news.events.length, news.isFetching, news.incomplete, news.relayCount, calendar.completed, calendar.relayCount, calendar.loading, calendar.incomplete, hasCurrentEvents]);
+
   return (
     <section className="w-full min-w-0 max-w-full space-y-3 overflow-hidden" aria-labelledby="music-news-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -175,14 +198,14 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope }:
           Array.from({ length: 2 }, (_, index) => <Skeleton key={`news-loading-${index}`} className="h-36 rounded-xl" />)
         ) : newsItems.length ? newsItems.map(event => <MusicNewsCard key={event.id} event={event} />) : (
           <div className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground sm:col-span-2 xl:col-span-2">
-            {news.isError ? <>Music news could not be loaded. <button type="button" className="font-medium text-primary hover:underline" onClick={() => void news.refetch()}>Try again</button></> : "No recent music news found on your relays."}
+            {news.isError ? "Music news could not be loaded." : "No recent music news found on your relays."}
           </div>
         )}
         {!enabled || (calendar.loading && eventItems.length === 0) ? (
           Array.from({ length: 2 }, (_, index) => <Skeleton key={`events-loading-${index}`} className="h-36 rounded-xl" />)
         ) : eventItems.length ? eventItems.map(item => <MusicCalendarCard key={`${item.event.kind}:${item.event.pubkey}:${calendarIdentifier(item.event)}`} item={item} />) : (
           <div className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground sm:col-span-2 xl:col-span-2">
-            {calendar.completed === 0 && calendar.relayCount ? <>Music events could not be loaded. <button type="button" className="font-medium text-primary hover:underline" onClick={calendar.refetch}>Try again</button></> : calendar.relayCount ? "No upcoming music events found in this relay sample." : "No read relays are enabled for music events."}
+            {calendar.completed === 0 && calendar.relayCount ? "Music events could not be loaded." : calendar.relayCount ? "No upcoming music events found in this relay sample." : "No read relays are enabled for music events."}
           </div>
         )}
       </div>

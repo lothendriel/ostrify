@@ -24,7 +24,8 @@ import { cn } from '@/lib/utils';
 import { ResultsPager } from '@/components/search/ResultsPager';
 import { usePagedList } from '@/components/search/usePagedList';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
-import { Heart, MapPin, Pause, Play, RotateCw } from 'lucide-react';
+import { PageStatusBadge } from '@/components/music/PageStatusBadge';
+import { Heart, MapPin, Pause, Play } from 'lucide-react';
 
 const BROWSE_STYLES: Record<string, { icon: LucideIcon; caption: string; color: string; position: string }> = {
   audiobooks: { icon: BookOpen, caption: 'Stories & voices', color: '#643934', position: '15% 65%' },
@@ -168,6 +169,8 @@ const SearchPage = () => {
   // Every source failed and nothing came back: report an outage rather than an empty result.
   const allFailed = noResults && failedSources.length > 0 && failedSources.length === sources.length;
   const retryFailed = () => { for (const source of failedSources) source.retry(); };
+  const pageIssues = failedSources.map(source => ({ label: `${source.label} is unavailable right now` }));
+  const retryingSearch = sources.some(source => source.isLoading);
 
   return <div className="space-y-8 p-4 sm:p-6">
     {query.length < 2 ? <section className="space-y-5" aria-labelledby="browse-heading">
@@ -182,6 +185,7 @@ const SearchPage = () => {
         <p className="text-sm font-semibold uppercase tracking-wider text-primary">Search Ostrify</p>
         <h1 className="text-2xl font-bold">Results for “{query}”</h1>
         <p className="text-sm text-muted-foreground">Searching Nostr audio, live radio, Wavlake, podcast directories, audiobook collections, and opted-in Ostrify profiles. Availability depends on each source.</p>
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={pageIssues} onRetry={retryFailed} isRetrying={retryingSearch} />
       </header>
 
       <div role="tablist" aria-label="Filter results by type" className="flex flex-wrap gap-2">
@@ -206,12 +210,11 @@ const SearchPage = () => {
       <div id="search-results" role="tabpanel" aria-labelledby={`search-tab-${activeType}`} className="space-y-8">
       {anyLoading && noResults && <div className="space-y-3" aria-label="Searching catalogs"><Skeleton className="h-5 w-40" /><SectionLoading /><SectionLoading /><SectionLoading /></div>}
       {!anyLoading && noResults && (allFailed
-        ? <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+        ? <div role="status" className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center text-muted-foreground">
             <p className="font-medium text-foreground">Search couldn’t reach any source right now.</p>
-            <p className="max-w-md text-sm">Check your connection and read relays, then try again.</p>
-            <Button variant="outline" onClick={retryFailed}><RotateCw className="size-4" /> Try again</Button>
+            <p className="max-w-md text-sm">Check your connection and read relays.</p>
           </div>
-        : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No matches for “{debouncedQuery}”. Try fewer or different keywords{failedSources.length ? ', or try again once the unavailable sources recover' : ''}.</div>)}
+        : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No matches for “{debouncedQuery}”. Try fewer or different keywords.</div>)}
       {shows('radio') && !!radioStations.length && <PagedSection id="search-radio-heading" title="Live radio" count={radioPager.total} pager={radioPager} label="Live radio">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{radioPager.visible.map(station => <RadioStationResult key={station.id} station={station} />)}</div>
       </PagedSection>}
@@ -239,14 +242,6 @@ const SearchPage = () => {
       {!!results.people.length && !results.directoryHasReadRelays && <p className="text-sm text-muted-foreground">People search needs a read relay. Known publisher profiles from audio matches are still included when available.</p>}
 
       {!anyLoading && !noResults && activeType !== 'all' && counts[activeType] === 0 && <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No {SEARCH_TYPES.find(type => type.id === activeType)?.label.toLowerCase()} matches for “{debouncedQuery}”. <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setType('all')}>Show all results</button></div>}
-      {!!failedSources.length && !allFailed && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
-        <p className="min-w-0 flex-1">Some sources didn’t respond, so these results may be incomplete.</p>
-        <Button variant="outline" size="sm" onClick={retryFailed}><RotateCw className="size-4" /> Retry all</Button>
-      </div>}
-
-      <div className="grid gap-3 border-t border-border/60 pt-5 sm:grid-cols-2">
-        {failedSources.map(source => <SourceError key={source.id} label={source.label} error={source.error} onRetry={source.retry} />)}
-      </div>
       </div>
     </>}
   </div>;
@@ -271,14 +266,6 @@ function RadioStationResult({ station }: { station: RadioStation }) {
     <Button size="icon" variant={playing ? 'default' : 'secondary'} className="size-9 shrink-0 rounded-full" disabled={unavailable} onClick={() => active ? player.togglePlay() : player.playStation(track)} aria-label={`${playing ? 'Pause' : 'Play'} ${station.name}`} title={unavailable ? 'This stream is not supported' : `Tune in to ${station.name}`}>{playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}</Button>
   </article>;
 }
-
-function SourceError({ label, error, onRetry }: { label: string; error: Error | null; onRetry: () => void }) {
-  return <div role="status" className="flex min-w-0 items-center gap-3 rounded-lg border border-border/60 p-3 text-sm text-muted-foreground">
-    <p className="min-w-0 flex-1">{label} is unavailable right now{error ? ` (${error.message})` : ''}.</p>
-    <Button variant="ghost" size="sm" onClick={onRetry} aria-label={`Retry ${label} search`}><RotateCw className="size-4" /> Retry</Button>
-  </div>;
-}
-
 
 /** A results section with a heading, a count, and Previous / Next pagination above and below. */
 function PagedSection({ id, title, count, pager, label, children }: {

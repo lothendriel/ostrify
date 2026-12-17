@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { CalendarPlus } from "lucide-react";
 import { useSeoMeta } from "@unhead/react";
 import { MusicCalendarCard, MusicNewsCard } from "@/components/music/MusicNewsSection";
+import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { calendarIdentifier, useMusicCalendar, useMusicNews } from "@/hooks/useMusicNews";
@@ -14,6 +15,21 @@ export default function MusicNewsPage() {
   const calendar = useMusicCalendar();
   const [showAllEvents, setShowAllEvents] = useState(false);
   const visibleEvents = showAllEvents ? calendar.events : calendar.events.slice(0, 8);
+  const calendarFailed = !calendar.loading && calendar.relayCount > 0 && calendar.completed === 0;
+  const calendarIncomplete = !calendar.loading && calendar.incomplete > 0;
+  const newsIncomplete = !news.isFetching && news.relayCount > 0 && news.incomplete > 0;
+  const pageIssues: PageStatusIssue[] = [
+    ...(calendarFailed ? [{ label: "Your read relays couldn't finish checking for music events" }] : []),
+    ...(calendarIncomplete ? [{ label: `${calendar.incomplete} relay${calendar.incomplete === 1 ? "" : "s"} didn't finish checking; music events may be incomplete` }] : []),
+    ...(news.isError && news.events.length === 0 ? [{ label: "Music news couldn't be loaded from your relays" }] : []),
+    ...(news.isFetchNextPageError ? [{ label: "More music news couldn't be loaded" }] : []),
+    ...(newsIncomplete ? [{ label: `${news.incomplete} relay${news.incomplete === 1 ? "" : "s"} didn't finish checking; music news may be incomplete` }] : []),
+  ];
+  const retryPage = () => {
+    void calendar.refetch();
+    void news.refetch();
+  };
+  const retryingPage = calendar.loading || news.isFetching;
 
   useSeoMeta({
     title: "Music news and events on Nostr — Ostrify",
@@ -30,6 +46,7 @@ export default function MusicNewsPage() {
           <a href="#music-events" className="hover:underline focus-visible:outline-2 focus-visible:outline-primary">Upcoming events</a>
           <a href="#music-news" className="hover:underline focus-visible:outline-2 focus-visible:outline-primary">Music news</a>
         </nav>
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={pageIssues} onRetry={retryPage} isRetrying={retryingPage} />
       </header>
 
       <section id="music-events" aria-labelledby="music-events-heading" className="space-y-4 scroll-mt-4">
@@ -52,17 +69,16 @@ export default function MusicNewsPage() {
             {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
           </div>
         ) : calendar.completed === 0 ? (
-          <div role="alert" className="rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
-            {calendar.relayCount ? <>Your read relays could not finish checking for music events. <button type="button" className="font-medium text-primary hover:underline" onClick={calendar.refetch}>Try again</button> or check your relay settings.</> : "No read relays are enabled. Check your relay settings."}
+          <div role="status" className="rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
+            {calendar.relayCount ? "Your read relays could not finish checking for music events." : "No read relays are enabled. Check your relay settings."}
           </div>
         ) : (
-          <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No upcoming music events found in this relay sample. Try again later or check your read relays.</div>
+          <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No upcoming music events found in this relay sample.</div>
         )}
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {!calendar.relayCount ? "" : calendar.loading ? "Checking your read relays; events appear as relays respond…" : calendar.incomplete ? `${calendar.incomplete} ${calendar.incomplete === 1 ? "relay did" : "relays did"} not finish checking; results may be incomplete.` : "Relay checks finished. Results may still be incomplete."}
+        {(calendar.loading || calendar.cached) && <p className="text-sm text-muted-foreground" aria-live="polite">
+          {calendar.loading && "Checking your read relays; events appear as relays respond…"}
           {calendar.cached && " Previously found events are included and may have changed."}
-          {!calendar.loading && calendar.relayCount > 0 && <> <button type="button" className="font-medium text-primary hover:underline" onClick={calendar.refetch}>Refresh events</button></>}
-        </p>
+        </p>}
       </section>
 
       <section id="music-news" aria-labelledby="music-news-page-heading" className="space-y-4 scroll-mt-4 border-t pt-8">
@@ -75,8 +91,8 @@ export default function MusicNewsPage() {
             {Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
           </div>
         ) : news.isError && news.events.length === 0 ? (
-          <div role="alert" className="rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
-            Music news could not be loaded from your relays. <button type="button" className="font-medium text-primary hover:underline" onClick={() => void news.refetch()}>Try again</button>
+          <div role="status" className="rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
+            Music news could not be loaded from your relays.
           </div>
         ) : news.events.length === 0 ? (
           <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No recent music news found on your relays. Posts tagged with music topics will appear here.</div>
@@ -84,12 +100,10 @@ export default function MusicNewsPage() {
           <>
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {news.events.length} news {news.events.length === 1 ? "item" : "items"} loaded
-              {news.relayCount > 0 && !news.isFetching && news.incomplete > 0 && <>. {news.incomplete} {news.incomplete === 1 ? "relay did" : "relays did"} not finish checking; results may be incomplete</>}
             </p>
             <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {news.events.map((event) => <MusicNewsCard key={event.id} event={event} />)}
             </div>
-            {news.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">Couldn’t load more music news. <button type="button" className="underline" onClick={() => void news.fetchNextPage()}>Try again</button></p>}
             {news.hasNextPage && <div className="flex justify-center border-t pt-5"><Button type="button" variant="outline" onClick={() => void news.fetchNextPage()} disabled={news.isFetchingNextPage}>{news.isFetchingNextPage ? "Loading more news…" : "Load more news"}</Button></div>}
           </>
         )}

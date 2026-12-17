@@ -7,6 +7,7 @@ import { BookOpen, ExternalLink, Globe2, Languages, MapPin, Music2, Pause, Play,
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrackRow } from "@/components/music/TrackRow";
+import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 import { TrackArtwork } from "@/components/music/TrackArtwork";
 import { SyncedLyrics } from "@/components/music/SyncedLyrics";
 import { useLyrics } from "@/hooks/useLyrics";
@@ -289,8 +290,20 @@ export default function AudioDetailPage() {
   if (!trackId) return <div className="p-6"><h1 className="text-2xl font-bold">Audio item not found</h1><p className="mt-2 text-muted-foreground">This link is missing its track identifier.</p></div>;
 
   if (isLoading) return <div className="space-y-5 p-4 sm:p-6"><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-24 rounded-xl" /></div>;
-  if (!trackWithPodcastShow && radioId) return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this station" : "Station unavailable"}</h1><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The Radio Browser directory could not be reached. Please try again." : "This station may have been removed or no longer has a secure stream."}</p><Button variant="outline" onClick={() => void radioStation.refetch()}>Try again</Button> <Link to="/radio" className="text-sm font-semibold text-primary underline">Browse radio stations</Link></div>;
-  if (!trackWithPodcastShow) return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this audio" : "Audio item unavailable"}</h1><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The source may be temporarily unavailable. Try again, or open the item from its original list." : <>This item is no longer available from the selected relays or catalog. It may have been removed, or your current sources may not include it. <strong className="font-semibold text-foreground">The relay hosting the track may not have responded. Refresh the page and try again.</strong></>}</p>{unsupportedExternalId && <p className="text-sm text-muted-foreground">This external podcast link doesn’t contain a supported episode identifier.</p>}{detailLoadError && <Button variant="outline" onClick={() => { void directLookup.refetch(); void librivoxBook.refetch(); void gutenbergBook.refetch(); void fountainShow.refetch(); void fountainEpisodes.refetch(); void podcastIndexShow.refetch(); void podcastIndexEpisodes.refetch(); void podcastIndexEpisode.refetch(); }}>Try again</Button>}<Link to="/music" className="text-sm font-semibold text-primary underline">Explore music</Link></div>;
+  if (!trackWithPodcastShow && radioId) return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this station" : "Station unavailable"}</h1><PageStatusBadge issues={detailLoadError ? [{ label: "The Radio Browser directory couldn't be reached" }] : []} onRetry={() => void radioStation.refetch()} isRetrying={radioStation.isFetching} /><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The Radio Browser directory could not be reached." : "This station may have been removed or no longer has a secure stream."}</p><Link to="/radio" className="text-sm font-semibold text-primary underline">Browse radio stations</Link></div>;
+  if (!trackWithPodcastShow) {
+    const retryDetail = () => {
+      void directLookup.refetch();
+      void librivoxBook.refetch();
+      void gutenbergBook.refetch();
+      void fountainShow.refetch();
+      void fountainEpisodes.refetch();
+      void podcastIndexShow.refetch();
+      void podcastIndexEpisodes.refetch();
+      void podcastIndexEpisode.refetch();
+    };
+    return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this audio" : "Audio item unavailable"}</h1><PageStatusBadge showRelaySettingsLink issues={detailLoadError ? [{ label: "This audio item couldn't be loaded from the available sources" }] : []} onRetry={retryDetail} isRetrying={directLookup.isFetching || fountainShow.isFetching || fountainEpisodes.isFetching || podcastIndexShow.isFetching || podcastIndexEpisodes.isFetching || podcastIndexEpisode.isFetching} /><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The source may be temporarily unavailable. You can also open the item from its original list." : <>This item is no longer available from the selected relays or catalog. It may have been removed, or your current sources may not include it. <strong className="font-semibold text-foreground">The relay hosting the track may not have responded.</strong></>}</p>{unsupportedExternalId && <p className="text-sm text-muted-foreground">This external podcast link doesn’t contain a supported episode identifier.</p>}<Link to="/music" className="text-sm font-semibold text-primary underline">Explore music</Link></div>;
+  }
 
   // A loaded Wavlake catalog record is richer than a link's own fields, so it wins; the link's playable
   // URL is the fallback when the catalog did not answer.
@@ -322,6 +335,9 @@ export default function AudioDetailPage() {
       ? track.album ? `Part of ${track.album}.` : "A podcast episode available in Ostrify."
       : track.album ? `From the album ${track.album}.` : "A music track available in Ostrify.";
   const releaseLabel = track.kind === "audiobook" ? "Audiobook" : track.kind === "podcast" ? "Podcast" : track.album ? "Album" : undefined;
+  const pageIssues: PageStatusIssue[] = [
+    ...(radioStation.isError ? [{ label: "More station details couldn't be loaded" }] : []),
+  ];
 
   return <main className="space-y-6 p-4 sm:p-6">
     <header className="flex min-w-0 flex-col gap-5 ostrify-detail-hero rounded-2xl p-5 sm:flex-row sm:items-end sm:p-8">
@@ -338,6 +354,8 @@ export default function AudioDetailPage() {
         </div>
       </div>
     </header>
+
+    <PageStatusBadge issues={pageIssues} onRetry={() => void radioStation.refetch()} isRetrying={radioStation.isFetching} />
 
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" className="rounded-full" onClick={() => isCurrent ? player.togglePlay() : track.source === 'radio-browser' ? player.playStation(track) : player.playTrack(track)}><span className="mr-2">{isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}</span>{isPlaying ? "Pause" : "Play"}</Button>
@@ -360,7 +378,6 @@ export default function AudioDetailPage() {
         {radioStation.data?.homepage && <div className="flex min-w-0 gap-3"><Globe2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /><div className="min-w-0"><dt className="text-xs font-medium text-muted-foreground">Website</dt><dd className="mt-1"><a href={radioStation.data.homepage} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Visit station website <ExternalLink className="size-3" aria-hidden="true" /></a></dd></div></div>}
       </dl>
       {!!radioStation.data?.genres.length && <div><h3 className="text-xs font-medium text-muted-foreground">Genres &amp; tags</h3><div className="mt-2 flex flex-wrap gap-2">{radioStation.data.genres.map((genre, index) => <span key={`${genre}-${index}`} className="rounded-full bg-secondary px-3 py-1 text-xs text-secondary-foreground">{genre}</span>)}</div></div>}
-      {radioStation.isError && <p role="status" className="text-sm text-muted-foreground">More station details are temporarily unavailable. <button type="button" className="font-medium text-primary underline" onClick={() => void radioStation.refetch()}>Try again</button></p>}
       <p className="text-xs leading-relaxed text-muted-foreground">Streams may be offline, region-restricted, or incompatible with your browser.</p>
     </section>}
     {lyrics.data && <section aria-labelledby="lyrics-heading" className="max-w-2xl space-y-3 rounded-2xl border border-border/60 bg-card/60 p-5 sm:p-6">

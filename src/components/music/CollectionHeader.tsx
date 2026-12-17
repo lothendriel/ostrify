@@ -7,26 +7,31 @@ import type { Track } from "@/lib/music";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useAccentColor } from "@/hooks/useAccentColor";
 import { sanitizeUrl } from "@/lib/sanitize";
+import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 
 /** Relay-read status for public Nostr library lists. A successful read does not confirm relay retention or write delivery. */
-export function LibrarySyncStatus({ name, hasReadRelays, isFetching, isError, isPartial, onRetry }: {
+export function LibrarySyncStatus({ name, hasReadRelays, isFetching, isError, isPartial, onRetry, extraIssues = [], isRetrying = isFetching }: {
   name: string;
   hasReadRelays: boolean;
   isFetching: boolean;
   isError: boolean;
   isPartial: boolean;
   onRetry: () => void;
+  extraIssues?: PageStatusIssue[];
+  isRetrying?: boolean;
 }) {
-  return <div role="status" className="rounded-lg border border-border/70 bg-card/80 p-4 text-sm text-foreground">
-    {!hasReadRelays ? <p>Enable a read relay to load {name} from your Nostr account.</p>
-      : isFetching ? <p>Checking relay responses for {name}…</p>
-        : isError ? <><p>Could not check {name} on your relays. Your library may be incomplete or out of date.</p><p className="mt-1">Try again when your relays are available.</p></>
-          : isPartial ? <><p>Some read relays did not finish. {name} may be incomplete or out of date, and another device may have unseen changes.</p><p className="mt-1">Check again when those relays are available, especially before making changes on another device.</p></>
-            : <p>{name} is loaded from your read relays. Nostr library data is public and relay availability and retention can vary.</p>}
-    <div className="mt-2 flex flex-wrap gap-2">
-      {hasReadRelays && <Button type="button" size="sm" variant="secondary" disabled={isFetching} onClick={onRetry}>{isFetching ? 'Checking…' : isPartial || isError ? 'Retry sync' : 'Sync now'}</Button>}
-      <Button size="sm" variant="outline" asChild><Link to="/settings?tab=relays">Relay settings</Link></Button>
-    </div>
+  const issues: PageStatusIssue[] = [
+    ...(hasReadRelays && !isFetching && isError ? [{ label: `Couldn't check ${name} on your relays; your library may be incomplete or out of date` }] : []),
+    ...(hasReadRelays && !isFetching && !isError && isPartial ? [{ label: `Some read relays did not finish; ${name} may be incomplete or out of date` }] : []),
+    ...extraIssues,
+  ];
+  return <div role="status" className="flex flex-wrap items-center gap-2">
+    <PageStatusBadge showRelaySettingsLink issues={issues} onRetry={onRetry} isRetrying={isRetrying} />
+    {!hasReadRelays ? <p className="text-sm text-muted-foreground">Enable a read relay to load {name} from your Nostr account.</p>
+      : isFetching ? <p className="text-sm text-muted-foreground">Checking relay responses for {name}…</p>
+        : issues.length === 0 ? <p className="text-sm text-muted-foreground">{name} is loaded from your read relays.</p> : null}
+    {hasReadRelays && !isFetching && <Button type="button" size="sm" variant="secondary" disabled={isRetrying} onClick={onRetry}>{isRetrying ? 'Checking…' : 'Sync now'}</Button>}
+    {!hasReadRelays && <Button size="sm" variant="outline" asChild><Link to="/settings?tab=relays">Relay settings</Link></Button>}
   </div>;
 }
 

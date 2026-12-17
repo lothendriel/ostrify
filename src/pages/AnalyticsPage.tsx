@@ -13,6 +13,7 @@ import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
 import { useNetworkPulse } from "@/hooks/useNetworkPulse";
 import { clearListeningRecords, clearVideoRecords, readListeningRecords, readVideoRecords, type ListeningRecord } from "@/lib/listeningAnalytics";
 import { AudioCatalogCapturePanel } from "@/components/AudioCatalogCapturePanel";
+import { PageStatusBadge } from "@/components/music/PageStatusBadge";
 import { SignerLogPanel } from "@/components/SignerLogPanel";
 import { isAllowedAudioCatalogCaptureUser } from "@/lib/audioCatalogCapture";
 
@@ -142,6 +143,7 @@ export default function AnalyticsPage() {
         </div>
         <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-black/20 px-3 py-2 text-xs text-white/75"><Radio className="size-4 text-violet-200" /> {network.data ? `Relay snapshot · ${new Date(network.data.sampledAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Relay snapshot"}</div>
       </div>
+      <PageStatusBadge className="relative mt-4" showRelaySettingsLink issues={network.isError ? [{ label: "Could not read the current relay snapshot" }] : []} onRetry={() => void network.refetch()} isRetrying={network.isFetching} />
     </header>
 
     <section aria-labelledby="personal-analytics-heading" className="space-y-4">
@@ -206,7 +208,7 @@ export default function AnalyticsPage() {
 
     <section aria-labelledby="network-analytics-heading" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 id="network-analytics-heading" className="text-xl font-bold">Nostr network pulse</h2><p className="mt-1 text-sm text-muted-foreground">A sample of audio events discoverable on your enabled read relays. Counts are not global totals.</p></div><Button type="button" variant="outline" size="sm" onClick={() => void network.refetch()} disabled={network.isFetching}><RotateCcw className={`mr-2 size-4 ${network.isFetching ? "animate-spin" : ""}`} /> Refresh snapshot</Button></div>
-      {network.isLoading && !network.data ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div> : network.isError ? <div className="rounded-xl border border-destructive/40 p-5 text-sm" role="alert"><p>Could not read the current relay snapshot.</p><Button type="button" variant="link" className="px-0" onClick={() => void network.refetch()}>Try again</Button></div> : !network.data?.relays ? <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Enable a read relay in Settings to see audio discovery stats.</div> : <>
+      {network.isLoading && !network.data ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div> : network.isError ? <div className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground" role="status">Could not read the current relay snapshot.</div> : !network.data?.relays ? <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Enable a read relay in Settings to see audio discovery stats.</div> : <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard icon={Radio} label="Playable events found" value={network.data.tracks.toLocaleString()} detail="Recent sample · last 7 days" />
           <StatCard icon={Activity} label="Found in last 24h" value={network.data.lastDay.toLocaleString()} detail="In this relay query sample" />

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TrackList } from '@/components/music/TrackList';
+import { PageStatusBadge, type PageStatusIssue } from '@/components/music/PageStatusBadge';
 import { AudiobookActions } from '@/components/music/AudiobookActions';
 import { AudiobookCover } from '@/components/music/AudiobookCover';
 import { usePlayer } from '@/hooks/usePlayer';
@@ -115,6 +116,11 @@ function LibriVoxCatalog() {
   const canGoNext = page < pageCount && (catalog.hasNextPage || allBooks.length > page * RESULTS_PER_PAGE);
   const pagination = (position: 'top' | 'bottom') => <AudiobookCatalogPagination label="LibriVox audiobooks" page={page} pageCount={pageCount} total={total} isFetching={catalog.isFetchingNextPage} canGoNext={canGoNext} onPrevious={() => setPage(Math.max(1, page - 1))} onNext={() => void nextPage()} position={position} />;
   const isSearchPending = query !== term.trim();
+  const catalogIssues: PageStatusIssue[] = [
+    ...(catalog.isError && !catalog.data ? [{ label: "LibriVox audiobooks couldn't be loaded" }] : []),
+    ...(catalog.isFetchNextPageError ? [{ label: "The next LibriVox page couldn't be loaded" }] : []),
+  ];
+  const retryCatalog = () => { if (catalog.isFetchNextPageError) void nextPage(); else void catalog.refetch(); };
 
   return <div className="space-y-5">
     <section className="space-y-3">
@@ -122,10 +128,10 @@ function LibriVoxCatalog() {
       <p className="text-sm text-muted-foreground">Volunteer-read audiobooks from LibriVox. Books without source cover art use an Ostrify-designed cover.</p>
     </section>
     <section className="space-y-4"><h2 className="text-2xl font-bold">{query ? `LibriVox results for “${query}”` : 'Explore LibriVox audiobooks'}</h2>
-      {(catalog.isLoading && !catalog.data) || isSearchPending ? <BookSkeletonGrid /> : catalog.isError && !catalog.data ? <div role="alert" className="rounded-lg border border-dashed p-6 text-sm">Unable to load LibriVox audiobooks. <button className="text-primary underline" onClick={() => void catalog.refetch()}>Try again</button></div> : total === 0 ? <div className="rounded-lg border border-dashed p-6 text-muted-foreground">{query ? 'No matching LibriVox books were found.' : 'No LibriVox audiobooks were found.'}</div> : <>
+      <PageStatusBadge issues={catalogIssues} onRetry={retryCatalog} isRetrying={catalog.isFetching} />
+      {(catalog.isLoading && !catalog.data) || isSearchPending ? <BookSkeletonGrid /> : catalog.isError && !catalog.data ? <div role="status" className="rounded-lg border border-dashed p-6 text-sm">Unable to load LibriVox audiobooks.</div> : total === 0 ? <div className="rounded-lg border border-dashed p-6 text-muted-foreground">{query ? 'No matching LibriVox books were found.' : 'No LibriVox audiobooks were found.'}</div> : <>
         {pagination('top')}
         {books.length ? <BookGrid books={books} sourceLabel="LibriVox" /> : <p role="status" className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">No playable audiobooks were found on this results page.</p>}
-        {catalog.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">Couldn’t load the next LibriVox page. <button type="button" className="underline" onClick={() => void nextPage()}>Try again</button></p>}
         {pagination('bottom')}
       </>}
     </section>
@@ -172,6 +178,11 @@ function GutenbergCatalog() {
   const canGoNext = page < pageCount && (catalog.hasNextPage || allBooks.length > page * RESULTS_PER_PAGE);
   const pagination = (position: 'top' | 'bottom') => <AudiobookCatalogPagination label="Gutenberg audiobooks" page={page} pageCount={pageCount} total={total} isFetching={catalog.isFetchingNextPage} canGoNext={canGoNext} onPrevious={() => setPage(Math.max(1, page - 1))} onNext={() => void nextPage()} position={position} />;
   const isSearchPending = query !== term.trim();
+  const catalogIssues: PageStatusIssue[] = [
+    ...(catalog.isError && !catalog.data ? [{ label: "Gutenberg audiobooks couldn't be loaded" }] : []),
+    ...(catalog.isFetchNextPageError ? [{ label: "The next Gutenberg page couldn't be loaded" }] : []),
+  ];
+  const retryCatalog = () => { if (catalog.isFetchNextPageError) void nextPage(); else void catalog.refetch(); };
 
   return <div className="space-y-5">
     <section className="space-y-3">
@@ -179,10 +190,10 @@ function GutenbergCatalog() {
       <p className="text-sm text-muted-foreground">AI-narrated Project Gutenberg books from the Open Audiobook Collection, hosted by Internet Archive. Rights and listening availability may vary by country; check each source item.</p>
     </section>
     <section className="space-y-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-2xl font-bold">{query ? `Gutenberg results for “${query}”` : 'Explore Gutenberg Open Audiobooks'}</h2>{total > 0 && <span className="text-sm text-muted-foreground">{total.toLocaleString()} catalog items</span>}</div>
-      {(catalog.isLoading && !catalog.data) || isSearchPending ? <BookSkeletonGrid /> : catalog.isError && !catalog.data ? <div role="alert" className="rounded-lg border border-dashed p-6 text-sm">Unable to load the Gutenberg Open Audiobook catalog from Internet Archive. <button className="text-primary underline" onClick={() => void catalog.refetch()}>Try again</button></div> : total === 0 ? <div className="rounded-lg border border-dashed p-6 text-muted-foreground">{query ? 'No matching Gutenberg audiobooks were found.' : 'No Gutenberg audiobooks were found.'}</div> : <>
+      <PageStatusBadge issues={catalogIssues} onRetry={retryCatalog} isRetrying={catalog.isFetching} />
+      {(catalog.isLoading && !catalog.data) || isSearchPending ? <BookSkeletonGrid /> : catalog.isError && !catalog.data ? <div role="status" className="rounded-lg border border-dashed p-6 text-sm">Unable to load the Gutenberg Open Audiobook catalog from Internet Archive.</div> : total === 0 ? <div className="rounded-lg border border-dashed p-6 text-muted-foreground">{query ? 'No matching Gutenberg audiobooks were found.' : 'No Gutenberg audiobooks were found.'}</div> : <>
         {pagination('top')}
         {books.length ? <BookGrid books={books} sourceLabel="Gutenberg Open Audiobook" /> : <p role="status" className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">No audiobooks were found on this results page.</p>}
-        {catalog.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">Couldn’t load the next Gutenberg page. <button type="button" className="underline" onClick={() => void nextPage()}>Try again</button></p>}
         {pagination('bottom')}
       </>}
     </section>
@@ -210,7 +221,6 @@ function BookDetail({ id, source }: { id: string; source: 'librivox' | 'gutenber
   const player = usePlayer();
   const isLoading = source === 'librivox' ? libriVoxBook.isLoading : gutenbergBook.isLoading;
   const isError = source === 'librivox' ? libriVoxBook.isError : gutenbergBook.isError;
-  const error = source === 'librivox' ? libriVoxBook.error : gutenbergBook.error;
   const data = source === 'librivox' ? libriVoxBook.data : gutenbergBook.data;
 
   useSeoMeta({ title: data ? `${data.title} — Audiobooks — Ostrify` : 'Audiobook — Ostrify' });
@@ -218,7 +228,10 @@ function BookDetail({ id, source }: { id: string; source: 'librivox' | 'gutenber
   if (source === 'librivox' && !/^[a-z0-9][a-z0-9_-]{0,159}$/i.test(id)) return <div className="p-6">Audiobook not found. </div>;
   if (source === 'gutenberg' && !/^[a-z0-9][a-z0-9_-]{0,159}$/i.test(id)) return <div className="p-6">Audiobook not found. </div>;
   if (isLoading) return <div className="space-y-4 p-6"><Skeleton className="h-48 w-full" /><Skeleton className="h-48 w-full" /></div>;
-  if (isError) return <div role="alert" className="p-6">Couldn’t load this audiobook: {error?.message ?? 'Unknown error'}. <button className="text-primary underline" onClick={() => void (source === 'librivox' ? libriVoxBook.refetch() : gutenbergBook.refetch())}>Try again</button></div>;
+  if (isError) return <div className="space-y-4 p-4 sm:p-6">
+    <PageStatusBadge issues={[{ label: "This audiobook couldn't be loaded" }]} onRetry={() => void (source === 'librivox' ? libriVoxBook.refetch() : gutenbergBook.refetch())} isRetrying={source === 'librivox' ? libriVoxBook.isFetching : gutenbergBook.isFetching} />
+    <p role="status" className="text-muted-foreground">Couldn’t load this audiobook right now.</p>
+  </div>;
   if (!data) return <div className="p-6">Audiobook not found. </div>;
 
   const isCurrent = data.chapters.some(chapter => chapter.id === player.current?.id);

@@ -9,6 +9,7 @@ import { ArrowLeft, CalendarDays, Newspaper } from 'lucide-react';
 import { useAuthor } from '@/hooks/useAuthor';
 import { newsTitle } from '@/lib/newsTitle';
 import { QuoteNostrEventButton } from '@/components/music/QuoteNostrEventButton';
+import { PageStatusBadge } from '@/components/music/PageStatusBadge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useReturnPath } from '@/lib/returnPath';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
@@ -88,11 +89,11 @@ export default function MusicNewsPostPage({ filter }: { filter: NostrFilter }) {
 
       {!query.isPending && !event && (
         <div className="rounded-xl border border-dashed p-8 text-center">
+          {query.isError && <PageStatusBadge className="mb-4" showRelaySettingsLink issues={[{ label: "This music news post couldn't be loaded from your relays" }]} onRetry={() => void query.refetch()} isRetrying={query.isFetching} />}
           <h1 className="text-xl font-semibold">Post not found</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             This music news post couldn’t be loaded from your enabled read relays. It may have been removed or may not be available yet.
           </p>
-          <button type="button" onClick={() => void query.refetch()} className="mt-4 text-sm font-semibold text-primary underline">Try again</button>
         </div>
       )}
 

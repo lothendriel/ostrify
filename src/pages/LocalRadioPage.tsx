@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TrackArtwork } from '@/components/music/TrackArtwork';
+import { PageStatusBadge, type PageStatusIssue } from '@/components/music/PageStatusBadge';
 import { usePlayer } from '@/hooks/usePlayer';
 import { radioDirectoryRequest as directoryRequest, parseRadioStations as parseStations, radioStationTrack as stationTrack } from '@/lib/radio';
 
@@ -58,12 +59,22 @@ export default function LocalRadioPage() {
     event.preventDefault();
     setFilters({ name: draft.name.trim(), country: draft.country, state: draft.state.trim() });
   };
+  const pageIssues: PageStatusIssue[] = [
+    ...(countries.isError ? [{ label: "Country filters are unavailable right now; you can still search by station or region" }] : []),
+    ...(stations.isError ? [{ label: "The station directory couldn't be reached" }] : []),
+  ];
+  const retryPage = () => {
+    void countries.refetch();
+    void stationsQuery.refetch();
+  };
+  const retryingPage = countries.isFetching || stationsQuery.isFetching;
   return <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-8 sm:py-10">
     <header className="relative overflow-hidden rounded-2xl border border-violet-400/20 bg-gradient-to-br from-violet-900/80 via-indigo-950/80 to-card p-6 sm:p-10">
       <div aria-hidden="true" className="absolute -right-8 -top-12 hidden size-64 rounded-full border-[32px] border-white/5 sm:block" />
       <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-violet-200"><Radio className="size-4" /> Live from everywhere</p>
       <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Local Radio</h1>
       <p className="mt-3 max-w-xl text-base leading-relaxed text-violet-100/80 sm:text-lg">Find familiar voices close to home, or tune in somewhere new. Explore live internet radio from around the world.</p>
+      <PageStatusBadge className="mt-4" issues={pageIssues} onRetry={retryPage} isRetrying={retryingPage} />
     </header>
 
     <div className="flex items-center justify-between gap-4 rounded-xl border bg-card/60 p-4">
@@ -79,13 +90,12 @@ export default function LocalRadioPage() {
         <label className="space-y-1.5 text-sm font-medium"><span>State or region</span><Input value={draft.state} onChange={e => setDraft({ ...draft, state: e.target.value })} placeholder="e.g. Texas" maxLength={100} /></label>
         <Button type="submit" className="self-end"><Search className="size-4" /> Search stations</Button>
       </form>
-      {countries.isError && <p role="status" className="text-sm text-muted-foreground">Country filters are unavailable right now. You can still search by station or region. <button type="button" className="underline" onClick={() => void countries.refetch()}>Retry</button></p>}
     </section>
 
     <section aria-labelledby="stations-heading" className="space-y-4">
       <div className="flex items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-primary">Radio Browser directory</p><h2 id="stations-heading" className="mt-1 text-2xl font-bold">{filters.name || filters.country || filters.state ? 'Search results' : 'Popular stations'}</h2></div><span className="text-xs text-muted-foreground">{stations.data?.length ?? 0} loaded</span></div>
       {stations.isLoading && <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>}
-      {stations.isError && <div role="alert" className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">The station directory could not be reached. <button className="underline" onClick={() => void stationsQuery.refetch()}>Try again</button></div>}
+      {stations.isError && <div role="status" className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">The station directory could not be reached.</div>}
       {!stations.isLoading && !stations.isError && !stations.data?.length && <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No stations found. Try a broader search or another region.</div>}
       {!!stations.data?.length && <>{stationsPagination}<div className="grid gap-3 sm:grid-cols-2">{stations.data.map(station => <StationCard key={station.id} station={station} favorite={favorites.some(item => item.id === station.id)} toggleFavorite={toggleFavorite} />)}</div>{stationsPagination}</>}
     </section>
@@ -97,17 +107,21 @@ export function FavoriteRadioPage() {
   useSeoMeta({ title: 'Favorite Radio Stations — Ostrify', description: 'Your saved live radio stations.' });
   const { favorites, toggleFavorite } = useRadioFavorites();
   const sync = useRadioFavoritesSync();
+  const syncIssues: PageStatusIssue[] = [
+    ...(sync?.status === 'error' ? [{ label: sync.message || 'Favorites could not be synced to your relays' }] : []),
+    ...(sync?.status === 'partial' ? [{ label: sync.message || 'Some relays did not finish checking your favorites' }] : []),
+  ];
   return <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-8 sm:py-10">
     <header className="relative overflow-hidden rounded-2xl border border-violet-400/20 bg-gradient-to-br from-violet-900/80 via-indigo-950/80 to-card p-6 sm:p-10">
       <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-violet-200"><Heart className="size-4" /> Your library</p>
       <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Favorite Radio Stations</h1>
       <p className="mt-3 max-w-xl text-base leading-relaxed text-violet-100/80 sm:text-lg">Your favorite frequencies, all in one place.</p>
+      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={syncIssues} onRetry={() => sync?.requestSync()} isRetrying={sync?.status === 'syncing'} />
       <div role="status" className="mt-4 rounded-lg border border-white/15 bg-black/20 p-4 text-sm text-white/90">
         {!sync?.isSignedIn ? <p>Sign in with Nostr to sync favorites privately across devices. Existing browser-only favorites are imported into the first account that signs in.</p>
           : sync.status === 'syncing' || sync.status === 'local' ? <p>Checking your encrypted favorites on your relays…</p>
-            : sync.status === 'error' ? <div><p>Could not sync favorites: {sync.message}</p><p className="mt-1">Your changes remain in this browser. Retry when your signer and relays are available.</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={sync.requestSync}>Try again</Button><Button size="sm" variant="outline" asChild><Link to="/settings?tab=relays">Relay settings</Link></Button></div></div>
-              : sync.status === 'partial' ? <div><p>{sync.message}</p><p className="mt-1">Check your favorites again when those relays are available, especially before making changes on another device.</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={sync.requestSync}>Retry sync</Button><Button size="sm" variant="outline" asChild><Link to="/settings?tab=relays">Relay settings</Link></Button></div></div>
-                : <div><p>Favorites sync privately to your write relays using NIP-44 encryption. Sign in with the same account on another device to restore them.</p><Button className="mt-2" size="sm" variant="secondary" onClick={sync.requestSync}>Sync now</Button></div>}
+            : sync.status === 'error' || sync.status === 'partial' ? <div><p>Your changes remain in this browser. Sync again when your signer and relays are available.</p><Button className="mt-2" size="sm" variant="secondary" onClick={sync.requestSync}>Sync now</Button></div>
+              : <div><p>Favorites sync privately to your write relays using NIP-44 encryption. Sign in with the same account on another device to restore them.</p><Button className="mt-2" size="sm" variant="secondary" onClick={sync.requestSync}>Sync now</Button></div>}
       </div>
     </header>
     <section className="space-y-4" aria-labelledby="favorite-stations-heading">

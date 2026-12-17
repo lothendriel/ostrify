@@ -10,6 +10,7 @@ import type { Track } from "@/lib/music";
 import { CollectionHeader } from "@/components/music/CollectionHeader";
 import { TrackList } from "@/components/music/TrackList";
 import { NostrCollections } from "@/components/music/NostrCollections";
+import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Music } from "lucide-react";
@@ -68,6 +69,17 @@ const CategoryPage = () => {
   const wavlakeArtists = useMemo(() => wavlakeReleases(wavlakeTracks, 'artist'), [wavlakeTracks]);
   const wavlakeAlbums = useMemo(() => wavlakeReleases(wavlakeTracks, 'album'), [wavlakeTracks]);
   const collectionShuffleKey = collectionShuffle && collectionShuffle.categoryId === id ? collectionShuffle.key : undefined;
+  const categoryIssues: PageStatusIssue[] = [
+    ...(isError && !nostrTracks.length ? [{ label: "Nostr tracks couldn't be loaded from your relays" }] : []),
+    ...(isWavlakeError ? [{ label: "Some Wavlake catalog results are unavailable right now" }] : []),
+    ...(tuniverse.isError ? [{ label: "Some Tuniverse tracks couldn't be loaded for this genre" }] : []),
+  ];
+  const retryCategory = () => {
+    void refetch();
+    void refetchWavlake();
+    void tuniverse.refetch();
+  };
+  const categoryRetrying = isLoading || isWavlakeLoading || tuniverse.isFetching;
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect */
@@ -94,8 +106,7 @@ const CategoryPage = () => {
         tracks={visibleTracks}
       />
       <div className="px-3 sm:px-6 space-y-8">
-        {isError && !nostrTracks.length && <p role="alert" className="text-sm text-muted-foreground">Could not load this category from your relays. <button type="button" onClick={() => void refetch()} className="text-primary underline">Try again</button></p>}
-        {isWavlakeError && <p role="status" className="text-sm text-muted-foreground">Some Wavlake catalog results are unavailable right now. <button type="button" onClick={() => void refetchWavlake()} className="text-primary underline">Try again</button></p>}
+        <PageStatusBadge showRelaySettingsLink issues={categoryIssues} onRetry={retryCategory} isRetrying={categoryRetrying} />
         <section className="space-y-4" aria-labelledby="category-tracks-heading">
           <div>
             <h2 id="category-tracks-heading" className="text-2xl font-bold">Explore tracks</h2>
@@ -106,7 +117,6 @@ const CategoryPage = () => {
             {subgenres.map(subgenre => <Button key={subgenre.id} type="button" size="sm" variant={selectedSubgenre?.id === subgenre.id ? 'default' : 'outline'} style={selectedSubgenre?.id === subgenre.id ? { backgroundColor: '#007d38', color: '#fff' } : undefined} aria-pressed={selectedSubgenre?.id === subgenre.id} onClick={() => { const next = new URLSearchParams(searchParams); next.set('subgenre', subgenre.id); next.delete('page'); setSearchParams(next); }}>{subgenre.label}</Button>)}
           </div>}
           <h3 className="text-lg font-semibold">{selectedSubgenre?.label ?? `${category.label} tracks`}</h3>
-          {tuniverse.isError && <p role="status" className="text-sm text-muted-foreground">Some Tuniverse tracks couldn’t be loaded for this genre.</p>}
           <TrackList
             key={`${category.id}:${selectedSubgenre?.id ?? 'all'}`}
             tracks={visibleTracks}
@@ -114,7 +124,7 @@ const CategoryPage = () => {
             page={trackPage}
             onPageChange={setTrackPage}
             alwaysShowPagination
-            emptyMessage={selectedSubgenre ? `No ${selectedSubgenre.label} tracks found in the available results. Try another sub-genre or browse all ${category.label}.` : `No ${category.label} tracks found right now. Results depend on available sources and publisher tags.`}
+            emptyMessage={categoryIssues.length && tracks.length === 0 ? `No ${category.label} tracks could be loaded from the available sources right now.` : selectedSubgenre ? `No ${selectedSubgenre.label} tracks found in the available results. Try another sub-genre or browse all ${category.label}.` : `No ${category.label} tracks found right now. Results depend on available sources and publisher tags.`}
           />
         </section>
         {(isLoading || isWavlakeLoading) && tracks.length === 0 ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" aria-label="Loading artists and albums">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="aspect-square rounded-lg" />)}</div> : <NostrCollections tracks={categoryNostrTracks} categoryId={category.id} wavlakeArtists={wavlakeArtists} wavlakeAlbums={wavlakeAlbums} shuffleSeed={collectionShuffleKey ?? 0} />}

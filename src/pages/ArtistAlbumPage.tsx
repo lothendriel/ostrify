@@ -7,6 +7,7 @@ import { Disc3, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TrackList } from '@/components/music/TrackList';
+import { PageStatusBadge } from '@/components/music/PageStatusBadge';
 import { SharePageButton } from '@/components/music/SharePageButton';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
 import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
@@ -43,7 +44,14 @@ export default function ArtistAlbumPage() {
   const artistPath = `/${identifier}`;
 
   if (query.isLoading) return <div className="space-y-6 p-4 sm:p-6"><Skeleton className="h-48 w-full rounded-xl" /><Skeleton className="h-72 w-full rounded-xl" /></div>;
-  if (query.isError) return <div className="space-y-4 p-6"><p role="alert" className="text-sm text-destructive">Couldn’t load this album’s tracks from your selected relays. <button className="underline" onClick={() => void query.refetch()}>Try again</button></p></div>;
+  if (query.isError) return <div className="space-y-4 p-4 sm:p-6">
+    <header>
+      <p className="text-sm font-semibold uppercase tracking-wider text-brand-violet">Nostr album</p>
+      <h1 className="mt-2 break-words text-3xl font-bold tracking-tight sm:text-4xl">{title || 'Album'}</h1>
+      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[{ label: "This album's tracks couldn't be loaded from your relays" }]} onRetry={() => void query.refetch()} isRetrying={query.isFetching} />
+    </header>
+    <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">This album’s tracks couldn’t be loaded from your selected relays right now.</div>
+  </div>;
   if (!album) return <div className="space-y-4 p-6"><div className="rounded-lg border border-dashed p-8 text-center"><h1 className="text-2xl font-bold">Album not found</h1><p className="mt-2 text-sm text-muted-foreground">This album title is not present in the tracks currently returned by your relays.</p></div></div>;
 
   const image = sanitizeUrl(album.image);

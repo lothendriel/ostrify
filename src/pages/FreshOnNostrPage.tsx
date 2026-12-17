@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { useSeoMeta } from "@unhead/react";
 import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
 import { TrackList } from "@/components/music/TrackList";
+import { PageStatusBadge } from "@/components/music/PageStatusBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** The page shows only the newest tracks, sorted by when they hit Nostr. */
@@ -26,13 +27,8 @@ export default function FreshOnNostrPage() {
       <header>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Fresh on Nostr</h1>
         <p className="mt-2 max-w-2xl text-muted-foreground">The newest tracks hitting the relays, across your tastes and beyond.</p>
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={query.isError ? [{ label: "Recent music couldn't be loaded from your relays" }] : []} onRetry={() => void query.refetch()} isRetrying={query.isFetching} />
       </header>
-
-      {query.isError && tracks.length === 0 && (
-        <div role="alert" className="rounded-lg border border-dashed border-border px-4 py-5 text-sm text-muted-foreground">
-          Could not load recent music from your relays. Try again in a moment.
-        </div>
-      )}
 
       {query.isLoading && tracks.length === 0 ? (
         <div className="space-y-2" aria-label="Loading fresh tracks">
@@ -46,7 +42,7 @@ export default function FreshOnNostrPage() {
           hidePagination
           bulkSelect={false}
           selectionLabel="fresh tracks"
-          emptyMessage="No new tracks found right now. Results depend on your relays."
+          emptyMessage={query.isError ? "Recent music couldn't be loaded from your relays right now." : "No new tracks found right now. Results depend on your relays."}
         />
       )}
     </main>

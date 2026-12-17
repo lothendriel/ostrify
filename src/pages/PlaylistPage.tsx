@@ -101,7 +101,7 @@ const PlaylistPage = () => {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-6">
         <h1 className="text-2xl font-bold">Playlist</h1>
-        {user ? <LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => void refetchLibrary()} /> : <p className="text-muted-foreground">Sign in to load your playlists.</p>}
+        {user ? <LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => { void refetchLibrary(); void refetch(); }} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} /> : <p className="text-muted-foreground">Sign in to load your playlists.</p>}
         <p className="text-muted-foreground">{isPartial || isLibraryError || !hasReadRelays ? 'This playlist may not have loaded yet.' : 'Playlist not found.'}</p>
       </div>
     );
@@ -148,7 +148,7 @@ const PlaylistPage = () => {
         }
       />
       <div className="px-3 sm:px-6">
-        <div className="mb-4"><LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => void refetchLibrary()} /></div>
+        <div className="mb-4"><LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => { void refetchLibrary(); void refetch(); }} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} /></div>
         {tracks.length > 1 && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-64">
@@ -172,7 +172,7 @@ const PlaylistPage = () => {
           {(filter.trim() || sort !== "original") && <p className="text-xs text-muted-foreground">View only · saved playlist order is unchanged.</p>}
           {sort === "original" && !filter.trim() && playlist && !playlist.isLiked && !playlist.isTunestrFavorites && !playlist.isOtherStreamsFavorites && <p className="text-xs text-muted-foreground">Drag rows or use the up/down controls to save a new playlist order.</p>}
         </div>}
-        {!!data?.unavailable && <p role="status" className="mb-4 text-sm text-muted-foreground">{data.unavailable} saved track(s) could not be loaded right now. They remain in your playlist. <button type="button" className="text-primary underline disabled:opacity-50" disabled={isFetching} onClick={() => void refetch()}>{isFetching ? 'Retrying…' : 'Try again'}</button></p>}
+        {!!data?.unavailable && <p role="status" className="mb-4 text-sm text-muted-foreground">{data.unavailable} saved track(s) could not be loaded right now. They remain in your playlist.</p>}
         {filter.trim() && visibleTracks.length === 0 && !isLoading
           ? <div className="rounded-lg border border-dashed px-6 py-10 text-center">
               <p className="text-muted-foreground">No tracks match “{filter.trim()}”.</p>
@@ -183,7 +183,7 @@ const PlaylistPage = () => {
               isLoading={isLoading}
               onRemove={handleRemove}
               onReorder={sort === "original" && !filter.trim() && playlist && !playlist.isLiked && !playlist.isTunestrFavorites ? handleReorder : undefined}
-              emptyMessage={data?.unavailable ? "Your saved songs couldn't be loaded. Try again in a moment." : "This playlist is empty. Add songs from anywhere using the + menu."}
+              emptyMessage={data?.unavailable ? "Your saved songs couldn't be loaded." : "This playlist is empty. Add songs from anywhere using the + menu."}
             />}
       </div>
 

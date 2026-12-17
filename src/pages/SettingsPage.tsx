@@ -26,6 +26,7 @@ import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COLOR_THEMES, DEFAULT_COLOR_THEME, hasFreeHolidayThemes, isHolidayTheme, type ColorTheme } from "@/lib/colorThemes";
+import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 
 /** Collapsible sections on the Relays tab, used by Expand all and Collapse all. */
 const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'relay-auth', 'blossom-servers'];
@@ -48,6 +49,11 @@ const SettingsPage = () => {
   const privacy = useProfilePrivacy();
   const { toast } = useToast();
   const { loudnessNormalization, setLoudnessNormalization, trackFades, setTrackFades } = usePlayer();
+  const directoryIssues: PageStatusIssue[] = user && directory.hasReadRelays && directory.isError ? [{ label: "Could not check your current directory listing" }] : [];
+  const privacyIssues: PageStatusIssue[] = [
+    ...(user && privacy.isError ? [{ label: "Could not load your Ostrify privacy preferences" }] : []),
+    ...(user && privacy.isPartial && !privacy.isLoading ? [{ label: "Some read relays did not finish; your profile settings may be incomplete or out of date" }] : []),
+  ];
 
   return (
     <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
@@ -155,13 +161,13 @@ const SettingsPage = () => {
         <CardHeader>
           <CardTitle>Ostrify directory</CardTitle>
           <CardDescription>Opt in to a public Nostr listing so people can find your name and profile picture in Ostrify. This does not share your listening activity. Turning it off publishes a withdrawal; relays or clients may retain older copies.</CardDescription>
+          <PageStatusBadge className="mt-2 self-start" showRelaySettingsLink issues={directoryIssues} onRetry={() => void directory.refetch()} isRetrying={directory.isFetching} />
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex items-center gap-3"><Switch id="directory-visibility" checked={directory.enabled} disabled={!user || !directory.hasReadRelays || directory.isLoading || directory.isError || directory.update.isPending} onCheckedChange={(active) => directory.update.mutate(active, { onSuccess: () => toast({ title: active ? 'Directory listing published' : 'Directory listing withdrawn', description: active ? 'Your profile is publicly discoverable on relays that received the listing.' : 'Your withdrawal was published. Other relays may retain older copies.' }), onError: (error) => toast({ title: 'Could not update directory visibility', description: error.message, variant: 'destructive' }) })} /><label htmlFor="directory-visibility" className="text-sm font-medium">Make my Ostrify profile discoverable</label></div>
           {!user && <p className="text-sm text-muted-foreground">Log in to manage your listing.</p>}
           {user && !directory.hasReadRelays && <p className="text-sm text-muted-foreground">Enable a read relay to check your listing.</p>}
           {user && directory.hasReadRelays && directory.isLoading && <p className="text-sm text-muted-foreground">Checking your listing…</p>}
-          {directory.isError && <p role="alert" className="text-sm text-destructive">Could not check your current listing. <button type="button" className="underline" onClick={() => void directory.refetch()}>Try again</button></p>}
           {directory.update.isPending && <p className="text-sm text-muted-foreground">Publishing…</p>}
         </CardContent>
       </Card>
@@ -170,12 +176,12 @@ const SettingsPage = () => {
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><UserRound className="size-5 text-primary" /> Profile privacy</CardTitle>
           <CardDescription>Choose which sections are visible on your public Ostrify profile. These privacy preferences are published in your Ostrify Nostr follow set. This only controls how Ostrify displays the sections; data and older copies may remain available on relays or to other clients.</CardDescription>
+          <PageStatusBadge className="mt-2 self-start" showRelaySettingsLink issues={privacyIssues} onRetry={() => void privacy.refetch()} isRetrying={privacy.isLoading} />
         </CardHeader>
         <CardContent className="space-y-4">
           {privacy.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading privacy preferences…</p>}
           {!privacy.isLoading && privacy.hasReadRelays === false && user && <p className="text-sm text-muted-foreground">Enable a read relay to load profile privacy settings.</p>}
-          {privacy.isError && <p role="alert" className="text-sm text-destructive">Could not load Ostrify privacy preferences. Retry before changing visibility.</p>}
-          {user && privacy.isPartial && !privacy.isLoading && <p role="status" className="text-sm text-muted-foreground">Some relays did not finish. Your profile settings may be incomplete or out of date. Retry or review your read relays in the Relays tab. <button type="button" className="underline" onClick={() => void privacy.refetch()}>Try again</button></p>}
+          {privacy.isError && <p role="status" className="text-sm text-muted-foreground">Retry before changing visibility.</p>}
           {([
             ['liked', 'Liked songs', Heart],
             ['artists', 'Followed artists', Music2],

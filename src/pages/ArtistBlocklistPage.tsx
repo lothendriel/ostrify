@@ -12,6 +12,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useArtistBlocklistEditor, useBlockedArtists } from '@/hooks/useArtistBlocklist';
 import { isBlocklistModerator, parseArtistPubkey } from '@/lib/artistBlocklist';
 import NotFound from '@/pages/NotFound';
+import { PageStatusBadge } from '@/components/music/PageStatusBadge';
 
 /**
  * Moderator-only page. Anyone who isn't one of the two moderators gets the standard 404,
@@ -35,7 +36,7 @@ export default function ArtistBlocklistPage() {
 function ModeratorBlocklist() {
   useSeoMeta({ title: 'Artist blocklist — Ostrify' });
   const editor = useArtistBlocklistEditor();
-  const { blocked, isLoading, isError, lists, refetch } = useBlockedArtists();
+  const { blocked, isLoading, isFetching, isError, lists, refetch } = useBlockedArtists();
   const [input, setInput] = useState('');
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -72,6 +73,7 @@ function ModeratorBlocklist() {
           Blocked artists' tracks are hidden from Ostrify for everyone. Either moderator can block or unblock, and the newest decision wins.
           The tracks stay public on Nostr relays and other clients may still show them.
         </p>
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={isError ? [{ label: 'Could not load the blocklist from relays' }] : []} onRetry={refetch} isRetrying={isFetching} />
       </div>
 
       <Card>
@@ -102,10 +104,7 @@ function ModeratorBlocklist() {
           {isLoading ? (
             <p className="text-sm text-muted-foreground">Loading blocklist…</p>
           ) : isError ? (
-            <div className="space-y-2">
-              <p role="alert" className="text-sm text-destructive">Could not load the blocklist from relays.</p>
-              <Button type="button" variant="outline" size="sm" onClick={refetch}>Try again</Button>
-            </div>
+            <p role="status" className="text-sm text-muted-foreground">Could not load the blocklist from relays.</p>
           ) : blocked.length === 0 ? (
             <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">No artists are blocked.</p>
           ) : (

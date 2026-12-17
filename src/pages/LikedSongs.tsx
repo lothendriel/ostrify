@@ -96,7 +96,7 @@ const LikedSongs = () => {
         tracks={sortedTracks}
       />
       <div className="px-3 sm:px-6">
-        <div className="mb-4"><LibrarySyncStatus name="Liked Songs" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => void refetchLibrary()} /></div>
+        <div className="mb-4"><LibrarySyncStatus name="Liked Songs" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => { void refetchLibrary(); void refetch(); }} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your library` }] : []} /></div>
         {/* Only resolved tracks are offered: a track that could not be loaded here cannot be reacted to either.
             The offer itself is off unless it is turned on in Settings. */}
         <LikedReactionsBackfill trackIds={tracks.map(track => track.id)} enabled={config.likeReactionBackfill === true} />
@@ -124,7 +124,7 @@ const LikedSongs = () => {
             ? <p className="text-xs text-muted-foreground">View only · saved Liked Songs order is unchanged.</p>
             : <p className="text-xs text-muted-foreground">Drag rows or use the up/down controls to save a new order.</p>}
         </div>}
-        {!!data?.unavailable && <p role="status" className="mb-4 text-sm text-muted-foreground">{data.unavailable} saved track(s) could not be loaded right now. They remain in your library. <button type="button" className="text-primary underline disabled:opacity-50" disabled={isFetching} onClick={() => void refetch()}>{isFetching ? 'Retrying…' : 'Try again'}</button></p>}
+        {!!data?.unavailable && <p role="status" className="mb-4 text-sm text-muted-foreground">{data.unavailable} saved track(s) could not be loaded right now. They remain in your library.</p>}
         {filter.trim() && visibleTracks.length === 0 && !isLoading
           ? <div className="rounded-lg border border-dashed px-6 py-10 text-center">
               <p className="text-muted-foreground">No tracks match “{filter.trim()}”.</p>
@@ -135,7 +135,7 @@ const LikedSongs = () => {
               isLoading={isLoading}
               renderTrailingAction={track => track.kind === 'podcast' ? <Button type="button" size="sm" variant="ghost" disabled={removeFromPlaylist.isPending} onClick={() => removeFromPlaylist.mutate({ playlistId: LIKED_SONGS_ID, trackId: track.id }, { onSuccess: () => toast({ title: 'Removed from Liked Songs' }), onError: error => toast({ title: 'Could not remove episode', description: error.message, variant: 'destructive' }) })}>Remove from Liked Songs</Button> : null}
               onReorder={sort === "original" && !filter.trim() ? handleReorder : undefined}
-              emptyMessage={isPartial ? "Your Liked Songs may not be fully loaded from your relays yet." : data?.unavailable ? "Your saved songs couldn't be loaded. Try again in a moment." : "Songs you like will show up here. Tap the heart on any track."}
+              emptyMessage={isPartial ? "Your Liked Songs may not be fully loaded from your relays yet." : data?.unavailable ? "Your saved songs couldn't be loaded." : "Songs you like will show up here. Tap the heart on any track."}
             />}
       </div>
     </div>

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
 import { LoaderCircle, Play, TriangleAlert, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PageStatusBadge } from '@/components/music/PageStatusBadge';
 import { useTunestrStreamById } from '@/hooks/useTunestrStreams';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 
@@ -48,9 +49,9 @@ export default function StreamPage() {
   if (!data) {
     return <div className="space-y-3 p-6">
       <h1 className="flex items-center gap-2 text-2xl font-bold"><TriangleAlert className="size-5 text-amber-500" aria-hidden="true" /> Stream unavailable</h1>
+      <PageStatusBadge showRelaySettingsLink issues={stream.isError ? [{ label: "This stream couldn't be loaded from your relays" }] : []} onRetry={() => void stream.refetch()} isRetrying={stream.isFetching} />
       <p className="max-w-xl text-muted-foreground">This stream could not be found on your current relays. It may have ended, been replaced by a newer announcement, or be published to a relay you do not read from.</p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => void stream.refetch()}>Try again</Button>
         <Button asChild variant="ghost"><Link to="/music?source=streams">Browse live streams</Link></Button>
       </div>
     </div>;

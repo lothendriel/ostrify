@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSeoMeta } from "@unhead/react";
 import { Link } from "react-router-dom";
-import { ChevronRight, Leaf, RefreshCw, Sun } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ChevronRight, Leaf, Sun } from "lucide-react";
 import { useHomeTracks } from "@/hooks/useHomeTracks";
 import { useWavlakeCatalog, useWavlakeGenreCatalog } from "@/hooks/useWavlake";
 import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
@@ -27,7 +26,7 @@ import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { HomeHero } from "@/components/music/HomeHero";
 import { WeeklyDigest } from "@/components/music/WeeklyDigest";
 import { HomeGreetingBanner } from "@/components/music/HomeGreetingBanner";
-import { PageStatusBadge } from "@/components/music/PageStatusBadge";
+import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 import { CATEGORIES, categoriesForTrack, groupTracksByCategory } from "@/lib/categories";
 import { buildVariedHomeShelf } from "@/lib/homeRecommendations";
 import { readHomeShelfHistory, writeHomeShelfHistory } from "@/lib/homeShelfHistory";
@@ -272,6 +271,25 @@ const Index = () => {
     return { greeting: "Good evening", greetingImage: "/greeting-evening.webp" };
   })();
 
+  const [homeSectionIssues, setHomeSectionIssues] = useState<PageStatusIssue[]>([]);
+  const [homeNewsRetrySignal, setHomeNewsRetrySignal] = useState(0);
+  const handleHomeSectionIssues = useCallback((issues: PageStatusIssue[]) => setHomeSectionIssues(issues), []);
+  const homeIssues: PageStatusIssue[] = [
+    ...(homeTracksQuery.data?.failedRelays.length ? [{ label: "Some read relays didn't respond. Showing available music while they're unavailable.", relays: homeTracksQuery.data.failedRelays }] : []),
+    ...(homeTracksQuery.isError ? [{ label: "Music couldn't be loaded from your read relays. Genre shelves may be unavailable." }] : []),
+    ...(wavlake.isError ? [{ label: "Wavlake catalog results aren't available right now; genre shelves use other available music sources." }] : []),
+    ...(tuniverse.catalogFailed || tuniverse.isError || !!tuniverse.data?.failed ? [{ label: "Some Tuniverse music couldn't be loaded; Home shows music from available sources." }] : []),
+    ...homeSectionIssues,
+  ];
+  const retryHome = () => {
+    void homeTracksQuery.refetch();
+    void wavlake.refetch();
+    void (tuniverse.catalogFailed ? tuniverse.catalogRefetch() : tuniverse.refetch());
+    for (const query of genreCatalogQueries) void query.refetch();
+    setHomeNewsRetrySignal(signal => signal + 1);
+  };
+  const homeRetrying = homeTracksQuery.isFetching || wavlake.isFetching || tuniverse.isFetching || tuniverse.catalogLoading || genreCatalogQueries.some(query => query.isFetching);
+
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
       {!user && <HomeHero tracks={allMusic} onStartListening={() => document.getElementById('browse-genres-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />}
@@ -284,10 +302,9 @@ const Index = () => {
       <PageStatusBadge
         className="home-relay-status"
         showRelaySettingsLink
-        issues={homeTracksQuery.data?.failedRelays.length ? [{ label: "Some read relays didn't respond. Showing available music while they're unavailable.", relays: homeTracksQuery.data.failedRelays }] : []}
-        count={homeTracksQuery.data?.failedRelays.length ?? 0}
-        onRetry={() => { void homeTracksQuery.refetch(); }}
-        isRetrying={homeTracksQuery.isFetching}
+        issues={homeIssues}
+        onRetry={retryHome}
+        isRetrying={homeRetrying}
       />
       </div>
 
@@ -321,15 +338,12 @@ const Index = () => {
         <DeferredHomeSection title="Discover something new">{near => <DailyDiscoverySection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading || !near} active={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
       </div>
 
-      <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} />}</DeferredHomeSection>
+      <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} onIssuesChange={handleHomeSectionIssues} retrySignal={homeNewsRetrySignal} />}</DeferredHomeSection>
       <DeferredHomeSection title="Fresh on Nostr">{near => <HomeFreshTracks candidates={tracks} enabled={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
       <div id="home-podcasts" className="scroll-mt-4">
         <DeferredHomeSection title="Podcasts">{near => <HomePodcastsSection enabled={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
       </div>
 
-      {homeTracksQuery.isError && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-muted-foreground">Couldn’t load music from your read relays. Genre shelves may be unavailable. <button type="button" className="font-semibold text-primary underline" onClick={() => void homeTracksQuery.refetch()}>Try again</button></div>}
-      {wavlake.isError && <p role="status" className="text-xs text-muted-foreground">Wavlake catalog results aren’t available right now; genre shelves use other available music sources.</p>}
-      {(tuniverse.catalogFailed || tuniverse.isError || !!tuniverse.data?.failed) && <p role="status" className="text-xs text-muted-foreground">Some Tuniverse music couldn’t be loaded; Home shows music from available sources. <button type="button" className="font-semibold text-primary underline" onClick={() => void (tuniverse.catalogFailed ? tuniverse.catalogRefetch() : tuniverse.refetch())}>Retry</button></p>}
       <section aria-label="Browse music by genre" className="grid grid-cols-1 gap-6 sm:grid-cols-2 2xl:grid-cols-3">
         {orderedCategoryShelves.map(({ category, tracks: categoryTracks }) => (
           <DeferredHomeSection key={category.id} title={category.label} rootMargin="600px 0px">

@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrackList } from "@/components/music/TrackList";
+import { PageStatusBadge } from "@/components/music/PageStatusBadge";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useArtistTracks, groupIntoAlbums } from "@/hooks/useArtistTracks";
 import { useAppContext } from "@/hooks/useAppContext";
@@ -62,6 +63,8 @@ export function MyUploadsManager() {
   const hasError = authorTracks.isError && identifiedTracks.isError && allOwnedTracks.length === 0;
   const visibleAlbumCount = albums.filter(album => album.tracks.some(track => track.visibility !== "hidden")).length;
   const [expandedAlbumId, setExpandedAlbumId] = useState<string>();
+  const retryUploads = () => { void authorTracks.refetch(); void identifiedTracks.refetch(); };
+  const uploadsRetrying = authorTracks.isFetching || identifiedTracks.isFetching;
   useSeoMeta({ title: `My uploads — ${ownerName} — Ostrify` });
 
   const invalidateTrackQueries = async () => Promise.all([
@@ -99,7 +102,7 @@ export function MyUploadsManager() {
   if (!user) return <div className="mx-auto max-w-3xl space-y-4 p-6"><h1 className="text-3xl font-bold">My uploads</h1><div className="rounded-xl border border-dashed p-8 text-center"><p className="text-muted-foreground">Log in to manage tracks and albums you have published.</p></div></div>;
 
   return <div className="space-y-8 p-4 sm:p-6">
-    <header className="rounded-xl bg-gradient-to-br from-emerald-950 via-teal-950 to-card p-6 sm:p-8"><p className="text-sm font-semibold uppercase tracking-wider text-emerald-200">Your music</p><h1 className="mt-2 text-4xl font-extrabold tracking-tight sm:text-5xl">My uploads</h1><p className="mt-3 max-w-2xl text-sm text-muted-foreground">Manage how your published tracks and album releases appear in Ostrify. Hidden means hidden in Ostrify only—not private on Nostr.</p><p className="mt-2 text-sm text-muted-foreground">{allOwnedTracks.length} tracks · {visibleAlbumCount} visible albums</p><Link to="/my-profile" className="mt-4 inline-flex text-sm font-semibold text-primary hover:underline">Back to your profile</Link></header>
+    <header className="rounded-xl bg-gradient-to-br from-emerald-950 via-teal-950 to-card p-6 sm:p-8"><p className="text-sm font-semibold uppercase tracking-wider text-emerald-200">Your music</p><h1 className="mt-2 text-4xl font-extrabold tracking-tight sm:text-5xl">My uploads</h1><p className="mt-3 max-w-2xl text-sm text-muted-foreground">Manage how your published tracks and album releases appear in Ostrify. Hidden means hidden in Ostrify only—not private on Nostr.</p><p className="mt-2 text-sm text-muted-foreground">{allOwnedTracks.length} tracks · {visibleAlbumCount} visible albums</p><PageStatusBadge className="mt-4" showRelaySettingsLink issues={hasError ? [{ label: "Your uploads couldn't be loaded from your read relays or DROPS" }] : []} onRetry={retryUploads} isRetrying={uploadsRetrying} /><Link to="/my-profile" className="mt-4 inline-flex text-sm font-semibold text-primary hover:underline">Back to your profile</Link></header>
 
     <section aria-labelledby="uploaded-albums-heading" className="space-y-4">
       <div><h2 id="uploaded-albums-heading" className="text-2xl font-bold">Albums</h2><p className="text-sm text-muted-foreground">Album visibility controls apply only to tracks you published. Mixed-visibility albums are marked visible if at least one of your tracks is visible.</p></div>
@@ -115,9 +118,9 @@ export function MyUploadsManager() {
 
     <section aria-labelledby="uploaded-tracks-heading" className="space-y-4">
       <div><h2 id="uploaded-tracks-heading" className="text-2xl font-bold">Tracks</h2><p className="text-sm text-muted-foreground">Your uploaded tracks, 20 per page. Use the visibility button on a track to update it.</p></div>
-      {hasError && <p role="alert" className="text-sm text-destructive">Couldn’t load your uploads from your read relays or DROPS. <button type="button" className="underline" onClick={() => { void authorTracks.refetch(); void identifiedTracks.refetch(); }}>Try again</button></p>}
+      {hasError && <p role="status" className="text-sm text-muted-foreground">Couldn’t load your uploads from your read relays or DROPS.</p>}
       {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
-      <TrackList tracks={allOwnedTracks} isLoading={isLoading} bulkSelect={false} pageSize={RESULTS_PER_PAGE} emptyMessage="No uploaded tracks were found on your read relays or DROPS." renderTrailingAction={track => <div className="flex items-center gap-2"><span className="hidden text-xs text-muted-foreground sm:inline">{track.visibility === "hidden" ? "Hidden in Ostrify" : "Visible on Ostrify"}</span><Button type="button" size="sm" variant="outline" disabled={publish.isPending || track.event?.kind !== 36787} onClick={() => { void updateVisibility(track, track.visibility === "hidden" ? "public" : "hidden").catch(error => setMessage(error instanceof Error ? error.message : "Could not update track visibility.")); }}>{track.visibility === "hidden" ? "Show" : "Hide"}</Button></div>} />
+      <TrackList tracks={allOwnedTracks} isLoading={isLoading} bulkSelect={false} pageSize={RESULTS_PER_PAGE} emptyMessage={hasError ? "Your uploaded tracks couldn't be loaded from your read relays or DROPS." : "No uploaded tracks were found on your read relays or DROPS."} renderTrailingAction={track => <div className="flex items-center gap-2"><span className="hidden text-xs text-muted-foreground sm:inline">{track.visibility === "hidden" ? "Hidden in Ostrify" : "Visible on Ostrify"}</span><Button type="button" size="sm" variant="outline" disabled={publish.isPending || track.event?.kind !== 36787} onClick={() => { void updateVisibility(track, track.visibility === "hidden" ? "public" : "hidden").catch(error => setMessage(error instanceof Error ? error.message : "Could not update track visibility.")); }}>{track.visibility === "hidden" ? "Show" : "Hide"}</Button></div>} />
     </section>
   </div>;
 }
