@@ -460,6 +460,12 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     });
   };
   const onComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Ctrl+Enter (or Cmd+Enter on macOS) sends the message, even while the mention picker is open.
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      if (!sending) void send();
+      return;
+    }
     if (!mentionOpen) return;
     if (event.key === 'Escape') { event.preventDefault(); setMentionQuery(null); return; }
     if (mentionCandidates.length === 0) return;
@@ -777,6 +783,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
         <Textarea
           ref={composerRef}
           aria-label="Message Ostrify Chat"
+          aria-keyshortcuts="Control+Enter Meta+Enter"
           aria-autocomplete={mentionOpen ? 'list' : undefined}
           aria-expanded={mentionOpen}
           aria-controls={mentionOpen ? 'chat-mention-list' : undefined}
@@ -809,7 +816,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
           </PopoverContent>
         </Popover>
       </div>
-      <Button className="w-full" disabled={!text.trim() || sending || cooling} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : cooling ? `Wait ${Math.ceil(sendWaitMs / 1000)}s` : 'Send message'}</Button>
+      <Button className="w-full" title="Send message (Ctrl+Enter)" disabled={!text.trim() || sending || cooling} onClick={() => void send()}><Send className="size-4" /> {sending ? 'Sending…' : cooling ? `Wait ${Math.ceil(sendWaitMs / 1000)}s` : 'Send message'}</Button>
     </div>
   </section>;
 }
