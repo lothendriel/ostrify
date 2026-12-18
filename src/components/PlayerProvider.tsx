@@ -13,7 +13,7 @@ import { fetchLikedArtistKeys } from "@/lib/smartShuffleLiked";
 import { useNostr } from "@nostrify/react";
 import { fetchMusicFeedTracks, usePodcastIndexMusic } from "@/hooks/usePodcasts";
 import { planSmartShuffle, smartShuffleKey, SMART_SHUFFLE_TOPUP_EVERY } from "@/lib/smartShuffle";
-import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismissed, markSmartSaved, recordSmartPlay } from "@/lib/smartShuffleFeedback";
+import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismissed, recordSmartPlay } from "@/lib/smartShuffleFeedback";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 import { FLUSH_PLAYER_STATE_EVENT, isDeviceSyncApplying } from "@/lib/deviceSync";

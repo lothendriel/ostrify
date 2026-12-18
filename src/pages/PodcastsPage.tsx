@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSeoMeta } from "@unhead/react";
-import { Mic, Radio, Globe2, ChevronLeft, ChevronRight, Play, Search, Heart, ListPlus, RefreshCw } from "lucide-react";
+import { Mic, Radio, Globe2, ChevronLeft, ChevronRight, Play, Search, Heart, ListPlus } from "lucide-react";
 import { usePodcastEpisodes, useNostrPodcastEpisodeFeed, useNostrPodcastShows, useNostrPodcastShow, useNostrPodcastEpisodesForShow, useFountainPodcastShows, usePodcastIndexSearch, usePodcastIndexEpisodes, usePodcastFavorites, usePodcastFavoriteActions, findPodcastShowFavorite, fountainShowFavorite, podcastEpisodeFavorite, isMockPodcastTitle, type PodcastShow, type PodcastFavorite } from "@/hooks/usePodcasts";
 import { TrackCard } from "@/components/music/TrackCard";
 import { TrackArtwork } from "@/components/music/TrackArtwork";

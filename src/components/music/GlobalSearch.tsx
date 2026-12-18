@@ -5,17 +5,15 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, Disc3, Mic, Music2, Radio, Search, UserRound, X } from 'lucide-react';
 import { nip19 } from 'nostr-tools';
 import type { Track } from '@/lib/music';
-import { audiobookPath, useAudiobookLibrary, type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
+import { audiobookPath, useAudiobookLibrary } from '@/hooks/useAudiobookLibrary';
 import { usePlayer } from '@/hooks/usePlayer';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { sanitizeUrl } from '@/lib/sanitize';
-import { isMockPodcastTitle } from '@/hooks/usePodcasts';
 import { useDebouncedSearchTerm, useSearchSources } from '@/hooks/useSearchSources';
 import { queryTerms, scoreSearchItem } from '@/lib/searchMatch';
 
 import { radioStationTrack } from '@/lib/radio';
-import type { RadioStation } from '@/hooks/useRadioFavorites';
 import { useQueryCacheVersion } from '@/hooks/useQueryCacheVersion';
 
 type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Artist' | 'User' | 'Publisher' | 'Live radio';
@@ -32,26 +30,6 @@ interface Suggestion {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isTrack(value: unknown): value is Track {
-  if (!isRecord(value)) return false;
-  return typeof value.id === 'string' && typeof value.title === 'string' &&
-    typeof value.url === 'string' && !!sanitizeUrl(value.url) && typeof value.pubkey === 'string' &&
-    Array.isArray(value.topics) && value.topics.every(topic => typeof topic === 'string') &&
-    (value.kind === 'music' || value.kind === 'podcast' || value.kind === 'audiobook');
-}
-
-function cachedTracks(value: unknown): Track[] {
-  if (Array.isArray(value)) return value.flatMap(item => {
-    if (isTrack(item)) return [item];
-    if (isRecord(item) && isTrack(item.track)) return [item.track];
-    return [];
-  });
-  if (!isRecord(value)) return [];
-  if (Array.isArray(value.tracks)) return value.tracks.filter(isTrack);
-  if (Array.isArray(value.pages)) return value.pages.flatMap(page => cachedTracks(page));
-  return [];
 }
 
 function cachedProfileName(value: unknown): string | undefined {
@@ -355,16 +333,3 @@ function publisherHref(name: string, npub?: string): string {
   return npub ? `/${npub}` : `/search?q=${encodeURIComponent(name)}`;
 }
 
-function cachedShowResults(value: unknown): Record<string, unknown>[] {
-  if (Array.isArray(value)) return value.filter(isRecord);
-  if (!isRecord(value) || !Array.isArray(value.pages)) return [];
-  return value.pages.flatMap(page => isRecord(page) && Array.isArray(page.shows) ? page.shows.filter(isRecord) : []);
-}
-
-function cachedBooks(value: unknown): SavedAudiobook[] {
-  if (!isRecord(value) || !Array.isArray(value.pages)) return [];
-  return value.pages.flatMap(page => {
-    if (!isRecord(page) || !Array.isArray(page.books)) return [];
-    return page.books.filter((book): book is SavedAudiobook => isRecord(book) && typeof book.id === 'string' && typeof book.title === 'string' && typeof book.author === 'string' && Array.isArray(book.covers));
-  });
-}

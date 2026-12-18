@@ -118,7 +118,6 @@ export function scoreCandidate({ track, profile, feedback, favoriteArtists, like
   const followed = artists.some(artist => favoriteArtists.has(artist));
   const liked = !followed && artists.some(artist => likedArtists.has(artist));
   const relationships = followed ? 1 : liked ? LIKED_ARTIST_RELATIONSHIP : NEUTRAL;
-  const related = followed || liked;
 
   // Community engagement: optional, neutral when unavailable.
   const engagementScore = engagement?.get(track.id);

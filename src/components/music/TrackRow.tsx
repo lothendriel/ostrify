@@ -34,7 +34,7 @@ interface TrackRowProps {
   trailingAction?: ReactNode;
 }
 
-export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onCreatePlaylist, onRemove, onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction }: TrackRowProps) {
+export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction }: TrackRowProps) {
   const player = usePlayer();
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;

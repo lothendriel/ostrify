@@ -70,7 +70,7 @@ const PairDevicePage = lazy(() => import("./pages/PairDevicePage"));
 function LegacyProfileRedirect({ prefix }: { prefix: "artist" | "friends" }) {
   const { nip19: identifier } = useParams<{ nip19: string }>();
   const { search, hash } = useLocation();
-  let isProfile = false;
+  let isProfile: boolean;
   try {
     const decoded = identifier ? nip19.decode(identifier) : undefined;
     isProfile = decoded?.type === "npub" || decoded?.type === "nprofile";

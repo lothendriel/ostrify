@@ -1,7 +1,7 @@
 import { ReactNode, useEffect } from 'react';
 import { z } from 'zod';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
-import { AppContext, type AppConfig, type AppContextType, type Theme, type RelayMetadata, type BlossomServerMetadata, type UserRelayExclusions } from '@/contexts/AppContext';
+import { AppContext, type AppConfig, type AppContextType, type Theme, type UserRelayExclusions } from '@/contexts/AppContext';
 import { APP_RELAYS, isRequiredAppRelay, normalizeRelayAddress } from '@/lib/appRelays';
 import { normalizeRelayUrl as parseRelayUrl } from '@/lib/outboxRelays';
 import { BlossomServerMetadataSchema, RelayMetadataSchema, UserRelayExclusionsSchema } from '@/lib/appConfigSchemas';

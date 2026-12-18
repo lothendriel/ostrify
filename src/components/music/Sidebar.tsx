@@ -55,7 +55,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const isDnd = useDndTheme();
   const { data: playlists, isLoading } = usePlaylists();
   const savedPlaylists = useSavedPlaylists();
-  const savedPlaylistActions = useSavedPlaylistActions();
   const audiobookLibrary = useAudiobookLibrary();
   const podcastFavorites = usePodcastFavorites();
   const savedAlbums = useSavedAlbums();

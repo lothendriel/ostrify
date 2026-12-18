@@ -8,7 +8,7 @@ import { usePlayer } from "@/hooks/usePlayer";
 import { normalizeRoomQueue, roomQueue, roomTrackKey, type ListeningRoom, type RoomTrack } from "@/hooks/useListeningRooms";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
-import { decryptForRoom, ROOM_APP_TAG, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
+import { decryptForRoom, ROOM_KIND, ROOM_PLAYBACK_KIND } from "@/lib/listeningRoom";
 import { beatWaitMs, hostWriteRelays, noteSignedBeat, ROOM_QUEUE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";

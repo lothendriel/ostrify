@@ -1181,7 +1181,7 @@ export function useDeleteListeningRoom() {
           ],
         });
       } catch (error) {
-        throw new Error(`Removed from Ostrify, but relays were not told: ${error instanceof Error ? error.message : "unknown error"}`);
+        throw new Error(`Removed from Ostrify, but relays were not told: ${error instanceof Error ? error.message : "unknown error"}`, { cause: error });
       }
       return { deletedMessages: ownMessages.length };
     },

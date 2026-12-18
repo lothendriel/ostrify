@@ -252,7 +252,6 @@ function RoomListSection({ heading, rooms, empty, statuses }: { heading: string;
 function RoomListItem({ room, status }: { room: ListeningRoom; status: RoomListStatus | undefined }) {
   const listeners = status?.listeners ?? 0;
   const nowPlaying = status?.trackKey ? room.details.track.title : undefined;
-  const live = !room.closed;
   return (
     <Link to={`/rooms/${room.id}`} className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3 hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">
       <div className="min-w-0 space-y-1">

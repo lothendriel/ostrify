@@ -9,7 +9,7 @@ import { fountainTrackId, fountainTrackUrl, podcastIndexTrackId, podcastIndexTra
 import { isOstrifyMusicPlaylist, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG } from '@/lib/musicPlaylists';
 import { useToast } from './useToast';
 import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, newestLibraryEvent, saveLibraryCoverage, useLibraryCoverage, nextLibraryTimestamp, libraryWriteWarning } from '@/lib/libraryQuery';
-import { parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, rememberPlaylistVisibility, type PublicMusicPlaylistDiscovery } from '@/lib/publicMusicPlaylists';
+import { parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, rememberPlaylistVisibility } from '@/lib/publicMusicPlaylists';
 import { getUserDataReadRelays } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
 import type { PublicMusicPlaylistInfiniteData } from '@/hooks/usePublicMusicPlaylists';

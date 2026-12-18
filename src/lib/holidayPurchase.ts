@@ -26,7 +26,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     response = await fetch(url, requestInit);
   } catch (error) {
     // A timeout means the service is slow, not blocked; retrying through the proxy would just wait again.
-    if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('The payment service took too long to respond. Try again.');
+    if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('The payment service took too long to respond. Try again.', { cause: error });
     response = await fetch(corsProxyUrl(url), requestInit);
   }
   if (!response.ok) throw new Error(`Request failed (${response.status}).`);

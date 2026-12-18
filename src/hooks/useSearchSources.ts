@@ -9,7 +9,7 @@ import { useWavlakeSearch, type CatalogItem } from '@/hooks/useWavlake';
 import { useLibriVoxCatalog, type LibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobookCatalog, type GutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
 import { useOstrifyDirectory, type DirectoryPerson } from '@/hooks/useOstrifyDirectory';
-import { queryTerms, rankSearchItems, scoreSearchItem, type SearchableFields } from '@/lib/searchMatch';
+import { queryTerms, rankSearchItems, type SearchableFields } from '@/lib/searchMatch';
 
 export type SearchBook = LibriVoxBook | GutenbergAudiobook;
 
