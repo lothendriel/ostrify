@@ -34,6 +34,12 @@ const MAX_STORED_RELAYS_PER_AUTHOR = 10;
 const LIST_TTL_MS = 10 * 60 * 1000;
 const LOOKUP_BATCH_SIZE = 50;
 const LOOKUP_TIMEOUT_MS = 8000;
+/**
+ * Longest an outbox lookup waits for saved relay lists and health to load from IndexedDB.
+ * Storage can stall (for example in a suspended or restored browser app); after this wait
+ * lookups use memory and relays instead of holding the screen. A late restore still merges in.
+ */
+const RESTORE_WAIT_MS = 1500;
 const MAX_PERSISTED_LISTS = 2000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const PUBKEY_PATTERN = /^[0-9a-f]{64}$/;
@@ -88,6 +94,21 @@ const listCache = new Map<string, CachedList>();
 /** Lookups in flight, so concurrent features share one request per author. */
 const listLookups = new Map<string, Promise<void>>();
 
+/** Whether the saved relay lists and health have finished loading. */
+let restoreSettled = false;
+/** Set once an outbox lookup has waited its full share for the restore, so later lookups don't wait again. */
+let restoreWaitExpired = false;
+/** Set when a lookup finishes before the restore, so its save runs after the saved lists are merged. */
+let saveListsAfterRestore = false;
+
+function scheduleListsWrite(): void {
+  if (!restoreSettled) {
+    saveListsAfterRestore = true;
+    return;
+  }
+  scheduleOutboxWrite('lists', persistableRelayLists);
+}
+
 function freshList(pubkey: string, now: number): CachedList | undefined {
   const entry = listCache.get(pubkey);
   return entry && now - entry.fetchedAt < LIST_TTL_MS ? entry : undefined;
@@ -113,7 +134,7 @@ async function lookupBatch(nostr: NPool, readRelays: string[], batch: string[]):
       // An author missing from a partial answer is not cached, so the next lookup asks again.
       if (urls.length || result.complete) listCache.set(author, { urls, fetchedAt });
     }
-    scheduleOutboxWrite('lists', persistableRelayLists);
+    scheduleListsWrite();
   } catch {
     // Leave these authors as they were. A later lookup will retry.
   } finally {
@@ -134,6 +155,8 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
  * Write relays for several authors. Fresh cached lists are used as they are. Stale lists are used
  * at once and refreshed in the background. Authors with nothing cached wait for a lookup on
  * `readRelays`. Authors without a usable list get an empty list. Failed lookups degrade to empty lists.
+ * Saved lists are loaded first when available; if that storage read has not finished after a short
+ * wait, lookups continue without it and a late restore merges in.
  */
 export async function relayListsForAuthors(
   nostr: NPool,
@@ -141,7 +164,7 @@ export async function relayListsForAuthors(
   authors: string[],
   signal: AbortSignal,
 ): Promise<Record<string, string[]>> {
-  await restored;
+  await waitForRestore(signal);
   const unique = [...new Set(authors)];
   const now = Date.now();
   const toFetch = unique.filter(author => !freshList(author, now) && !listLookups.has(author));
@@ -386,6 +409,26 @@ function parseRelayLists(value: unknown, now = Date.now()): [string, CachedList]
   return result;
 }
 
+/** Wait for the saved state briefly. A stalled storage read must not hold outbox lookups forever. */
+function waitForRestore(signal: AbortSignal): Promise<void> {
+  if (restoreSettled || restoreWaitExpired || signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let finished = false;
+    const finish = (expired: boolean) => {
+      if (finished) return;
+      finished = true;
+      if (expired && !restoreSettled) restoreWaitExpired = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(true), RESTORE_WAIT_MS);
+    signal.addEventListener('abort', onAbort, { once: true });
+    void restored.then(() => finish(false), () => finish(false));
+  });
+}
+
 /** Load saved state once. Lists already fetched this session are kept, since they're newer. */
 const restored: Promise<void> = Promise.all([readOutboxData('lists'), readOutboxData('health')])
   .then(([lists, health]) => {
@@ -398,7 +441,12 @@ const restored: Promise<void> = Promise.all([readOutboxData('lists'), readOutbox
     // Storage problems leave the app working from memory.
   })
   .then(() => {
+    restoreSettled = true;
     // Only start saving once loading has finished, so a partial session can't overwrite saved data.
     onRelayHealthChange(() => scheduleOutboxWrite('health', persistableRelayHealth));
+    if (saveListsAfterRestore) {
+      saveListsAfterRestore = false;
+      scheduleOutboxWrite('lists', persistableRelayLists);
+    }
   });
 
