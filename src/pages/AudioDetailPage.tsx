@@ -199,7 +199,7 @@ export default function AudioDetailPage() {
       topics: (searchParams.get("topics") ?? "").slice(0, 700).split(",").filter(topic => /^[a-z0-9_-]{1,50}$/i.test(topic)).slice(0, 12),
       createdAt: Number.isFinite(createdAtValue) && createdAtValue > 0 ? createdAtValue : 0,
     } satisfies Track;
-  }, [trackId, searchParams]);
+  }, [trackId, searchParams, compressedFallback]);
   const nostrLookupId = useMemo(() => resolveTuneStrId(trackId), [trackId]);
   const fallbackEventKind = sharedTrack?.eventKind ?? (trackId.startsWith("tunestr:n94:") ? 1053 : undefined);
   const librivoxChapter = useMemo(() => parseAudiobookChapter(trackId, "librivox"), [trackId]);

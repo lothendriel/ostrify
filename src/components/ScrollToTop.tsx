@@ -37,7 +37,7 @@ export function ScrollToTop() {
     const saved = navigationType === 'POP' ? scrollPositions.get(location.key) : undefined;
     container.scrollTo(saved ?? 0);
     if (saved === undefined && container.target === window) window.scrollTo(0, 0);
-  }, [location.key, navigationType]);
+  }, [location.key, navigationType, location.pathname, location.search]);
 
   return null;
 }

@@ -236,7 +236,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     };
     for (const url of receiptWatch.relays) void watchRelay(url);
     return () => controller.abort();
-  }, [nostr, open, receiptWatch, toast, confirmPayment]);
+  }, [nostr, open, receiptWatch, toast, confirmPayment, queryClient]);
 
   // Some Lightning services (LUD-21) publish a verify URL that reports whether an invoice has been paid.
   // This confirms payments made from any wallet, not only the browser wallet or Nostr zap receipts.
