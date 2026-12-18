@@ -12,7 +12,6 @@ import { audiobookPath, getAudiobookLibrarySnapshot, subscribeAudiobookLibrary, 
 import { CATEGORIES } from '@/lib/categories';
 import { TrackList } from '@/components/music/TrackList';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { Track } from '@/lib/music';
 import { nip19 } from 'nostr-tools';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { useRadioFavorites, type RadioStation } from '@/hooks/useRadioFavorites';

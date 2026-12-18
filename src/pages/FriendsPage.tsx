@@ -1,4 +1,4 @@
-import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import type { NostrFilter } from '@nostrify/nostrify';
 import { usePageParam } from '@/hooks/usePageParam';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -34,7 +34,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { useProfilePrivacy } from '@/hooks/useProfilePrivacy';
 import { savedAlbumPath } from '@/lib/savedAlbums';
 import { useAppContext } from '@/hooks/useAppContext';
-import { queryLibraryEvents, saveLibraryCoverage, libraryReadRetryOptions, useLibraryCoverage, reconcileLibraryEvent, useLibraryRevision } from '@/lib/libraryQuery';
+import { queryLibraryEvents, reconcileLibraryEvent, useLibraryRevision } from '@/lib/libraryQuery';
 import { getUserRelayUrls } from '@/lib/appRelays';
 import { outboxEventsForProfile } from '@/lib/outboxRelays';
 import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';

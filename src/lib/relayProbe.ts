@@ -91,7 +91,6 @@ export function probeRelay(
     let sawAuth = false;
     let sawNotice = false;
     let socket: WebSocket | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const subscriptionId = `ostrify-relay-check-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
 
     /** The relay spoke, but did not answer the read: auth challenge or notice counts as reachable-but-limited. */
@@ -126,7 +125,7 @@ export function probeRelay(
     const onAbort = () => finish({ status: 'unreachable', reason: 'aborted' });
     signal?.addEventListener('abort', onAbort, { once: true });
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       finish(fallbackAfterResponse() ?? { status: 'unreachable', reason: 'timeout' });
     }, timeoutMs);
 

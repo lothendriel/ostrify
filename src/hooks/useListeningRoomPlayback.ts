@@ -227,7 +227,6 @@ export function usePublishRoomPlayback(
     if (!active || !sent || !sent.active) return;
     const predicted = sent.position + (sent.playing ? (Date.now() - sent.sentAt) / 1000 : 0);
     if (Math.abs(snapshot.progress - predicted) > HOST_SEEK_THRESHOLD_SECONDS) schedule(true, false, coalesce);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, snapshot.progress, schedule, coalesce]);
 
   useEffect(() => {

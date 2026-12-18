@@ -11,7 +11,7 @@ vi.mock('@/hooks/useFriends', () => ({
   useFriends: () => ({ data: { friends: [], incoming: [], outgoing: [] }, isLoading: false, isError: false, send: { mutate: vi.fn(), isPending: false } }),
   useNostrFollows: () => ({ data: [], isLoading: false }),
 }));
-vi.mock('@/hooks/useFollowedPeople', () => ({ useFollowedPeople: () => ({ data: { tags: [['ostrify-migration', 'nip17-friends-v1']] }, hasReadRelays: true, people: [], isLoading: false, isError: false, toggle: { mutate: vi.fn(), isPending: false }, mergePeople: { mutateAsync: vi.fn().mockResolvedValue(null) } }) }));
+vi.mock('@/hooks/useFollowedPeople', () => ({ useFollowedPeople: () => ({ data: { tags: [['ostrify-migration', 'nip17-friends-v1']] }, hasReadRelays: true, people: [], isLoading: false, isError: false, toggle: { mutate: vi.fn(), isPending: false }, mergePeople: { mutateAsync: vi.fn().mockResolvedValue(null) } }), useMutualPeople: () => ({ data: [] }) }));
 vi.mock('@/hooks/useFriendLibrary', () => ({ useFriendStatuses: () => ({ data: [] }), useFriendLibrary: () => ({ data: { playlists: [], artists: [] }, isLoading: false, isError: false }) }));
 vi.mock('@/hooks/useOstrifyDirectory', () => ({ useOstrifyDirectory: () => ({ hasReadRelays: true, data: [{ pubkey: '2'.repeat(64), name: 'Matt', picture: 'https://example.com/matt.jpg' }], isLoading: false, isError: false }) }));
 
