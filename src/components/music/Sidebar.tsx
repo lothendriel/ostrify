@@ -202,7 +202,9 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
   const { toast } = useToast();
   const [shouldLoad, setShouldLoad] = useState(false);
   const callbacks = useRef({ onNavigate, toast, player, title: playlist.title });
-  callbacks.current = { onNavigate, toast, player, title: playlist.title };
+  useEffect(() => {
+    callbacks.current = { onNavigate, toast, player, title: playlist.title };
+  });
   const tracksQuery = useTracksByIds(playlist.trackIds, liked || location.pathname === `/playlist/${playlist.id}` || shouldLoad);
   const tracks = useMemo(() => tracksQuery.data?.tracks ?? [], [tracksQuery.data]);
   const isQueue = tracks.length > 0 && player.queue.length === tracks.length && player.queue.every((track, index) => track.id === tracks[index]?.id);
@@ -290,7 +292,9 @@ function AudiobookLibraryItem({ books, favoriteCount, collectionCount, onNavigat
   const [selectedBook, setSelectedBook] = useState<SavedAudiobook>();
   const [loading, setLoading] = useState(false);
   const callbacks = useRef({ onNavigate, toast, player });
-  callbacks.current = { onNavigate, toast, player };
+  useEffect(() => {
+    callbacks.current = { onNavigate, toast, player };
+  });
   const isAudiobookQueue = !!player.current && player.current.kind === "audiobook" && books.some(book => {
     const source = book.source ?? "librivox";
     const catalogId = book.catalogId ?? book.id.replace(/^(librivox|gutenberg):/, "");
@@ -335,7 +339,9 @@ function AudiobookQueueLoader({ book, onLoaded, onError }: { book: SavedAudioboo
   const error = source === "gutenberg" ? gutenberg.error : librivox.error;
   const isError = source === "gutenberg" ? gutenberg.isError : librivox.isError;
   const callbacks = useRef({ onLoaded, onError });
-  callbacks.current = { onLoaded, onError };
+  useEffect(() => {
+    callbacks.current = { onLoaded, onError };
+  });
   const handled = useRef(false);
   useEffect(() => {
     if (handled.current) return;
@@ -357,7 +363,9 @@ function PodcastLibraryItem({ favorites, onNavigate }: { favorites: PodcastFavor
   const [selectedShow, setSelectedShow] = useState<PodcastFavorite>();
   const [loading, setLoading] = useState(false);
   const callbacks = useRef({ onNavigate, toast, player });
-  callbacks.current = { onNavigate, toast, player };
+  useEffect(() => {
+    callbacks.current = { onNavigate, toast, player };
+  });
   const shows = favorites.filter(favorite => !favorite.episode);
   const currentShow = player.current?.showId;
   const isSavedShowQueue = !!currentShow && !!player.current && shows.some(show => show.identity === currentShow || show.id === currentShow || (show.source === "nostr" && `nostr:${show.pubkey}` === currentShow) || (show.source === "fountain" && `fountain:show:id:${show.feedGuid}` === currentShow) || (show.source === "podcast-index" && `podcast-index:${show.feedId}` === currentShow)) && player.queue.every(track => track.showId === currentShow);
@@ -420,7 +428,9 @@ function PodcastIndexShowQueueLoader({ show, onLoaded, onError }: { show: Podcas
 
 function PodcastTracksLoader({ tracks, loading, error, onLoaded, onError }: { tracks: Track[]; loading: boolean; error?: string; onLoaded: (tracks: Track[]) => void; onError: (message: string) => void }) {
   const callbacks = useRef({ onLoaded, onError });
-  callbacks.current = { onLoaded, onError };
+  useEffect(() => {
+    callbacks.current = { onLoaded, onError };
+  });
   const handled = useRef(false);
   useEffect(() => {
     if (handled.current || loading) return;

@@ -47,7 +47,9 @@ export function HolidayThemeSync(): null {
   const { user } = useCurrentUser();
   const { config, updateConfig } = useAppContext();
   const ownedRef = useRef<string[]>(config.ownedHolidayThemes ?? []);
-  ownedRef.current = config.ownedHolidayThemes ?? [];
+  useEffect(() => {
+    ownedRef.current = config.ownedHolidayThemes ?? [];
+  }, [config.ownedHolidayThemes]);
 
   useEffect(() => {
     if (!user?.signer.nip44) return;

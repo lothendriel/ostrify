@@ -45,7 +45,9 @@ export function HomePodcastsSection({ enabled, sessionScope }: { enabled: boolea
   const snapshot = snapshotState?.key === snapshotKey ? snapshotState.tracks : stored;
   const [refreshing, setRefreshing] = useState(false);
   const currentSnapshotKey = useRef(snapshotKey);
-  currentSnapshotKey.current = snapshotKey;
+  useEffect(() => {
+    currentSnapshotKey.current = snapshotKey;
+  }, [snapshotKey]);
   const podcasts = usePodcastEpisodes(40, 10, enabled && !snapshot, sessionScope);
 
   useEffect(() => {

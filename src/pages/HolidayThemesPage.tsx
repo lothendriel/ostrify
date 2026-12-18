@@ -114,7 +114,9 @@ export default function HolidayThemesPage() {
 
   // Poll while an invoice is open so the theme unlocks soon after payment.
   const checkRef = useRef(checkPayment);
-  checkRef.current = checkPayment;
+  useEffect(() => {
+    checkRef.current = checkPayment;
+  });
   useEffect(() => {
     if (!pending) return;
     const interval = window.setInterval(() => void checkRef.current(true), 15_000);

@@ -108,7 +108,9 @@ function NostrAlbumQueueLoader({ album, onLoaded, onError }: { album: SavedAlbum
 
 function AlbumTracksLoader({ tracks, loading, error, onLoaded, onError }: { tracks: Track[]; loading: boolean; error?: string; onLoaded: (tracks: Track[]) => void; onError: (message: string) => void }) {
   const callbacks = useRef({ onLoaded, onError });
-  callbacks.current = { onLoaded, onError };
+  useEffect(() => {
+    callbacks.current = { onLoaded, onError };
+  });
   const handled = useRef(false);
   useEffect(() => {
     if (handled.current || loading) return;
