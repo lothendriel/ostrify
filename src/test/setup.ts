@@ -21,7 +21,7 @@ function jsdomWindow(): JsdomStorageWindow | undefined {
   return holder.jsdom?.window;
 }
 
-function useJsdomStorage(name: keyof JsdomStorageWindow) {
+function installJsdomStorage(name: keyof JsdomStorageWindow) {
   if (!jsdomWindow()) return;
 
   Object.defineProperty(globalThis, name, {
@@ -41,8 +41,8 @@ function useJsdomStorage(name: keyof JsdomStorageWindow) {
   });
 }
 
-useJsdomStorage('localStorage');
-useJsdomStorage('sessionStorage');
+installJsdomStorage('localStorage');
+installJsdomStorage('sessionStorage');
 
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {
