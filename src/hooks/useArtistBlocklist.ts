@@ -109,7 +109,7 @@ export function useArtistBlocklistEditor() {
 /** Artists currently blocked, after combining both moderators' lists. */
 export function useBlockedArtists(): { blocked: Array<[string, BlockedArtist]>; isLoading: boolean; isFetching: boolean; isError: boolean; lists: BlocklistList[]; refetch: () => void } {
   const query = useArtistBlocklistQuery();
-  const lists = query.data?.lists ?? [];
+  const lists = useMemo(() => query.data?.lists ?? [], [query.data]);
   const blocked = useMemo(() => [...resolveBlockedArtists(lists)].sort((a, b) => b[1].at - a[1].at), [lists]);
   return { blocked, isLoading: query.isLoading, isFetching: query.isFetching, isError: query.isError, lists, refetch: () => void query.refetch() };
 }

@@ -146,7 +146,7 @@ const Index = () => {
   const homeAccountScope = useHomeSessionScope();
   const shelfSessionScope = user?.pubkey ?? "public";
   const homeTracksQuery = useHomeTracks(discoveryEnabled, homeAccountScope);
-  const tracks = homeTracksQuery.data?.tracks ?? [];
+  const tracks = useMemo(() => homeTracksQuery.data?.tracks ?? [], [homeTracksQuery.data]);
   const tracksLoading = homeTracksQuery.isLoading;
   const wavlake = useWavlakeCatalog(undefined, discoveryEnabled, homeAccountScope);
   const wavlakeTracks = useMemo(() => wavlake.data?.pages.flatMap(page => page.tracks) ?? [], [wavlake.data]);
@@ -176,7 +176,7 @@ const Index = () => {
   const playlists = usePlaylists(discoveryEnabled, homeAccountScope);
   const likedPlaylist = playlists.data?.find(playlist => playlist.isLiked);
   const likedQuery = useTracksByIds(likedPlaylist?.trackIds, discoveryEnabled, [], homeAccountScope);
-  const likedTracks = likedQuery.data?.tracks ?? [];
+  const likedTracks = useMemo(() => likedQuery.data?.tracks ?? [], [likedQuery.data]);
   const categoryShelves = useMemo(() => {
     const tracksByCategory = groupHomeTracksByCategory(allMusic, genreCatalogTracksByGenre);
     return HOME_SHELF_CATEGORIES.map(category => {

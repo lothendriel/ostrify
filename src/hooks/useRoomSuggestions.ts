@@ -106,7 +106,7 @@ export function useRoomSuggestions(room: ListeningRoom, enabled: boolean) {
     },
   });
 
-  const all = query.data ?? [];
+  const all = useMemo(() => query.data ?? [], [query.data]);
   // Hosts see suggestions they have not decided on. Members see only their own, so they know it arrived.
   const pending = useMemo(() => isHost ? all.filter(item => !decided.has(item.id)) : [], [all, decided, isHost]);
   const mine = useMemo(() => all.filter(item => item.pubkey === user?.pubkey), [all, user?.pubkey]);

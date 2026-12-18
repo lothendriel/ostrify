@@ -34,7 +34,7 @@ const PlaylistPage = () => {
   const { user } = useCurrentUser();
   const { data: playlist, isLoading: playlistLoading, isFetching: isFetchingLibrary, isError: isLibraryError, hasReadRelays, isPartial, refetch: refetchLibrary } = usePlaylist(id);
   const { data, isLoading, isFetching, refetch } = useTracksByIds(playlist?.trackIds);
-  const tracks = data?.tracks ?? [];
+  const tracks = useMemo(() => data?.tracks ?? [], [data]);
   const { removeFromPlaylist, reorderPlaylist, deletePlaylist } = usePlaylistActions();
   const { toast } = useToast();
   const navigate = useNavigate();

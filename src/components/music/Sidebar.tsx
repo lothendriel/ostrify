@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useMatch } from "react-router-dom";
 import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones } from "lucide-react";
 import { nip19 } from "nostr-tools";
@@ -204,7 +204,7 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
   const callbacks = useRef({ onNavigate, toast, player, title: playlist.title });
   callbacks.current = { onNavigate, toast, player, title: playlist.title };
   const tracksQuery = useTracksByIds(playlist.trackIds, liked || location.pathname === `/playlist/${playlist.id}` || shouldLoad);
-  const tracks = tracksQuery.data?.tracks ?? [];
+  const tracks = useMemo(() => tracksQuery.data?.tracks ?? [], [tracksQuery.data]);
   const isQueue = tracks.length > 0 && player.queue.length === tracks.length && player.queue.every((track, index) => track.id === tracks[index]?.id);
   const isPlayingHere = isQueue && player.isPlaying;
   useEffect(() => {

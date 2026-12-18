@@ -29,7 +29,7 @@ const LikedSongs = () => {
   // for ID lookups. Pass them in so the same read set the playlist uses also resolves the songs.
   const readRelays = useViewerReadRelays();
   const { data, isLoading, isFetching, refetch } = useTracksByIds(playlist?.trackIds, true, readRelays);
-  const tracks = data?.tracks ?? [];
+  const tracks = useMemo(() => data?.tracks ?? [], [data]);
   const { reorderPlaylist, removeFromPlaylist } = usePlaylistActions();
   const { toast } = useToast();
   const [sort, setSort] = useState<PlaylistSort>("original");

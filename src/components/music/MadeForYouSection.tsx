@@ -110,7 +110,7 @@ export function MadeForYouSection({ candidates, isLoading, active = true, sessio
   const wavlake = useWavlakeCatalog(undefined, active, sessionScope);
   const likedPlaylist = playlists.data?.find(playlist => playlist.isLiked);
   const likedTracks = useTracksByIds(likedPlaylist?.trackIds, active, [], sessionScope);
-  const liked = likedTracks.data?.tracks ?? [];
+  const liked = useMemo(() => likedTracks.data?.tracks ?? [], [likedTracks.data]);
   const wavlakeTracks = useMemo(() => wavlake.data?.pages.flatMap(page => page.tracks) ?? [], [wavlake.data]);
   const mixCandidates = useMemo(() => [...candidates, ...wavlakeTracks], [candidates, wavlakeTracks]);
   const musicCandidates = useMemo(() => uniqueQueue(mixCandidates, 200), [mixCandidates]);

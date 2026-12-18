@@ -46,7 +46,7 @@ const CategoryPage = () => {
   const isWavlakeError = wavlakeQueries.some((query) => query.isError);
   const refetchWavlake = () => Promise.all(wavlakeQueries.map((query) => query.refetch()));
   const tuniverse = usePodcastIndexCategoryTracks(category?.id);
-  const tuniverseTracks = tuniverse.data?.tracks ?? [];
+  const tuniverseTracks = useMemo(() => tuniverse.data?.tracks ?? [], [tuniverse.data]);
   const tracks = useMemo(() => {
     const categoryNostrTracks = tracksInCategory(nostrTracks, category?.id ?? '');
     const seenIds = new Set(categoryNostrTracks.map((track) => track.id));

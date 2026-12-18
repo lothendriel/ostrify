@@ -57,6 +57,7 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
   useEffect(() => {
     setShown([]);
     if (!enabled || !room.key) return;
+    const activeTimers = timers.current;
     const controller = new AbortController();
     subscribeLive({
       nostr,
@@ -76,8 +77,8 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
     });
     return () => {
       controller.abort();
-      for (const timer of timers.current) window.clearTimeout(timer);
-      timers.current.clear();
+      for (const timer of activeTimers) window.clearTimeout(timer);
+      activeTimers.clear();
     };
   }, [enabled, room.id, room.host, room.key, nostr, relayKey, address, ownPubkey, showReaction]);
 
