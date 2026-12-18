@@ -256,6 +256,7 @@ function FriendsHome() {
   const followedPeople = useFollowedPeople();
   const { toast } = useToast();
   const migrationStarted = useRef(false);
+  const [hasStartedMigration, setHasStartedMigration] = useState(false);
   const [migrationRunning, setMigrationRunning] = useState(false);
   const [inviteIdentifier, setInviteIdentifier] = useState("");
   const hasCheckedMigration = followedPeople.data?.tags.some(([name, value]) => name === 'ostrify-migration' && value === 'nip17-friends-v1') ?? false;
@@ -293,11 +294,13 @@ function FriendsHome() {
     const oldFriendPubkeys = friends.data?.friends.map(friend => friend.pubkey) ?? [];
     if (!user || !followedPeople.hasReadRelays || followedPeople.isLoading || followedPeople.isError || followedPeople.isPartial || friends.isLoading || friends.isError || hasCheckedMigration || migrationStarted.current) return;
     migrationStarted.current = true;
+    setHasStartedMigration(true);
     setMigrationRunning(true);
     void followedPeople.mergePeople.mutateAsync(oldFriendPubkeys).then(() => {
       toast({ title: 'Existing Ostrify friends moved into your friends list' });
     }).catch(error => {
       migrationStarted.current = false;
+      setHasStartedMigration(false);
       toast({ title: 'Could not migrate existing friends', description: error instanceof Error ? error.message : 'Please retry from Friends.', variant: 'destructive' });
     }).finally(() => setMigrationRunning(false));
   }, [user, followedPeople.hasReadRelays, followedPeople.isLoading, followedPeople.isError, followedPeople.isPartial, hasCheckedMigration, followedPeople.mergePeople, friends.isLoading, friends.isError, friends.data, toast]);
@@ -307,7 +310,7 @@ function FriendsHome() {
     <div><h1 className="text-4xl font-bold">Friends</h1><p className="mt-2 text-muted-foreground">Follow someone on Ostrify to add them as a friend instantly. Artist follows stay separate. Ostrify follows are public on Nostr; existing confirmed friends will be added to this public list.</p>{migrationRunning && <p role="status" className="mt-2 text-sm text-muted-foreground">Moving your existing Ostrify friends to your follow list…</p>}<PageStatusBadge className="mt-4" showRelaySettingsLink issues={friendsIssues} onRetry={retryFriends} isRetrying={friendsRetrying} /></div>
     {!followedPeople.hasReadRelays && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Enable a read relay in Settings to add Ostrify friends.</p>}
     {friends.isLoading && <p role="status" className="text-sm text-muted-foreground">Checking for existing friends to migrate…</p>}
-    {followedPeople.hasReadRelays && !followedPeople.isLoading && !followedPeople.isPartial && !friends.isLoading && !friends.isError && !hasCheckedMigration && !migrationStarted.current && <p className="text-sm text-muted-foreground">Checking for existing friends to migrate…</p>}
+    {followedPeople.hasReadRelays && !followedPeople.isLoading && !followedPeople.isPartial && !friends.isLoading && !friends.isError && !hasCheckedMigration && !hasStartedMigration && <p className="text-sm text-muted-foreground">Checking for existing friends to migrate…</p>}
     <section className="space-y-3 rounded-xl border border-border/60 bg-secondary/20 p-4 sm:p-5">
       <div><h2 className="text-xl font-semibold">Invite someone to follow you</h2><p className="mt-1 text-sm text-muted-foreground">Enter their Nostr npub to send a private Ostrify invite. They can review your profile and choose to follow you.</p></div>
       <form className="flex flex-col gap-2 sm:flex-row" onSubmit={event => {

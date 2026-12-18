@@ -172,7 +172,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
   const [includeArtwork, setIncludeArtwork] = useState(true);
   const [artworkFailed, setArtworkFailed] = useState(false);
   const artworkUrl = sanitizeUrl(sharedTrack?.image);
-  const compressedFallbackRef = useRef<string | undefined>(undefined);
+  const [compressedFallback, setCompressedFallback] = useState<string | undefined>(undefined);
   const shortLinkRef = useRef<string | undefined>(undefined);
   const linkRequestIdRef = useRef(0);
 
@@ -180,7 +180,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
     if (!track) return;
     const requestId = ++linkRequestIdRef.current;
     const fallbackUrl = audioDetailUrl(track)?.toString();
-    compressedFallbackRef.current = fallbackUrl;
+    setCompressedFallback(fallbackUrl);
     shortLinkRef.current = undefined;
     setSharedTrack(track);
     setIncludeArtwork(true);
@@ -215,7 +215,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
     if (!sharedTrack || !message.trim() || !user || isPreparingLink) return;
 
     try {
-      const fallbackPath = compressedFallbackRef.current;
+      const fallbackPath = compressedFallback;
       const shortUrl = shortLinkRef.current;
       if (!fallbackPath || !shortUrl) throw new Error('The short-link service is unavailable right now. Your post was not published; please close and reopen this dialog to try again.');
 
@@ -289,7 +289,7 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
             </div>
           </div> : <p className="text-xs text-muted-foreground">No cover art available to include. You can still share the link.</p>}
           {!user && <p role="status" className="text-sm text-muted-foreground">Sign in with Nostr to publish this post.</p>}
-          {user && (linkError || !compressedFallbackRef.current) && <p role="status" className="text-sm text-destructive">Could not prepare a short link. Close and reopen this dialog to try again.</p>}
+          {user && (linkError || !compressedFallback) && <p role="status" className="text-sm text-destructive">Could not prepare a short link. Close and reopen this dialog to try again.</p>}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={isPending || isPreparingLink}>Cancel</Button>
             <Button type="submit" disabled={!user || !message.trim() || isPending || isPreparingLink}>

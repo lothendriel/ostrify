@@ -138,7 +138,7 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
   const [size, setSize] = useState<PlayerSize>(saved?.size ?? 'small');
   const [contentPane, setContentPane] = useState<HTMLDivElement | null>(null);
   const playbackRef = useRef({ position: saved?.position ?? 0, playing: saved?.playing ?? true });
-  const restoredRef = useRef(!!saved);
+  const [restored, setRestored] = useState(() => !!saved);
   const lastPlaybackWrite = useRef(0);
   const videoAnalyticsRef = useRef<{ onPlaying: () => void; onStopped: () => void } | null>(null);
 
@@ -217,8 +217,8 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
     docked={docked}
     minimized={minimized}
     size={size}
-    initialPosition={saved?.stream.id === stream.id && restoredRef.current ? saved.position : 0}
-    initialPlaying={saved?.stream.id === stream.id && restoredRef.current ? saved.playing : true}
+    initialPosition={saved?.stream.id === stream.id && restored ? saved.position : 0}
+    initialPlaying={saved?.stream.id === stream.id && restored ? saved.playing : true}
     onPlaybackChange={savePlayback}
     onAnalyticsState={playing => playing ? videoAnalyticsRef.current?.onPlaying() : videoAnalyticsRef.current?.onStopped()}
     onSizeChange={setSize}
@@ -232,7 +232,7 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
   const openVideo = (nextStream: VideoStream) => {
     if (nextStream.format === 'odysee' && !odyseeUrls(nextStream)) return;
     setVideoActive?.(true);
-    restoredRef.current = false;
+    setRestored(false);
     playbackRef.current = { position: 0, playing: true };
     setPlayback('unknown');
     setStream(nextStream);
