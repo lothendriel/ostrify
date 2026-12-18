@@ -1,35 +1,48 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
-// Node 22+ defines its own `localStorage` and `sessionStorage` globals. Without
-// `--localstorage-file` (required by Node 26) those getters return `undefined`
-// and warn, and Vitest's jsdom environment leaves existing globals in place, so
-// bare storage references resolve to Node's undefined value instead of jsdom's
-// working Storage. Point the globals at jsdom's Storage so app code and tests
-// share one store.
-function useDomStorage(name: 'localStorage' | 'sessionStorage') {
-  let storage: Storage | undefined;
-  try {
-    storage = window[name];
-  } catch {
-    return;
-  }
-  if (!storage) return;
-
-  try {
-    Object.defineProperty(globalThis, name, {
-      configurable: true,
-      enumerable: true,
-      writable: true,
-      value: storage,
-    });
-  } catch {
-    // Some runtimes may lock the global; jsdom's window storage still works.
-  }
+// Node 25+ defines its own `localStorage` and `sessionStorage` globals, which
+// return `undefined` (and warn) without `--localstorage-file`. Vitest's jsdom
+// environment copies jsdom's window keys onto the test global only when the key
+// does not already exist, and neither storage key is on its allowlist, so
+// Node's globals shadow jsdom's Storage. Vitest also aliases `window` to the
+// test global, so `window.localStorage` is undefined too. Read jsdom's real
+// Storage from the JSDOM instance Vitest keeps on `globalThis.jsdom` instead,
+// with a getter so each test file gets its own jsdom-backed storage.
+interface JsdomStorageWindow {
+  localStorage: Storage;
+  sessionStorage: Storage;
 }
 
-useDomStorage('localStorage');
-useDomStorage('sessionStorage');
+function jsdomWindow(): JsdomStorageWindow | undefined {
+  const holder = globalThis as typeof globalThis & {
+    jsdom?: { window?: JsdomStorageWindow };
+  };
+  return holder.jsdom?.window;
+}
+
+function useJsdomStorage(name: keyof JsdomStorageWindow) {
+  if (!jsdomWindow()) return;
+
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return jsdomWindow()?.[name];
+    },
+    set(value: Storage) {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value,
+      });
+    },
+  });
+}
+
+useJsdomStorage('localStorage');
+useJsdomStorage('sessionStorage');
 
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {
