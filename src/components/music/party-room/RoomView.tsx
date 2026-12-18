@@ -132,6 +132,16 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
   const listeningNow = freshPresence(presence, now, room.details.members)
     .sort((left, right) => (left === room.host ? -1 : right === room.host ? 1 : 0));
 
+  // --- Member: play the room's queue, or take a newer one without cutting off the current track. ---
+  const applyQueueAfterCurrent = () => {
+    const tracks = sharedQueue;
+    const position = tracks.findIndex(item => roomTrackKey(item) === roomTrackKey(player.current));
+    const upcoming = position >= 0 ? tracks.slice(position + 1) : tracks;
+    player.clearUpcomingQueue();
+    player.addToQueue(upcoming);
+    rememberApplied(sharedKeys);
+  };
+
   // Following replaces the member's queue with the room's, so a newer queue is taken up at once.
   useEffect(() => {
     if (following && queueChanged && !isHost) applyQueueAfterCurrent();
@@ -209,16 +219,6 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
     timer = window.setTimeout(run, backoff);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [hostNeedsUpdate, hostSignature, publishRetry]);
-
-  // --- Member: play the room's queue, or take a newer one without cutting off the current track. ---
-  const applyQueueAfterCurrent = () => {
-    const tracks = sharedQueue;
-    const position = tracks.findIndex(item => roomTrackKey(item) === roomTrackKey(player.current));
-    const upcoming = position >= 0 ? tracks.slice(position + 1) : tracks;
-    player.clearUpcomingQueue();
-    player.addToQueue(upcoming);
-    rememberApplied(sharedKeys);
-  };
 
   const togglePlay = () => {
     if (!track.url) return;

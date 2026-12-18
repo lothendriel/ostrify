@@ -79,6 +79,9 @@ export function DailyDiscoverySection({ candidates, isLoading, excludeTrackIds =
     }).filter(item => !dismissed.includes(item.track.id)).slice(0, 10),
   });
 
+  const excludeTrackIdKey = excludeTrackIds.join('|');
+  const excludeTrackUrlKey = excludeTrackUrls.join('|');
+
   useEffect(() => {
     if (snapshot || !active || isLoading || pending) return;
     const date = new Date();
@@ -88,7 +91,7 @@ export function DailyDiscoverySection({ candidates, isLoading, excludeTrackIds =
     };
     writeHomeSessionSnapshot(snapshotKey, next);
     setSnapshotState({ key: snapshotKey, value: next });
-  }, [snapshot, active, isLoading, pending, allCandidates, liked, player.history, followedArtists.data, feedback, snapshotKey, excludeTrackIds.join('|'), excludeTrackUrls.join('|')]);
+  }, [snapshot, active, isLoading, pending, allCandidates, liked, player.history, followedArtists.data, feedback, snapshotKey, excludeTrackIdKey, excludeTrackUrlKey]);
 
   const saveSnapshot = (next: DiscoverySnapshot) => {
     writeHomeSessionSnapshot(snapshotKey, next);

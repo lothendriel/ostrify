@@ -1706,13 +1706,6 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       toggleMute,
       toggleShuffle,
       cycleShuffleSmartAndRefresh,
-      setSmartShuffleAndRefresh,
-      dismissRecommendation,
-      smartShuffle,
-      recommendedQueueIndexes,
-      recommendationReasons,
-      setSmartShuffleAndRefresh,
-      cycleShuffleSmartAndRefresh,
       cycleRepeat,
     ],
   );

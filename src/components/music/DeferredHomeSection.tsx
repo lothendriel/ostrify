@@ -9,15 +9,11 @@ interface DeferredHomeSectionProps {
 
 export function DeferredHomeSection({ title, children, rootMargin = "200px 0px" }: DeferredHomeSectionProps) {
   const ref = useRef<HTMLElement>(null);
-  const [isNearViewport, setIsNearViewport] = useState(false);
+  const [isNearViewport, setIsNearViewport] = useState(() => typeof IntersectionObserver === "undefined");
 
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setIsNearViewport(true);
-      return;
-    }
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return;
       setIsNearViewport(true);

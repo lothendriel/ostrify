@@ -28,6 +28,7 @@ export function HostRoomSharing() {
   const room = user && session ? readHostedRoom(user.pubkey, session.roomId) : undefined;
   const pubkey = user?.pubkey;
   const onRoomPage = !!session && location.pathname === `/rooms/${session.roomId}`;
+  const hasRoom = !!room;
 
   useEffect(() => {
     if (!pubkey || !session) return;
@@ -39,7 +40,7 @@ export function HostRoomSharing() {
     const remaining = HOST_SESSION_LIMIT_MS - (Date.now() - session.startedAt);
     const timer = window.setTimeout(() => setHostRoomSession(pubkey, undefined), Math.max(0, remaining));
     return () => window.clearTimeout(timer);
-  }, [pubkey, session?.roomId, session?.startedAt, room?.closed, !!room]);
+  }, [pubkey, session?.roomId, session?.startedAt, room?.closed, hasRoom]);
 
   if (!user || !session || !room || room.closed) return null;
   return <ActiveSharing key={session.startedAt} room={room} onRoomPage={onRoomPage} />;

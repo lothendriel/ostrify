@@ -22,6 +22,10 @@ interface ArtistLinkProps {
   stopPropagation?: boolean;
 }
 
+function safeNpubEncode(hex: string): string | undefined {
+  try { return nip19.npubEncode(hex); } catch { return undefined; }
+}
+
 /** A clickable artist name that navigates to the artist's page. */
 export function ArtistLink({ pubkey, artistId, artistPubkey, podcastIndexFeedId, podcastIndexEpisodeId, fallbackName, isUnverifiedArtist, className, stopPropagation = true }: ArtistLinkProps) {
   const validFeedId = typeof podcastIndexFeedId === 'number' && Number.isSafeInteger(podcastIndexFeedId) && podcastIndexFeedId > 0 && podcastIndexFeedId <= 999999999999 ? podcastIndexFeedId : undefined;
@@ -51,30 +55,21 @@ export function ArtistLink({ pubkey, artistId, artistPubkey, podcastIndexFeedId,
     return <Link to={`/wavlake/artist/${artistId}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className={cn("hover:underline hover:text-foreground focus-visible:underline", className)}>{name}</Link>;
   }
   if (artistPubkey) {
-    try {
-      const artist = nip19.npubEncode(artistPubkey);
-      const publisher = pubkey && pubkey !== artistPubkey && isUnverifiedArtist ? nip19.npubEncode(pubkey) : undefined;
-      return <span className={className}><Link to={`/${artist}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="hover:underline hover:text-foreground focus-visible:underline" title="Open the identified artist’s page">{name}</Link>{publisher && <> <Link to={`/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></>}</span>;
-    } catch {
-      return <span className={className}>{name}</span>;
-    }
+    const artist = safeNpubEncode(artistPubkey);
+    if (!artist) return <span className={className}>{name}</span>;
+    const publisher = pubkey && pubkey !== artistPubkey && isUnverifiedArtist ? safeNpubEncode(pubkey) : undefined;
+    if (pubkey && pubkey !== artistPubkey && isUnverifiedArtist && !publisher) return <span className={className}>{name}</span>;
+    return <span className={className}><Link to={`/${artist}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="hover:underline hover:text-foreground focus-visible:underline" title="Open the identified artist’s page">{name}</Link>{publisher && <> <Link to={`/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></>}</span>;
   }
   if (!pubkey) return <span className={className}>{fallbackName || 'Unknown artist'}</span>;
   if (isUnverifiedArtist) {
-    try {
-      const publisher = nip19.npubEncode(pubkey);
-      return <span className={className}>{name} <Link to={`/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></span>;
-    } catch {
-      return <span className={className}>{name}</span>;
-    }
+    const publisher = safeNpubEncode(pubkey);
+    if (!publisher) return <span className={className}>{name}</span>;
+    return <span className={className}>{name} <Link to={`/${publisher}`} onClick={(e) => { if (stopPropagation) e.stopPropagation(); }} className="text-xs hover:underline" title="View tracks published by this account">· Publisher</Link></span>;
   }
 
-  let npub: string;
-  try {
-    npub = nip19.npubEncode(pubkey);
-  } catch {
-    return <span className={className}>{name}</span>;
-  }
+  const npub = safeNpubEncode(pubkey);
+  if (!npub) return <span className={className}>{name}</span>;
 
   return (
     <Link

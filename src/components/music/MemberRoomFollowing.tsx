@@ -24,13 +24,14 @@ export function MemberRoomFollowing() {
     const joined = readJoinedRooms(user.pubkey).find(item => item.id === session.roomId && item.host === session.host);
     return joined ? roomFromJoined(joined) : undefined;
   }, [user?.pubkey, session?.roomId, session?.host]);
+  const hasRoom = !!room;
 
   // A session whose room is no longer on this device has nothing to follow.
   useEffect(() => {
     if (!user || !session || room) return;
     setMemberRoomSession(user.pubkey, undefined);
     saveFollowing(user.pubkey, session.roomId, false);
-  }, [user?.pubkey, session?.roomId, session?.title, !!room]);
+  }, [user?.pubkey, session?.roomId, session?.title, hasRoom]);
 
   if (!user || !session || !room) return null;
   return <ActiveFollowing key={`${session.roomId}:${session.host}`} room={room} enabled={!onRoomPage} />;
