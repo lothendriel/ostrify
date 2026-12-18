@@ -315,6 +315,8 @@ class AuthenticatedRelay extends NRelay1 {
  * answers its challenge. Waiting for that answer and sending the event again lets the publish
  * succeed instead of being counted as rejected. A declined or failed authentication still fails.
  */
+// Shared publish helper for UserRelayListManager; needs the internal AuthenticatedRelay..
+// eslint-disable-next-line react-refresh/only-export-components
 export async function publishWithAuth(
   pool: Pick<NPool, 'relay'>,
   url: string,

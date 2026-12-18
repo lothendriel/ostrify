@@ -21,7 +21,7 @@ import { useRadioSearch } from '@/hooks/useRadioSearch';
 import type { RadioStation } from '@/hooks/useRadioFavorites';
 import { useTunestrStreamById } from '@/hooks/useTunestrStreams';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
-import type { OdyseeVideo } from '@/components/music/TunestrPlayer';
+import type { OdyseeVideo } from '@/lib/odysee';
 
 /**
  * Listening statuses are free text. Ostrify publishes "Artist — Title", but other clients use

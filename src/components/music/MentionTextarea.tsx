@@ -2,9 +2,7 @@ import { useState, useRef, type ComponentProps, type KeyboardEvent, type MouseEv
 import { MentionPicker } from '@/components/music/MentionPicker';
 import { Textarea } from '@/components/ui/textarea';
 import { useMentionSearch, type MentionCandidate } from '@/hooks/useMentionSearch';
-
-/** Picked mentions in a draft: display text (e.g. "@Name") mapped to the person's pubkey. */
-export type MentionMap = Map<string, string>;
+import type { MentionMap } from '@/lib/mentions';
 
 /** Finds an active "@query" that ends at the caret and starts a word, so emails and "foo@bar" are not mentions. */
 function findMentionQuery(value: string, caret: number): { start: number; query: string } | null {
@@ -12,19 +10,6 @@ function findMentionQuery(value: string, caret: number): { start: number; query:
   const match = /(?:^|\s)@([^\s@]{0,64})$/.exec(before);
   if (!match) return null;
   return { start: before.length - match[1].length - 1, query: match[1] };
-}
-
-/**
- * Converts picked "@Name" display text into `nostr:npub…` references (NIP-27).
- * Publishing then adds `p` tags for the mentioned people automatically.
- */
-export function resolveMentions(text: string, mentions: MentionMap, npubEncode: (pubkey: string) => string): string {
-  let body = text;
-  // Longer names first, so "@Ann" does not match inside "@Anna".
-  for (const [display, pubkey] of [...mentions].sort((a, b) => b[0].length - a[0].length)) {
-    if (body.includes(display)) body = body.split(display).join(`nostr:${npubEncode(pubkey)}`);
-  }
-  return body;
 }
 
 type MentionTextareaProps = Omit<ComponentProps<typeof Textarea>, 'value' | 'onChange'> & {

@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useMusicDiscovery } from '@/hooks/useMusicDiscovery';
 import { mergeTunestrPages, streamCollectionFor, useTunestrLiveStreams, useTunestrStreams, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { useAppContext } from '@/hooks/useAppContext';
-import { odyseeUrls, type OdyseeVideo } from '@/components/music/TunestrPlayer';
+import { odyseeUrls, type OdyseeVideo } from '@/lib/odysee';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { Input } from '@/components/ui/input';
 import { LikeButton } from '@/components/music/LikeButton';

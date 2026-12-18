@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { OdyseeVideo } from '@/components/music/TunestrPlayer';
+import type { OdyseeVideo } from '@/lib/odysee';
 import type { TunestrStream } from '@/hooks/useTunestrStreams';
 
 export type VideoStream = TunestrStream | OdyseeVideo;

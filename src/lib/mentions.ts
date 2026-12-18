@@ -7,6 +7,22 @@ import { nip19 } from 'nostr-tools';
  */
 const PROFILE_REFERENCE = /(?:npub1|nprofile1)[02-9ac-hj-np-z]+/gi;
 
+/** Picked mentions in a draft: display text (e.g. "@Name") mapped to the person's pubkey. */
+export type MentionMap = Map<string, string>;
+
+/**
+ * Converts picked "@Name" display text into `nostr:npub…` references (NIP-27).
+ * Publishing then adds `p` tags for the mentioned people automatically.
+ */
+export function resolveMentions(text: string, mentions: MentionMap, npubEncode: (pubkey: string) => string): string {
+  let body = text;
+  // Longer names first, so "@Ann" does not match inside "@Anna".
+  for (const [display, pubkey] of [...mentions].sort((a, b) => b[0].length - a[0].length)) {
+    if (body.includes(display)) body = body.split(display).join(`nostr:${npubEncode(pubkey)}`);
+  }
+  return body;
+}
+
 /** Extracts the hex pubkeys of every profile referenced in the text (NIP-27 mentions). */
 export function mentionedPubkeys(content: string): string[] {
   const pubkeys: string[] = [];
