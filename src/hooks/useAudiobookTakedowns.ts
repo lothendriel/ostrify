@@ -18,7 +18,7 @@ const WRAP_SCAN_LIMIT = 500;
 /** Stop scanning once this many reports are found; older reports are still reachable via refetch. */
 const WRAP_REPORT_TARGET = 50;
 
-type ListsResult = { lists: BlocklistList[]; answered: number };
+type ListsResult = { lists: BlocklistList[]; answered: number; covered: number };
 
 function applyTakedownLists(queryClient: QueryClient, lists: BlocklistList[]): void {
   if (setTakenDownAudiobooks(resolveTakedowns(lists).keys())) {
@@ -64,7 +64,7 @@ export function useAudiobookTakedownSync(): void {
   useEffect(() => {
     // A relay outage must not clear the store: when no relay answered the lists are
     // empty, and applying them would reopen every taken-down book until relays recover.
-    if (result && result.answered > 0) applyTakedownLists(queryClient, result.lists);
+    if (result && result.covered > 0) applyTakedownLists(queryClient, result.lists);
   }, [result, queryClient]);
 }
 
@@ -72,7 +72,7 @@ export function useAudiobookTakedownSync(): void {
 export function useTakenDownAudiobooks() {
   const query = useTakedownListsQuery();
   const takenDown = useMemo(() => [...resolveTakedowns(query.data?.lists ?? [])].sort((a, b) => b[1].at - a[1].at), [query.data]);
-  return { takenDown, isLoading: query.isLoading, isFetching: query.isFetching, isError: query.isError || (query.data !== undefined && query.data.answered === 0), refetch: () => void query.refetch() };
+  return { takenDown, isLoading: query.isLoading, isFetching: query.isFetching, isError: query.isError || (query.data !== undefined && query.data.covered === 0), refetch: () => void query.refetch() };
 }
 
 /** Moderator-only: take a book down or restore it by publishing the moderator's full list. */
@@ -88,7 +88,8 @@ export function useAudiobookTakedownEditor() {
     mutationFn: async ({ catalogId, action }: { catalogId: string; action: BlocklistEntry['action'] }) => {
       if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the moderators can take audiobooks down.');
       // Read the latest lists first so this write doesn't drop entries from another device.
-      const { lists, answered } = await fetchTakedownLists(nostr, relays);
+      const { lists, answered, covered } = await fetchTakedownLists(nostr, relays);
+      if (covered < relays.length) throw new Error(`Only ${covered} of ${relays.length} relays responded; the takedown list may be incomplete. Try again when all relays are reachable.`);
       if (!answered) throw new Error('No relay responded, so the takedown list could not be updated. Try again.');
       const entries = new Map(lists.find(list => list.pubkey === user.pubkey)?.entries);
       entries.set(catalogId, { action, at: Math.floor(Date.now() / 1000) });
@@ -98,7 +99,7 @@ export function useAudiobookTakedownEditor() {
     },
     onSuccess: lists => {
       const prior = queryClient.getQueryData<ListsResult>(queryKey);
-      queryClient.setQueryData<ListsResult>(queryKey, { lists, answered: prior?.answered ?? 0 });
+      queryClient.setQueryData<ListsResult>(queryKey, { lists, answered: prior?.answered ?? 0, covered: prior?.covered ?? 0 });
       applyTakedownLists(queryClient, lists);
     },
   });

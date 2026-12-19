@@ -62,7 +62,7 @@ export function useArtistBlocklistSync(): void {
   useEffect(() => {
     // A relay outage must not clear the store: when no relay answered the lists are
     // empty, and applying them would unblock every blocked artist until relays recover.
-    if (result && result.answered > 0) applyBlocklistLists(queryClient, result.lists);
+    if (result && result.covered > 0) applyBlocklistLists(queryClient, result.lists);
   }, [result, queryClient]);
 }
 
@@ -78,7 +78,8 @@ export function useArtistBlocklistEditor() {
     mutationFn: async ({ pubkey, action }: { pubkey: string; action: BlocklistEntry['action'] }) => {
       if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the two moderators can change the artist blocklist.');
       // Read the latest lists first so this write doesn't drop entries from another device.
-      const { lists, answered } = await fetchBlocklists(nostr, relays);
+      const { lists, answered, covered } = await fetchBlocklists(nostr, relays);
+      if (covered < relays.length) throw new Error(`Only ${covered} of ${relays.length} relays responded; the blocklist may be incomplete. Try again when all relays are reachable.`);
       if (!answered) throw new Error('No relay responded, so the blocklist could not be updated. Try again.');
       const own = lists.find(list => list.pubkey === user.pubkey);
       const entries = new Map(own?.entries);
@@ -94,8 +95,8 @@ export function useArtistBlocklistEditor() {
       return { lists: [...lists.filter(list => list.pubkey !== user.pubkey), updated], accepted, total: relays.length };
     },
     onSuccess: ({ lists }) => {
-      const prior = queryClient.getQueryData<{ lists: BlocklistList[]; answered: number }>(queryKey);
-      queryClient.setQueryData(queryKey, { lists, answered: prior?.answered ?? 0 });
+      const prior = queryClient.getQueryData<{ lists: BlocklistList[]; answered: number; covered: number }>(queryKey);
+      queryClient.setQueryData(queryKey, { lists, answered: prior?.answered ?? 0, covered: prior?.covered ?? 0 });
       applyBlocklistLists(queryClient, lists);
     },
   });

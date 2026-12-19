@@ -9,7 +9,7 @@ import {
   type BlocklistEntry,
   type BlocklistList,
 } from '@/lib/artistBlocklist';
-import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
+import { fetchModerationLists } from '@/lib/moderationListCache';
 import { AUDIOBOOK_REPORT_LABEL, AUDIOBOOK_REPORT_NAMESPACE, AUDIOBOOK_REPORT_TAG, parseNostrAudiobookCatalogId } from '@/lib/audiobooks';
 import type { Rumor } from '@/lib/wrapLedger';
 
@@ -48,24 +48,18 @@ export function parseTakedownEvent(event: NostrEvent): BlocklistList | undefined
   return { pubkey: event.pubkey, createdAt: event.created_at, entries };
 }
 
-/** Fetch the newest takedown list from each moderator. `answered` counts relays that responded. */
-export async function fetchTakedownLists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number }> {
-  const results = await Promise.allSettled(relays.map(relay => nostr.relay(relay).query(
+/**
+ * Fetch the newest takedown list from each moderator.
+ * `answered` counts relays that responded; `covered` counts relays that either
+ * responded or contributed cached data. Cached results are reused when a relay fails.
+ */
+export async function fetchTakedownLists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number; covered: number }> {
+  const { events, answered, covered } = await fetchModerationLists(relays, relay => nostr.relay(relay).query(
     [{ kinds: [BLOCKLIST_KIND], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], '#d': [TAKEDOWN_LIST_ID], limit: 20 }],
     { signal: AbortSignal.timeout(8000) },
-  )));
-  const newest = new Map<string, NostrEvent>();
-  let answered = 0;
-  for (const result of results) {
-    if (result.status !== 'fulfilled') continue;
-    answered++;
-    for (const event of result.value) {
-      const prior = newest.get(event.pubkey);
-      if (!prior || isNewerReplaceableEvent(event, prior)) newest.set(event.pubkey, event);
-    }
-  }
-  const lists = [...newest.values()].map(parseTakedownEvent).filter((list): list is BlocklistList => !!list);
-  return { lists, answered };
+  ));
+  const lists = events.map(parseTakedownEvent).filter((list): list is BlocklistList => !!list);
+  return { lists, answered, covered };
 }
 
 /** Combine both moderators' lists. The newest decision per book wins; on a tie, the takedown wins. */

@@ -90,6 +90,9 @@ export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBo
   // Finished uploads, kept so a retry doesn't send the same large file again.
   const uploaded = useRef(new Map<string, string[][]>());
   const busy = !!progress;
+  // Next chapter number: highest existing track number + 1, or 1 for a new book.
+  // Using sectionCount alone can collide when a previous publish left numbering gaps.
+  const nextTrackNumber = existingBook?.chapters.reduce((max, ch) => Math.max(max, ch.trackNumber ?? 0), 0) ?? 0;
 
   // When a book is selected for append, pre-fill metadata from its newest chapter.
   const selectBook = (bookId: string) => {
@@ -123,13 +126,13 @@ export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBo
     if (!files) return;
     const skipped: string[] = [];
     const accepted: ChapterDraft[] = [];
-    const existingCount = existingBook?.sectionCount ?? 0;
+    const chapterCount = existingBook?.sectionCount ?? 0;
     for (const file of Array.from(files).sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }))) {
       if (!file.type.startsWith('audio/')) skipped.push(`${file.name} is not an audio file`);
       else if (file.size > AUDIOBOOK_CHAPTER_MAX_BYTES) skipped.push(`${file.name}: ${checkChapterSize(file.size).message}`);
       else accepted.push({ id: crypto.randomUUID(), file, title: chapterTitleFromFile(file.name) });
     }
-    const room = AUDIOBOOK_MAX_CHAPTERS - existingCount - chapters.length;
+    const room = AUDIOBOOK_MAX_CHAPTERS - chapterCount - chapters.length;
     if (accepted.length > room) skipped.push(`A book can have at most ${AUDIOBOOK_MAX_CHAPTERS} chapters`);
     setChapters(current => [...current, ...accepted.slice(0, Math.max(0, room))]);
     setMessage(skipped.length ? { text: `Some files were skipped. ${skipped.join('; ')}`, error: true } : undefined);
@@ -160,11 +163,11 @@ export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBo
         if (!coverUrl) throw new Error('The cover upload did not return a usable URL.');
       }
 
-      const existingCount = existingBook?.sectionCount ?? 0;
+      const firstTrackNumber = nextTrackNumber;
       let published = 0;
       const failures: string[] = [];
       for (const [index, chapter] of chapters.entries()) {
-        setProgress(`Uploading chapter ${existingCount + index + 1}…`);
+        setProgress(`Uploading chapter ${firstTrackNumber + index + 1}…`);
         try {
           const duration = await readDuration(chapter.file);
           const mediaTags = uploaded.current.get(chapter.id) ?? await upload.mutateAsync(chapter.file);
@@ -175,8 +178,8 @@ export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBo
             chapterId: chapter.id,
             url,
             chapterTitle: chapter.title,
-            // Chapter numbers continue from the existing book's count in append mode.
-            trackNumber: existingCount + index + 1,
+            // Chapter numbers continue from the highest existing track number in append mode.
+            trackNumber: firstTrackNumber + index + 1,
             book: { id: isAppend ? existingBook!.bookId : bookId, title, author, narrator, language, license, genres: genres.split(','), cover: coverUrl },
             rightsAttested: attested,
             mime: chapter.file.type,
@@ -275,14 +278,14 @@ export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBo
             <Input id="audiobook-chapters" type="file" accept="audio/*" multiple disabled={busy} onChange={event => { addFiles(event.target.files); event.target.value = ''; }} />
             <p className="text-sm text-muted-foreground">
               {isAppend
-                ? `Choose one audio file per new chapter. They will be numbered starting at ${existingBook!.sectionCount + 1}.`
+                ? `Choose one audio file per new chapter. They will be numbered starting at ${nextTrackNumber + 1}.`
                 : 'Choose one audio file per chapter. Files are sorted by name; use the arrows to change the order.'}
             </p>
             {chapters.length > 0 && (
               <ol className="divide-y divide-border rounded-md border">
                 {chapters.map((chapter, index) => {
                   const size = checkChapterSize(chapter.file.size);
-                  const chapterNumber = (existingBook?.sectionCount ?? 0) + index + 1;
+                  const chapterNumber = nextTrackNumber + index + 1;
                   return (
                     <li key={chapter.id} className="flex flex-wrap items-center gap-2 p-3">
                       <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{chapterNumber}</span>

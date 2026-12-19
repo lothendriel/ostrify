@@ -2,7 +2,7 @@ import { verifyEvent, nip19 } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import type { useNostr } from '@nostrify/react';
 import { CHAT_OWNER } from '@/lib/chat';
-import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
+import { fetchModerationLists } from '@/lib/moderationListCache';
 
 /** The two accounts that can block artists site-wide. Only these keys' lists are honored. */
 export const BLOCKLIST_MODERATOR_PUBKEYS: readonly string[] = [
@@ -54,23 +54,13 @@ export function parseBlocklistEvent(event: NostrEvent): BlocklistList | undefine
 }
 
 /** Fetch the newest list from each moderator across the given relays. `answered` counts relays that responded. */
-export async function fetchBlocklists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number }> {
-  const results = await Promise.allSettled(relays.map(relay => nostr.relay(relay).query(
+export async function fetchBlocklists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number; covered: number }> {
+  const { events, answered, covered } = await fetchModerationLists(relays, relay => nostr.relay(relay).query(
     [{ kinds: [BLOCKLIST_KIND], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], '#d': [BLOCKLIST_ID], limit: 20 }],
     { signal: AbortSignal.timeout(8000) },
-  )));
-  const newest = new Map<string, NostrEvent>();
-  let answered = 0;
-  for (const result of results) {
-    if (result.status !== 'fulfilled') continue;
-    answered++;
-    for (const event of result.value) {
-      const prior = newest.get(event.pubkey);
-      if (!prior || isNewerReplaceableEvent(event, prior)) newest.set(event.pubkey, event);
-    }
-  }
-  const lists = [...newest.values()].map(parseBlocklistEvent).filter((list): list is BlocklistList => !!list);
-  return { lists, answered };
+  ));
+  const lists = events.map(parseBlocklistEvent).filter((list): list is BlocklistList => !!list);
+  return { lists, answered, covered };
 }
 
 /**
