@@ -61,6 +61,55 @@ const AppConfigSchema = z.object({
   likeReactionBackfill: z.boolean().optional(),
 }) satisfies z.ZodType<AppConfig>;
 
+/**
+ * Per-field validators for the stored app config. Each top-level setting is checked on its own so
+ * one malformed value (for example a relay URL an older schema accepted) discards only that field
+ * instead of resetting the whole config to defaults on load.
+ */
+const AppConfigFieldSchemas = {
+  theme: AppConfigSchema.shape.theme,
+  colorTheme: AppConfigSchema.shape.colorTheme,
+  overrideSeasonalTheme: AppConfigSchema.shape.overrideSeasonalTheme,
+  ownedHolidayThemes: AppConfigSchema.shape.ownedHolidayThemes,
+  relayMetadata: AppConfigSchema.shape.relayMetadata,
+  appRelayMetadata: AppConfigSchema.shape.appRelayMetadata,
+  userRelayMetadata: AppConfigSchema.shape.userRelayMetadata,
+  userRelayPubkey: AppConfigSchema.shape.userRelayPubkey,
+  includeUserRelays: AppConfigSchema.shape.includeUserRelays,
+  excludedUserRelays: AppConfigSchema.shape.excludedUserRelays,
+  excludedUserRelayUrls: AppConfigSchema.shape.excludedUserRelayUrls,
+  excludedUserRelayPubkey: AppConfigSchema.shape.excludedUserRelayPubkey,
+  blossomServerMetadata: AppConfigSchema.shape.blossomServerMetadata,
+  useAppBlossomServers: AppConfigSchema.shape.useAppBlossomServers,
+  primaryBlossomServer: AppConfigSchema.shape.primaryBlossomServer,
+  likeReactionBackfill: AppConfigSchema.shape.likeReactionBackfill,
+} as const;
+
+/**
+ * Parse stored app config defensively: JSON must be an object, then each known field is validated
+ * independently. Unknown keys are ignored, invalid values are dropped, and the result is partial.
+ * This keeps a single corrupt setting from resetting every other preference.
+ */
+function deserializeAppConfig(value: string): Partial<AppConfig> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(value);
+  } catch {
+    return {};
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const source = raw as Record<string, unknown>;
+  const result: Record<string, unknown> = {};
+  for (const [key, schema] of Object.entries(AppConfigFieldSchemas)) {
+    if (!(key in source)) continue;
+    const candidate = source[key];
+    if (candidate === undefined) continue;
+    const parsed = schema.safeParse(candidate);
+    if (parsed.success) result[key] = parsed.data;
+  }
+  return result as Partial<AppConfig>;
+}
+
 export function AppProvider(props: AppProviderProps) {
   const {
     children,
@@ -74,10 +123,7 @@ export function AppProvider(props: AppProviderProps) {
     {},
     {
       serialize: JSON.stringify,
-      deserialize: (value: string) => {
-        const parsed: unknown = JSON.parse(value);
-        return AppConfigSchema.partial().parse(parsed);
-      }
+      deserialize: deserializeAppConfig,
     }
   );
 
