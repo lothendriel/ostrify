@@ -105,8 +105,8 @@ export interface WavlakeArtistTip {
   nostrPubkey?: string;
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
-  const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : profilePubkey || wavlakeArtist ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE;
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, zapEvent, tipMessage, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** A Nostr event (e.g. a playlist) the zap should reference with e/a tags. */ zapEvent?: NostrEvent; /** Custom tip message; defaults to the profile tip message. */ tipMessage?: string; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
+  const message = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : tipMessage ?? (profilePubkey || wavlakeArtist ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE);
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("100");
   const [invoice, setInvoice] = useState<string | null>(null);
@@ -336,7 +336,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           // Event zaps reference the signed message, stream, or track as well as its author. Audio tracks
           // need this too: without the `e` tag the receipt counts as a profile tip, and the artist's
           // dashboard shows the track with no zaps. The author check below keeps it to the artist's own event.
-          const event = chatEvent ?? track?.event;
+          const event = chatEvent ?? zapEvent ?? track?.event;
           if (event && event.pubkey === recipient.pubkey && verifyEvent(event)) {
             tags.push(["e", event.id], ["k", String(event.kind)]);
             const identifier = event.tags.find(([name]) => name === "d")?.[1];
@@ -459,16 +459,17 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   useEffect(() => {
     if (profilePubkey) onProfilePaymentAvailable?.(!!recipient, profileLookupDone);
   }, [profilePubkey, recipient, profileLookupDone, onProfilePaymentAvailable]);
-  if (!recipient || (!track && !chatEvent && !profileKey && !wavlakeArtist && !feedLightning) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
+  if (!recipient || (!track && !chatEvent && !profileKey && !wavlakeArtist && !feedLightning && !zapEvent) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
   // Never offer to tip yourself from your own profile page.
   if (profileKey && profileKey === user?.pubkey) return null;
+  if (zapEvent && zapEvent.pubkey === user?.pubkey && !profileKey) return null;
   return <>
     <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon" className={cn("size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground", className)} aria-label={`Zap ${recipient.name}`} ref={triggerRef} onClick={() => { setLockedRecipient(recipient); setOpen(true); }}><Zap className={cn("size-4 fill-yellow-400 text-yellow-400", iconClassName)} /></Button></TooltipTrigger><TooltipContent>Zap {recipient.role.toLowerCase()}</TooltipContent></Tooltip>
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-sm", video && "z-[80]")}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-primary" /> Support {recipient.role.toLowerCase()}</DialogTitle>
-          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : profileKey || wavlakeArtist ? "For their music on Ostrify" : `For “${track?.title}”`}</DialogDescription>
+          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : zapEvent?.kind === 30003 ? "For their playlist on Ostrify" : profileKey || wavlakeArtist ? "For their music on Ostrify" : `For “${track?.title}”`}</DialogDescription>
         </DialogHeader>
         <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground" role="status" aria-live="polite">
           <p className="font-medium text-foreground">{walletStatus === "sidecar" ? "Sidecar wallet detected" : walletStatus === "available" ? "Browser Lightning wallet detected" : walletStatus === "unsupported" ? "Browser wallet detected, but it does not support payments" : "No browser Lightning wallet detected"}</p>

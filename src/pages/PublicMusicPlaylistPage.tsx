@@ -15,6 +15,7 @@ import { CollectionHeader } from '@/components/music/CollectionHeader';
 import { TrackList } from '@/components/music/TrackList';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SharePlaylistButton } from '@/components/music/SharePlaylistButton';
+import { PlayerZapButton } from '@/components/music/PlayerZapButton';
 
 export default function PublicMusicPlaylistPage() {
   const { pubkey: identifier } = useParams<{ pubkey: string }>();
@@ -71,6 +72,15 @@ export default function PublicMusicPlaylistPage() {
           playlist={{ id: ownerDTag, pubkey: playlist.pubkey, title: playlist.title, image, isListed: true }}
           curatorName={isOwnPlaylist ? undefined : name}
         />
+        {user && !isOwnPlaylist && (
+          <PlayerZapButton
+            profilePubkey={playlist.pubkey}
+            zapEvent={playlist.event}
+            tipMessage={"Thanks for this playlist! Tipped from Ostrify."}
+            className="size-11 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]"
+            iconClassName="size-5"
+          />
+        )}
         {user && !isOwnPlaylist && ownerDTag ? (
         <Button
           variant="outline"
