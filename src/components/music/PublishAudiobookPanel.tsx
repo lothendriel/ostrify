@@ -241,8 +241,8 @@ export function PublishAudiobookPanel() {
           <div className="flex items-start gap-3 rounded-md border border-border p-4">
             <Checkbox id="audiobook-rights" checked={attested} disabled={busy} onCheckedChange={checked => setAttested(checked === true)} className="mt-0.5" />
             <Label htmlFor="audiobook-rights" className="font-normal leading-5">
-              I confirm that I own this recording or have permission to publish it, and that the book itself is in the public domain or I hold the rights to it.
-              I understand that Ostrify’s moderators can remove it from Ostrify if it is reported. <span className="text-destructive">(required)</span>
+              I confirm that I own this recording or am licensed to distribute it, and that I hold the rights to the underlying work (or it is in the public domain).
+              I understand that publishing copyrighted material without rights can expose me to legal liability, that Ostrify does not review uploads, and that moderators can remove the book if it is reported. <span className="text-destructive">(required)</span>
             </Label>
           </div>
 

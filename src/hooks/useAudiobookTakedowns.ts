@@ -1,24 +1,17 @@
 import { useEffect, useMemo } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { verifyEvent } from 'nostr-tools';
+import { finalizeEvent, generateSecretKey, getEventHash, nip44, verifyEvent } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useChatRelays } from '@/hooks/useChatRelays';
-import { isBlocklistModerator, type BlocklistEntry, type BlocklistList } from '@/lib/artistBlocklist';
-import { AUDIOBOOK_REPORT_LABEL } from '@/lib/audiobooks';
-import {
-  AUDIOBOOK_REPORT_KIND,
-  audiobookReportTemplate,
-  fetchTakedownLists,
-  parseAudiobookReport,
-  resolveTakedowns,
-  setTakenDownAudiobooks,
-  takedownTemplate,
-  type AudiobookReport,
-} from '@/lib/audiobookTakedowns';
+import { isBlocklistModerator, BLOCKLIST_MODERATOR_PUBKEYS, type BlocklistEntry, type BlocklistList } from '@/lib/artistBlocklist';
+import { audiobookReportFromRumor, audiobookReportRumorFields, fetchTakedownLists, resolveTakedowns, setTakenDownAudiobooks, takedownTemplate, type AudiobookReport } from '@/lib/audiobookTakedowns';
+import { hasWrapFailure, readRumor, readSeal, rememberWrapFailure, rememberWrapLabel, wrapLedgerFor } from '@/lib/wrapLedger';
+import { queryLibraryEvents } from '@/lib/libraryQuery';
 
 const QUERY_ROOT = 'audiobook-takedowns';
+const WRAP_LIMIT = 60;
 
 type ListsResult = { lists: BlocklistList[]; answered: number };
 
@@ -26,6 +19,10 @@ function applyTakedownLists(queryClient: QueryClient, lists: BlocklistList[]): v
   if (setTakenDownAudiobooks(resolveTakedowns(lists).keys())) {
     void queryClient.invalidateQueries({ queryKey: ['nostr-audiobooks'] });
   }
+}
+
+function randomTime(): number {
+  return Math.floor(Date.now() / 1000) - Math.floor(Math.random() * 172800);
 }
 
 /** Sign an event and send it to the moderation relays. Returns how many accepted it. */
@@ -58,17 +55,19 @@ function useTakedownListsQuery(enabled = true) {
 /** Keeps the shared takedown store in sync with the relays. Mount once, app-wide. */
 export function useAudiobookTakedownSync(): void {
   const queryClient = useQueryClient();
-  const lists = useTakedownListsQuery().data?.lists;
+  const result = useTakedownListsQuery().data;
   useEffect(() => {
-    if (lists) applyTakedownLists(queryClient, lists);
-  }, [lists, queryClient]);
+    // A relay outage must not clear the store: when no relay answered the lists are
+    // empty, and applying them would reopen every taken-down book until relays recover.
+    if (result && result.answered > 0) applyTakedownLists(queryClient, result.lists);
+  }, [result, queryClient]);
 }
 
 /** Books currently taken down, newest first. */
 export function useTakenDownAudiobooks() {
   const query = useTakedownListsQuery();
   const takenDown = useMemo(() => [...resolveTakedowns(query.data?.lists ?? [])].sort((a, b) => b[1].at - a[1].at), [query.data]);
-  return { takenDown, isLoading: query.isLoading, isFetching: query.isFetching, isError: query.isError, refetch: () => void query.refetch() };
+  return { takenDown, isLoading: query.isLoading, isFetching: query.isFetching, isError: query.isError || (query.data !== undefined && query.data.answered === 0), refetch: () => void query.refetch() };
 }
 
 /** Moderator-only: take a book down or restore it by publishing the moderator's full list. */
@@ -106,34 +105,109 @@ export function useAudiobookTakedownEditor() {
   };
 }
 
-/** Send the moderators a report about an audiobook. */
+/** Moderators' NIP-17 DM relays, resolved from their kind-10050 lists. */
+async function moderatorDmRelays(nostr: ReturnType<typeof useNostr>['nostr'], readRelays: string[], signal: AbortSignal): Promise<string[]> {
+  const events = (await queryLibraryEvents(nostr, readRelays, [{ kinds: [10050], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], limit: 10 }], signal, { waitForAll: true })).events;
+  const urls = new Set<string>();
+  for (const event of events) {
+    for (const [, url] of event.tags.filter(([name]) => name === 'relay')) {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === 'wss:' && !parsed.username && !parsed.password) urls.add(parsed.href);
+      } catch { /* skip malformed */ }
+    }
+  }
+  return [...urls].slice(0, 8);
+}
+
+
+/** Send the moderators a private NIP-17 report about an audiobook. */
 export function useReportAudiobook() {
-  const publish = usePublishToModerationRelays();
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const chatRelays = useChatRelays();
   return useMutation({
-    mutationFn: async ({ catalogId, reason }: { catalogId: string; reason: string }) => publish(audiobookReportTemplate(catalogId, reason)),
+    mutationFn: async ({ catalogId, reason }: { catalogId: string; reason: string }) => {
+      if (!user) throw new Error('Log in first.');
+      if (!user.signer.nip44) throw new Error('Your signer must support NIP-44 to send reports.');
+      const { content, tags } = audiobookReportRumorFields(catalogId, reason);
+      const unsigned = { kind: 14, pubkey: user.pubkey, created_at: randomTime(), content, tags };
+      const rumor = { ...unsigned, id: getEventHash(unsigned) };
+
+      const readRelays = chatRelays;
+      const signal = AbortSignal.timeout(12000);
+      const dmRelays = await moderatorDmRelays(nostr, readRelays, signal);
+      if (dmRelays.length === 0) throw new Error('The moderators have not published DM relays, so the report cannot be delivered.');
+
+      let delivered = 0;
+      for (const moderator of BLOCKLIST_MODERATOR_PUBKEYS) {
+        const sealedContent = await user.signer.nip44.encrypt(moderator, JSON.stringify(rumor));
+        const seal = await user.signer.signEvent({ kind: 13, content: sealedContent, created_at: randomTime(), tags: [] });
+        const wrapKey = generateSecretKey();
+        const ciphertext = nip44.v2.encrypt(JSON.stringify(seal), nip44.v2.utils.getConversationKey(wrapKey, moderator));
+        const wrap = finalizeEvent({ kind: 1059, created_at: randomTime(), tags: [['p', moderator]], content: ciphertext }, wrapKey);
+        const outcomes = await Promise.allSettled(dmRelays.map(url => nostr.relay(url).event(wrap, { signal: AbortSignal.timeout(8000) })));
+        if (outcomes.some(outcome => outcome.status === 'fulfilled')) delivered++;
+      }
+      if (delivered === 0) throw new Error('No moderator DM relay accepted the report.');
+      return rumor.id;
+    },
   });
 }
 
-/** Moderator-only: recent audiobook reports, newest first. */
+
+/** Moderator-only: recent audiobook reports, newest first, decrypted from gift wraps. */
 export function useAudiobookReports(enabled: boolean) {
   const { nostr } = useNostr();
+  const { user } = useCurrentUser();
   const relays = useChatRelays();
+  const queryKey = [QUERY_ROOT, 'reports', relays.join('|'), user?.pubkey ?? ''];
   return useQuery({
-    queryKey: [QUERY_ROOT, 'reports', relays.join('|')],
-    enabled,
+    queryKey,
+    enabled: enabled && !!user?.signer.nip44,
     staleTime: 30_000,
-    queryFn: async (): Promise<AudiobookReport[]> => {
-      const results = await Promise.allSettled(relays.map(relay => nostr.relay(relay).query(
-        [{ kinds: [AUDIOBOOK_REPORT_KIND], '#l': [AUDIOBOOK_REPORT_LABEL], limit: 200 }],
-        { signal: AbortSignal.timeout(8000) },
-      )));
-      if (!results.some(result => result.status === 'fulfilled')) throw new Error('No relay responded.');
+    queryFn: async ({ signal }): Promise<AudiobookReport[]> => {
+      if (!user?.signer.nip44) return [];
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+      const dmRelays = await moderatorDmRelays(nostr, relays, timeout);
+      if (dmRelays.length === 0) throw new Error('The moderators have not published DM relays.');
+      const wraps = (await queryLibraryEvents(nostr, dmRelays, [{ kinds: [1059], '#p': [user.pubkey], limit: 300 }], timeout, { waitForAll: true })).events
+        .filter(wrap => verifyEvent(wrap))
+        .sort((left, right) => right.created_at - left.created_at)
+        .slice(0, WRAP_LIMIT);
       const reports = new Map<string, AudiobookReport>();
-      for (const result of results) {
-        if (result.status !== 'fulfilled') continue;
-        for (const event of result.value) {
-          const report = parseAudiobookReport(event);
-          if (report) reports.set(report.id, report);
+      for (const wrap of wraps) {
+        if (signal.aborted) break;
+        const known = wrapLedgerFor(user.pubkey).get(wrap.id);
+        if (known && known.label !== 'audiobook-report') continue;
+        if (hasWrapFailure(user.pubkey, wrap.id)) continue;
+
+        let sealJson: string;
+        try {
+          sealJson = await user.signer.nip44.decrypt(wrap.pubkey, wrap.content);
+        } catch {
+          rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
+          continue;
+        }
+        const seal = readSeal(sealJson);
+        if (!seal) {
+          rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'other', author: wrap.pubkey });
+          continue;
+        }
+        let rumorJson: string;
+        try {
+          rumorJson = await user.signer.nip44.decrypt(seal.pubkey, seal.content);
+        } catch {
+          rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
+          continue;
+        }
+        const rumor = readRumor(rumorJson, seal.pubkey);
+        const report = rumor ? audiobookReportFromRumor(rumor) : undefined;
+        if (report) {
+          reports.set(report.id, report);
+          rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'audiobook-report', author: wrap.pubkey });
+        } else {
+          rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'other', author: wrap.pubkey });
         }
       }
       return [...reports.values()].sort((a, b) => b.createdAt - a.createdAt);

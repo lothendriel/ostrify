@@ -13,9 +13,11 @@ export const AUDIOBOOK_TYPE_VALUE = 'audiobook';
 export const AUDIOBOOK_RIGHTS_TAG = 'ostrify_rights';
 export const AUDIOBOOK_RIGHTS_ATTESTED = 'attested';
 
-/** NIP-32 label carried by NIP-56 reports about an audiobook. */
+/** Label carried by audiobook reports inside their encrypted NIP-17 rumor. */
 export const AUDIOBOOK_REPORT_NAMESPACE = 'ostrify';
 export const AUDIOBOOK_REPORT_LABEL = 'audiobook-report';
+/** Tag inside a report rumor naming it as an Ostrify audiobook report. */
+export const AUDIOBOOK_REPORT_TAG = 'ostrify-audiobook-report-v1';
 
 const MIB = 1024 * 1024;
 /** Chapters above this size get a warning: some Blossom servers may refuse them. */

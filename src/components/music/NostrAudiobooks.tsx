@@ -74,7 +74,7 @@ export function NostrAudiobookCatalog() {
       </section>
       <section className="space-y-4">
         <h2 className="text-2xl font-bold">Community audiobooks</h2>
-        <PageStatusBadge issues={catalog.isError ? [{ label: "Community audiobooks couldn't be loaded" }] : []} onRetry={() => void catalog.refetch()} isRetrying={catalog.isFetching} />
+        <PageStatusBadge issues={[...(catalog.isError ? [{ label: "Community audiobooks couldn't be loaded" }] : []), ...(catalog.truncated ? [{ label: "Some audiobooks may be missing — too many to load at once" }] : [])]} onRetry={() => void catalog.refetch()} isRetrying={catalog.isFetching} />
         {catalog.isLoading ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" aria-label="Loading audiobooks">
             {Array.from({ length: 5 }, (_, index) => <div key={index} className="space-y-3"><Skeleton className="aspect-square rounded-lg" /><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div>)}
@@ -119,7 +119,7 @@ function ReportDialog({ book, open, onOpenChange }: { book: NostrAudiobook; open
         <DialogHeader>
           <DialogTitle>Report “{book.title}”</DialogTitle>
           <DialogDescription>
-            Tell the moderators what’s wrong, for example that you hold the rights to this book or recording. Reports are public Nostr events signed with your account.
+            Tell the moderators what’s wrong, for example that you hold the rights to this book or recording. Reports are sent privately to the moderators and are not public.
           </DialogDescription>
         </DialogHeader>
         {sent ? (
@@ -155,7 +155,7 @@ export function NostrAudiobookDetail({ id }: { id: string }) {
   if (book.isLoading) return <div className="space-y-4 p-6"><Skeleton className="h-48 w-full" /><Skeleton className="h-48 w-full" /></div>;
   if (book.isError) return (
     <div className="space-y-4 p-4 sm:p-6">
-      <PageStatusBadge issues={[{ label: "This audiobook couldn't be loaded" }]} onRetry={() => void book.refetch()} isRetrying={book.isFetching} />
+      <PageStatusBadge issues={[{ label: "This audiobook couldn't be loaded" }, ...(book.truncated ? [{ label: "Some chapters may be missing" }] : [])]} onRetry={() => void book.refetch()} isRetrying={book.isFetching} />
       <p role="status" className="text-muted-foreground">Couldn’t load this audiobook right now.</p>
     </div>
   );

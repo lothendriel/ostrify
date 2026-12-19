@@ -94,7 +94,9 @@ Publishers remove a book with a NIP-09 kind `5` event that lists each chapter as
 
 ### Audiobook reports and takedowns
 
-A signed-in user reports a book with a NIP-56 kind `1984` event sent to the Ostrify chat relays: `["p", <publisher pubkey>, "other"]`, the NIP-32 label `["L", "ostrify"]` and `["l", "audiobook-report", "ostrify"]`, and `["book", "<pubkey hex>_<album_id>"]`. The `content` is the reporter's explanation. Reports are public.
+**Rights and liability.** `ostrify_rights=attested` records that the publisher checked a box in the Ostrify publish form confirming they own or are licensed to distribute the recording and the underlying work. It is a self-declaration, not verification: anyone can write the tag from any client, Ostrify does not review uploads, and publishing copyrighted material without rights exposes the publisher to legal liability. Reports and moderator takedowns are the only enforcement; they do not remove copies already held by relays or media servers.
+
+A signed-in user reports a book privately. The report is a NIP-17 kind `14` rumor wrapped twice (kind `13` seal inside kind `1059` gift wrap) and sent to each artist-blocklist moderator's kind-10050 DM relays. Inside the encrypted rumor: `["ostrify-audiobook-report-v1"]`, the NIP-32 label `["L", "ostrify"]` and `["l", "audiobook-report", "ostrify"]`, and `["book", "<pubkey hex>_<album_id>"]`. `content` is the reporter's explanation (max 1000 characters). Reports are private: the publisher is never named in a public event, and only the moderators can read them.
 
 The two artist-blocklist moderators can take a book down. Each publishes one replaceable NIP-78 event, kind `30078`, with `d` = `ostrify-audiobook-takedowns-v1` and one tag per decision: `["book", "<pubkey hex>_<album_id>", "block" | "unblock", <unix seconds>]`. For each book the newest decision across both moderators wins, and a tie resolves to taken down. Ostrify ignores lists from any other pubkey.
 

@@ -10,7 +10,8 @@ import {
   type BlocklistList,
 } from '@/lib/artistBlocklist';
 import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
-import { AUDIOBOOK_REPORT_LABEL, AUDIOBOOK_REPORT_NAMESPACE, parseNostrAudiobookCatalogId } from '@/lib/audiobooks';
+import { AUDIOBOOK_REPORT_LABEL, AUDIOBOOK_REPORT_NAMESPACE, AUDIOBOOK_REPORT_TAG, parseNostrAudiobookCatalogId } from '@/lib/audiobooks';
+import type { Rumor } from '@/lib/wrapLedger';
 
 /**
  * Book-level takedowns. Each moderator keeps one replaceable list of audiobooks removed from
@@ -21,7 +22,6 @@ export const TAKEDOWN_LIST_ID = 'ostrify-audiobook-takedowns-v1';
 const STORAGE_KEY = 'ostrify-audiobook-takedowns-v1';
 const TAKEDOWN_TAG = 'book';
 
-export const AUDIOBOOK_REPORT_KIND = 1984;
 export const AUDIOBOOK_REPORT_MAX_LENGTH = 1000;
 
 export interface AudiobookReport {
@@ -83,32 +83,36 @@ export function takedownTemplate(entries: Map<string, BlocklistEntry>) {
   return { kind: BLOCKLIST_KIND, content: '', tags, created_at: Math.floor(Date.now() / 1000) };
 }
 
-/** Unsigned NIP-56 report asking the moderators to review an audiobook. */
-export function audiobookReportTemplate(catalogId: string, reason: string) {
+/**
+ * Fields for an unsigned kind-14 rumor carrying an audiobook report. Reports are sent
+ * inside NIP-17 gift wraps to the moderators, so nothing here is public: no `p` tag
+ * names the publisher, and the label lives only inside the encrypted rumor.
+ */
+export function audiobookReportRumorFields(catalogId: string, reason: string): { content: string; tags: string[][] } {
   const parsed = parseNostrAudiobookCatalogId(catalogId);
   const content = reason.trim();
   if (!parsed) throw new Error('This audiobook can’t be reported.');
   if (!content) throw new Error('Describe the problem so the moderators can review it.');
   if (content.length > AUDIOBOOK_REPORT_MAX_LENGTH) throw new Error(`Keep the report under ${AUDIOBOOK_REPORT_MAX_LENGTH} characters.`);
   return {
-    kind: AUDIOBOOK_REPORT_KIND,
     content,
     tags: [
-      ['p', parsed.pubkey, 'other'],
+      [AUDIOBOOK_REPORT_TAG],
       ['L', AUDIOBOOK_REPORT_NAMESPACE],
       ['l', AUDIOBOOK_REPORT_LABEL, AUDIOBOOK_REPORT_NAMESPACE],
       [TAKEDOWN_TAG, catalogId],
     ],
-    created_at: Math.floor(Date.now() / 1000),
   };
 }
 
-export function parseAudiobookReport(event: NostrEvent): AudiobookReport | undefined {
-  if (event.kind !== AUDIOBOOK_REPORT_KIND || !verifyEvent(event)) return undefined;
-  if (!event.tags.some(([name, value, namespace]) => name === 'l' && value === AUDIOBOOK_REPORT_LABEL && namespace === AUDIOBOOK_REPORT_NAMESPACE)) return undefined;
-  const catalogId = event.tags.find(([name]) => name === TAKEDOWN_TAG)?.[1] ?? '';
+/** Read an opened gift-wrap rumor as an audiobook report, when it carries the report tag. */
+export function audiobookReportFromRumor(rumor: Rumor): AudiobookReport | undefined {
+  if (rumor.kind !== 14) return undefined;
+  if (!rumor.tags.some(([name]) => name === AUDIOBOOK_REPORT_TAG)) return undefined;
+  if (!rumor.tags.some(([name, value, namespace]) => name === 'l' && value === AUDIOBOOK_REPORT_LABEL && namespace === AUDIOBOOK_REPORT_NAMESPACE)) return undefined;
+  const catalogId = rumor.tags.find(([name]) => name === TAKEDOWN_TAG)?.[1] ?? '';
   if (!parseNostrAudiobookCatalogId(catalogId)) return undefined;
-  return { id: event.id, reporter: event.pubkey, catalogId, reason: event.content.slice(0, AUDIOBOOK_REPORT_MAX_LENGTH), createdAt: event.created_at };
+  return { id: rumor.id, reporter: rumor.pubkey, catalogId, reason: rumor.content.slice(0, AUDIOBOOK_REPORT_MAX_LENGTH), createdAt: rumor.created_at };
 }
 
 // ---- Shared store, synchronous so it works inside query functions. ----
