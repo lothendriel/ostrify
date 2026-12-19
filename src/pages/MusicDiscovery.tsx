@@ -4,7 +4,7 @@ import { FollowButton } from '@/components/music/FollowButton';
 import { usePodcastIndexChannelCredits, usePodcastIndexMusicRelease } from '@/hooks/usePodcasts';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
-import { ChevronLeft, ChevronRight, ExternalLink, Music2, Play, Radio, RefreshCw, Search, Video } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Music2, Play, Radio, RefreshCw, Search, Upload, Video } from 'lucide-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { PageStatusBadge, type PageStatusIssue } from '@/components/music/PageStatusBadge';
 import { uniqueCountedRelays } from '@/lib/relayDomain';
@@ -25,7 +25,7 @@ import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { Input } from '@/components/ui/input';
 import { LikeButton } from '@/components/music/LikeButton';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
-import { sanitizeUrl } from '@/lib/sanitize';
+import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 import { usePodcastIndexMusic, usePodcastIndexMusicTracks, useFountainAlbumForRelease, searchPodcastIndexMusicFeed, type PodcastIndexMusicRelease } from '@/hooks/usePodcasts';
 import { CATEGORIES, categoriesForTrack } from '@/lib/categories';
 import type { Track } from '@/lib/music';
@@ -36,6 +36,8 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { usePageParam } from '@/hooks/usePageParam';
 import { corsProxyUrl } from '@/lib/corsProxy';
 import { useReturnPath, useReturnState } from '@/lib/returnPath';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { PublishMusicPanel } from '@/components/music/PublishMusicPanel';
 
 function cloudflareThumbnail(url: string): string | undefined {
   try {
@@ -392,7 +394,8 @@ export default function MusicDiscovery() {
   const source = searchParams.get('source');
   // Legacy tab names redirect to Streams so old links keep working.
   const requestedTab = source === 'tunestr' || source === 'other-streams' ? 'streams' : source;
-  const activeTab = requestedTab === 'wavlake' || requestedTab === 'streams' || requestedTab === 'odysee' || requestedTab === 'podcast-index' ? requestedTab : 'nostr';
+  const activeTab = requestedTab === 'wavlake' || requestedTab === 'streams' || requestedTab === 'odysee' || requestedTab === 'podcast-index' || requestedTab === 'publish' ? requestedTab : 'nostr';
+  const { user, metadata } = useCurrentUser();
   const feed = useMusicDiscovery(activeTab === 'nostr');
   const tunestr = useTunestrStreams(activeTab === 'streams');
   const live = useTunestrLiveStreams(activeTab === 'streams');
@@ -514,6 +517,7 @@ export default function MusicDiscovery() {
             <TabsTrigger value="nostr" className="min-h-9">Nostr music</TabsTrigger>
             <TabsTrigger value="wavlake" className="min-h-9">Wavlake catalog</TabsTrigger>
             <TabsTrigger value="podcast-index" className="min-h-9">Tuniverse</TabsTrigger>
+            {user && <TabsTrigger value="publish" className="min-h-9"><Upload className="size-4" aria-hidden="true" /> Publish</TabsTrigger>}
           </div>
         </div>
         <div role="group" aria-label="Video sources" className="min-w-0 space-y-2">
@@ -563,6 +567,7 @@ export default function MusicDiscovery() {
       <TabsContent value="wavlake" className="mt-0"><WavlakeDiscovery embedded /></TabsContent>
       <TabsContent value="podcast-index" className="mt-0"><PodcastIndexMusicDiscovery /></TabsContent>
       <TabsContent value="odysee" className="mt-0"><OdyseeDiscovery /></TabsContent>
+      {user && <TabsContent value="publish" className="mt-0"><PublishMusicPanel artist={metadata?.display_name || metadata?.name || genUserName(user.pubkey)} artistPubkey={user.pubkey} /></TabsContent>}
     </Tabs>
   </div>;
 }

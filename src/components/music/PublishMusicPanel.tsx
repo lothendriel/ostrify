@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, AudioLines, CheckCircle2, Disc3, FolderOpen, LoaderCircle, Mic2, Music2, Plus, Radio, ShieldCheck, Upload, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, AudioLines, CheckCircle2, Disc3, FolderOpen, LoaderCircle, Music2, Plus, Radio, ShieldCheck, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,7 +15,6 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { AUDIO_EXT_RE, type Track } from "@/lib/music";
 import { groupIntoAlbums, useArtistTracks } from "@/hooks/useArtistTracks";
 import { CATEGORIES } from "@/lib/categories";
-import { PublishPodcastPanel } from "./PublishPodcastPanel";
 
 type ReleaseTrack = { id: string; file?: File; title: string; url: string; trackNumber?: number; existing?: Track; visibility?: MusicVisibility };
 type AlbumTarget = { id: string; title: string; image?: string };
@@ -95,7 +94,7 @@ function VisibilityOptions({ name, value, onChange }: { name: string; value: Mus
 }
 
 export function PublishMusicPanel({ artist, artistPubkey }: { artist: string; artistPubkey: string }) {
-  return <Tabs defaultValue="music" className="publish-studio border-b border-border px-4 py-6 sm:px-6 sm:py-8 lg:px-7">
+  return <div className="publish-studio border-b border-border px-4 py-6 sm:px-6 sm:py-8 lg:px-7">
     <div className="mx-auto w-full max-w-5xl">
       <div className="publish-studio-hero relative overflow-hidden rounded-2xl border px-5 py-6 sm:px-7 sm:py-7">
         <div className="relative z-10 flex items-start gap-4">
@@ -104,11 +103,9 @@ export function PublishMusicPanel({ artist, artistPubkey }: { artist: string; ar
         </div>
         <Disc3 aria-hidden="true" className="pointer-events-none absolute -right-8 -top-10 size-48 rotate-12 text-brand-violet opacity-[0.07] sm:size-56" strokeWidth={0.7} />
       </div>
-      <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-5"><span className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Choose format</span><TabsList className="publish-studio-tabs grid h-auto w-full max-w-sm grid-cols-2"><TabsTrigger value="music"><Music2 aria-hidden="true" />Music</TabsTrigger><TabsTrigger value="podcasts"><Mic2 aria-hidden="true" />Podcasts</TabsTrigger></TabsList></div>
     </div>
-    <TabsContent value="music" forceMount className="data-[state=inactive]:hidden"><MusicPublishing artist={artist} artistPubkey={artistPubkey} /></TabsContent>
-    <TabsContent value="podcasts"><PublishPodcastPanel key={artistPubkey} artist={artist} pubkey={artistPubkey} /></TabsContent>
-  </Tabs>;
+    <MusicPublishing artist={artist} artistPubkey={artistPubkey} />
+  </div>;
 }
 
 function MusicPublishing({ artist, artistPubkey }: { artist: string; artistPubkey: string }) {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSeoMeta } from "@unhead/react";
-import { Mic, Radio, Globe2, ChevronLeft, ChevronRight, Play, Search, Heart, ListPlus } from "lucide-react";
+import { Mic, Radio, Globe2, ChevronLeft, ChevronRight, Play, Search, Heart, ListPlus, Upload } from "lucide-react";
 import { usePodcastEpisodes, useNostrPodcastEpisodeFeed, useNostrPodcastShows, useNostrPodcastShow, useNostrPodcastEpisodesForShow, useFountainPodcastShows, usePodcastIndexSearch, usePodcastIndexEpisodes, usePodcastFavorites, usePodcastFavoriteActions, findPodcastShowFavorite, fountainShowFavorite, podcastEpisodeFavorite, isMockPodcastTitle, type PodcastShow, type PodcastFavorite } from "@/hooks/usePodcasts";
 import { TrackCard } from "@/components/music/TrackCard";
 import { TrackArtwork } from "@/components/music/TrackArtwork";
@@ -14,7 +14,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Track } from "@/lib/music";
-import { sanitizeUrl } from "@/lib/sanitize";
+import { genUserName, sanitizeUrl } from "@/lib/sanitize";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { PublishPodcastPanel } from "@/components/music/PublishPodcastPanel";
 import { useAuthor } from "@/hooks/useAuthor";
 import { usePlayer } from "@/hooks/usePlayer";
 import { nip19 } from "nostr-tools";
@@ -370,7 +372,8 @@ const PodcastsPage = () => {
   useSeoMeta({ title: "Podcasts — Ostrify" });
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSource = searchParams.get("source");
-  const [source, setSource] = useState<"nostr" | "fountain" | "directory">(initialSource === "directory" ? "directory" : initialSource === "fountain" ? "fountain" : "nostr");
+  const { user, metadata } = useCurrentUser();
+  const [source, setSource] = useState<"nostr" | "fountain" | "directory" | "publish">(initialSource === "directory" ? "directory" : initialSource === "fountain" ? "fountain" : initialSource === "publish" ? "publish" : "nostr");
   const episodes = usePodcastEpisodes(120, 20, source === "fountain");
   const nostrShows = useNostrPodcastShows(source === "nostr");
   const fountainShows = useFountainPodcastShows(source === "fountain");
@@ -471,14 +474,15 @@ const PodcastsPage = () => {
         <p className="flex items-center gap-2 text-sm uppercase tracking-wider font-semibold text-fuchsia-200"><Mic className="size-4" /> Podcasts on Ostrify</p>
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mt-3">Podcasts</h1>
         <p className="mt-3 text-muted-foreground max-w-2xl">Browse Nostr podcasts or search the Podcast Index directory for shows from across the open podcast ecosystem.</p>
-        {source !== "directory" && <PageStatusBadge className="mt-4" showRelaySettingsLink issues={mainPageIssues} count={mainPageIssues.length} onRetry={retryMainPage} isRetrying={mainPageRetrying} />}
+        {source !== "directory" && source !== "publish" && <PageStatusBadge className="mt-4" showRelaySettingsLink issues={mainPageIssues} count={mainPageIssues.length} onRetry={retryMainPage} isRetrying={mainPageRetrying} />}
       </PageBanner>
 
-      <Tabs value={source} onValueChange={(value) => { if (value === "nostr" || value === "fountain" || value === "directory") { setSource(value); setSearchParams(value === "nostr" ? {} : { source: value }); setViewAllSource(null); setSelectedShow(null); } }}>
+      <Tabs value={source} onValueChange={(value) => { if (value === "nostr" || value === "fountain" || value === "directory" || (value === "publish" && user)) { setSource(value as typeof source); setSearchParams(value === "nostr" || value === "publish" ? {} : { source: value }); setViewAllSource(null); setSelectedShow(null); } }}>
         <TabsList className="grid h-auto w-full max-w-2xl grid-cols-3 gap-1">
           <TabsTrigger value="nostr"><Radio className="size-4" /> Nostr podcasts</TabsTrigger>
           <TabsTrigger value="fountain"><Globe2 className="size-4" /> Fountain.fm</TabsTrigger>
           <TabsTrigger value="directory"><Search className="size-4" /> Discover podcasts</TabsTrigger>
+          {user && <TabsTrigger value="publish"><Upload className="size-4" /> Publish</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="directory" className="mt-6 space-y-8">
@@ -489,7 +493,7 @@ const PodcastsPage = () => {
           </section>}
         </TabsContent>
 
-        <TabsContent value={source === "directory" ? "catalog-hidden" : source} className="mt-6 space-y-8">
+        <TabsContent value={source === "directory" || source === "publish" ? "catalog-hidden" : source} className="mt-6 space-y-8">
           {viewAllSource ? (
             <ShowCatalog
               key={viewAllSource}
@@ -539,6 +543,7 @@ const PodcastsPage = () => {
             </>
           )}
         </TabsContent>
+        {user && <TabsContent value="publish" className="mt-6"><PublishPodcastPanel artist={metadata?.display_name || metadata?.name || genUserName(user.pubkey)} pubkey={user.pubkey} /></TabsContent>}
       </Tabs>
     </div>
   );
@@ -621,7 +626,7 @@ function ShowCatalog({ source, shows, isLoading, error, onLoadMore, hasMore, isL
 
 /** Collects the problems affecting the main podcasts page for the active source. */
 function usePodcastPageIssues({ source, nostrShows, nostrEpisodes, fountainShows, fountainEpisodes }: {
-  source: "nostr" | "fountain" | "directory";
+  source: "nostr" | "fountain" | "directory" | "publish";
   nostrShows: { incompleteRelays: number; isError: boolean; isFetching: boolean; data?: unknown[] };
   nostrEpisodes: { data?: { pages: { incompleteRelays?: number }[] }; isError: boolean; isRefetchError: boolean; isFetchNextPageError: boolean };
   fountainShows: { lookupFailures: unknown[]; isError: boolean; data?: unknown[] };
