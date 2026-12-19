@@ -244,9 +244,10 @@ export function useAudiobookReports(enabled: boolean) {
         // response may just mean the relays that answered had nothing in this window, so we
         // retry a few times with an older `until` before giving up.
         if (page.length === 0) {
-          if (result.complete || until === undefined || emptyRetries >= 3) break;
+          if (result.complete || emptyRetries >= 3) break;
           emptyRetries++;
-          until = until - 1;
+          // Step back one day per retry, probing progressively older parts of the inbox.
+          until = (until === undefined ? Math.floor(Date.now() / 1000) : until) - 86400;
           continue;
         }
         emptyRetries = 0;
