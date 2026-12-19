@@ -17,6 +17,8 @@ const WRAP_PAGE_SIZE = 100;
 const WRAP_SCAN_LIMIT = 500;
 /** Stop scanning once this many reports are found; older reports are still reachable via refetch. */
 const WRAP_REPORT_TARGET = 50;
+// Re-query the same window this many times when a page comes back incomplete.
+const WRAP_EMPTY_RETRIES = 3;
 
 type ListsResult = { lists: BlocklistList[]; answered: number; covered: number; fresh: number; total: number };
 
@@ -228,19 +230,18 @@ export function useAudiobookReports(enabled: boolean) {
       // A short page only means "end of inbox" when every relay finished (EOSE); a partial
       // response from a slow relay must not stop the scan early and hide older reports.
       let sawIncomplete = false;
-      let emptyRetries = 0;
-      // `until` is the paging cursor set from the oldest wrap seen. `retryUntil` is a separate
-      // cursor used only to re-probe older windows after an empty incomplete page, so a retry
-      // never skips the reports that sit between the paging cursor and the retry point.
-      let retryUntil: number | undefined;
+      // `until` is the paging cursor set from the oldest wrap seen. When a page comes back
+      // incomplete (some relays did not finish), we re-query the same window a bounded number
+      // of times so slow relays get another chance to return their events. We never move the
+      // cursor backward on a retry, so no window of reports is skipped.
+      let retriesLeft = WRAP_EMPTY_RETRIES;
       while (scanned < WRAP_SCAN_LIMIT && reports.size < WRAP_REPORT_TARGET) {
         if (signal.aborted) break;
-        const cursor = retryUntil ?? until;
         const filter: { kinds: number[]; '#p': string[]; limit: number; until?: number } = {
           kinds: [1059],
           '#p': [user.pubkey],
           limit: WRAP_PAGE_SIZE,
-          ...(cursor === undefined ? {} : { until: cursor }),
+          ...(until === undefined ? {} : { until }),
         };
         const result = await queryLibraryEvents(nostr, dmRelays, [filter], timeout, { waitForAll: true });
         const page = result.events
@@ -249,16 +250,13 @@ export function useAudiobookReports(enabled: boolean) {
         if (!result.complete) sawIncomplete = true;
         // An empty page only proves the inbox is empty when every relay finished. A partial
         // response may just mean the relays that answered had nothing in this window, so we
-        // retry a few times probing progressively older windows before giving up.
+        // retry the same window a few times before giving up.
         if (page.length === 0) {
-          if (result.complete || emptyRetries >= 3) break;
-          emptyRetries++;
-          // Step back one day per retry from the current probe point (or from now on the first).
-          retryUntil = (cursor ?? Math.floor(Date.now() / 1000)) - 86400;
+          if (result.complete || retriesLeft <= 0) break;
+          retriesLeft--;
           continue;
         }
-        emptyRetries = 0;
-        retryUntil = undefined;
+        retriesLeft = WRAP_EMPTY_RETRIES;
 
         for (const wrap of page) {
           if (signal.aborted) break;
