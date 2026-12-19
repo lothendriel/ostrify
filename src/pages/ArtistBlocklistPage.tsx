@@ -1,8 +1,6 @@
-import { useSeoMeta } from '@unhead/react';
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
-import { ArrowLeft, Ban, RotateCcw } from 'lucide-react';
+import { Ban, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -33,8 +31,7 @@ export default function ArtistBlocklistPage() {
   return <ModeratorBlocklist />;
 }
 
-function ModeratorBlocklist() {
-  useSeoMeta({ title: 'Artist blocklist — Ostrify' });
+export function ModeratorBlocklist() {
   const editor = useArtistBlocklistEditor();
   const { blocked, isLoading, isFetching, isError, partialCoverage, lists, refetch } = useBlockedArtists();
   const [input, setInput] = useState('');
@@ -63,12 +60,8 @@ function ModeratorBlocklist() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
-      <Link to="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" aria-hidden="true" /> Back to Ostrify
-      </Link>
-
       <div>
-        <h1 className="text-3xl font-bold">Artist blocklist</h1>
+        <h2 className="text-xl font-bold">Artist blocklist</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           Blocked artists' tracks are hidden from Ostrify for everyone. Either moderator can block or unblock, and the newest decision wins.
           The tracks stay public on Nostr relays and other clients may still show them.
