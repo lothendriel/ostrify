@@ -36,7 +36,7 @@ export default function ArtistBlocklistPage() {
 function ModeratorBlocklist() {
   useSeoMeta({ title: 'Artist blocklist — Ostrify' });
   const editor = useArtistBlocklistEditor();
-  const { blocked, isLoading, isFetching, isError, lists, refetch } = useBlockedArtists();
+  const { blocked, isLoading, isFetching, isError, partialCoverage, lists, refetch } = useBlockedArtists();
   const [input, setInput] = useState('');
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -73,7 +73,7 @@ function ModeratorBlocklist() {
           Blocked artists' tracks are hidden from Ostrify for everyone. Either moderator can block or unblock, and the newest decision wins.
           The tracks stay public on Nostr relays and other clients may still show them.
         </p>
-        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={isError ? [{ label: 'Could not load the blocklist from relays' }] : []} onRetry={refetch} isRetrying={isFetching} />
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[...(isError ? [{ label: 'Could not load the blocklist from relays' }] : []), ...(partialCoverage ? [{ label: 'Some relays did not respond: the blocklist may be incomplete' }] : [])]} onRetry={refetch} isRetrying={isFetching} />
       </div>
 
       <Card>

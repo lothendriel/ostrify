@@ -38,7 +38,7 @@ function Moderation() {
   const reportsQuery = useAudiobookReports(true);
   const reports = reportsQuery.data?.reports ?? [];
   const reportsIncomplete = reportsQuery.data?.incomplete ?? false;
-  const { takenDown, isLoading, isError, isFetching, refetch } = useTakenDownAudiobooks();
+  const { takenDown, isLoading, isError, isFetching, partialCoverage, refetch } = useTakenDownAudiobooks();
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const takenDownIds = new Set(takenDown.map(([catalogId]) => catalogId));
 
@@ -63,7 +63,7 @@ function Moderation() {
           A takedown hides a book from Ostrify for everyone, including its publisher. Either moderator can take down or restore, and the newest decision wins.
           The book stays on Nostr relays and the media server. To remove everything from one publisher, use the artist blocklist.
         </p>
-        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[...(isError ? [{ label: 'Could not load the takedown list' }] : []), ...(reportsQuery.isError ? [{ label: 'Could not load reports' }] : []), ...(reportsIncomplete ? [{ label: 'Some reports may be missing: relays did not finish responding' }] : [])]} onRetry={() => { refetch(); void reportsQuery.refetch(); }} isRetrying={isFetching || reportsQuery.isFetching} />
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[...(isError ? [{ label: 'Could not load the takedown list' }] : []), ...(partialCoverage ? [{ label: 'Some relays did not respond: the takedown list may be incomplete' }] : []), ...(reportsQuery.isError ? [{ label: 'Could not load reports' }] : []), ...(reportsIncomplete ? [{ label: 'Some reports may be missing: relays did not finish responding' }] : [])]} onRetry={() => { refetch(); void reportsQuery.refetch(); }} isRetrying={isFetching || reportsQuery.isFetching} />
         {message && <p role={message.error ? 'alert' : 'status'} className={`mt-3 text-sm ${message.error ? 'text-destructive' : 'text-muted-foreground'}`}>{message.text}</p>}
       </div>
 
