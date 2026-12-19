@@ -169,11 +169,12 @@ export function useCollaborativePlaylists(enabled = true, options: { refetchInte
   const { config } = useAppContext();
   const queryClient = useQueryClient();
   const userPubkey = user?.pubkey ?? '';
+  const relayConfigKey = JSON.stringify([config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, config.excludedUserRelays]);
   const readRelays = useMemo(
     () => baseReadRelays(config, userPubkey),
     // config identity is stable per account; the joined key keeps the memo honest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [userPubkey, JSON.stringify(config.appRelayMetadata), JSON.stringify(config.userRelayMetadata), config.userRelayPubkey, JSON.stringify(config.excludedUserRelays)],
+    [userPubkey, relayConfigKey],
   );
   const relayKey = readRelays.join('|');
   const queryKey = ['collab-playlists', userPubkey, relayKey];
@@ -289,10 +290,11 @@ export function useCollaborativePlaylist(ownerPubkey: string | undefined, id: st
   const { config } = useAppContext();
   const queryClient = useQueryClient();
   const userPubkey = user?.pubkey ?? '';
+  const relayConfigKey = JSON.stringify([config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, config.excludedUserRelays]);
   const readRelays = useMemo(
     () => baseReadRelays(config, userPubkey),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [userPubkey, JSON.stringify(config.appRelayMetadata), JSON.stringify(config.userRelayMetadata), config.userRelayPubkey, JSON.stringify(config.excludedUserRelays)],
+    [userPubkey, relayConfigKey],
   );
   const owner = (ownerPubkey ?? '').toLowerCase();
   const isValid = !!user && HEX.test(owner) && isPlaylistId(id) && owner !== user.pubkey;
@@ -358,10 +360,11 @@ export function useCollabMergedTrackIds(
 ) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
+  const relayConfigKey = JSON.stringify([config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, config.excludedUserRelays]);
   const readRelays = useMemo(
     () => baseReadRelays(config, ''),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(config.appRelayMetadata), JSON.stringify(config.userRelayMetadata), config.userRelayPubkey, JSON.stringify(config.excludedUserRelays)],
+    [relayConfigKey],
   );
   const collaborators = playlist?.collaborators ?? [];
   const enabled = !!playlist && collaborators.length > 0;
@@ -371,9 +374,8 @@ export function useCollabMergedTrackIds(
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     refetchInterval: 30_000,
-    queryFn: async ({ signal }) => {
+    queryFn: async () => {
       if (!playlist) return [];
-      const timeout = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
       const baseRelays = withOwnWriteRelays(config, readRelays);
       const outbox = await outboxRelaysForAuthors(nostr, baseRelays, [playlist.pubkey, ...collaborators], AbortSignal.timeout(6_000)).catch(() => [] as string[]);
       const relays = [...new Set([...baseRelays, ...outbox])];
