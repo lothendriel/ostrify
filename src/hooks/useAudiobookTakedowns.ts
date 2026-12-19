@@ -11,7 +11,12 @@ import { hasWrapFailure, readRumor, readSeal, rememberWrapFailure, rememberWrapL
 import { queryLibraryEvents } from '@/lib/libraryQuery';
 
 const QUERY_ROOT = 'audiobook-takedowns';
-const WRAP_LIMIT = 60;
+/** Wraps fetched per page when scanning the moderator inbox for reports. */
+const WRAP_PAGE_SIZE = 100;
+/** Hard ceiling on wraps examined per query, so a huge inbox can't stall the page. */
+const WRAP_SCAN_LIMIT = 500;
+/** Stop scanning once this many reports are found; older reports are still reachable via refetch. */
+const WRAP_REPORT_TARGET = 50;
 
 type ListsResult = { lists: BlocklistList[]; answered: number };
 
@@ -156,6 +161,45 @@ export function useReportAudiobook() {
 }
 
 
+/** Decrypt one gift wrap and return its audiobook report, if it carries one. */
+async function decryptWrapReport(
+  user: NonNullable<ReturnType<typeof useCurrentUser>['user']>,
+  wrap: NostrEvent,
+): Promise<AudiobookReport | undefined> {
+  const ledger = wrapLedgerFor(user.pubkey);
+  const known = ledger.get(wrap.id);
+  if (known && known.label !== 'audiobook-report') return undefined;
+  if (hasWrapFailure(user.pubkey, wrap.id)) return undefined;
+
+  let sealJson: string;
+  try {
+    sealJson = await user.signer.nip44!.decrypt(wrap.pubkey, wrap.content);
+  } catch {
+    rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
+    return undefined;
+  }
+  const seal = readSeal(sealJson);
+  if (!seal) {
+    rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'other', author: wrap.pubkey });
+    return undefined;
+  }
+  let rumorJson: string;
+  try {
+    rumorJson = await user.signer.nip44!.decrypt(seal.pubkey, seal.content);
+  } catch {
+    rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
+    return undefined;
+  }
+  const rumor = readRumor(rumorJson, seal.pubkey);
+  const report = rumor ? audiobookReportFromRumor(rumor) : undefined;
+  if (report) {
+    rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'audiobook-report', author: wrap.pubkey });
+  } else {
+    rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'other', author: wrap.pubkey });
+  }
+  return report;
+}
+
 /** Moderator-only: recent audiobook reports, newest first, decrypted from gift wraps. */
 export function useAudiobookReports(enabled: boolean) {
   const { nostr } = useNostr();
@@ -168,48 +212,42 @@ export function useAudiobookReports(enabled: boolean) {
     staleTime: 30_000,
     queryFn: async ({ signal }): Promise<AudiobookReport[]> => {
       if (!user?.signer.nip44) return [];
-      const timeout = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
       const dmRelays = await moderatorDmRelays(nostr, relays, timeout);
       if (dmRelays.length === 0) throw new Error('The moderators have not published DM relays.');
-      const wraps = (await queryLibraryEvents(nostr, dmRelays, [{ kinds: [1059], '#p': [user.pubkey], limit: 300 }], timeout, { waitForAll: true })).events
-        .filter(wrap => verifyEvent(wrap))
-        .sort((left, right) => right.created_at - left.created_at)
-        .slice(0, WRAP_LIMIT);
-      const reports = new Map<string, AudiobookReport>();
-      for (const wrap of wraps) {
-        if (signal.aborted) break;
-        const known = wrapLedgerFor(user.pubkey).get(wrap.id);
-        if (known && known.label !== 'audiobook-report') continue;
-        if (hasWrapFailure(user.pubkey, wrap.id)) continue;
 
-        let sealJson: string;
-        try {
-          sealJson = await user.signer.nip44.decrypt(wrap.pubkey, wrap.content);
-        } catch {
-          rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
-          continue;
+      const reports = new Map<string, AudiobookReport>();
+      let until: number | undefined;
+      let scanned = 0;
+
+      // Page backwards through the wrap inbox until we have enough reports or hit the scan ceiling.
+      // The wrap ledger skips already-classified non-reports, so repeat queries are cheap.
+      while (scanned < WRAP_SCAN_LIMIT && reports.size < WRAP_REPORT_TARGET) {
+        if (signal.aborted) break;
+        const filter: { kinds: number[]; '#p': string[]; limit: number; until?: number } = {
+          kinds: [1059],
+          '#p': [user.pubkey],
+          limit: WRAP_PAGE_SIZE,
+          ...(until === undefined ? {} : { until }),
+        };
+        const page = (await queryLibraryEvents(nostr, dmRelays, [filter], timeout, { waitForAll: true })).events
+          .filter(wrap => verifyEvent(wrap))
+          .sort((left, right) => right.created_at - left.created_at);
+        if (page.length === 0) break;
+
+        for (const wrap of page) {
+          if (signal.aborted) break;
+          scanned++;
+          const report = await decryptWrapReport(user, wrap);
+          if (report) reports.set(report.id, report);
         }
-        const seal = readSeal(sealJson);
-        if (!seal) {
-          rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'other', author: wrap.pubkey });
-          continue;
-        }
-        let rumorJson: string;
-        try {
-          rumorJson = await user.signer.nip44.decrypt(seal.pubkey, seal.content);
-        } catch {
-          rememberWrapFailure(user.pubkey, wrap.id, wrap.pubkey);
-          continue;
-        }
-        const rumor = readRumor(rumorJson, seal.pubkey);
-        const report = rumor ? audiobookReportFromRumor(rumor) : undefined;
-        if (report) {
-          reports.set(report.id, report);
-          rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'audiobook-report', author: wrap.pubkey });
-        } else {
-          rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'other', author: wrap.pubkey });
-        }
+
+        if (page.length < WRAP_PAGE_SIZE) break;
+        const oldest = Math.min(...page.map(wrap => wrap.created_at));
+        if (!Number.isFinite(oldest) || oldest <= 0 || (until !== undefined && oldest >= until)) break;
+        until = oldest - 1;
       }
+
       return [...reports.values()].sort((a, b) => b.createdAt - a.createdAt);
     },
   });
