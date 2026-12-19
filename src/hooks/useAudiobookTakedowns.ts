@@ -64,7 +64,7 @@ export function useAudiobookTakedownSync(): void {
   useEffect(() => {
     // A relay outage must not clear the store: when no relay answered the lists are
     // empty, and applying them would reopen every taken-down book until relays recover.
-    if (result && result.covered > 0) applyTakedownLists(queryClient, result.lists);
+    if (result && result.covered === result.total && result.total > 0) applyTakedownLists(queryClient, result.lists);
   }, [result, queryClient]);
 }
 
@@ -88,7 +88,7 @@ export function useAudiobookTakedownEditor() {
     mutationFn: async ({ catalogId, action }: { catalogId: string; action: BlocklistEntry['action'] }) => {
       if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the moderators can take audiobooks down.');
       // Read the latest lists first so this write doesn't drop entries from another device.
-      const { lists, answered, covered, fresh, total } = await fetchTakedownLists(nostr, relays);
+      const { lists, answered, fresh, total } = await fetchTakedownLists(nostr, relays);
       if (fresh < total) throw new Error(`Only ${fresh} of ${total} relays responded with current data; the takedown list may be incomplete. Try again when all relays are reachable.`);
       if (!answered) throw new Error('No relay responded, so the takedown list could not be updated. Try again.');
       const entries = new Map(lists.find(list => list.pubkey === user.pubkey)?.entries);
@@ -226,6 +226,7 @@ export function useAudiobookReports(enabled: boolean) {
       // A short page only means "end of inbox" when every relay finished (EOSE); a partial
       // response from a slow relay must not stop the scan early and hide older reports.
       let sawIncomplete = false;
+      let emptyRetries = 0;
       while (scanned < WRAP_SCAN_LIMIT && reports.size < WRAP_REPORT_TARGET) {
         if (signal.aborted) break;
         const filter: { kinds: number[]; '#p': string[]; limit: number; until?: number } = {
@@ -238,8 +239,17 @@ export function useAudiobookReports(enabled: boolean) {
         const page = result.events
           .filter(wrap => verifyEvent(wrap))
           .sort((left, right) => right.created_at - left.created_at);
-        if (page.length === 0) break;
         if (!result.complete) sawIncomplete = true;
+        // An empty page only proves the inbox is empty when every relay finished. A partial
+        // response may just mean the relays that answered had nothing in this window, so we
+        // retry a few times with an older `until` before giving up.
+        if (page.length === 0) {
+          if (result.complete || until === undefined || emptyRetries >= 3) break;
+          emptyRetries++;
+          until = until - 1;
+          continue;
+        }
+        emptyRetries = 0;
 
         for (const wrap of page) {
           if (signal.aborted) break;

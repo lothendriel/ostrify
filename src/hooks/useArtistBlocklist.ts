@@ -62,7 +62,7 @@ export function useArtistBlocklistSync(): void {
   useEffect(() => {
     // A relay outage must not clear the store: when no relay answered the lists are
     // empty, and applying them would unblock every blocked artist until relays recover.
-    if (result && result.covered > 0) applyBlocklistLists(queryClient, result.lists);
+    if (result && result.covered === result.total && result.total > 0) applyBlocklistLists(queryClient, result.lists);
   }, [result, queryClient]);
 }
 
@@ -78,7 +78,7 @@ export function useArtistBlocklistEditor() {
     mutationFn: async ({ pubkey, action }: { pubkey: string; action: BlocklistEntry['action'] }) => {
       if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the two moderators can change the artist blocklist.');
       // Read the latest lists first so this write doesn't drop entries from another device.
-      const { lists, answered, covered, fresh, total } = await fetchBlocklists(nostr, relays);
+      const { lists, answered, fresh, total } = await fetchBlocklists(nostr, relays);
       if (fresh < total) throw new Error(`Only ${fresh} of ${total} relays responded with current data; the blocklist may be incomplete. Try again when all relays are reachable.`);
       if (!answered) throw new Error('No relay responded, so the blocklist could not be updated. Try again.');
       const own = lists.find(list => list.pubkey === user.pubkey);
