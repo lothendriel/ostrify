@@ -242,7 +242,7 @@ export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBo
               </select>
               {isAppend && (
                 <p className="text-sm text-muted-foreground">
-                  New chapters will continue from chapter {existingBook!.sectionCount + 1}. Book metadata is pre-filled; changes apply to the whole book.
+                  New chapters will continue from chapter {nextTrackNumber + 1}. Book metadata is pre-filled; changes apply to the whole book.
                 </p>
               )}
             </div>

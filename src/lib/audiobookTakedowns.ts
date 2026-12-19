@@ -54,7 +54,7 @@ export function parseTakedownEvent(event: NostrEvent): BlocklistList | undefined
  * responded or contributed cached data. Cached results are reused when a relay fails.
  */
 export async function fetchTakedownLists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number; covered: number }> {
-  const { events, answered, covered } = await fetchModerationLists(relays, relay => nostr.relay(relay).query(
+  const { events, answered, covered } = await fetchModerationLists('audiobook-takedowns', relays, relay => nostr.relay(relay).query(
     [{ kinds: [BLOCKLIST_KIND], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], '#d': [TAKEDOWN_LIST_ID], limit: 20 }],
     { signal: AbortSignal.timeout(8000) },
   ));
