@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useUploadFile } from '@/hooks/useUploadFile';
+import { useMyAudiobooks } from '@/hooks/useNostrAudiobooks';
 import { withMusicVisibility } from '@/lib/musicVisibility';
 import { sanitizeUrl } from '@/lib/sanitize';
 import {
@@ -18,6 +19,7 @@ import {
   AUDIOBOOK_MAX_CHAPTERS,
   buildAudiobookChapterTags,
   checkChapterSize,
+  type NostrAudiobook,
 } from '@/lib/audiobooks';
 
 const DESCRIPTION_LIMIT = 2000;
@@ -60,10 +62,17 @@ function chapterTitleFromFile(name: string): string {
   return name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
 }
 
-export function PublishAudiobookPanel() {
+export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBook?: NostrAudiobook; onCancelAppend?: () => void }) {
   const publish = useNostrPublish();
   const upload = useUploadFile();
   const queryClient = useQueryClient();
+  const myBooks = useMyAudiobooks();
+  const [selectedBookId, setSelectedBookId] = useState<string>('');
+
+  // In append mode the book is fixed; in publish mode the user can pick an existing book or start fresh.
+  const existingBook = targetBook ?? myBooks.data?.find(book => book.bookId === selectedBookId);
+  const isAppend = !!existingBook;
+
   const [bookId, setBookId] = useState(() => crypto.randomUUID());
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -82,16 +91,45 @@ export function PublishAudiobookPanel() {
   const uploaded = useRef(new Map<string, string[][]>());
   const busy = !!progress;
 
+  // When a book is selected for append, pre-fill metadata from its newest chapter.
+  const selectBook = (bookId: string) => {
+    setSelectedBookId(bookId);
+    const book = myBooks.data?.find(b => b.bookId === bookId);
+    if (!book) return;
+    setTitle(book.title);
+    setAuthor(book.author);
+    setNarrator(book.narrator ?? '');
+    setLanguage(book.language ?? '');
+    setGenres(''); // genres aren't stored per-book in a recoverable way
+    setLicense(book.license ?? '');
+    setDescription(book.description ?? '');
+    setHidden(book.visibility === 'hidden');
+    setAttested(false); // require re-attestation for new chapters
+    setChapters([]);
+    uploaded.current.clear();
+    setMessage(undefined);
+  };
+
+  const resetForm = () => {
+    setSelectedBookId('');
+    setBookId(crypto.randomUUID());
+    setTitle(''); setAuthor(''); setNarrator(''); setLanguage(''); setGenres(''); setLicense(''); setDescription('');
+    setCover(undefined); setChapters([]); setHidden(false); setAttested(false);
+    uploaded.current.clear();
+    setMessage(undefined);
+  };
+
   const addFiles = (files: FileList | null) => {
     if (!files) return;
     const skipped: string[] = [];
     const accepted: ChapterDraft[] = [];
+    const existingCount = existingBook?.sectionCount ?? 0;
     for (const file of Array.from(files).sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }))) {
       if (!file.type.startsWith('audio/')) skipped.push(`${file.name} is not an audio file`);
       else if (file.size > AUDIOBOOK_CHAPTER_MAX_BYTES) skipped.push(`${file.name}: ${checkChapterSize(file.size).message}`);
       else accepted.push({ id: crypto.randomUUID(), file, title: chapterTitleFromFile(file.name) });
     }
-    const room = AUDIOBOOK_MAX_CHAPTERS - chapters.length;
+    const room = AUDIOBOOK_MAX_CHAPTERS - existingCount - chapters.length;
     if (accepted.length > room) skipped.push(`A book can have at most ${AUDIOBOOK_MAX_CHAPTERS} chapters`);
     setChapters(current => [...current, ...accepted.slice(0, Math.max(0, room))]);
     setMessage(skipped.length ? { text: `Some files were skipped. ${skipped.join('; ')}`, error: true } : undefined);
@@ -122,10 +160,11 @@ export function PublishAudiobookPanel() {
         if (!coverUrl) throw new Error('The cover upload did not return a usable URL.');
       }
 
+      const existingCount = existingBook?.sectionCount ?? 0;
       let published = 0;
       const failures: string[] = [];
       for (const [index, chapter] of chapters.entries()) {
-        setProgress(`Uploading chapter ${index + 1} of ${chapters.length}…`);
+        setProgress(`Uploading chapter ${existingCount + index + 1}…`);
         try {
           const duration = await readDuration(chapter.file);
           const mediaTags = uploaded.current.get(chapter.id) ?? await upload.mutateAsync(chapter.file);
@@ -136,9 +175,9 @@ export function PublishAudiobookPanel() {
             chapterId: chapter.id,
             url,
             chapterTitle: chapter.title,
-            // Chapter numbers follow the order on screen, including chapters that failed, so a retry fills the gap.
-            trackNumber: index + 1,
-            book: { id: bookId, title, author, narrator, language, license, genres: genres.split(','), cover: coverUrl },
+            // Chapter numbers continue from the existing book's count in append mode.
+            trackNumber: existingCount + index + 1,
+            book: { id: isAppend ? existingBook!.bookId : bookId, title, author, narrator, language, license, genres: genres.split(','), cover: coverUrl },
             rightsAttested: attested,
             mime: chapter.file.type,
             duration,
@@ -157,11 +196,9 @@ export function PublishAudiobookPanel() {
         // and files that already uploaded are not sent again.
         setMessage({ text: `${published} of ${chapters.length} chapters published. Press Publish again to retry the rest: ${failures.join('; ')}`, error: true });
       } else {
-        setMessage({ text: `“${title.trim()}” was published with ${published} chapter${published === 1 ? '' : 's'}${hidden ? ' and is hidden in Ostrify' : ''}.`, error: false });
-        uploaded.current.clear();
-        setBookId(crypto.randomUUID());
-        setTitle(''); setAuthor(''); setNarrator(''); setLanguage(''); setGenres(''); setLicense(''); setDescription('');
-        setCover(undefined); setChapters([]); setHidden(false); setAttested(false);
+        setMessage({ text: isAppend ? `Added ${published} chapter${published === 1 ? '' : 's'} to “${title.trim()}”.` : `“${title.trim()}” was published with ${published} chapter${published === 1 ? '' : 's'}${hidden ? ' and is hidden in Ostrify' : ''}.`, error: false });
+        if (!isAppend) resetForm();
+        else { setChapters([]); setAttested(false); uploaded.current.clear(); }
       }
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : 'Could not publish this audiobook.', error: true });
@@ -173,13 +210,41 @@ export function PublishAudiobookPanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Publish an audiobook</CardTitle>
+        <CardTitle>{isAppend ? `Add chapters to “${existingBook!.title}”` : 'Publish an audiobook'}</CardTitle>
         <CardDescription>
-          Each chapter is uploaded to your Blossom server and published to your write relays. Audio only; up to {AUDIOBOOK_CHAPTER_MAX_BYTES / MIB} MB per chapter.
+          {isAppend
+            ? `Each chapter is uploaded to your Blossom server and published to your write relays. Audio only; up to ${AUDIOBOOK_CHAPTER_MAX_BYTES / MIB} MB per chapter.`
+            : `Each chapter is uploaded to your Blossom server and published to your write relays. Audio only; up to ${AUDIOBOOK_CHAPTER_MAX_BYTES / MIB} MB per chapter.`}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="space-y-6">
+          {/* Book selector: only in publish mode, and only when the user has existing books */}
+          {!targetBook && myBooks.data && myBooks.data.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="audiobook-target">Add to existing book <span className="text-muted-foreground">(optional)</span></Label>
+              <select
+                id="audiobook-target"
+                value={selectedBookId}
+                onChange={event => selectBook(event.target.value)}
+                disabled={busy}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <option value="">Publish a new book</option>
+                {myBooks.data.map(book => (
+                  <option key={book.bookId} value={book.bookId}>
+                    {book.title} ({book.sectionCount} {book.sectionCount === 1 ? 'chapter' : 'chapters'})
+                  </option>
+                ))}
+              </select>
+              {isAppend && (
+                <p className="text-sm text-muted-foreground">
+                  New chapters will continue from chapter {existingBook!.sectionCount + 1}. Book metadata is pre-filled; changes apply to the whole book.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2"><Label htmlFor="audiobook-title">Book title</Label><Input id="audiobook-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={200} required disabled={busy} /></div>
             <div className="space-y-2"><Label htmlFor="audiobook-author">Author</Label><Input id="audiobook-author" value={author} onChange={event => setAuthor(event.target.value)} maxLength={200} required disabled={busy} /></div>
@@ -206,24 +271,29 @@ export function PublishAudiobookPanel() {
           </div>
 
           <div className="space-y-3">
-            <Label htmlFor="audiobook-chapters">Chapters</Label>
+            <Label htmlFor="audiobook-chapters">{isAppend ? 'New chapters' : 'Chapters'}</Label>
             <Input id="audiobook-chapters" type="file" accept="audio/*" multiple disabled={busy} onChange={event => { addFiles(event.target.files); event.target.value = ''; }} />
-            <p className="text-sm text-muted-foreground">Choose one audio file per chapter. Files are sorted by name; use the arrows to change the order.</p>
+            <p className="text-sm text-muted-foreground">
+              {isAppend
+                ? `Choose one audio file per new chapter. They will be numbered starting at ${existingBook!.sectionCount + 1}.`
+                : 'Choose one audio file per chapter. Files are sorted by name; use the arrows to change the order.'}
+            </p>
             {chapters.length > 0 && (
               <ol className="divide-y divide-border rounded-md border">
                 {chapters.map((chapter, index) => {
                   const size = checkChapterSize(chapter.file.size);
+                  const chapterNumber = (existingBook?.sectionCount ?? 0) + index + 1;
                   return (
                     <li key={chapter.id} className="flex flex-wrap items-center gap-2 p-3">
-                      <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{index + 1}</span>
+                      <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{chapterNumber}</span>
                       <div className="min-w-40 flex-1 space-y-1">
-                        <Input value={chapter.title} aria-label={`Title of chapter ${index + 1}`} maxLength={200} disabled={busy} onChange={event => setChapters(current => current.map(item => item.id === chapter.id ? { ...item, title: event.target.value } : item))} />
+                        <Input value={chapter.title} aria-label={`Title of chapter ${chapterNumber}`} maxLength={200} disabled={busy} onChange={event => setChapters(current => current.map(item => item.id === chapter.id ? { ...item, title: event.target.value } : item))} />
                         <p className="truncate text-xs text-muted-foreground">{chapter.file.name} · {Math.max(1, Math.round(chapter.file.size / MIB))} MB</p>
                         {size.level === 'warn' && <p className="flex items-start gap-1 text-xs text-amber-600 dark:text-amber-400"><TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden="true" />{size.message}</p>}
                       </div>
-                      <Button type="button" variant="ghost" size="icon" aria-label={`Move chapter ${index + 1} up`} disabled={busy || index === 0} onClick={() => moveChapter(index, -1)}><ArrowUp className="size-4" /></Button>
-                      <Button type="button" variant="ghost" size="icon" aria-label={`Move chapter ${index + 1} down`} disabled={busy || index === chapters.length - 1} onClick={() => moveChapter(index, 1)}><ArrowDown className="size-4" /></Button>
-                      <Button type="button" variant="ghost" size="icon" aria-label={`Remove chapter ${index + 1}`} disabled={busy} onClick={() => setChapters(current => current.filter(item => item.id !== chapter.id))}><X className="size-4" /></Button>
+                      <Button type="button" variant="ghost" size="icon" aria-label={`Move chapter ${chapterNumber} up`} disabled={busy || index === 0} onClick={() => moveChapter(index, -1)}><ArrowUp className="size-4" /></Button>
+                      <Button type="button" variant="ghost" size="icon" aria-label={`Move chapter ${chapterNumber} down`} disabled={busy || index === chapters.length - 1} onClick={() => moveChapter(index, 1)}><ArrowDown className="size-4" /></Button>
+                      <Button type="button" variant="ghost" size="icon" aria-label={`Remove chapter ${chapterNumber}`} disabled={busy} onClick={() => setChapters(current => current.filter(item => item.id !== chapter.id))}><X className="size-4" /></Button>
                     </li>
                   );
                 })}
@@ -234,7 +304,7 @@ export function PublishAudiobookPanel() {
           <div className="flex items-start gap-3">
             <Checkbox id="audiobook-hidden" checked={hidden} disabled={busy} onCheckedChange={checked => setHidden(checked === true)} className="mt-0.5" />
             <Label htmlFor="audiobook-hidden" className="font-normal leading-5">
-              Hide this book in Ostrify for now. It is still public on Nostr relays and on the media server.
+              {isAppend ? 'Hide new chapters in Ostrify.' : 'Hide this book in Ostrify for now. It is still public on Nostr relays and on the media server.'}
             </Label>
           </div>
 
@@ -249,8 +319,13 @@ export function PublishAudiobookPanel() {
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy || !attested || !chapters.length}>
               {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
-              {busy ? 'Publishing…' : 'Publish audiobook'}
+              {busy ? 'Publishing…' : isAppend ? 'Add chapters' : 'Publish audiobook'}
             </Button>
+            {isAppend && (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => { resetForm(); onCancelAppend?.(); }}>
+                Cancel
+              </Button>
+            )}
             {progress && <p role="status" className="text-sm text-muted-foreground">{progress} Keep this tab open.</p>}
           </div>
 

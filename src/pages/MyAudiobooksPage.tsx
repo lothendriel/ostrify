@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useSeoMeta } from '@unhead/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, Trash2 } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -36,6 +36,7 @@ export default function MyAudiobooksPage() {
   const queryClient = useQueryClient();
   const [busyId, setBusyId] = useState<string>();
   const [pendingDelete, setPendingDelete] = useState<NostrAudiobook>();
+  const [addingTo, setAddingTo] = useState<NostrAudiobook>();
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
 
   if (!user) {
@@ -86,7 +87,7 @@ export default function MyAudiobooksPage() {
         <p className="mt-2 text-sm text-muted-foreground">Publish a book chapter by chapter, then hide or remove it here.</p>
       </div>
 
-      <PublishAudiobookPanel />
+      <PublishAudiobookPanel targetBook={addingTo ? (books.data?.find(book => book.catalogId === addingTo.catalogId) ?? addingTo) : undefined} onCancelAppend={() => setAddingTo(undefined)} />
 
       <Card>
         <CardHeader>
@@ -119,6 +120,9 @@ export default function MyAudiobooksPage() {
                     <Button type="button" variant="outline" size="sm" disabled={!!busyId} onClick={() => void setVisibility(book, book.visibility === 'hidden' ? 'public' : 'hidden')}>
                       {book.visibility === 'hidden' ? <Eye className="size-4" aria-hidden="true" /> : <EyeOff className="size-4" aria-hidden="true" />}
                       {busy ? 'Saving…' : book.visibility === 'hidden' ? 'Show' : 'Hide'}
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" disabled={!!busyId} onClick={() => { setAddingTo(book); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                      <Plus className="size-4" aria-hidden="true" /> Add chapters
                     </Button>
                     <Button type="button" variant="destructive" size="sm" disabled={!!busyId} onClick={() => setPendingDelete(book)}>
                       <Trash2 className="size-4" aria-hidden="true" /> Delete
