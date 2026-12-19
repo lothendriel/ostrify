@@ -92,10 +92,11 @@ export default function HolidayThemesPage() {
         if (!silent) toast({ title: 'Payment not received yet', description: 'If you have paid, wait a moment and check again.' });
         return;
       }
+      // The payment itself went through, whether or not saving the unlock to the account succeeds.
+      celebratePayment({ key: pending.invoice, sats: pending.sats });
       try {
         await grantTheme(pending.themeId);
         toast({ title: 'Holiday theme unlocked', description: 'It now appears in your Color theme menu.' });
-        celebratePayment({ key: pending.invoice, sats: pending.sats });
       } catch (saveFailure) {
         toast({
           title: 'Unlocked on this device only',
