@@ -35,7 +35,9 @@ function bookPath(catalogId: string): string {
 function Moderation() {
   useSeoMeta({ title: 'Audiobook reports — Ostrify' });
   const editor = useAudiobookTakedownEditor();
-  const reports = useAudiobookReports(true);
+  const reportsQuery = useAudiobookReports(true);
+  const reports = reportsQuery.data?.reports ?? [];
+  const reportsIncomplete = reportsQuery.data?.incomplete ?? false;
   const { takenDown, isLoading, isError, isFetching, refetch } = useTakenDownAudiobooks();
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const takenDownIds = new Set(takenDown.map(([catalogId]) => catalogId));
@@ -61,7 +63,7 @@ function Moderation() {
           A takedown hides a book from Ostrify for everyone, including its publisher. Either moderator can take down or restore, and the newest decision wins.
           The book stays on Nostr relays and the media server. To remove everything from one publisher, use the artist blocklist.
         </p>
-        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[...(isError ? [{ label: 'Could not load the takedown list' }] : []), ...(reports.isError ? [{ label: 'Could not load reports' }] : [])]} onRetry={() => { refetch(); void reports.refetch(); }} isRetrying={isFetching || reports.isFetching} />
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[...(isError ? [{ label: 'Could not load the takedown list' }] : []), ...(reportsQuery.isError ? [{ label: 'Could not load reports' }] : []), ...(reportsIncomplete ? [{ label: 'Some reports may be missing: relays did not finish responding' }] : [])]} onRetry={() => { refetch(); void reportsQuery.refetch(); }} isRetrying={isFetching || reportsQuery.isFetching} />
         {message && <p role={message.error ? 'alert' : 'status'} className={`mt-3 text-sm ${message.error ? 'text-destructive' : 'text-muted-foreground'}`}>{message.text}</p>}
       </div>
 
@@ -71,13 +73,13 @@ function Moderation() {
           <CardDescription>Anyone signed in can send a report, so check the book before acting.</CardDescription>
         </CardHeader>
         <CardContent>
-          {reports.isLoading ? (
+          {reportsQuery.isLoading ? (
             <p className="text-sm text-muted-foreground">Loading reports…</p>
-          ) : !reports.data?.length ? (
+          ) : !reports.length ? (
             <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">No reports.</p>
           ) : (
             <ul className="divide-y divide-border">
-              {reports.data.map(report => (
+              {reports.map(report => (
                 <li key={report.id} className="flex flex-wrap items-start gap-3 py-3">
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="whitespace-pre-wrap break-words text-sm">{report.reason}</p>

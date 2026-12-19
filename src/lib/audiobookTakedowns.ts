@@ -53,13 +53,13 @@ export function parseTakedownEvent(event: NostrEvent): BlocklistList | undefined
  * `answered` counts relays that responded; `covered` counts relays that either
  * responded or contributed cached data. Cached results are reused when a relay fails.
  */
-export async function fetchTakedownLists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number; covered: number }> {
-  const { events, answered, covered } = await fetchModerationLists('audiobook-takedowns', relays, relay => nostr.relay(relay).query(
+export async function fetchTakedownLists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number; covered: number; fresh: number; total: number }> {
+  const { events, answered, covered, fresh, total } = await fetchModerationLists('audiobook-takedowns', relays, relay => nostr.relay(relay).query(
     [{ kinds: [BLOCKLIST_KIND], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], '#d': [TAKEDOWN_LIST_ID], limit: 20 }],
     { signal: AbortSignal.timeout(8000) },
   ));
   const lists = events.map(parseTakedownEvent).filter((list): list is BlocklistList => !!list);
-  return { lists, answered, covered };
+  return { lists, answered, covered, fresh, total };
 }
 
 /** Combine both moderators' lists. The newest decision per book wins; on a tie, the takedown wins. */

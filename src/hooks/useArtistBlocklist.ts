@@ -78,8 +78,8 @@ export function useArtistBlocklistEditor() {
     mutationFn: async ({ pubkey, action }: { pubkey: string; action: BlocklistEntry['action'] }) => {
       if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the two moderators can change the artist blocklist.');
       // Read the latest lists first so this write doesn't drop entries from another device.
-      const { lists, answered, covered } = await fetchBlocklists(nostr, relays);
-      if (covered < relays.length) throw new Error(`Only ${covered} of ${relays.length} relays responded; the blocklist may be incomplete. Try again when all relays are reachable.`);
+      const { lists, answered, covered, fresh, total } = await fetchBlocklists(nostr, relays);
+      if (fresh < total) throw new Error(`Only ${fresh} of ${total} relays responded with current data; the blocklist may be incomplete. Try again when all relays are reachable.`);
       if (!answered) throw new Error('No relay responded, so the blocklist could not be updated. Try again.');
       const own = lists.find(list => list.pubkey === user.pubkey);
       const entries = new Map(own?.entries);
@@ -95,8 +95,8 @@ export function useArtistBlocklistEditor() {
       return { lists: [...lists.filter(list => list.pubkey !== user.pubkey), updated], accepted, total: relays.length };
     },
     onSuccess: ({ lists }) => {
-      const prior = queryClient.getQueryData<{ lists: BlocklistList[]; answered: number; covered: number }>(queryKey);
-      queryClient.setQueryData(queryKey, { lists, answered: prior?.answered ?? 0, covered: prior?.covered ?? 0 });
+      const prior = queryClient.getQueryData<{ lists: BlocklistList[]; answered: number; covered: number; fresh: number; total: number }>(queryKey);
+      queryClient.setQueryData(queryKey, { lists, answered: prior?.answered ?? 0, covered: prior?.covered ?? 0, fresh: prior?.fresh ?? 0, total: prior?.total ?? relays.length });
       applyBlocklistLists(queryClient, lists);
     },
   });

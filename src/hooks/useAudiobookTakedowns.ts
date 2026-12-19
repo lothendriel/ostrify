@@ -18,7 +18,7 @@ const WRAP_SCAN_LIMIT = 500;
 /** Stop scanning once this many reports are found; older reports are still reachable via refetch. */
 const WRAP_REPORT_TARGET = 50;
 
-type ListsResult = { lists: BlocklistList[]; answered: number; covered: number };
+type ListsResult = { lists: BlocklistList[]; answered: number; covered: number; fresh: number; total: number };
 
 function applyTakedownLists(queryClient: QueryClient, lists: BlocklistList[]): void {
   if (setTakenDownAudiobooks(resolveTakedowns(lists).keys())) {
@@ -88,8 +88,8 @@ export function useAudiobookTakedownEditor() {
     mutationFn: async ({ catalogId, action }: { catalogId: string; action: BlocklistEntry['action'] }) => {
       if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the moderators can take audiobooks down.');
       // Read the latest lists first so this write doesn't drop entries from another device.
-      const { lists, answered, covered } = await fetchTakedownLists(nostr, relays);
-      if (covered < relays.length) throw new Error(`Only ${covered} of ${relays.length} relays responded; the takedown list may be incomplete. Try again when all relays are reachable.`);
+      const { lists, answered, covered, fresh, total } = await fetchTakedownLists(nostr, relays);
+      if (fresh < total) throw new Error(`Only ${fresh} of ${total} relays responded with current data; the takedown list may be incomplete. Try again when all relays are reachable.`);
       if (!answered) throw new Error('No relay responded, so the takedown list could not be updated. Try again.');
       const entries = new Map(lists.find(list => list.pubkey === user.pubkey)?.entries);
       entries.set(catalogId, { action, at: Math.floor(Date.now() / 1000) });
@@ -99,7 +99,7 @@ export function useAudiobookTakedownEditor() {
     },
     onSuccess: lists => {
       const prior = queryClient.getQueryData<ListsResult>(queryKey);
-      queryClient.setQueryData<ListsResult>(queryKey, { lists, answered: prior?.answered ?? 0, covered: prior?.covered ?? 0 });
+      queryClient.setQueryData<ListsResult>(queryKey, { lists, answered: prior?.answered ?? 0, covered: prior?.covered ?? 0, fresh: prior?.fresh ?? 0, total: prior?.total ?? relays.length });
       applyTakedownLists(queryClient, lists);
     },
   });
@@ -211,8 +211,8 @@ export function useAudiobookReports(enabled: boolean) {
     queryKey,
     enabled: enabled && !!user?.signer.nip44,
     staleTime: 30_000,
-    queryFn: async ({ signal }): Promise<AudiobookReport[]> => {
-      if (!user?.signer.nip44) return [];
+    queryFn: async ({ signal }): Promise<{ reports: AudiobookReport[]; incomplete: boolean }> => {
+      if (!user?.signer.nip44) return { reports: [], incomplete: false };
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
       const dmRelays = await moderatorDmRelays(nostr, relays, timeout);
       if (dmRelays.length === 0) throw new Error('The moderators have not published DM relays.');
@@ -223,6 +223,9 @@ export function useAudiobookReports(enabled: boolean) {
 
       // Page backwards through the wrap inbox until we have enough reports or hit the scan ceiling.
       // The wrap ledger skips already-classified non-reports, so repeat queries are cheap.
+      // A short page only means "end of inbox" when every relay finished (EOSE); a partial
+      // response from a slow relay must not stop the scan early and hide older reports.
+      let sawIncomplete = false;
       while (scanned < WRAP_SCAN_LIMIT && reports.size < WRAP_REPORT_TARGET) {
         if (signal.aborted) break;
         const filter: { kinds: number[]; '#p': string[]; limit: number; until?: number } = {
@@ -231,10 +234,12 @@ export function useAudiobookReports(enabled: boolean) {
           limit: WRAP_PAGE_SIZE,
           ...(until === undefined ? {} : { until }),
         };
-        const page = (await queryLibraryEvents(nostr, dmRelays, [filter], timeout, { waitForAll: true })).events
+        const result = await queryLibraryEvents(nostr, dmRelays, [filter], timeout, { waitForAll: true });
+        const page = result.events
           .filter(wrap => verifyEvent(wrap))
           .sort((left, right) => right.created_at - left.created_at);
         if (page.length === 0) break;
+        if (!result.complete) sawIncomplete = true;
 
         for (const wrap of page) {
           if (signal.aborted) break;
@@ -243,13 +248,14 @@ export function useAudiobookReports(enabled: boolean) {
           if (report) reports.set(report.id, report);
         }
 
-        if (page.length < WRAP_PAGE_SIZE) break;
+        // Only a complete short page proves we've reached the end of the inbox.
+        if (page.length < WRAP_PAGE_SIZE && result.complete) break;
         const oldest = Math.min(...page.map(wrap => wrap.created_at));
         if (!Number.isFinite(oldest) || oldest <= 0 || (until !== undefined && oldest >= until)) break;
         until = oldest - 1;
       }
 
-      return [...reports.values()].sort((a, b) => b.createdAt - a.createdAt);
+      return { reports: [...reports.values()].sort((a, b) => b.createdAt - a.createdAt), incomplete: sawIncomplete };
     },
   });
 }

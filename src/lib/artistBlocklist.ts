@@ -54,13 +54,13 @@ export function parseBlocklistEvent(event: NostrEvent): BlocklistList | undefine
 }
 
 /** Fetch the newest list from each moderator across the given relays. `answered` counts relays that responded. */
-export async function fetchBlocklists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number; covered: number }> {
-  const { events, answered, covered } = await fetchModerationLists('artist-blocklist', relays, relay => nostr.relay(relay).query(
+export async function fetchBlocklists(nostr: ArtistBlocklistNostr, relays: string[]): Promise<{ lists: BlocklistList[]; answered: number; covered: number; fresh: number; total: number }> {
+  const { events, answered, covered, fresh, total } = await fetchModerationLists('artist-blocklist', relays, relay => nostr.relay(relay).query(
     [{ kinds: [BLOCKLIST_KIND], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], '#d': [BLOCKLIST_ID], limit: 20 }],
     { signal: AbortSignal.timeout(8000) },
   ));
   const lists = events.map(parseBlocklistEvent).filter((list): list is BlocklistList => !!list);
-  return { lists, answered, covered };
+  return { lists, answered, covered, fresh, total };
 }
 
 /**
