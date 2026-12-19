@@ -79,7 +79,7 @@ function CatalogResult({ item }: { item: CatalogItem }) {
 }
 
 function BookResult({ book }: { book: SavedAudiobook }) {
-  return <ResultCard title={book.title} subtitle={`${book.author} · ${book.source === 'gutenberg' ? 'Gutenberg Open Audiobook Collection' : 'LibriVox'}`} image={book.covers[0]} href={audiobookPath(book)} icon={BookOpen} />;
+  return <ResultCard title={book.title} subtitle={`${book.author} · ${book.source === 'nostr' ? 'Published on Nostr' : book.source === 'gutenberg' ? 'Gutenberg Open Audiobook Collection' : 'LibriVox'}`} image={book.covers[0]} href={audiobookPath(book)} icon={BookOpen} />;
 }
 
 function PersonResult({ person }: { person: DirectoryPerson }) {

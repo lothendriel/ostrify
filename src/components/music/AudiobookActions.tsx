@@ -16,7 +16,7 @@ export function AudiobookActions({ book, compact = false }: { book: SavedAudiobo
   const savedBook: SavedAudiobook = {
     id: book.id,
     source: book.source ?? 'librivox',
-    catalogId: book.catalogId ?? book.id.replace(/^(librivox|gutenberg):/, ''),
+    catalogId: book.catalogId ?? book.id.replace(/^(librivox|gutenberg|nostr):/, ''),
     title: book.title,
     author: book.author,
     covers: book.covers,

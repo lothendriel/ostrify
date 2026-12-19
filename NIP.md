@@ -68,6 +68,40 @@ Ostrify publishes one addressable kind `36787` event per track with `d`, `title`
 
 Podcast episodes (kind `54`) use the NIP-F4 `audio` tag: `["audio", <url>, <mime?>]`.
 
+### Ostrify audiobook publishing convention (kind `36787`)
+
+An audiobook is a set of chapter events. Each chapter is one addressable kind `36787` event, the same kind as a music track, marked with two tags: `["t", "audiobook"]`, which relays index, and `["ostrify_type", "audiobook"]`. Ostrify queries `{ "kinds": [36787], "#t": ["audiobook"] }` and then keeps only events that also carry the `ostrify_type` tag, so music that happens to be tagged `audiobook` is not treated as a book. Events with both tags are excluded from every music surface.
+
+Chapters are grouped into a book by publisher pubkey and `album_id`, and ordered by `track_number`. Book-level metadata is repeated on every chapter and read from the newest one.
+
+| Tag | Required | Meaning |
+| --- | --- | --- |
+| `d` | yes | Stable chapter identifier |
+| `title` | yes | Chapter title |
+| `url` | yes | Audio file URL |
+| `album` | yes | Book title |
+| `album_id` | yes | Book identifier, 1–64 characters of `a-z`, `0-9`, `-`, shared by all chapters |
+| `track_number` | yes | Chapter position, starting at 1 |
+| `author`, `artist` | yes | Book author. `artist` repeats it for other kind `36787` clients |
+| `ostrify_rights` | yes | `attested`: the publisher confirmed they have the rights to publish the book and the recording |
+| `alt` | yes | NIP-31 description |
+| `narrator`, `language`, `license`, `image`, `duration`, `m` | no | Narrator, language, license name, cover URL, length in seconds, MIME type |
+| `ostrify_visibility` | no | `hidden` excludes the chapter from Ostrify discovery, as for music |
+
+`content` holds the book description. Ostrify does not publish a chapter without the `ostrify_rights` tag, limits chapter files to 200 MB, and does not forward audiobook events to the DROPS relay. A book's address in Ostrify is `/audiobooks/nostr/<pubkey hex>_<album_id>`.
+
+Publishers remove a book with a NIP-09 kind `5` event that lists each chapter as an `a` tag (`36787:<pubkey>:<d>`) plus `["k", "36787"]`.
+
+### Audiobook reports and takedowns
+
+**Rights and liability.** `ostrify_rights=attested` records that the publisher checked a box in the Ostrify publish form confirming they own or are licensed to distribute the recording and the underlying work. It is a self-declaration, not verification: anyone can write the tag from any client, Ostrify does not review uploads, and publishing copyrighted material without rights exposes the publisher to legal liability. Reports and moderator takedowns are the only enforcement; they do not remove copies already held by relays or media servers.
+
+A signed-in user reports a book privately. The report is a NIP-17 kind `14` rumor wrapped twice (kind `13` seal inside kind `1059` gift wrap) and sent to each artist-blocklist moderator's kind-10050 DM relays. Inside the encrypted rumor: `["ostrify-audiobook-report-v1"]`, the NIP-32 label `["L", "ostrify"]` and `["l", "audiobook-report", "ostrify"]`, and `["book", "<pubkey hex>_<album_id>"]`. `content` is the reporter's explanation (max 1000 characters). Reports are private: the publisher is never named in a public event, and only the moderators can read them.
+
+The two artist-blocklist moderators can take a book down. Each publishes one replaceable NIP-78 event, kind `30078`, with `d` = `ostrify-audiobook-takedowns-v1` and one tag per decision: `["book", "<pubkey hex>_<album_id>", "block" | "unblock", <unix seconds>]`. For each book the newest decision across both moderators wins, and a tie resolves to taken down. Ostrify ignores lists from any other pubkey.
+
+A taken-down book is excluded for every visitor; its publisher still sees it, marked as removed, on their own management page. This is a client-side filter: the events stay on relays and the audio stays on the media server. The moderator page is at `/audiobook-moderation`.
+
 ### Lyrics on tracks (`lyrics` tag)
 
 Music events may carry a `lyrics` tag. Its value is either:

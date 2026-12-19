@@ -58,11 +58,12 @@ export function useArtistBlocklistQuery(enabled = true) {
 /** Keeps the shared blocked-artist store in sync with the relays. Mount once, app-wide. */
 export function useArtistBlocklistSync(): void {
   const queryClient = useQueryClient();
-  const query = useArtistBlocklistQuery();
-  const lists = query.data?.lists;
+  const result = useArtistBlocklistQuery().data;
   useEffect(() => {
-    if (lists) applyBlocklistLists(queryClient, lists);
-  }, [lists, queryClient]);
+    // A relay outage must not clear the store: when no relay answered the lists are
+    // empty, and applying them would unblock every blocked artist until relays recover.
+    if (result && result.answered > 0) applyBlocklistLists(queryClient, result.lists);
+  }, [result, queryClient]);
 }
 
 /** Moderator-only: block or unblock an artist by publishing the moderator's full list. */

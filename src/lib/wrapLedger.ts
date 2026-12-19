@@ -7,7 +7,7 @@ import { getEventHash, verifyEvent } from 'nostr-tools';
  * instead of opening it again on every load. Only the classification is stored — never a
  * message's text or any other decrypted content.
  */
-export type WrapLabel = 'friend-message' | 'room-invite' | 'playlist-invite' | 'other';
+export type WrapLabel = 'friend-message' | 'room-invite' | 'playlist-invite' | 'audiobook-report' | 'other';
 
 /** Tag an Ostrify friend message carries inside its encrypted rumor. */
 export const FRIEND_MESSAGE_TAG = 'ostrify-friends-v1';
@@ -48,7 +48,7 @@ export interface Rumor {
 }
 
 function isLabel(value: unknown): value is WrapLabel {
-  return value === 'friend-message' || value === 'room-invite' || value === 'playlist-invite' || value === 'other';
+  return value === 'friend-message' || value === 'room-invite' || value === 'playlist-invite' || value === 'audiobook-report' || value === 'other';
 }
 
 function optionalHex(value: unknown): string | undefined {

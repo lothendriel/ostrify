@@ -6,6 +6,8 @@ import { useSavedPlaylists, useSavedPlaylistActions, type SavedPlaylist } from "
 import { useAudiobookLibrary, type SavedAudiobook } from "@/hooks/useAudiobookLibrary";
 import { useLibriVoxBook } from "@/hooks/useLibriVox";
 import { useGutenbergAudiobook } from "@/hooks/useGutenbergAudiobooks";
+import { useNostrAudiobook } from "@/hooks/useNostrAudiobooks";
+import { isTrackFromAudiobook } from "@/lib/audiobooks";
 import { useFountainRssEpisodes, useFountainShow, useNostrPodcastEpisodesForShow, usePodcastFavorites, usePodcastIndexEpisodes, usePodcastIndexFeed, type PodcastFavorite } from "@/hooks/usePodcasts";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -320,11 +322,7 @@ function AudiobookLibraryItem({ books, favoriteCount, collectionCount, onNavigat
   useEffect(() => {
     callbacks.current = { onNavigate, toast, player };
   });
-  const isAudiobookQueue = !!player.current && player.current.kind === "audiobook" && books.some(book => {
-    const source = book.source ?? "librivox";
-    const catalogId = book.catalogId ?? book.id.replace(/^(librivox|gutenberg):/, "");
-    return player.current?.id.startsWith(`${source}:${catalogId}:`);
-  });
+  const isAudiobookQueue = books.some(book => isTrackFromAudiobook(player.current, { ...book, id: `${book.source ?? "librivox"}:${book.catalogId ?? book.id.replace(/^(librivox|gutenberg|nostr):/, "")}` }));
   const isAudiobookPlaying = isAudiobookQueue && player.isPlaying;
   const handlePlay = () => {
     if (isAudiobookQueue) {
@@ -357,12 +355,15 @@ function AudiobookLibraryItem({ books, favoriteCount, collectionCount, onNavigat
 
 function AudiobookQueueLoader({ book, onLoaded, onError }: { book: SavedAudiobook; onLoaded: (tracks: Track[]) => void; onError: (message: string) => void }) {
   const source = book.source ?? "librivox";
-  const identifier = book.catalogId ?? book.id.replace(/^(librivox|gutenberg):/, "");
+  const identifier = book.catalogId ?? book.id.replace(/^(librivox|gutenberg|nostr):/, "");
   const librivox = useLibriVoxBook(source === "librivox" ? identifier : undefined);
   const gutenberg = useGutenbergAudiobook(source === "gutenberg" ? identifier : undefined);
-  const data = source === "gutenberg" ? gutenberg.data : librivox.data;
-  const error = source === "gutenberg" ? gutenberg.error : librivox.error;
-  const isError = source === "gutenberg" ? gutenberg.isError : librivox.isError;
+  const nostrBook = useNostrAudiobook(source === "nostr" ? identifier : undefined);
+  const active = source === "nostr" ? nostrBook : source === "gutenberg" ? gutenberg : librivox;
+  const data = active.data;
+  const error = active.error;
+  // A Nostr book that loaded without a match was hidden, taken down, or is on other relays.
+  const isError = active.isError || (source === "nostr" && nostrBook.isSuccess && !nostrBook.data);
   const callbacks = useRef({ onLoaded, onError });
   useEffect(() => {
     callbacks.current = { onLoaded, onError };

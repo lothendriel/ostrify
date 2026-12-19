@@ -7,10 +7,11 @@ import { useAudiobookLibrarySync } from '@/hooks/useAudiobookLibrarySync';
 import { AudiobookCover } from '@/components/music/AudiobookCover';
 import { PageStatusBadge, type PageStatusIssue } from '@/components/music/PageStatusBadge';
 import { usePlayer } from '@/hooks/usePlayer';
+import { isTrackFromAudiobook } from '@/lib/audiobooks';
 
 function AudiobookTile({ book, onRemove, removeLabel }: { book: SavedAudiobook; onRemove?: () => void; removeLabel?: string }) {
   const player = usePlayer();
-  const isPlaying = player.isPlaying && player.current?.kind === 'audiobook' && player.current.id.startsWith(`${book.id}:`);
+  const isPlaying = player.isPlaying && isTrackFromAudiobook(player.current, book);
   return <article data-playing={isPlaying} className="ostrify-audio-card group flex min-w-0 items-center gap-3 rounded-xl p-3">
     <Link to={audiobookPath(book)} className="flex min-w-0 flex-1 items-center gap-3 focus-visible:outline-2 focus-visible:outline-primary">
       <AudiobookCover book={book} className="size-14 shrink-0 rounded-lg bg-secondary" />

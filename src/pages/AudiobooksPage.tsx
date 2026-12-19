@@ -19,10 +19,11 @@ import { formatDuration } from '@/lib/music';
 import { RESULTS_PER_PAGE } from '@/lib/pagination';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { PageBanner } from '@/components/music/PageBanner';
+import { NostrAudiobookCatalog, NostrAudiobookDetail } from '@/components/music/NostrAudiobooks';
 
 function audiobookPath(book: Pick<SavedAudiobook, 'id' | 'source' | 'catalogId'>): string {
   const source = book.source ?? 'librivox';
-  const id = book.catalogId ?? book.id.replace(/^(librivox|gutenberg):/, '');
+  const id = book.catalogId ?? book.id.replace(/^(librivox|gutenberg|nostr):/, '');
   return source === 'gutenberg' ? `/audiobooks/gutenberg/${encodeURIComponent(id)}` : `/audiobooks/${encodeURIComponent(id)}`;
 }
 
@@ -202,15 +203,17 @@ function GutenbergCatalog() {
 
 function Catalog() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const selectedTab = searchParams.get('source') === 'gutenberg' ? 'gutenberg' : 'librivox';
-  const setTab = (value: string) => setSearchParams(value === 'gutenberg' ? { source: 'gutenberg' } : {}, { replace: true });
+  const sourceParam = searchParams.get('source');
+  const selectedTab = sourceParam === 'gutenberg' || sourceParam === 'nostr' ? sourceParam : 'librivox';
+  const setTab = (value: string) => setSearchParams(value === 'gutenberg' || value === 'nostr' ? { source: value } : {}, { replace: true });
 
   return <div className="space-y-8 p-4 sm:p-6">
-    <PageBanner artwork="/genres/audiobooks.webp" className="bg-gradient-to-br from-teal-900 via-emerald-950 to-card"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-emerald-200"><Headphones className="size-4" /> Free audiobooks</p><h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Audiobooks</h1><p className="mt-3 max-w-2xl text-muted-foreground">Browse volunteer-read LibriVox books or AI-narrated selections from the Project Gutenberg Open Audiobook Collection. Books without source cover art get an Ostrify-designed cover.</p></PageBanner>
+    <PageBanner artwork="/genres/audiobooks.webp" className="bg-gradient-to-br from-teal-900 via-emerald-950 to-card"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-emerald-200"><Headphones className="size-4" /> Free audiobooks</p><h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Audiobooks</h1><p className="mt-3 max-w-2xl text-muted-foreground">Browse volunteer-read LibriVox books, AI-narrated selections from the Project Gutenberg Open Audiobook Collection, or audiobooks published by the community on Nostr. Books without source cover art get an Ostrify-designed cover.</p></PageBanner>
     <Tabs value={selectedTab} onValueChange={setTab} className="space-y-5">
-      <TabsList className="grid w-full max-w-lg grid-cols-2"><TabsTrigger value="librivox">LibriVox</TabsTrigger><TabsTrigger value="gutenberg">Gutenberg Open Audiobooks</TabsTrigger></TabsList>
+      <TabsList className="grid h-auto w-full max-w-2xl grid-cols-3"><TabsTrigger value="librivox">LibriVox</TabsTrigger><TabsTrigger value="gutenberg">Gutenberg Open Audiobooks</TabsTrigger><TabsTrigger value="nostr">Community</TabsTrigger></TabsList>
       <TabsContent value="librivox" className="mt-0"><LibriVoxCatalog /></TabsContent>
       <TabsContent value="gutenberg" className="mt-0"><GutenbergCatalog /></TabsContent>
+      <TabsContent value="nostr" className="mt-0"><NostrAudiobookCatalog /></TabsContent>
     </Tabs>
   </div>;
 }
@@ -263,6 +266,7 @@ export default function AudiobooksPage() {
   const { id, source } = useParams<{ id: string; source: string }>();
   const location = useLocation();
   const audiobookId = id ?? (location.pathname.startsWith('/audiobooks/gutenberg/') ? location.pathname.split('/').at(-1) : undefined);
+  if (audiobookId && location.pathname.startsWith('/audiobooks/nostr/')) return <NostrAudiobookDetail id={audiobookId} />;
   if (audiobookId) return <BookDetail id={audiobookId} source={source === 'gutenberg' || location.pathname.startsWith('/audiobooks/gutenberg/') ? 'gutenberg' : 'librivox'} />;
   return <Catalog />;
 }

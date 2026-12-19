@@ -1,6 +1,8 @@
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
-import { eventToTrack, type Track } from "@/lib/music";
+import { isAudiobookTakenDown } from "@/lib/audiobookTakedowns";
+import { nostrAudiobookCatalogId } from "@/lib/audiobooks";
+import { eventToAudiobookChapter, eventToTrack, type Track } from "@/lib/music";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isTrackVisibleInOstrify } from "@/lib/musicVisibility";
 import { parseN94Stream, parseTunestrStreamEvent } from "@/hooks/useTunestrStreams";
@@ -11,6 +13,11 @@ import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
 
 /** Resolve Nostr event ids and external catalog references, preserving list order. */
+/** True for a chapter of an audiobook the moderators removed from Ostrify. */
+function isTakenDownChapter(track: Track): boolean {
+  return track.kind === "audiobook" && !!track.event && !!track.albumId && isAudiobookTakenDown(nostrAudiobookCatalogId(track.pubkey, track.albumId));
+}
+
 export function useTracksByIds(ids: string[] | undefined, enabled = true, additionalRelays: string[] = [], sessionScope?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
@@ -103,7 +110,7 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
           ? parseN94Stream(event)?.track
           : event.kind === 30311
             ? parseTunestrStreamEvent(event)?.track
-            : eventToTrack(event);
+            : eventToTrack(event) ?? eventToAudiobookChapter(event);
         if (!track) continue;
         track.eventKind = event.kind;
         byId.set(event.id.toLowerCase(), track);
@@ -119,7 +126,7 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
           if (identifier) byId.set(`${event.pubkey.toLowerCase()}:${identifier}`, track);
         }
       }
-      const tracks = ids.map((id) => byId.get(id.toLowerCase()) ?? byId.get(id)).filter((t): t is Track => !!t && (t.kind !== "music" || isTrackVisibleInOstrify(t, user?.pubkey)));
+      const tracks = ids.map((id) => byId.get(id.toLowerCase()) ?? byId.get(id)).filter((t): t is Track => !!t && ((t.kind !== "music" && !(t.kind === "audiobook" && t.event)) || isTrackVisibleInOstrify(t, user?.pubkey)) && !isTakenDownChapter(t));
       return { tracks, unavailable: ids.length - tracks.length };
     },
     enabled: enabled && !!ids?.length,
