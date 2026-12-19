@@ -12,6 +12,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { markSmartSaved } from '@/lib/smartShuffleFeedback';
 import { isSupportedPlaylistTrackId, usePlaylists, usePlaylistActions } from '@/hooks/usePlaylists';
+import { useCollabPlaylistActions, useCollaborativePlaylists } from '@/hooks/useCollabPlaylists';
 import { useToast } from '@/hooks/useToast';
 import { CreatePlaylistDialog } from './CreatePlaylistDialog';
 import { TrackArtwork } from './TrackArtwork';
@@ -36,6 +37,8 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
   const { user } = useCurrentUser();
   const { data: playlists } = usePlaylists();
   const { addTracksToPlaylist } = usePlaylistActions();
+  const { data: collaborativePlaylists } = useCollaborativePlaylists();
+  const { addTracks: addTracksToCollaborative } = useCollabPlaylistActions();
   const { toast } = useToast();
   const current = player.current;
   const upcoming = player.index >= 0 ? player.queue.slice(player.index + 1) : player.queue;
@@ -64,6 +67,20 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
         toast({
           title: result.addedCount ? `Added ${result.addedCount} ${result.addedCount === 1 ? 'track' : 'tracks'} to playlist` : 'No new tracks added',
           description: details || (result.addedCount ? undefined : 'All supported queue tracks are already in this playlist.'),
+        });
+        setChooserOpen(false);
+      },
+      onError: error => toast({ title: 'Could not add queue to playlist', description: error.message, variant: 'destructive' }),
+    });
+  };
+
+  const addQueueToCollaborativePlaylist = (playlist: { ownerPubkey: string; id: string; title: string }) => {
+    if (supportedCount === 0) return;
+    addTracksToCollaborative.mutate({ playlist: { ownerPubkey: playlist.ownerPubkey, id: playlist.id }, trackIds: supportedTrackIds }, {
+      onSuccess: () => {
+        toast({
+          title: `Added ${supportedCount} ${supportedCount === 1 ? 'track' : 'tracks'} to ${playlist.title}`,
+          description: [unsupportedCount ? `${unsupportedCount} unsupported queue item(s) skipped.` : '', 'Tracks already in the playlist are not repeated.'].filter(Boolean).join(' '),
         });
         setChooserOpen(false);
       },
@@ -198,7 +215,19 @@ export function QueuePanel({ open, onClose }: { open: boolean; onClose: () => vo
             <ListMusic className="size-4 shrink-0" />
             <span className="truncate">{playlist.title}</span>
           </Button>)}
-          {regularPlaylists.length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">You don’t have any playlists yet. Create one to save this queue.</p>}
+          {(collaborativePlaylists ?? []).map(playlist => <Button
+            key={`${playlist.ownerPubkey}:${playlist.id}`}
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            disabled={addTracksToCollaborative.isPending || supportedCount === 0}
+            onClick={() => addQueueToCollaborativePlaylist(playlist)}
+          >
+            <ListMusic className="size-4 shrink-0" />
+            <span className="truncate">{playlist.title}</span>
+            <span className="ml-auto text-xs text-muted-foreground">Collaborative</span>
+          </Button>)}
+          {regularPlaylists.length === 0 && (collaborativePlaylists ?? []).length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">You don’t have any playlists yet. Create one to save this queue.</p>}
           <Button type="button" variant="secondary" className="w-full justify-start" onClick={() => { setChooserOpen(false); setCreateOpen(true); }}>
             <Plus className="size-4" /> New playlist
           </Button>

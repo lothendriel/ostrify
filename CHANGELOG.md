@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-18
+
+- Collaborative playlists. A playlist owner can open a playlist and choose **Invite people** to invite friends or anyone by npub. Invited people see the playlist under Collaborative in their library and can add, remove, and reorder tracks with everyone else who was invited. Changes apply automatically—no owner approval step—and everyone who opens the playlist sees them, including its public playlist page. Only the owner can invite or remove collaborators, change the playlist's name, description, cover, or visibility, or delete it. Collaborative playlists are public: anyone can listen. Removing a collaborator keeps the tracks they already added and stops their future changes from applying. Invite messages are NIP-17 private messages; the playlist itself is public, and Ostrify also finds a playlist from its public list once relays have it. Relays may be slow or drop events, so a change can take a moment or need a refresh before it shows.
+
 ## Updates — 2026-12-16
 
 - Relay health indicators in Settings > Relays are more accurate and resilient. A relay that connects but declines the check (for example because it requires authentication) is shown in amber with the reason instead of red, and checks no longer ask your signer to answer NIP-42 authentication. Each list has a **Check again** button, a dropped connection is retried once, and an unreachable relay explains whether it timed out, could not connect, or uses an insecure `ws://` address. Importing the NIP-65 list or Blossom server list reads from the right relays and says when some did not respond. The Ostrify relay list accepts only WebSocket addresses, and unusable saved relay entries are kept out of queries.

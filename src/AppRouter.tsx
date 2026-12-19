@@ -9,6 +9,7 @@ import { PlayerProvider } from "./components/PlayerProvider";
 import { RadioProvider } from "./components/RadioProvider";
 import { AppLayout } from "./components/music/AppLayout";
 import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
+import { CollabPlaylistSync } from "./components/music/CollabPlaylistSync";
 import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
 import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
 import { HolidayThemeSync } from "./hooks/useHolidayThemes";
@@ -106,6 +107,7 @@ export function AppRouter() {
         <RadioProvider>
           <TunestrPlayerProvider>
             <ListeningStatusSync />
+            <CollabPlaylistSync />
             <HolidayThemeSync />
             <NavigationHistoryProvider>
               <AppLayout>

@@ -7,6 +7,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useSavedPlaylists, useSavedPlaylistActions } from '@/hooks/useSavedPlaylists';
 import { savedPlaylistId } from '@/lib/savedPlaylists';
 import { usePublicMusicPlaylist } from '@/hooks/usePublicMusicPlaylist';
+import { useCollabMergedTrackIds } from '@/hooks/useCollabPlaylists';
 import { useTracksByIds } from '@/hooks/useTracksByIds';
 import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
@@ -21,7 +22,9 @@ export default function PublicMusicPlaylistPage() {
   const id = searchParams.get('d') ?? undefined;
   const playlistQuery = usePublicMusicPlaylist(identifier, id);
   const playlist = playlistQuery.data;
-  const tracksQuery = useTracksByIds(playlist?.trackIds);
+  // Collaborative playlists include collaborator changes that are not folded into the snapshot yet.
+  const trackIds = useCollabMergedTrackIds(playlist ? { pubkey: playlist.pubkey, id: playlist.id, event: playlist.event, trackIds: playlist.trackIds, collaborators: playlist.collaborators, appliedOpIds: playlist.appliedOpIds } : undefined);
+  const tracksQuery = useTracksByIds(playlist ? trackIds : undefined);
   const tracks = tracksQuery.data?.tracks ?? [];
   const authorQuery = useAuthor(playlist?.pubkey);
   const name = authorQuery.data?.metadata?.display_name || authorQuery.data?.metadata?.name || (playlist ? genUserName(playlist.pubkey) : 'Nostr publisher');
@@ -51,12 +54,12 @@ export default function PublicMusicPlaylistPage() {
   const unavailableTracks = tracksQuery.data?.unavailable ?? 0;
   const pageIssues: PageStatusIssue[] = [
     ...(tracksQuery.isError ? [{ label: "The tracks in this playlist couldn't be loaded" }] : []),
-    ...(unavailableTracks > 0 ? [{ label: `${unavailableTracks} of ${playlist.trackIds.length} referenced tracks aren't available right now` }] : []),
+    ...(unavailableTracks > 0 ? [{ label: `${unavailableTracks} of ${trackIds.length} referenced tracks aren't available right now` }] : []),
   ];
 
   return <div>
     <CollectionHeader
-      subtitle={`Public Ostrify playlist · ${name}`}
+      subtitle={`${playlist.collaborators.length > 0 ? 'Collaborative public Ostrify playlist' : 'Public Ostrify playlist'} · ${name}`}
       title={playlist.title}
       description={playlist.description}
       image={image}
@@ -86,7 +89,7 @@ export default function PublicMusicPlaylistPage() {
     />
     <div className="space-y-4 px-3 sm:px-6">
       <PageStatusBadge showRelaySettingsLink issues={pageIssues} onRetry={retryPage} isRetrying={isRetryPending} />
-      {unavailableTracks > 0 && <p role="status" className="text-sm text-muted-foreground">{unavailableTracks} of {playlist.trackIds.length} referenced {unavailableTracks === 1 ? 'track isn’t' : 'tracks aren’t'} available right now. They may be missing from your read relays, removed, or temporarily unreachable; remaining tracks keep their playlist order.</p>}
+      {unavailableTracks > 0 && <p role="status" className="text-sm text-muted-foreground">{unavailableTracks} of {trackIds.length} referenced {unavailableTracks === 1 ? 'track isn’t' : 'tracks aren’t'} available right now. They may be missing from your read relays, removed, or temporarily unreachable; remaining tracks keep their playlist order.</p>}
       <section className="space-y-3"><h2 className="text-2xl font-bold">Tracks</h2><TrackList tracks={tracks} isLoading={(tracksQuery.isLoading && tracks.length === 0) || (isRetryPending && tracks.length === 0)} emptyMessage="The tracks in this Ostrify playlist weren’t found on your read relays or their sources could not be reached." /></section>
       <p className="text-xs text-muted-foreground">Public Ostrify playlist by {name}</p>
     </div>

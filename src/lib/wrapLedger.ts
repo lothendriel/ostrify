@@ -7,12 +7,14 @@ import { getEventHash, verifyEvent } from 'nostr-tools';
  * instead of opening it again on every load. Only the classification is stored — never a
  * message's text or any other decrypted content.
  */
-export type WrapLabel = 'friend-message' | 'room-invite' | 'other';
+export type WrapLabel = 'friend-message' | 'room-invite' | 'playlist-invite' | 'other';
 
 /** Tag an Ostrify friend message carries inside its encrypted rumor. */
 export const FRIEND_MESSAGE_TAG = 'ostrify-friends-v1';
 /** Tag a party room invite carries inside its encrypted rumor. */
 export const ROOM_INVITE_TAG = 'ostrify-listening-room-invite-v1';
+/** Tag a collaborative playlist invite carries inside its encrypted rumor. */
+export const PLAYLIST_INVITE_TAG = 'ostrify-collab-playlist-invite-v1';
 
 const HEX = /^[0-9a-f]{64}$/;
 const ROOM_ID = /^[0-9a-f]{24}$/;
@@ -29,6 +31,8 @@ export interface WrapLedgerEntry {
   author?: string;
   /** For a room invite: the room the message invited to, so the invite can be rebuilt from this device's copy. */
   roomId?: string;
+  /** For a playlist invite: the invited playlist id. */
+  playlistId?: string;
   host?: string;
   /** When the wrap was classified, in milliseconds. The oldest entries are dropped first. */
   at: number;
@@ -44,7 +48,7 @@ export interface Rumor {
 }
 
 function isLabel(value: unknown): value is WrapLabel {
-  return value === 'friend-message' || value === 'room-invite' || value === 'other';
+  return value === 'friend-message' || value === 'room-invite' || value === 'playlist-invite' || value === 'other';
 }
 
 function optionalHex(value: unknown): string | undefined {
@@ -53,6 +57,10 @@ function optionalHex(value: unknown): string | undefined {
 
 function optionalRoomId(value: unknown): string | undefined {
   return typeof value === 'string' && ROOM_ID.test(value) ? value : undefined;
+}
+
+function optionalPlaylistId(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : undefined;
 }
 
 function parseEntry(value: unknown): WrapLedgerEntry | undefined {
@@ -64,6 +72,7 @@ function parseEntry(value: unknown): WrapLedgerEntry | undefined {
     label: entry.label,
     author: optionalHex(entry.author),
     roomId: optionalRoomId(entry.roomId),
+    playlistId: optionalPlaylistId(entry.playlistId),
     host: optionalHex(entry.host),
     at: typeof entry.at === 'number' && Number.isFinite(entry.at) ? entry.at : 0,
   };
@@ -118,6 +127,7 @@ export function rememberWrapLabel(pubkey: string, entry: Omit<WrapLedgerEntry, '
     label: entry.label,
     author: optionalHex(entry.author),
     roomId: optionalRoomId(entry.roomId),
+    playlistId: optionalPlaylistId(entry.playlistId),
     host: optionalHex(entry.host),
     at: Date.now(),
   });

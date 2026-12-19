@@ -1,6 +1,7 @@
 import type { NostrEvent } from '@nostrify/nostrify';
 import { MUSIC_TRACK_KINDS } from '@/lib/music';
 import { isOstrifyMusicPlaylist, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG } from '@/lib/musicPlaylists';
+import { parseCollabAppliedIds, parsePlaylistCollaborators } from '@/lib/collabPlaylists';
 import { wavlakeTrackId } from '@/hooks/useWavlake';
 import { fountainTrackId, podcastIndexTrackId } from '@/hooks/usePodcasts';
 import { sanitizeUrl } from '@/lib/sanitize';
@@ -72,6 +73,10 @@ export interface PublicMusicPlaylist {
   /** Track ids accepted by Ostrify kind 30003 lists, for compatibility with the existing resolver. */
   trackIds: string[];
   references: PlaylistTrackReference[];
+  /** Collaborators who can edit the playlist, for collaborative playlists. */
+  collaborators: string[];
+  /** Collaborator operation ids already folded into this snapshot. */
+  appliedOpIds: string[];
 }
 
 export type PlaylistTrackReference =
@@ -120,7 +125,10 @@ export function parsePublicMusicPlaylist(event: NostrEvent): PublicMusicPlaylist
     if (reference.type === 'address') return `${reference.kind}:${reference.pubkey}:${reference.identifier}`;
     return reference.id;
   }).slice(0, 100);
-  if (trackIds.length === 0) return undefined;
+  const collaborators = parsePlaylistCollaborators(event);
+  const appliedOpIds = parseCollabAppliedIds(event);
+  // A collaborative playlist may start empty and be filled by its collaborators afterwards.
+  if (trackIds.length === 0 && collaborators.length === 0) return undefined;
   return {
     id,
     pubkey: event.pubkey,
@@ -131,5 +139,7 @@ export function parsePublicMusicPlaylist(event: NostrEvent): PublicMusicPlaylist
     event,
     trackIds,
     references,
+    collaborators,
+    appliedOpIds,
   };
 }

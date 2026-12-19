@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useSeoMeta } from "@unhead/react";
+import { nip19 } from "nostr-tools";
 import { ArrowDownAZ, Music, Pencil, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { usePlaylist, usePlaylistActions } from "@/hooks/usePlaylists";
+import { useCollabPlaylistActions, useCollaborativePlaylist } from "@/hooks/useCollabPlaylists";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { useToast } from "@/hooks/useToast";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -24,20 +26,66 @@ import { CollectionHeader, LibrarySyncStatus } from "@/components/music/Collecti
 import { TrackList } from "@/components/music/TrackList";
 import { CreatePlaylistDialog } from "@/components/music/CreatePlaylistDialog";
 import { SharePlaylistButton } from "@/components/music/SharePlaylistButton";
-import { useNavigate } from "react-router-dom";
+import { PlaylistCollaboratorsSection } from "@/components/music/PlaylistCollaborators";
 import type { Track } from "@/lib/music";
 
 type PlaylistSort = "original" | "title" | "artist";
 
+/** Accept a hex public key or an npub/nprofile in the `owner` query parameter. */
+function ownerFromParam(value: string | null): string | undefined {
+  if (!value) return undefined;
+  if (/^[0-9a-f]{64}$/i.test(value)) return value.toLowerCase();
+  try {
+    const decoded = nip19.decode(value.replace(/^nostr:/, ""));
+    if (decoded.type === "npub") return decoded.data;
+    if (decoded.type === "nprofile") return decoded.data.pubkey;
+  } catch {
+    // Not a NIP-19 identifier: no owner.
+  }
+  return undefined;
+}
+
 const PlaylistPage = () => {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const { user } = useCurrentUser();
-  const { data: playlist, isLoading: playlistLoading, isFetching: isFetchingLibrary, isError: isLibraryError, hasReadRelays, isPartial, refetch: refetchLibrary } = usePlaylist(id);
-  const { data, isLoading, isFetching, refetch } = useTracksByIds(playlist?.trackIds);
+  const navigate = useNavigate();
+  const { toast } = useToast();
+
+  const ownerParam = ownerFromParam(searchParams.get("owner"));
+  // A link with another owner opens that owner's collaborative playlist instead of one of mine.
+  const hasOtherOwner = !!ownerParam && ownerParam !== user?.pubkey;
+  const isOwn = !hasOtherOwner;
+
+  const own = usePlaylist(id, isOwn);
+  const collab = useCollaborativePlaylist(hasOtherOwner ? ownerParam : undefined, id, hasOtherOwner);
+
+  const ownerPlaylist = isOwn ? own.data : undefined;
+  const sharedPlaylist = hasOtherOwner ? collab.data : undefined;
+  const available = !!ownerPlaylist || !!sharedPlaylist;
+
+  const title = ownerPlaylist?.title ?? sharedPlaylist?.title ?? "Playlist";
+  const description = ownerPlaylist?.description ?? sharedPlaylist?.description;
+  const image = ownerPlaylist?.image ?? sharedPlaylist?.image;
+  const trackIds = ownerPlaylist?.trackIds ?? sharedPlaylist?.trackIds;
+  const collaborators = ownerPlaylist?.collaborators ?? sharedPlaylist?.collaborators ?? [];
+  const ownerPubkey = ownerPlaylist?.event.pubkey ?? sharedPlaylist?.ownerPubkey ?? user?.pubkey ?? "";
+  const isLiked = ownerPlaylist?.isLiked ?? false;
+  const isTunestrFavorites = ownerPlaylist?.isTunestrFavorites ?? false;
+  const isOtherStreamsFavorites = ownerPlaylist?.isOtherStreamsFavorites ?? false;
+  const isRegularOwnerPlaylist = !!ownerPlaylist && !isLiked && !isTunestrFavorites && !isOtherStreamsFavorites;
+
+  const playlistLoading = isOwn ? own.isLoading : collab.isLoading;
+  const isFetchingLibrary = isOwn ? own.isFetching : collab.isFetching;
+  const isLibraryError = isOwn ? own.isError : collab.isError;
+  const isPartial = isOwn ? !!own.isPartial : false;
+  const hasReadRelays = isOwn ? own.hasReadRelays : collab.hasReadRelays;
+  const refetchLibrary = isOwn ? own.refetch : collab.refetch;
+
+  const { data, isLoading, isFetching, refetch } = useTracksByIds(trackIds);
   const tracks = useMemo(() => data?.tracks ?? [], [data]);
   const { removeFromPlaylist, reorderPlaylist, deletePlaylist } = usePlaylistActions();
-  const { toast } = useToast();
-  const navigate = useNavigate();
+  const { removeTrack: removeCollabTrack, reorder: reorderCollab } = useCollabPlaylistActions();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [sort, setSort] = useState<PlaylistSort>("original");
@@ -57,52 +105,84 @@ const PlaylistPage = () => {
     return sortedTracks.filter(track => `${track.title} ${track.artist ?? ""}`.toLocaleLowerCase().includes(normalizedFilter));
   }, [filter, sortedTracks]);
 
-  useSeoMeta({ title: `${playlist?.title ?? "Playlist"} — Ostrify` });
+  useSeoMeta({ title: `${title} — Ostrify` });
 
   const handleRemove = (track: Track) => {
-    if (!playlist) return;
+    if (sharedPlaylist && id) {
+      removeCollabTrack.mutate(
+        { playlist: { ownerPubkey: sharedPlaylist.ownerPubkey, id: sharedPlaylist.id }, trackId: track.id },
+        { onSuccess: () => toast({ title: "Removed from playlist" }), onError: error => toast({ title: "Could not update playlist", description: error.message, variant: "destructive" }) },
+      );
+      return;
+    }
+    if (!ownerPlaylist) return;
     removeFromPlaylist.mutate(
-      { playlistId: playlist.id, trackId: track.id },
+      { playlistId: ownerPlaylist.id, trackId: track.id },
       { onSuccess: () => toast({ title: "Removed from playlist" }), onError: error => toast({ title: 'Could not update playlist', description: error.message, variant: 'destructive' }) },
     );
   };
 
   const handleReorder = (orderedTracks: Track[]) => {
-    if (!playlist || reorderPlaylist.isPending) return;
+    if (!trackIds) return;
+    if (sharedPlaylist && reorderCollab.isPending) return;
+    if (ownerPlaylist && reorderPlaylist.isPending) return;
     const resolvedIds = new Set(tracks.map(track => track.id));
     const orderedResolvedIds = orderedTracks.map(track => track.id);
     const nextTrackIds: string[] = [];
     let resolvedIndex = 0;
-    for (const id of playlist.trackIds) {
-      if (resolvedIds.has(id)) {
+    for (const trackId of trackIds) {
+      if (resolvedIds.has(trackId)) {
         const nextId = orderedResolvedIds[resolvedIndex];
         if (nextId) nextTrackIds.push(nextId);
         resolvedIndex += 1;
       } else {
-        nextTrackIds.push(id);
+        nextTrackIds.push(trackId);
       }
     }
-    if (nextTrackIds.length !== playlist.trackIds.length || nextTrackIds.every((id, index) => id === playlist.trackIds[index])) return;
-    reorderPlaylist.mutate({ playlistId: playlist.id, trackIds: nextTrackIds, expectedEventId: playlist.event.id }, {
+    if (nextTrackIds.length !== trackIds.length || nextTrackIds.every((value, index) => value === trackIds[index])) return;
+    if (sharedPlaylist) {
+      reorderCollab.mutate(
+        { playlist: { ownerPubkey: sharedPlaylist.ownerPubkey, id: sharedPlaylist.id }, trackIds: nextTrackIds },
+        { onSuccess: () => toast({ title: "Playlist order saved" }), onError: error => toast({ title: "Could not reorder playlist", description: error.message, variant: "destructive" }) },
+      );
+      return;
+    }
+    if (!ownerPlaylist) return;
+    reorderPlaylist.mutate({ playlistId: ownerPlaylist.id, trackIds: nextTrackIds, expectedEventId: ownerPlaylist.event.id }, {
       onSuccess: () => toast({ title: "Playlist order saved" }),
       onError: error => toast({ title: "Could not reorder playlist", description: error.message, variant: "destructive" }),
     });
   };
 
   const handleDelete = () => {
-    if (!playlist) return;
-    deletePlaylist.mutate({ id: playlist.id, expectedEventId: playlist.event.id }, {
+    if (!ownerPlaylist) return;
+    deletePlaylist.mutate({ id: ownerPlaylist.id, expectedEventId: ownerPlaylist.event.id }, {
       onSuccess: () => { toast({ title: "Playlist deletion requested" }); navigate("/"); },
       onError: error => toast({ title: "Playlist deletion could not be confirmed", description: error.message, variant: "destructive" }),
     });
   };
 
-  if (!playlistLoading && !playlist) {
+  if (!playlistLoading && !available) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-6">
         <h1 className="text-2xl font-bold">Playlist</h1>
-        {user ? <LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => { void refetchLibrary(); void refetch(); }} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} /> : <p className="text-muted-foreground">Sign in to load your playlists.</p>}
-        <p className="text-muted-foreground">{isPartial || isLibraryError || !hasReadRelays ? 'This playlist may not have loaded yet.' : 'Playlist not found.'}</p>
+        {isOwn ? (
+          user
+            ? <LibrarySyncStatus name="This playlist" hasReadRelays={own.hasReadRelays} isFetching={own.isFetching} isError={own.isError} isPartial={!!own.isPartial} onRetry={() => { void own.refetch(); void refetch(); }} isRetrying={own.isFetching || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} />
+            : <p className="text-muted-foreground">Sign in to load your playlists.</p>
+        ) : (
+          <p className="text-muted-foreground">
+            {user
+              ? "This collaborative playlist isn't available for you to edit. It may have been deleted, the owner may have removed your access, or you may not be listed as a collaborator."
+              : "Sign in to open this collaborative playlist."}
+          </p>
+        )}
+        {hasOtherOwner && !!ownerParam && !!id && (
+          <Button type="button" variant="outline" size="sm" asChild>
+            <Link to={`/ostrify-playlist/${nip19.npubEncode(ownerParam)}?d=${encodeURIComponent(id)}`}>Open the public playlist page</Link>
+          </Button>
+        )}
+        {isOwn && <p className="text-muted-foreground">{own.isPartial || own.isError || !own.hasReadRelays ? 'This playlist may not have loaded yet.' : 'Playlist not found.'}</p>}
       </div>
     );
   }
@@ -110,44 +190,54 @@ const PlaylistPage = () => {
   return (
     <div>
       <CollectionHeader
-        subtitle="Playlist"
-        title={playlist?.title ?? "Playlist"}
-        description={playlist?.description}
-        image={playlist?.image}
+        subtitle={collaborators.length > 0 ? "Collaborative playlist" : "Playlist"}
+        title={title}
+        description={description}
+        image={image}
         icon={<Music className="size-16 text-white/70" />}
         gradient="linear-gradient(to bottom, hsl(141 40% 28%), transparent)"
         tracks={sortedTracks}
         actions={
-          playlist && (
+          available && (
             <>
               <SharePlaylistButton
-                playlist={{ id: playlist.id, pubkey: playlist.event.pubkey, title: playlist.title, image: playlist.image, isListed: playlist.isListed }}
+                playlist={{ id: id ?? "", pubkey: ownerPubkey, title, image, isListed: isOwn ? (ownerPlaylist?.isListed ?? true) : true }}
                 variant="ghost"
                 className="text-muted-foreground hover:text-foreground"
               />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded-full text-muted-foreground hover:text-foreground"
-                onClick={() => setEditOpen(true)}
-                aria-label="Edit playlist"
-              >
-                <Pencil className="size-5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded-full text-muted-foreground hover:text-destructive"
-                onClick={() => setDeleteOpen(true)}
-                aria-label="Delete playlist"
-              >
-                <Trash2 className="size-5" />
-              </Button>
+              {ownerPlaylist && (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="rounded-full text-muted-foreground hover:text-foreground"
+                    onClick={() => setEditOpen(true)}
+                    aria-label="Edit playlist"
+                  >
+                    <Pencil className="size-5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="rounded-full text-muted-foreground hover:text-destructive"
+                    onClick={() => setDeleteOpen(true)}
+                    aria-label="Delete playlist"
+                  >
+                    <Trash2 className="size-5" />
+                  </Button>
+                </>
+              )}
             </>
           )
         }
       />
       <div className="px-3 sm:px-6">
+        {(isRegularOwnerPlaylist || sharedPlaylist) && !!ownerPubkey && !!id && (
+          <PlaylistCollaboratorsSection
+            playlist={{ id, title, ownerPubkey, collaborators }}
+            canInvite={isRegularOwnerPlaylist}
+          />
+        )}
         <div className="mb-4"><LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => { void refetchLibrary(); void refetch(); }} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} /></div>
         {tracks.length > 1 && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -170,7 +260,7 @@ const PlaylistPage = () => {
             </Select>
           </div>
           {(filter.trim() || sort !== "original") && <p className="text-xs text-muted-foreground">View only · saved playlist order is unchanged.</p>}
-          {sort === "original" && !filter.trim() && playlist && !playlist.isLiked && !playlist.isTunestrFavorites && !playlist.isOtherStreamsFavorites && <p className="text-xs text-muted-foreground">Drag rows or use the up/down controls to save a new playlist order.</p>}
+          {sort === "original" && !filter.trim() && available && !isLiked && !isTunestrFavorites && <p className="text-xs text-muted-foreground">Drag rows or use the up/down controls to save a new playlist order.</p>}
         </div>}
         {!!data?.unavailable && <p role="status" className="mb-4 text-sm text-muted-foreground">{data.unavailable} saved track(s) could not be loaded right now. They remain in your playlist.</p>}
         {filter.trim() && visibleTracks.length === 0 && !isLoading
@@ -182,13 +272,13 @@ const PlaylistPage = () => {
               tracks={visibleTracks}
               isLoading={isLoading}
               onRemove={handleRemove}
-              onReorder={sort === "original" && !filter.trim() && playlist && !playlist.isLiked && !playlist.isTunestrFavorites ? handleReorder : undefined}
-              emptyMessage={data?.unavailable ? "Your saved songs couldn't be loaded." : "This playlist is empty. Add songs from anywhere using the + menu."}
+              onReorder={sort === "original" && !filter.trim() && available && !isLiked && !isTunestrFavorites ? handleReorder : undefined}
+              emptyMessage={data?.unavailable ? "Your saved songs couldn't be loaded." : sharedPlaylist ? "This playlist is empty. Collaborators can add songs from anywhere using the + menu." : "This playlist is empty. Add songs from anywhere using the + menu."}
             />}
       </div>
 
-      {playlist && (
-        <CreatePlaylistDialog open={editOpen} onOpenChange={setEditOpen} editing={playlist} />
+      {ownerPlaylist && (
+        <CreatePlaylistDialog open={editOpen} onOpenChange={setEditOpen} editing={ownerPlaylist} />
       )}
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>

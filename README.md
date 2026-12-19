@@ -52,7 +52,7 @@ There is no Ostrify account server. Sign in with a Nostr-compatible signer to pu
 
 ### Build a library and publish music
 
-- **Liked Songs and playlists:** create, edit, organize, and reorder playlists; publish supported lists as Nostr events; and browse public Ostrify playlists.
+- **Liked Songs and playlists:** create, edit, organize, and reorder playlists; publish supported lists as Nostr events; and browse public Ostrify playlists. A playlist owner can invite other Nostr accounts to collaborate: invited people can add, remove, and reorder tracks together, and their changes apply automatically. Collaborative playlists are public; only the owner can invite or remove people, edit the playlist's details, or delete it.
 - **Saved Music:** browse Liked Songs and saved albums together. Bookmark Wavlake and Nostr publisher albums in a Nostr-synced library, with per-album visibility controls for Ostrify profiles.
 - **Follow artists and people:** keep artist follows separate from Ostrify follows, view followed artists, follow Ostrify accounts, and find people who opted into the directory.
 - **Saved podcasts:** keep shows and episodes together in a Nostr-synced library; saved state is shown on podcast show and episode pages.

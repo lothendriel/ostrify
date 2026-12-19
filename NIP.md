@@ -179,6 +179,49 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
 - Because these are addressable, replaceable events, all reads are filtered by the
   user's `authors` pubkey.
 
+#### Collaborative playlists (public)
+
+A playlist owner can invite other Nostr accounts to add, remove, and reorder tracks together.
+Collaborative playlists are public: anyone can listen, and only the collaborators the owner
+lists can change the playlist.
+
+- **Collaborator list** — the owner's kind `30003` playlist event carries one
+  `["ostrify-collaborator", <pubkey hex>]` tag and one matching `["p", <pubkey hex>]` tag per
+  collaborator, so relays can index it. The owner is not listed, and a playlist can have up to
+  20 collaborators. Removing someone removes both tags from the next revision. Only the owner's
+  event defines the list; collaborators or operations from anyone else are ignored.
+- **Invitations** — NIP-17 private messages (kind `14` rumor inside kind `1059` gift wraps) sent
+  to the invitee's kind `10050` DM relays. The rumor carries
+  `["ostrify-collab-playlist-invite-v1", <playlist d-tag>, <owner pubkey>, <title>]` and its
+  body links to `/playlist/<d>?owner=<owner pubkey>`. The invitation holds no secret, because
+  the playlist is public. The invitee's Ostrify keeps known invitations on the device and also
+  finds playlists whose owner `p`-tagged the account.
+- **Changes** — kind `3423` (regular), published by a collaborator with tags
+  `["a", "30003:<owner>:<d>"]`, `["t", "ostrify-collab-playlist-v1"]`, `["p", <owner>]`, and
+  `["alt", "Ostrify collaborative playlist change"]`. `content` is JSON
+  `{"ops": [...]}` where each operation is:
+  - `{"op": "add", "trackId": "<track ref>"}` — append the track when not already present;
+  - `{"op": "remove", "trackId": "<track ref>"}` — drop the track;
+  - `{"op": "reorder", "trackIds": ["<track ref>", ...]}` — replace the order, applied only
+    when the list names exactly the tracks already present (otherwise ignored).
+  A track ref is the playlist's own reference format: a 64-hex event id, an addressable
+  `kind:pubkey:d` coordinate (`31337`, `36787`, `32123`, `30440`, `30311`), or a catalog id as
+  `wavlake:<uuid>`, `fountain:<id>`, or `podcastindex:<id>`. Malformed operations are dropped.
+- **Applying changes (auto-apply)** — every Ostrify reader shows the playlist as the owner's
+  snapshot plus the operations of its current collaborators that are not listed in the
+  snapshot's `["ostrify-collab-applied", <op event id>]` tags. Pending operations are applied in
+  `(created_at, id)` order, so every client agrees. Operations by anyone not listed as a
+  collaborator, or naming another playlist, are ignored, and signatures are verified. The
+  owner's Ostrify folds pending operations into the next playlist revision (automatically while
+  the app is open, and before any owner edit), recording their ids in `ostrify-collab-applied`
+  tags, so other clients see the same tracks. Relays may be slow or drop events; a change shows
+  once any configured relay returns it.
+- **Removing a collaborator** — the owner republishes the playlist without their tags. Changes
+  already folded into the snapshot stay; pending operations from someone no longer listed are
+  no longer applied.
+- **Owner-only fields** — title, description, cover, visibility, and deletion stay owner-only.
+  The owner's NIP-09 kind `5` request for the playlist coordinate hides it.
+
 ### Followed Artists — NIP-51 follow set (kind `30000`)
 
 Following a Nostr artist stores their pubkey as a `p` tag in the reserved follow set

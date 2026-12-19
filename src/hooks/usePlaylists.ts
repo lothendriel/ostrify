@@ -6,7 +6,21 @@ import { useAppContext } from "./useAppContext";
 import { useLibraryPublish } from "./useNostrPublish";
 import { wavlakeTrackId, wavlakeTrackUrl } from "./useWavlake";
 import { fountainTrackId, fountainTrackUrl, podcastIndexTrackId, podcastIndexTrackUrl } from "./usePodcasts";
-import { isOstrifyMusicPlaylist, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG } from '@/lib/musicPlaylists';
+import { isOstrifyMusicPlaylist, isSupportedPlaylistTrackId, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG, playlistTrackIds } from '@/lib/musicPlaylists';
+import {
+  COLLABORATOR_TAG,
+  COLLAB_APPLIED_TAG,
+  MAX_COLLABORATORS,
+  collabPlaylistCoordinate,
+  isPlaylistId,
+  mergeCollaborativeTracks,
+  parseCollabAppliedIds,
+  parsePlaylistCollaborators,
+  readPlaylistOps,
+  type CollabOpEvent,
+} from '@/lib/collabPlaylists';
+import { sendCollabPlaylistInvite } from '@/lib/collabInvite';
+import { outboxRelaysForAuthors } from '@/lib/outboxRelays';
 import { useToast } from './useToast';
 import { queryLibraryEvents, withLibraryWrite, readLibraryForWrite, rememberLibraryWrite, newestLibraryEvent, saveLibraryCoverage, useLibraryCoverage, nextLibraryTimestamp, libraryWriteWarning } from '@/lib/libraryQuery';
 import { parsePublicMusicPlaylist, readPlaylistVisibilityOverrides, rememberPlaylistVisibility } from '@/lib/publicMusicPlaylists';
@@ -17,6 +31,10 @@ import type { PublicMusicPlaylistInfiniteData } from '@/hooks/usePublicMusicPlay
 import { SAVED_PLAYLIST_PREFIX } from '@/lib/savedPlaylists';
 
 export const LIKED_SONGS_ID = LIKED_TRACKS_IDENTIFIER;
+/** Re-exported for playlists and the queue panel. */
+export { isSupportedPlaylistTrackId };
+
+const HEX64 = /^[0-9a-f]{64}$/i;
 
 const PLAYLIST_KIND = 30003; // NIP-51 bookmark set
 const PLAYLIST_DELETION_STORAGE_PREFIX = 'nostr:deleted-playlists:v1:';
@@ -63,6 +81,12 @@ export interface Playlist {
   isOtherStreamsFavorites: boolean;
   /** Whether this playlist appears in Ostrify's public playlist discovery. */
   isListed: boolean;
+  /** Approved collaborators (pubkeys) who can add, remove, and reorder tracks. */
+  collaborators: string[];
+  /** Collaborator operation ids already folded into this playlist snapshot. */
+  collabAppliedOpIds: string[];
+  /** Collaborator operation ids shown on top of this snapshot but not folded into it yet. */
+  pendingOpIds: string[];
 }
 
 function parsePlaylist(event: NostrEvent): Playlist | null {
@@ -73,19 +97,15 @@ function parsePlaylist(event: NostrEvent): Playlist | null {
     title: event.tags.find(([n]) => n === "title")?.[1] || (d === LIKED_SONGS_ID ? "Liked Songs" : "Untitled Playlist"),
     description: event.tags.find(([n]) => n === "description")?.[1],
     image: event.tags.find(([n]) => n === "image")?.[1],
-    trackIds: event.tags.flatMap(([name, value]) => {
-      if (name === "e" && value) return [value];
-      if (name === "a" && value && /^(31337|36787|32123|30440|30311):[0-9a-f]{64}:.+$/i.test(value)) return [value];
-      const wavlake = name === "i" && value ? wavlakeTrackId(value) : undefined;
-      const fountain = name === "i" && value ? fountainTrackId(value) : undefined;
-      const podcastIndex = name === "i" && value ? podcastIndexTrackId(value) : undefined;
-      return wavlake ? [wavlake] : fountain ? [fountain] : podcastIndex ? [podcastIndex] : [];
-    }),
+    trackIds: playlistTrackIds(event),
     event,
     isLiked: d === LIKED_SONGS_ID,
     isTunestrFavorites: d === TUNESTR_FAVORITES_IDENTIFIER,
     isOtherStreamsFavorites: d === OTHER_STREAMS_FAVORITES_IDENTIFIER,
     isListed: d !== LIKED_SONGS_ID && d !== TUNESTR_FAVORITES_IDENTIFIER && d !== OTHER_STREAMS_FAVORITES_IDENTIFIER && !event.tags.some(([name, value]) => name === PLAYLIST_VISIBILITY_TAG && value === 'private'),
+    collaborators: parsePlaylistCollaborators(event),
+    collabAppliedOpIds: parseCollabAppliedIds(event),
+    pendingOpIds: [],
   };
 }
 
@@ -203,25 +223,43 @@ export function usePlaylists(enabled = true, sessionScope?: string) {
         if (b.isOtherStreamsFavorites) return 1;
         return b.event.created_at - a.event.created_at;
       });
-      return finalPlaylists;
+      // Collaborative playlists show collaborator changes that the owner has not folded into the
+      // snapshot yet. Every Ostrify client applies the same operations in the same order.
+      const collabPlaylists = finalPlaylists.filter(playlist => playlist.collaborators.length > 0);
+      if (collabPlaylists.length === 0) return finalPlaylists;
+      try {
+        const readRelays = readRelayKey.split('|');
+        const appWriteRelays = config.relayMetadata.relays.filter(relay => relay.write).map(relay => relay.url);
+        const collaborators = [...new Set(collabPlaylists.flatMap(playlist => playlist.collaborators))];
+        const collaboratorOutbox = await outboxRelaysForAuthors(nostr, readRelays, collaborators, AbortSignal.timeout(6_000)).catch(() => [] as string[]);
+        const relays = [...new Set([...readRelays, ...appWriteRelays, ...collaboratorOutbox])];
+        const coordinates = collabPlaylists.map(playlist => collabPlaylistCoordinate(user.pubkey, playlist.id));
+        const ops = await readPlaylistOps(nostr, relays, coordinates, collaborators, AbortSignal.any([c.signal, AbortSignal.timeout(8_000)])).catch(() => [] as CollabOpEvent[]);
+        return finalPlaylists.map(playlist => {
+          if (playlist.collaborators.length === 0) return playlist;
+          const coordinate = collabPlaylistCoordinate(user.pubkey, playlist.id);
+          const merged = mergeCollaborativeTracks(playlist.trackIds, playlist.collabAppliedOpIds, coordinate, playlist.collaborators, ops);
+          return {
+            ...playlist,
+            trackIds: merged.trackIds,
+            pendingOpIds: merged.appliedIds.filter(id => !playlist.collabAppliedOpIds.includes(id)),
+          };
+        });
+      } catch {
+        return finalPlaylists;
+      }
     },
   });
   return { ...query, coverage, hasReadRelays: !!readRelayKey, isPartial: !!coverage && !coverage.complete };
 }
 
 /** Fetch a single playlist by its d-tag for the current user. */
-export function usePlaylist(id: string | undefined) {
-  const { data: playlists, ...rest } = usePlaylists();
+export function usePlaylist(id: string | undefined, enabled = true) {
+  const { data: playlists, ...rest } = usePlaylists(enabled);
   return {
     ...rest,
     data: playlists?.find((p) => p.id === id),
   };
-}
-
-export function isSupportedPlaylistTrackId(id: string): boolean {
-  return /^[0-9a-f]{64}$/i.test(id) ||
-    /^(31337|36787|32123|30440|30311):[0-9a-f]{64}:.+$/i.test(id) ||
-    !!wavlakeTrackUrl(id) || !!fountainTrackUrl(id) || !!podcastIndexTrackUrl(id);
 }
 
 /** NIP-25 reaction, and the NIP-09 request that withdraws it when a like is undone. */
@@ -337,11 +375,18 @@ async function withdrawReaction(
 }
 
 function buildPlaylistEvent(
-  playlist: Partial<Playlist> & { id: string; title: string; trackIds: string[]; isListed?: boolean },
+  playlist: Partial<Playlist> & { id: string; title: string; trackIds: string[]; isListed?: boolean; collaborators?: string[] },
 ): { kind: number; content: string; tags: string[][] } {
   const existing = playlist.event;
+  const existingCollaborators = new Set(existing ? parsePlaylistCollaborators(existing) : []);
+  const collaborators = [...new Set((playlist.collaborators ?? [...existingCollaborators])
+    .map(pubkey => pubkey.toLowerCase())
+    .filter(pubkey => HEX64.test(pubkey)))];
   const tags: string[][] = existing ? existing.tags.filter(([name, value]) =>
-    !['d', 'title', 'description', 'image', PLAYLIST_VISIBILITY_TAG].includes(name) && !(name === 'e' && !!value) && !(name === 'i' && !!value && (!!wavlakeTrackId(value) || !!fountainTrackId(value) || !!podcastIndexTrackId(value))) && !(name === 'a' && !!value && /^(31337|36787|32123|30440|30311):[0-9a-f]{64}:.+$/i.test(value))
+    !['d', 'title', 'description', 'image', PLAYLIST_VISIBILITY_TAG].includes(name)
+    && name !== COLLABORATOR_TAG
+    && !(name === 'p' && !!value && existingCollaborators.has(value.toLowerCase()))
+    && !(name === 'e' && !!value) && !(name === 'i' && !!value && (!!wavlakeTrackId(value) || !!fountainTrackId(value) || !!podcastIndexTrackId(value))) && !(name === 'a' && !!value && /^(31337|36787|32123|30440|30311):[0-9a-f]{64}:.+$/i.test(value))
   ).map((tag) => [...tag]) : [];
   tags.unshift(["d", playlist.id], ["title", playlist.title]);
   if (!tags.some(([name, value]) => name === 't' && value === MUSIC_PLAYLIST_TOPIC)) tags.push(['t', MUSIC_PLAYLIST_TOPIC]);
@@ -360,6 +405,11 @@ function buildPlaylistEvent(
     else if (url) tags.push(['i', url]);
     else if (address) tags.push(['a', id]);
     else if (/^[0-9a-f]{64}$/i.test(id)) tags.push(['e', id]);
+  }
+  // Collaborator tags come from the requested list, so removing someone drops both tags.
+  for (const pubkey of collaborators) {
+    tags.push(['p', pubkey]);
+    tags.push([COLLABORATOR_TAG, pubkey]);
   }
   return { kind: PLAYLIST_KIND, content: existing?.content ?? "", tags };
 }
@@ -415,15 +465,58 @@ export function usePlaylistActions() {
     return event;
   };
 
-  async function withPlaylistWrite<T>(id: string, action: (existing: Playlist | undefined) => Promise<T>): Promise<T> {
+  /**
+   * Apply collaborator changes that are not folded into the owner's snapshot yet, so an owner
+   * edit starts from the playlist everyone else sees. Returns the merged playlist and the
+   * operation ids the next snapshot should mark as applied.
+   */
+  const foldPendingOps = async (existing: Playlist, relays: string[]): Promise<{ playlist: Playlist; foldIds: string[] }> => {
+    if (existing.collaborators.length === 0 || !user) return { playlist: existing, foldIds: [] };
+    const coordinate = collabPlaylistCoordinate(user.pubkey, existing.id);
+    try {
+      const appWriteRelays = config.relayMetadata.relays.filter(relay => relay.write).map(relay => relay.url);
+      const outbox = await outboxRelaysForAuthors(nostr, relays, existing.collaborators, AbortSignal.timeout(6_000)).catch(() => [] as string[]);
+      const ops = await readPlaylistOps(
+        nostr,
+        [...new Set([...relays, ...appWriteRelays, ...outbox])],
+        [coordinate],
+        existing.collaborators,
+        AbortSignal.timeout(8_000),
+      ).catch(() => [] as CollabOpEvent[]);
+      const merged = mergeCollaborativeTracks(existing.trackIds, existing.collabAppliedOpIds, coordinate, existing.collaborators, ops);
+      return {
+        playlist: { ...existing, trackIds: merged.trackIds },
+        foldIds: merged.appliedIds.filter(id => !existing.collabAppliedOpIds.includes(id)),
+      };
+    } catch {
+      return { playlist: existing, foldIds: [] };
+    }
+  };
+
+  /** Publish a playlist template, recording the collaborator operations folded into this revision. */
+  const publishPlaylistTemplate = async (
+    template: { kind: number; content: string; tags: string[][] },
+    existing: Playlist | undefined,
+    foldIds: string[],
+  ) => {
+    for (const opId of foldIds) {
+      if (HEX64.test(opId) && !template.tags.some(([name, value]) => name === COLLAB_APPLIED_TAG && value === opId)) {
+        template.tags.push([COLLAB_APPLIED_TAG, opId]);
+      }
+    }
+    return publishPlaylist(template, existing?.event.created_at ?? 0);
+  };
+
+  async function withPlaylistWrite<T>(id: string, action: (existing: Playlist | undefined, foldIds: string[]) => Promise<T>): Promise<T> {
     if (!user) throw new Error('Log in to change your library.');
     return withLibraryWrite(user.pubkey, PLAYLIST_KIND, id, async () => {
       const relays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user.pubkey, config.excludedUserRelays);
       const cached = queryClient.getQueryData<Playlist[]>(['playlists', user.pubkey, relays.join('|')])?.find(item => item.id === id);
       const result = await readLibraryForWrite(nostr, relays, user.pubkey, PLAYLIST_KIND, id, cached?.event);
       const deletedAt = readPlaylistDeletionTombstones(user.pubkey)[playlistCoordinate(user.pubkey, id)];
-      const existing = result.event && (deletedAt === undefined || result.event.created_at > deletedAt) ? parsePlaylist(result.event) ?? undefined : undefined;
-      const value = await action(existing);
+      const parsedExisting = result.event && (deletedAt === undefined || result.event.created_at > deletedAt) ? parsePlaylist(result.event) ?? undefined : undefined;
+      const folded = parsedExisting ? await foldPendingOps(parsedExisting, relays) : { playlist: undefined, foldIds: [] as string[] };
+      const value = await action(folded.playlist, folded.foldIds);
       const warning = libraryWriteWarning(result.partial);
       if (warning) toast({ title: 'Library sync may be incomplete', description: warning });
       return value;
@@ -448,7 +541,7 @@ export function usePlaylistActions() {
 
   const updatePlaylist = useMutation({
     mutationFn: async (input: { id: string; title: string; description?: string; image?: string; isListed?: boolean; expectedEventId?: string }) => {
-      return withPlaylistWrite(input.id, async existing => {
+      return withPlaylistWrite(input.id, async (existing, foldIds) => {
         if (!existing) throw new Error('Playlist could not be loaded, so the edit was not published. Please retry.');
         if (input.expectedEventId && existing.event.id !== input.expectedEventId) {
           void queryClient.invalidateQueries({ queryKey: ['playlists'] });
@@ -465,7 +558,7 @@ export function usePlaylistActions() {
         };
         const event = buildPlaylistEvent(playlist);
         if (!event.tags.some(([name, value]) => name === 't' && value === MUSIC_PLAYLIST_TOPIC)) event.tags.push(['t', MUSIC_PLAYLIST_TOPIC]);
-        await publishPlaylist(event, existing.event.created_at);
+        await publishPlaylistTemplate(event, existing, foldIds);
         void queryClient.invalidateQueries({ queryKey: ['ostrify-public-playlists'] });
       });
     },
@@ -474,7 +567,7 @@ export function usePlaylistActions() {
 
   const addToPlaylist = useMutation({
     mutationFn: async (input: { playlistId: string; trackId: string }) => {
-      return withPlaylistWrite(input.playlistId, async existing => {
+      return withPlaylistWrite(input.playlistId, async (existing, foldIds) => {
         if (!existing) throw new Error('Playlist could not be loaded, so the edit was not published. Please retry.');
         const trackIds = existing.trackIds;
         if (trackIds.includes(input.trackId)) return;
@@ -489,7 +582,7 @@ export function usePlaylistActions() {
         };
         const event = buildPlaylistEvent(playlist);
         if (!event.tags.some(([name, value]) => name === 't' && value === MUSIC_PLAYLIST_TOPIC)) event.tags.push(['t', MUSIC_PLAYLIST_TOPIC]);
-        await publishPlaylist(event, existing.event.created_at);
+        await publishPlaylistTemplate(event, existing, foldIds);
         void queryClient.invalidateQueries({ queryKey: ['ostrify-public-playlists'] });
       });
     },
@@ -498,7 +591,7 @@ export function usePlaylistActions() {
 
   const addTracksToPlaylist = useMutation({
     mutationFn: async (input: { playlistId: string; trackIds: string[] }) => {
-      return withPlaylistWrite(input.playlistId, async existing => {
+      return withPlaylistWrite(input.playlistId, async (existing, foldIds) => {
         if (!existing) throw new Error('Playlist could not be loaded, so the edit was not published. Please retry.');
         const uniqueTrackIds = [...new Set(input.trackIds)];
         const supportedTrackIds = uniqueTrackIds.filter(isSupportedPlaylistTrackId);
@@ -523,7 +616,7 @@ export function usePlaylistActions() {
           isListed: existing.isListed,
         });
         if (!event.tags.some(([name, value]) => name === 't' && value === MUSIC_PLAYLIST_TOPIC)) event.tags.push(['t', MUSIC_PLAYLIST_TOPIC]);
-        await publishPlaylist(event, existing.event.created_at);
+        await publishPlaylistTemplate(event, existing, foldIds);
         void queryClient.invalidateQueries({ queryKey: ['ostrify-public-playlists'] });
         return { addedCount, unsupportedCount, alreadyPresentCount };
       });
@@ -533,7 +626,7 @@ export function usePlaylistActions() {
 
   const reorderPlaylist = useMutation({
     mutationFn: async (input: { playlistId: string; trackIds: string[]; expectedEventId?: string }) => {
-      return withPlaylistWrite(input.playlistId, async existing => {
+      return withPlaylistWrite(input.playlistId, async (existing, foldIds) => {
         if (!existing) throw new Error('Playlist could not be loaded, so the reorder was not published. Please retry.');
         if ((input.expectedEventId && existing.event.id !== input.expectedEventId) || input.trackIds.length !== existing.trackIds.length || input.trackIds.some(id => !existing.trackIds.includes(id))) {
           void queryClient.invalidateQueries({ queryKey: ['playlists'] });
@@ -549,7 +642,7 @@ export function usePlaylistActions() {
           isListed: existing.isListed,
         });
         if (!event.tags.some(([name, value]) => name === 't' && value === MUSIC_PLAYLIST_TOPIC)) event.tags.push(['t', MUSIC_PLAYLIST_TOPIC]);
-        await publishPlaylist(event, existing.event.created_at);
+        await publishPlaylistTemplate(event, existing, foldIds);
         void queryClient.invalidateQueries({ queryKey: ['ostrify-public-playlists'] });
       });
     },
@@ -558,7 +651,7 @@ export function usePlaylistActions() {
 
   const removeFromPlaylist = useMutation({
     mutationFn: async (input: { playlistId: string; trackId: string }) => {
-      return withPlaylistWrite(input.playlistId, async existing => {
+      return withPlaylistWrite(input.playlistId, async (existing, foldIds) => {
         if (!existing) throw new Error('Playlist could not be loaded. Refresh and try again.');
         const playlist = {
           event: existing.event,
@@ -571,7 +664,7 @@ export function usePlaylistActions() {
         };
         const event = buildPlaylistEvent(playlist);
         if (!event.tags.some(([name, value]) => name === 't' && value === MUSIC_PLAYLIST_TOPIC)) event.tags.push(['t', MUSIC_PLAYLIST_TOPIC]);
-        await publishPlaylist(event, existing.event.created_at);
+        await publishPlaylistTemplate(event, existing, foldIds);
       });
     },
     onSuccess: invalidate,
@@ -633,6 +726,76 @@ export function usePlaylistActions() {
     onSuccess: invalidate,
   });
 
+  /**
+   * Invite people to edit a playlist together. The owner republishes the playlist with the new
+   * collaborators and sends each new person a NIP-17 invite with a link to it.
+   */
+  const inviteCollaborators = useMutation({
+    mutationFn: async (input: { playlistId: string; pubkeys: string[] }) => {
+      if (!user) throw new Error('Log in to invite collaborators.');
+      const requested = [...new Set(input.pubkeys.map(pubkey => pubkey.toLowerCase()).filter(pubkey => HEX64.test(pubkey) && pubkey !== user.pubkey))];
+      if (requested.length === 0) throw new Error('Choose at least one person to invite.');
+      let added: string[] = [];
+      let playlistTitle = '';
+      await withPlaylistWrite(input.playlistId, async (existing, foldIds) => {
+        if (!existing) throw new Error('Playlist could not be loaded, so no invite was sent. Please retry.');
+        if (existing.isLiked || existing.isTunestrFavorites || existing.isOtherStreamsFavorites) throw new Error('Liked Songs and saved collections cannot be shared.');
+        if (!isPlaylistId(input.playlistId)) throw new Error('This playlist cannot be shared.');
+        const current = new Set(existing.collaborators);
+        added = requested.filter(pubkey => !current.has(pubkey));
+        if (added.length === 0) throw new Error('Those people are already collaborators.');
+        if (current.size + added.length > MAX_COLLABORATORS) throw new Error(`A playlist can have up to ${MAX_COLLABORATORS} collaborators.`);
+        const collaborators = [...existing.collaborators, ...added];
+        // Collaborative playlists are public, so the public playlist page resolves for everyone.
+        const event = buildPlaylistEvent({ ...existing, collaborators, isListed: true });
+        playlistTitle = existing.title;
+        await publishPlaylistTemplate(event, existing, foldIds);
+        void queryClient.invalidateQueries({ queryKey: ['ostrify-public-playlists'] });
+      });
+      const failures: { pubkey: string; reason: string }[] = [];
+      for (const pubkey of added) {
+        try {
+          await sendCollabPlaylistInvite({ signer: user.signer, nostr, senderPubkey: user.pubkey, recipient: pubkey, playlistId: input.playlistId, title: playlistTitle });
+        } catch (error) {
+          failures.push({ pubkey, reason: error instanceof Error ? error.message : 'Unknown error' });
+        }
+      }
+      return { added: added.length, failures };
+    },
+    onSuccess: invalidate,
+  });
+
+  /** Remove someone's edit access. Their earlier contributions stay in the playlist. */
+  const removeCollaborator = useMutation({
+    mutationFn: async (input: { playlistId: string; pubkey: string }) => {
+      return withPlaylistWrite(input.playlistId, async (existing, foldIds) => {
+        if (!existing) throw new Error('Playlist could not be loaded. Refresh and try again.');
+        if (existing.isLiked || existing.isTunestrFavorites || existing.isOtherStreamsFavorites) throw new Error('This collection cannot be shared.');
+        const pubkey = input.pubkey.toLowerCase();
+        if (!existing.collaborators.includes(pubkey)) return;
+        const event = buildPlaylistEvent({ ...existing, collaborators: existing.collaborators.filter(item => item !== pubkey) });
+        await publishPlaylistTemplate(event, existing, foldIds);
+        void queryClient.invalidateQueries({ queryKey: ['ostrify-public-playlists'] });
+      });
+    },
+    onSuccess: invalidate,
+  });
+
+  /** Fold pending collaborator changes into the owner's snapshot. Runs automatically while Ostrify is open. */
+  const foldCollaborativeOps = useMutation({
+    mutationFn: async (input: { playlistId: string; expectedEventId?: string }) => {
+      return withPlaylistWrite(input.playlistId, async (existing, foldIds) => {
+        if (!existing || existing.collaborators.length === 0 || foldIds.length === 0) return false;
+        if (input.expectedEventId && existing.event.id !== input.expectedEventId) return false;
+        const event = buildPlaylistEvent({ ...existing, collaborators: existing.collaborators });
+        await publishPlaylistTemplate(event, existing, foldIds);
+        void queryClient.invalidateQueries({ queryKey: ['ostrify-public-playlists'] });
+        return true;
+      });
+    },
+    onSuccess: invalidate,
+  });
+
   return {
     deletePlaylist,
     createPlaylist,
@@ -642,6 +805,9 @@ export function usePlaylistActions() {
     toggleLike,
     addTracksToPlaylist,
     reorderPlaylist,
+    inviteCollaborators,
+    removeCollaborator,
+    foldCollaborativeOps,
   };
 }
 
