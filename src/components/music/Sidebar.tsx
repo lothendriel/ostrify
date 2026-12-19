@@ -19,6 +19,8 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { LIKED_SONGS_ID, usePlaylists, type Playlist } from "@/hooks/usePlaylists";
+import { useCollaborativePlaylists, type CollaborativePlaylist } from "@/hooks/useCollabPlaylists";
+import { collabPlaylistPath } from "@/lib/collabPlaylists";
 import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -55,6 +57,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const isDnd = useDndTheme();
   const { data: playlists, isLoading } = usePlaylists();
   const savedPlaylists = useSavedPlaylists();
+  const collaborativePlaylists = useCollaborativePlaylists();
   const audiobookLibrary = useAudiobookLibrary();
   const podcastFavorites = usePodcastFavorites();
   const savedAlbums = useSavedAlbums();
@@ -145,6 +148,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               {isLoading && <p className="px-3 py-2 text-sm text-muted-foreground">Loading…</p>}
               {regular.map(playlist => <PlaylistLibraryItem key={playlist.id} playlist={playlist} onNavigate={onNavigate} />)}
               {(savedPlaylists.data ?? []).map(saved => <SavedPlaylistLibraryItem key={saved.id} saved={saved} onNavigate={onNavigate} />)}
+              {(collaborativePlaylists.data ?? []).map(playlist => <CollaborativePlaylistLibraryItem key={`${playlist.ownerPubkey}:${playlist.id}`} playlist={playlist} onNavigate={onNavigate} />)}
             </>}
           </div>
         </ScrollArea>
@@ -195,7 +199,28 @@ function SavedPlaylistLibraryItem({ saved, onNavigate }: { saved: SavedPlaylist;
   </div>;
 }
 
-function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNavigate }: { playlist: Pick<Playlist, "id" | "title" | "trackIds" | "image">; liked?: boolean; albumCount?: number; onNavigate?: () => void }) {
+/** A public playlist someone else invited the listener to edit, from its library entry. */
+function CollaborativePlaylistLibraryItem({ playlist, onNavigate }: { playlist: CollaborativePlaylist; onNavigate?: () => void }) {
+  const location = useLocation();
+  const href = collabPlaylistPath(playlist.ownerPubkey, playlist.id);
+  const isActive = location.pathname === `/playlist/${encodeURIComponent(playlist.id)}` && new URLSearchParams(location.search).get("owner") === playlist.ownerPubkey;
+  const [failedImage, setFailedImage] = useState<string>();
+  const safeImage = sanitizeUrl(playlist.image);
+  const image = safeImage && safeImage !== failedImage ? safeImage : undefined;
+  return <div className={libraryRowClass(isActive)}>
+    <NavLink to={href} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary">
+        {image ? <img src={image} alt="" loading="lazy" decoding="async" onError={() => setFailedImage(image)} className="size-full object-cover" /> : <Users className="size-5" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="break-words text-sm font-medium [overflow-wrap:anywhere]">{playlist.title}</div>
+        <div className="truncate text-xs text-muted-foreground">Collaborative · {playlist.trackIds.length} {playlist.trackIds.length === 1 ? 'song' : 'songs'}</div>
+      </div>
+    </NavLink>
+  </div>;
+}
+
+function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNavigate }: { playlist: Pick<Playlist, "id" | "title" | "trackIds" | "image"> & { collaborators?: string[] }; liked?: boolean; albumCount?: number; onNavigate?: () => void }) {
   const location = useLocation();
   const isActive = liked ? location.pathname === '/liked' || location.pathname === '/saved-albums' : location.pathname === `/playlist/${playlist.id}`;
   const player = usePlayer();
@@ -243,7 +268,7 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
     </Button>
     <NavLink to={liked ? "/liked" : `/playlist/${playlist.id}`} onClick={onNavigate} className="min-w-0 flex-1 overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="break-words text-sm font-medium [overflow-wrap:anywhere]">{liked ? 'Saved Music' : playlist.title}</div>
-      <div className="text-xs text-muted-foreground">{playlist.trackIds.length} songs{liked && ` · ${albumCount} ${albumCount === 1 ? 'album' : 'albums'}`}</div>
+      <div className="text-xs text-muted-foreground">{playlist.trackIds.length} songs{playlist.collaborators?.length ? ' · collaborative' : ''}{liked && ` · ${albumCount} ${albumCount === 1 ? 'album' : 'albums'}`}</div>
     </NavLink>
   </div>;
 }

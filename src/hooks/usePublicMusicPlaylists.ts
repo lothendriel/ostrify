@@ -114,7 +114,7 @@ async function buildDiscovery(
     const effectiveEvent = override && isNewerPlaylistEvent(override.event, relayEvent) ? override.event : relayEvent;
     if (user && override && isNewerPlaylistEvent(relayEvent, override.event)) clearPlaylistVisibilityOverride(user.pubkey, id);
     const playlist = parsePublicMusicPlaylist(effectiveEvent);
-    if (!playlist || playlist.trackIds.length === 0) continue;
+    if (!playlist || (playlist.trackIds.length === 0 && playlist.collaborators.length === 0)) continue;
     const deletedAt = Math.max(deletionTimes.get(coordinate) ?? 0, playlist.pubkey === user?.pubkey ? readLocalDeletion(user.pubkey, playlist.id) ?? 0 : 0);
     if (deletedAt > 0 && playlist.createdAt <= deletedAt) continue;
     const key = `${playlist.pubkey}:${playlist.id}`;

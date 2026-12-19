@@ -4,7 +4,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { finalizeEvent, generateSecretKey, getEventHash, nip19, nip44, verifyEvent } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { newestEventForCoordinate } from '@/lib/libraryQuery';
-import { FRIEND_MESSAGE_TAG, hasWrapFailure, rememberWrapFailure, rememberWrapLabel, ROOM_INVITE_TAG, wrapLedgerFor } from '@/lib/wrapLedger';
+import { FRIEND_MESSAGE_TAG, hasWrapFailure, PLAYLIST_INVITE_TAG, rememberWrapFailure, rememberWrapLabel, ROOM_INVITE_TAG, wrapLedgerFor } from '@/lib/wrapLedger';
 
 const APP_TAG = FRIEND_MESSAGE_TAG;
 const HEX = /^[0-9a-f]{64}$/;
@@ -123,6 +123,8 @@ async function unwrapMessage(
   // A room invite is left for the rooms inbox to open and save, so its room is not lost when this
   // inbox happens to read the message first.
   if (rumorValue.tags.some(([name]) => name === ROOM_INVITE_TAG)) return { status: 'processed', message: null, remember: null };
+  // A collaborative playlist invite is left for the playlist invite scanner, which keeps it on device.
+  if (rumorValue.tags.some(([name]) => name === PLAYLIST_INVITE_TAG)) return { status: 'processed', message: null, remember: null };
 
   const recipientTagsInRumor = rumorValue.tags.filter(([name]) => name === 'p');
   const appTags = rumorValue.tags.filter(([name]) => name === APP_TAG);
@@ -216,7 +218,7 @@ export function useFriends() {
         // A wrap already opened by either inbox that is not a friend message is skipped. Friend
         // messages are still opened once per load, because their contents stay in memory only.
         const known = ledger.get(event.id)?.label;
-        if (known === 'other' || known === 'room-invite') continue;
+        if (known === 'other' || known === 'room-invite' || known === 'playlist-invite') continue;
         // The signer could not open this wrap this session. Do not ask again automatically.
         if (hasWrapFailure(user.pubkey, event.id)) continue;
         const result = await unwrapMessage(user, event);

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlaylists, usePlaylistActions } from "@/hooks/usePlaylists";
+import { useCollabPlaylistActions, useCollaborativePlaylists } from "@/hooks/useCollabPlaylists";
 import { useToast } from "@/hooks/useToast";
 import { CreatePlaylistDialog } from "@/components/music/CreatePlaylistDialog";
 
@@ -24,12 +25,15 @@ export function AddToPlaylistMenu({ trackId, trigger }: AddToPlaylistMenuProps) 
   const { user } = useCurrentUser();
   const { data: playlists } = usePlaylists();
   const { addToPlaylist } = usePlaylistActions();
+  const { data: collaborativePlaylists } = useCollaborativePlaylists();
+  const { addTrack: addToCollaborative } = useCollabPlaylistActions();
   const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
 
   if (!user) return null;
 
   const regular = (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites && !p.isOtherStreamsFavorites && !p.isOtherStreamsFavorites);
+  const collaborative = collaborativePlaylists ?? [];
 
   return (
     <>
@@ -52,7 +56,7 @@ export function AddToPlaylistMenu({ trackId, trigger }: AddToPlaylistMenuProps) 
           <Plus className="size-4" /> Create new playlist
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {regular.length === 0 ? (
+        {regular.length === 0 && collaborative.length === 0 ? (
           <div className="px-2 py-3 text-sm text-muted-foreground">No playlists yet</div>
         ) : (
           regular.map((p) => {
@@ -73,6 +77,30 @@ export function AddToPlaylistMenu({ trackId, trigger }: AddToPlaylistMenuProps) 
               </DropdownMenuItem>
             );
           })
+        )}
+        {collaborative.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Collaborative playlists</DropdownMenuLabel>
+            {collaborative.map((p) => {
+              const has = p.trackIds.includes(trackId);
+              return (
+                <DropdownMenuItem
+                  key={`${p.ownerPubkey}:${p.id}`}
+                  onSelect={() => {
+                    if (has) return;
+                    addToCollaborative.mutate(
+                      { playlist: { ownerPubkey: p.ownerPubkey, id: p.id }, trackId },
+                      { onSuccess: () => toast({ title: `Added to ${p.title}` }), onError: error => toast({ title: 'Could not update playlist', description: error.message, variant: 'destructive' }) },
+                    );
+                  }}
+                >
+                  <span className="truncate flex-1">{p.title}</span>
+                  {has && <Check className={cn("size-4 text-primary")} />}
+                </DropdownMenuItem>
+              );
+            })}
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
