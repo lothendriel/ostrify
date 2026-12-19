@@ -1,4 +1,5 @@
 import type { NostrEvent } from "@nostrify/nostrify";
+import { isAudiobookEvent } from "@/lib/audiobooks";
 import { nip19 } from "nostr-tools";
 import { sanitizeUrl } from "./sanitize";
 
@@ -422,7 +423,7 @@ export function parseAudioTrackEvent(event: NostrEvent): Track | null {
     visibility: trackVisibility(event),
     pubkey: event.pubkey,
     duration,
-    kind: "music",
+    kind: isAudiobookEvent(event) ? "audiobook" : "music",
     // Genre can live in `t` tags or a `c` (category) tag (zapstr) or `genre`.
     lyrics: tagValue(event, "lyrics")?.trim() || undefined,
     topics: [
@@ -446,14 +447,21 @@ export function eventToTrack(event: NostrEvent): Track | null {
       return parseFileMetadataTrack(event);
     case 1:
       return parseNoteTrack(event);
-    case 31337:
     case 36787:
+      // Audiobook chapters share this kind but are kept out of every music surface.
+      return isAudiobookEvent(event) ? null : parseAudioTrackEvent(event);
+    case 31337:
     case 32123:
     case 30440:
       return parseAudioTrackEvent(event);
     default:
       return null;
   }
+}
+
+/** Parse an Ostrify audiobook chapter (kind 36787 marked `ostrify_type=audiobook`) into a Track. */
+export function eventToAudiobookChapter(event: NostrEvent): Track | null {
+  return isAudiobookEvent(event) ? parseAudioTrackEvent(event) : null;
 }
 
 /** Format seconds as m:ss or h:mm:ss. */

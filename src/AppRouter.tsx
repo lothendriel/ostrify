@@ -11,6 +11,7 @@ import { AppLayout } from "./components/music/AppLayout";
 import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
 import { CollabPlaylistSync } from "./components/music/CollabPlaylistSync";
 import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
+import { useAudiobookTakedownSync } from "./hooks/useAudiobookTakedowns";
 import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
 import { HolidayThemeSync } from "./hooks/useHolidayThemes";
 
@@ -52,6 +53,8 @@ const ProfileArtistsPage = lazy(() => import("./pages/FriendsPage").then((module
 const MyProfile = lazy(() => import("./pages/MyProfile"));
 const MyUploadsManager = lazy(() => import("./components/music/MyUploadsManager").then(module => ({ default: module.MyUploadsManager })));
 const AudiobooksPage = lazy(() => import("./pages/AudiobooksPage"));
+const AudiobookModerationPage = lazy(() => import("./pages/AudiobookModerationPage"));
+const MyAudiobooksPage = lazy(() => import("./pages/MyAudiobooksPage"));
 const AudiobookLibraryPage = lazy(() => import("./pages/AudiobookLibraryPage"));
 const NIP19Page = lazy(() => import("./pages/NIP19Page").then(module => ({ default: module.NIP19Page })));
 const ArtistAlbumPage = lazy(() => import("./pages/ArtistAlbumPage"));
@@ -94,6 +97,7 @@ function RouteErrorBoundary({ children }: { children: ReactNode }) {
 /** Keeps the site-wide artist blocklist loaded for every page, signed in or not. */
 function ArtistBlocklistSync() {
   useArtistBlocklistSync();
+  useAudiobookTakedownSync();
   return null;
 }
 
@@ -145,6 +149,7 @@ export function AppRouter() {
                     <Route path="/audiobook-library/:id" element={<AudiobookLibraryPage />} />
                     <Route path="/audiobooks" element={<AudiobooksPage />} />
                     <Route path="/audiobooks/gutenberg/:id" element={<AudiobooksPage />} />
+                    <Route path="/audiobooks/nostr/:id" element={<AudiobooksPage />} />
                     <Route path="/audiobooks/:id" element={<AudiobooksPage />} />
                     <Route path="/music" element={<MusicDiscovery />} />
                     <Route path="/stream" element={<StreamPage />} />
@@ -166,6 +171,7 @@ export function AppRouter() {
                     <Route path="/artist-dashboard/:nip19" element={<ArtistDashboardPage />} />
                     <Route path="/my-profile" element={<MyProfile />} />
                     <Route path="/my-uploads" element={<MyUploadsManager />} />
+                    <Route path="/my-audiobooks" element={<MyAudiobooksPage />} />
                     <Route path="/artist/:nip19/album" element={<ArtistAlbumPage />} />
                     <Route path="/artist/:nip19" element={<LegacyProfileRedirect prefix="artist" />} />
                     <Route path="/friends/:nip19/artists" element={<ProfileArtistsPage />} />
@@ -173,6 +179,7 @@ export function AppRouter() {
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
                     <Route path="/artist-blocklist" element={<ArtistBlocklistPage />} />
+                    <Route path="/audiobook-moderation" element={<AudiobookModerationPage />} />
                     <Route path="/pair" element={<PairDevicePage />} />
                     {/* NIP-19 route for npub1, note1, naddr1, nevent1, nprofile1 */}
                     <Route path="/:nip19" element={<NIP19Page />} />

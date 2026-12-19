@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-19
+
+- You can now publish audiobooks. Open **Audiobooks > Community > Publish an audiobook**, add the book details and one audio file per chapter, and put the chapters in order. Each chapter can be up to 200 MB. You must confirm that you have the rights to the book and the recording before publishing.
+- Published audiobooks appear in a new **Community** tab on the Audiobooks page, play with the same speed and sleep-timer controls as other audiobooks, and can be saved to your audiobook library.
+- **My audiobooks** lets you hide a book in Ostrify or delete it. Deleting asks relays to remove it; some relays may keep a copy.
+- Each community audiobook has a **Report** button. Moderators review reports and can remove a book from Ostrify.
+
 ## Updates — 2026-12-18
 
 - Collaborative playlists. A playlist owner can open a playlist and choose **Invite people** to invite friends or anyone by npub. Invited people see the playlist under Collaborative in their library and can add, remove, and reorder tracks with everyone else who was invited. Changes apply automatically—no owner approval step—and everyone who opens the playlist sees them, including its public playlist page. Only the owner can invite or remove collaborators, change the playlist's name, description, cover, or visibility, or delete it. Collaborative playlists are public: anyone can listen. Removing a collaborator keeps the tracks they already added and stops their future changes from applying. Invite messages are NIP-17 private messages; the playlist itself is public, and Ostrify also finds a playlist from its public list once relays have it. Relays may be slow or drop events, so a change can take a moment or need a refresh before it shows.
