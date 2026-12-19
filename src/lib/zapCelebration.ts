@@ -43,8 +43,13 @@ export function celebratePayment({ key, sats, origin }: { key: string; sats: num
   }
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const x = origin ? origin.left + origin.width / 2 : window.innerWidth / 2;
-  const y = origin ? origin.top : window.innerHeight * 0.6;
+  // A button that is hidden (closed menu, collapsed panel) or scrolled away reports a box that is
+  // empty or outside the screen. Starting there would play the effect where nobody can see it.
+  const visible = !!origin && origin.width > 0 && origin.height > 0
+    && origin.right > 0 && origin.left < window.innerWidth
+    && origin.top > 0 && origin.top < window.innerHeight;
+  const x = visible ? origin.left + origin.width / 2 : window.innerWidth / 2;
+  const y = visible ? origin.top : window.innerHeight * 0.6;
   const celebration: PaymentCelebration = {
     id: nextId++,
     sats: Math.floor(sats),

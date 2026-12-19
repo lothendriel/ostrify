@@ -4,8 +4,10 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useToast } from "@/hooks/useToast";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { lnurlVerifyUrl, useInvoiceSettled } from "@/hooks/useInvoiceSettled";
 import { assertInvoiceAmount, invoiceCommitsTo } from "@/lib/bolt11";
 import { resolveLnurlPay } from "@/lib/lnurlPay";
+import { celebratePayment } from "@/lib/zapCelebration";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +21,7 @@ const SUGGESTED_AMOUNTS = [21, 100, 500, 1000];
 interface LnurlInvoiceResponse {
   pr?: unknown;
   reason?: unknown;
+  verify?: unknown;
 }
 
 export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -28,15 +31,31 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
   const isMobile = useIsMobile();
   const [amount, setAmount] = useState("100");
   const [invoice, setInvoice] = useState<string | null>(null);
+  const [verifyUrl, setVerifyUrl] = useState<string | null>(null);
+  // The amount the invoice was created for, so a confirmed payment is celebrated with it.
+  const [invoiceSats, setInvoiceSats] = useState(0);
   const [isCreating, setIsCreating] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setInvoice(null);
+      setVerifyUrl(null);
       setCopied(false);
     }
   }, [open]);
+
+  // The Lightning service reports when the invoice is paid, so a payment from any wallet is confirmed
+  // with the same celebration the player's zap button shows.
+  useInvoiceSettled({
+    invoice: open ? invoice : null,
+    verifyUrl,
+    onSettled: (paidInvoice) => {
+      onOpenChange(false);
+      toast({ title: "Payment received", description: "Thank you for supporting Ostrify!" });
+      celebratePayment({ key: paidInvoice, sats: invoiceSats });
+    },
+  });
 
   const createInvoice = async () => {
     const sats = Number(amount);
@@ -84,6 +103,8 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
       if (!invoiceCommitsTo(decodedInvoice, commitmentCandidates)) {
         throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
       }
+      setInvoiceSats(sats);
+      setVerifyUrl(lnurlVerifyUrl(responseBody.verify) ?? null);
       setInvoice(responseBody.pr);
     } catch (error) {
       toast({
@@ -117,7 +138,7 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
 
           {invoice ? (
             <div className="space-y-4">
-              <p className="text-center text-lg font-semibold">{amount} sats</p>
+              <p className="text-center text-lg font-semibold">{invoiceSats} sats</p>
               <div className="mx-auto w-fit rounded-lg bg-white p-3"><QRCodeCanvas value={`lightning:${invoice}`} size={220} className="block size-52 max-w-full" /></div>
               <div className="space-y-2">
                 <Label htmlFor="developer-invoice">Lightning invoice</Label>
@@ -129,7 +150,7 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
               <Button type="button" className="w-full" onClick={() => { window.location.href = `lightning:${invoice}`; }}>
                 <ExternalLink className="size-4" /> Open Lightning wallet
               </Button>
-              <p className="text-center text-xs text-muted-foreground">Scan the QR code or copy the invoice to pay with any Lightning wallet.</p>
+              <p className="text-center text-xs text-muted-foreground" role="status" aria-live="polite">{verifyUrl ? "Scan the QR code or copy the invoice to pay with any Lightning wallet. This closes by itself once your payment arrives." : "Scan the QR code or copy the invoice to pay with any Lightning wallet."}</p>
             </div>
           ) : (
             <div className="space-y-4">

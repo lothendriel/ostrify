@@ -10,6 +10,7 @@ import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useToast } from "@/hooks/useToast";
+import { lnurlVerifyUrl, useInvoiceSettled } from "@/hooks/useInvoiceSettled";
 import { assertInvoiceAmount, invoiceCommitsTo } from "@/lib/bolt11";
 import { fetchLightningService, lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
 import type { Track } from "@/lib/music";
@@ -87,17 +88,6 @@ function usePaymentMethod(pubkey: string | undefined) {
 }
 
 /** A Wavlake artist page: the same payment rules as a Wavlake track, without a track. */
-/** A LUD-21 verify URL from a Lightning service. Only HTTPS URLs without credentials are used. */
-function httpsUrl(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export interface WavlakeArtistTip {
   artistId: string;
   name: string;
@@ -240,49 +230,22 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
 
   // Some Lightning services (LUD-21) publish a verify URL that reports whether an invoice has been paid.
   // This confirms payments made from any wallet, not only the browser wallet or Nostr zap receipts.
-  useEffect(() => {
-    if (!open || !invoice || !verifyUrl) return;
-    const controller = new AbortController();
-    let checking = false;
-    let confirmed = false;
-    const check = async () => {
-      if (checking || confirmed) return;
-      checking = true;
-      try {
-        const response = await fetch(verifyUrl, {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
-          cache: "no-store",
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-        });
-        const body: unknown = response.ok ? await response.json() : undefined;
-        const settled = typeof body === "object" && body !== null && (body as { settled?: unknown }).settled === true;
-        if (settled && !confirmed) {
-          confirmed = true;
-          controller.abort();
-          dialogSession.current++;
-          setOpen(false);
-          setInvoice(null);
-          setReceiptWatch(null);
-          setVerifyUrl(null);
-          setCopied(false);
-          setPaymentUncertain(false);
-          setLockedRecipient(null);
-          toast({ title: "Payment received", description: "The Lightning service confirmed your payment." });
-          confirmPayment(invoice);
-        }
-      } catch {
-        // Temporary failures are retried on the next check.
-      } finally {
-        checking = false;
-      }
-    };
-    const interval = window.setInterval(() => void check(), 3000);
-    return () => {
-      controller.abort();
-      window.clearInterval(interval);
-    };
-  }, [open, invoice, verifyUrl, toast, confirmPayment]);
+  useInvoiceSettled({
+    invoice: open ? invoice : null,
+    verifyUrl,
+    onSettled: (paidInvoice) => {
+      dialogSession.current++;
+      setOpen(false);
+      setInvoice(null);
+      setReceiptWatch(null);
+      setVerifyUrl(null);
+      setCopied(false);
+      setPaymentUncertain(false);
+      setLockedRecipient(null);
+      toast({ title: "Payment received", description: "The Lightning service confirmed your payment." });
+      confirmPayment(paidInvoice);
+    },
+  });
 
   const close = (nextOpen: boolean) => {
     if (!nextOpen && paymentPending.current) return;
@@ -371,7 +334,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : reason || `Lightning service returned HTTP ${response.status}.`);
         }
         const decoded = assertInvoiceAmount(body.pr, amountMsat);
-        return { pr: body.pr, decoded, commitments, watch, attachedNote, verifyUrl: httpsUrl(body.verify) };
+        return { pr: body.pr, decoded, commitments, watch, attachedNote, verifyUrl: lnurlVerifyUrl(body.verify) };
       };
 
       let result = await requestInvoice(true);
