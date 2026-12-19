@@ -1,15 +1,16 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { parseNostrAudiobookCatalogId } from '@/lib/audiobooks';
 
 const STORAGE_KEY = 'ostrify-audiobook-library-v1';
 const STORAGE_OWNER_KEY = 'ostrify-audiobook-library-owner-v1';
 const accountStorageKey = (pubkey: string) => `${STORAGE_KEY}:${pubkey}`;
 
-export type AudiobookSource = 'librivox' | 'gutenberg';
+export type AudiobookSource = 'librivox' | 'gutenberg' | 'nostr';
 
 export interface SavedAudiobook {
-  /** Source-qualified key, e.g. `librivox:123` or `gutenberg:archive-id`. */
+  /** Source-qualified key, e.g. `librivox:123`, `gutenberg:archive-id` or `nostr:<pubkey>_<book id>`. */
   id: string;
   source?: AudiobookSource;
   catalogId?: string;
@@ -49,9 +50,10 @@ export function parseAudiobookLibrary(value: string | null): AudiobookLibrarySta
       for (const [id, value] of Object.entries(source.books)) {
         if (!value || typeof value !== 'object') continue;
         const book = value as SavedAudiobook;
-        const bookSource: AudiobookSource = book.source === 'gutenberg' || id.startsWith('gutenberg:') ? 'gutenberg' : 'librivox';
-        const catalogId = typeof book.catalogId === 'string' ? book.catalogId : bookSource === 'librivox' ? id.replace(/^librivox:/, '') : id.replace(/^gutenberg:/, '');
+        const bookSource: AudiobookSource = book.source === 'nostr' || id.startsWith('nostr:') ? 'nostr' : book.source === 'gutenberg' || id.startsWith('gutenberg:') ? 'gutenberg' : 'librivox';
+        const catalogId = typeof book.catalogId === 'string' ? book.catalogId : id.replace(/^(librivox|gutenberg|nostr):/, '');
         if (!/^[a-z0-9][a-z0-9_-]{0,159}$/i.test(catalogId)) continue;
+        if (bookSource === 'nostr' && !parseNostrAudiobookCatalogId(catalogId)) continue;
         if (typeof book.title !== 'string' || typeof book.author !== 'string') continue;
         const key = `${bookSource}:${catalogId}`;
         legacyBookKeys.set(id, key);
@@ -166,13 +168,14 @@ export function subscribeAudiobookLibrary(listener: () => void): () => void {
 
 export function audiobookPath(book: Pick<SavedAudiobook, 'id' | 'source' | 'catalogId'>): string {
   const source = book.source ?? 'librivox';
-  const id = book.catalogId ?? book.id.replace(/^(librivox|gutenberg):/, '');
+  const id = book.catalogId ?? book.id.replace(/^(librivox|gutenberg|nostr):/, '');
+  if (source === 'nostr') return `/audiobooks/nostr/${encodeURIComponent(id)}`;
   return source === 'gutenberg' ? `/audiobooks/gutenberg/${encodeURIComponent(id)}` : `/audiobooks/${encodeURIComponent(id)}`;
 }
 
 function libraryKey(book: SavedAudiobook): string {
   const source = book.source ?? 'librivox';
-  const catalogId = book.catalogId ?? book.id.replace(/^(librivox|gutenberg):/, '');
+  const catalogId = book.catalogId ?? book.id.replace(/^(librivox|gutenberg|nostr):/, '');
   return `${source}:${catalogId}`;
 }
 

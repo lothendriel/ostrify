@@ -334,6 +334,9 @@ const SettingsPage = () => {
             <Button asChild variant="outline" className="gap-2">
               <Link to="/artist-blocklist"><Ban className="size-4" /> Artist blocklist</Link>
             </Button>
+            <Button asChild variant="outline" className="ml-2 gap-2">
+              <Link to="/audiobook-moderation"><Ban className="size-4" /> Audiobook reports</Link>
+            </Button>
           </CardContent>
         </Card>
       )}
