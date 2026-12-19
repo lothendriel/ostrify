@@ -97,7 +97,7 @@ export default function MyAudiobooksPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <PageStatusBadge issues={books.isError ? [{ label: 'Your audiobooks could not be loaded from relays' }] : []} onRetry={() => void books.refetch()} isRetrying={books.isFetching} />
+          <PageStatusBadge issues={[...(books.isError ? [{ label: 'Your audiobooks could not be loaded from relays' }] : []), ...(books.truncated ? [{ label: 'Some of your audiobooks may be missing: too many chapters to load at once' }] : [])]} onRetry={() => void books.refetch()} isRetrying={books.isFetching} />
           {message && <p role={message.error ? 'alert' : 'status'} className={`text-sm ${message.error ? 'text-destructive' : 'text-muted-foreground'}`}>{message.text}</p>}
           {books.isLoading ? (
             <div className="space-y-3"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>

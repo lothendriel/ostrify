@@ -195,6 +195,7 @@ export function NostrAudiobookDetail({ id }: { id: string }) {
       </div>
 
       {data.description && <p className="max-w-3xl whitespace-pre-wrap break-words text-sm text-muted-foreground">{data.description}</p>}
+      {book.truncated && <PageStatusBadge issues={[{ label: "Some chapters may be missing: this publisher has too many chapters to load at once" }]} onRetry={() => void book.refetch()} isRetrying={book.isFetching} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <Button className="rounded-full" disabled={!data.chapters.length} onClick={() => play(false)}>
