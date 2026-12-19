@@ -14,6 +14,7 @@ import {
   Heart,
   MoreHorizontal,
   ThumbsDown,
+  Video,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,7 @@ import { ShareTrackButton } from "./ShareTrackButton";
 import { audioDetailPath } from "@/lib/audioDetail";
 import { PlayerZapButton } from "./PlayerZapButton";
 import { RadioFavoriteButton } from "./NowPlaying";
+import { useTunestrPlayer } from "@/lib/tunestrPlayerContext";
 
 function SeasonalPlayIcon() {
   // Follows the active seasonal look, so a purchased or previewed Halloween theme shows the pumpkin too.
@@ -62,6 +64,7 @@ function PodcastShowLink({ track }: { track: Track }) {
 
 export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, onNowPlayingToggle, videoExpanded = false }: { onQueueToggle: () => void; queueOpen?: boolean; nowPlayingOpen: boolean; onNowPlayingToggle: () => void; videoExpanded?: boolean }) {
   const player = usePlayer();
+  const tunestrPlayer = useTunestrPlayer();
   // Follows the active seasonal look, so a purchased or previewed Valentine's theme shows the heart too.
   const isValentines = useActiveSeason() === "valentines";
   const isDnd = useDndTheme();
@@ -103,6 +106,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           )}
         </div>
         {current && <PlayerZapButton key={current.id} track={current} />}
+        {tunestrPlayer.audioOnly && <Button type="button" variant="outline" size="sm" onClick={tunestrPlayer.returnToVideo} aria-label="Back to video" title="Return to the live video player" className="h-8 shrink-0 gap-1 px-2"><Video className="size-4" /><span>Back to video</span></Button>}
         <div className="flex shrink-0 items-center gap-1 sm:hidden">
           <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
           {current?.kind === 'audiobook' ? <DropdownMenu modal={false}>

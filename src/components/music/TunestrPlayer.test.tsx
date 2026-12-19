@@ -4,6 +4,8 @@ import { TestApp } from '@/test/TestApp';
 import { classifyStreamPlayback } from '@/lib/sanitize';
 import { TunestrPlayerProvider } from './TunestrPlayer';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
+import { PlayerContext, type PlayerState } from '@/contexts/PlayerContext';
+import { PlayerBar } from './PlayerBar';
 import type { TunestrStream } from '@/hooks/useTunestrStreams';
 
 const hls = vi.hoisted(() => ({ loadSource: vi.fn(), attachMedia: vi.fn(), destroy: vi.fn(), on: vi.fn(), configs: [] as unknown[], supported: true }));
@@ -21,7 +23,7 @@ vi.mock('hls.js', () => ({
 
 function stream(url: string): TunestrStream {
   return { id: url, title: 'Test stream', url, externalUrl: url, createdAt: 1, status: 'live', isLive: true, format: 'nip53', origin: 'tunestr',
-    track: { id: url, title: 'Test stream', url, pubkey: '', kind: 'music', topics: [], createdAt: 1 } };
+    track: { id: url, title: 'Test stream', url, source: 'tunestr', pubkey: '', kind: 'music', topics: [], createdAt: 1 } };
 }
 
 function OpenStream({ url }: { url: string }) {
@@ -33,9 +35,32 @@ function renderPlayer(url: string) {
   return render(<TestApp><TunestrPlayerProvider><OpenStream url={url} /></TunestrPlayerProvider></TestApp>);
 }
 
+function renderPlayerWithBar(url: string) {
+  const player = {
+    queue: [], index: -1, videoActive: false, setVideoActive: vi.fn(), playStation: vi.fn(),
+    recommendedQueueIndexes: new Set<number>(), repeat: 'off', shuffle: false, smartShuffle: false,
+    volume: 0.8, muted: false, progress: 0, duration: 0, isPlaying: false,
+  } as unknown as PlayerState;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(_callback: ResizeObserverCallback) {}
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const result = render(<TestApp>
+    <PlayerContext.Provider value={player}>
+      <TunestrPlayerProvider>
+        <OpenStream url={url} />
+        <PlayerBar onQueueToggle={vi.fn()} nowPlayingOpen={false} onNowPlayingToggle={vi.fn()} />
+      </TunestrPlayerProvider>
+    </PlayerContext.Provider>
+  </TestApp>);
+  return { ...result, player };
+}
+
 describe('TuneStr playback safety and HLS regression', () => {
   beforeEach(() => { vi.clearAllMocks(); hls.configs.length = 0; hls.supported = true; });
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('classifies HTTPS HLS and direct video without allowing arbitrary iframe URLs', () => {
     const hlsUrl = 'https://api.streamroad.money/show/hls/live.m3u8?vt=token';
@@ -100,6 +125,23 @@ describe('TuneStr playback safety and HLS regression', () => {
     expect(screen.getByLabelText('Test stream', { selector: 'video' })).toHaveAttribute('src', url);
     // Only check this URL: an async HLS load from the previous test can still resolve here.
     expect(hls.loadSource).not.toHaveBeenCalledWith(url);
+  });
+
+  it('moves a live HLS stream to the player bar and can reopen its video player', async () => {
+    const url = 'https://api.streamroad.money/show/hls/live.m3u8?vt=token';
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const { player } = renderPlayerWithBar(url);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Audio only' }));
+
+    expect(player.setVideoActive).toHaveBeenLastCalledWith(false);
+    expect(player.playStation).toHaveBeenCalledWith(expect.objectContaining({ id: url, url, source: 'tunestr' }));
+    expect(screen.queryByLabelText('Test stream', { selector: 'video' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to video' }));
+    expect(await screen.findByLabelText('Test stream', { selector: 'video' })).toBeInTheDocument();
+    expect(player.setVideoActive).toHaveBeenLastCalledWith(true);
   });
 
   it('keeps unrelated web pages out of iframes', async () => {

@@ -9,6 +9,8 @@ export interface TunestrPlayerContextValue {
   openOdysee: (video: OdyseeVideo) => void;
   setContentPane: (element: HTMLDivElement | null) => void;
   expanded: boolean;
+  audioOnly: boolean;
+  returnToVideo: () => void;
   stream: VideoStream | null;
   playback: 'playing' | 'paused' | 'unknown';
 }
