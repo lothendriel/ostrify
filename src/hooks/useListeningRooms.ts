@@ -1,5 +1,7 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNostr } from "@nostrify/react";
+import { useRoomMeshContext } from "@/contexts/roomMeshState";
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip44, verifyEvent } from "nostr-tools";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -1242,8 +1244,18 @@ export function useLiveRoomQueueSender() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
+  const mesh = useRoomMeshContext();
+  // The mesh is created after the first render, so read it through a ref inside the returned callback.
+  const meshRef = useRef(mesh);
+  useEffect(() => {
+    meshRef.current = mesh;
+  }, [mesh]);
   return (room: ListeningRoom, details: RoomDetails) => {
     if (!user?.signer.nip44 || user.pubkey !== room.host || details.queue.length === 0) return;
+    const payload = { version: roomQueueVersion(details), queue: details.queue, updatedAt: details.queueUpdatedAt ?? 0 };
+    // The mesh reaches only connected peers, so the Nostr event still goes out for everyone else.
+    const current = meshRef.current;
+    if (current?.active && current.roomId === room.id) current.broadcast({ t: "queue", ...payload });
     noteSignedBeat(user.pubkey);
     void sendLiveRoomEvent({
       nostr,
@@ -1253,7 +1265,7 @@ export function useLiveRoomQueueSender() {
       host: room.host,
       roomId: room.id,
       kind: ROOM_QUEUE_KIND,
-      payload: { version: roomQueueVersion(details), queue: details.queue, updatedAt: details.queueUpdatedAt ?? 0 },
+      payload,
       alt: "Ostrify Party Room queue",
     })
       .then(accepted => updateRoomSync(room.id, { lastSentAt: Date.now(), lastSentAccepted: accepted }))

@@ -10,6 +10,8 @@ import { getUserDataReadRelays } from "@/lib/appRelays";
 import { queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { appWriteRelays, subscribeLive } from "@/lib/roomLiveChannel";
+import { useRoomMeshFor } from "@/contexts/roomMeshState";
+import { acceptMeshChatEvent } from "@/lib/roomRtc";
 import { decryptForRoom, encryptForRoom, isRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND } from "@/lib/listeningRoom";
 
 /** A chat message in a room, after decryption. */
@@ -67,11 +69,17 @@ export function safeChatImage(value: unknown): string | undefined {
  * you send appears at once and is confirmed when your relays accept it.
  */
 export function useListeningRoomChat(roomAddress: string, roomKey: string | undefined, members: string[], enabled = true, hostRelayUrls: string[] = []) {
+  // The room id is the last part of the address "30311:<host>:<id>".
+  const roomId = roomAddress.split(":").slice(2).join(":");
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const { mutateAsync: publish } = useLibraryPublish();
   const queryClient = useQueryClient();
+  // The shared mesh, only when it serves this room. Chat still goes through Nostr, so history persists.
+  const mesh = useRoomMeshFor(roomId);
+  // The stable listener, not the whole mesh state, so peer changes do not restart the relay subscription.
+  const meshOnMessage = mesh?.onMessage;
   const ownRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
   const memberKey = [...new Set(members.filter(pubkey => /^[0-9a-f]{64}$/.test(pubkey)))].sort().join("|");
   const ready = enabled && !!roomKey && isRoomKey(roomKey);
@@ -134,6 +142,15 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       queryClient.setQueryData<RoomChatMessage[]>(chatKeyRef.current, old => mergeMessages(old ?? [], [message]));
     };
 
+    // Messages from peers over the mesh. The same id dedupes them against the relay copy.
+    // A mesh peer may relay a chat event, but it is trusted only after the same checks as a relay copy:
+    // a valid signature, the right kind, this room's address tag, and a decryptable body.
+    const unsubscribe = meshOnMessage?.((_from, msg) => {
+      if (msg.t !== "chat") return;
+      const event = acceptMeshChatEvent(msg.event, roomAddress, ROOM_CHAT_KIND, e => verifyEvent(e as NostrEvent));
+      if (event) handle(event as NostrEvent);
+    });
+
     // Shared live channel: it reconnects with a growing pause and resumes when the network returns.
     void (async () => {
       const relays = await resolveRelays(controller.signal).catch(() => ownRelays);
@@ -147,9 +164,12 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       });
     })();
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      unsubscribe?.();
+    };
     // The chat key is compared as a string, so a new array with the same contents does not restart the subscription.
-  }, [ready, roomAddress, roomKey, chatKeyString, hostRelayKey]);
+  }, [ready, roomAddress, roomKey, chatKeyString, hostRelayKey, meshOnMessage]);
 
   const send = useMutation({
     mutationFn: async ({ text, image }: { text: string; image?: string }) => {
@@ -164,7 +184,11 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
         content: encryptForRoom(roomKey, { text: trimmed, ...(safeImage ? { image: safeImage } : {}) }),
         tags: [["a", roomAddress, "", "root"], ["t", ROOM_APP_TAG]],
       });
-      return { id: event.id, pubkey: event.pubkey, createdAt: event.created_at, text: trimmed, image: safeImage } satisfies RoomChatMessage;
+      const message = { id: event.id, pubkey: event.pubkey, createdAt: event.created_at, text: trimmed, image: safeImage } satisfies RoomChatMessage;
+      // Dual-write: the relay copy keeps history; the signed event goes over the mesh so connected members see it at once.
+      // Sent after the publish, so a message that fails to publish is never shown to peers.
+      if (mesh?.active) mesh.broadcast({ t: "chat", event: event as NostrEvent });
+      return message;
     },
     onMutate: ({ text, image }) => {
       const trimmed = text.trim().slice(0, MAX_MESSAGE_LENGTH);
@@ -219,9 +243,14 @@ function decryptMessages(events: NostrEvent[], roomKey: string): RoomChatMessage
 }
 
 /** Add messages without duplicates, keeping the list in time order. */
-function mergeMessages(existing: RoomChatMessage[], incoming: RoomChatMessage[]): RoomChatMessage[] {
+export function mergeMessages(existing: RoomChatMessage[], incoming: RoomChatMessage[]): RoomChatMessage[] {
   const byId = new Map(existing.map(message => [message.id, message] as const));
-  for (const message of incoming) byId.set(message.id, message);
+  for (const message of incoming) {
+    // A message id is the signed event id. A different author under the same id is a forgery, so keep the original.
+    const current = byId.get(message.id);
+    if (current && current.pubkey !== message.pubkey) continue;
+    byId.set(message.id, message);
+  }
   return sortMessages([...byId.values()]);
 }
 

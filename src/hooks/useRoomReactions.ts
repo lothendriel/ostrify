@@ -6,7 +6,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, isRoomReaction, ROOM_KIND, type RoomReactionEmoji } from "@/lib/listeningRoom";
 import { appWriteRelays, ROOM_REACTION_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
-import { useRoomMeshContext } from "@/contexts/RoomMeshContext";
+import { useRoomMeshFor } from "@/contexts/roomMeshState";
 
 /** A reaction on screen. It is removed once its animation has finished. */
 export interface ShownReaction {
@@ -45,7 +45,7 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
   const canSend = enabled && !room.closed && !!user?.signer.nip44 && room.details.members.includes(ownPubkey);
   // Timers for reactions on screen, cleared on unmount or when the room changes.
   const timers = useRef(new Set<number>());
-  const mesh = useRoomMeshContext();
+  const mesh = useRoomMeshFor(room.id);
   const meshActive = mesh?.active ?? false;
   const meshRef = useRef(mesh);
   meshRef.current = mesh;
@@ -109,11 +109,11 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
     const trackKey = trackRef.current;
     // Show your own reaction at once; the relay copy is skipped by the subscriber above.
     showReaction(`local-${now}-${Math.random().toString(36).slice(2, 8)}`, emoji);
-    // Connected peers get the reaction directly: no signature, no relay.
+    // Connected peers get the reaction directly, and the Nostr event still goes out so a member
+    // who is not on the mesh (or whose WebRTC failed) receives it too.
     const current = meshRef.current;
     if (current?.active) {
       current.broadcast({ t: "reaction", pubkey: user.pubkey, emoji, trackKey, at: Math.floor(now / 1000) });
-      return true;
     }
     void sendLiveRoomEvent({
       nostr,

@@ -1,5 +1,9 @@
 import type { RoomPlaybackPayload } from "@/hooks/useListeningRoomPlayback";
+import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import type { RoomReactionEmoji } from "@/lib/listeningRoom";
+
+/** Longest chat message that may cross the mesh, matching the room chat limit. */
+export const ROOM_CHAT_MAX_LENGTH = 500;
 
 /**
  * WebRTC mesh for a party room's live state.
@@ -21,12 +25,99 @@ export interface RtcSignal {
   data: string;
 }
 
+/** A chat message crosses the mesh as its full signed Nostr event, verified on arrival like a relay copy. */
+export type RoomMeshChatEvent = NostrEventLike;
+
+/** The minimum shape of a signed Nostr event that the mesh carries. */
+export interface NostrEventLike {
+  id: string;
+  pubkey: string;
+  created_at: number;
+  kind: number;
+  tags: string[][];
+  content: string;
+  sig: string;
+}
+
 /** Messages that travel over the DataChannel. */
 export type RoomMeshMessage =
   | { t: "playback"; payload: RoomPlaybackPayload }
   | { t: "queue"; version: number; queue: unknown[]; updatedAt: number }
   | { t: "presence"; pubkey: string; at: number; leaving?: boolean }
-  | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number };
+  | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number }
+  | { t: "chat"; event: RoomMeshChatEvent }
+  | { t: "ping"; id: number; sentAt: number }
+  | { t: "pong"; id: number; sentAt: number; at: number };
+
+/**
+ * Shape check for a chat event received over the mesh. This does NOT prove authorship: the caller must
+ * also run `verifyEvent` (signature and id) and check the room tag before trusting it.
+ */
+export function parseRoomChatEvent(value: unknown): RoomMeshChatEvent | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const e = value as Record<string, unknown>;
+  if (typeof e.id !== "string" || !/^[0-9a-f]{64}$/.test(e.id)) return undefined;
+  if (typeof e.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(e.pubkey)) return undefined;
+  if (typeof e.sig !== "string" || !/^[0-9a-f]{128}$/.test(e.sig)) return undefined;
+  if (typeof e.created_at !== "number" || !Number.isFinite(e.created_at)) return undefined;
+  if (typeof e.kind !== "number") return undefined;
+  if (typeof e.content !== "string" || e.content.length > 16_384) return undefined;
+  if (!Array.isArray(e.tags) || e.tags.length > 50 || !e.tags.every(t => Array.isArray(t) && t.every(x => typeof x === "string"))) return undefined;
+  return { id: e.id, pubkey: e.pubkey, created_at: e.created_at, kind: e.kind, tags: e.tags as string[][], content: e.content, sig: e.sig };
+}
+
+/**
+ * Decide whether a chat event that arrived over the mesh may be shown. It must be a well-formed,
+ * validly signed kind-1311 chat event tagged with this room's address. The caller still decrypts it
+ * with the room key. `verify` is injected so tests can run without real crypto.
+ */
+export function acceptMeshChatEvent(
+  value: unknown,
+  roomAddress: string,
+  chatKind: number,
+  verify: (event: RoomMeshChatEvent) => boolean,
+): RoomMeshChatEvent | undefined {
+  const event = parseRoomChatEvent(value);
+  if (!event || event.kind !== chatKind) return undefined;
+  if (!event.tags.some(tag => tag[0] === "a" && tag[1] === roomAddress)) return undefined;
+  if (!verify(event)) return undefined;
+  return event;
+}
+
+/**
+ * Clock offset between two peers from one ping/pong round trip. Times are in milliseconds:
+ * `sentAt` and `receivedAt` on the pinging side's clock, `at` on the answering side's clock.
+ * Returns the answering side's clock minus the pinging side's clock, and the round-trip time.
+ * Undefined when the numbers cannot be a real exchange.
+ */
+export function computeClockOffset(times: { sentAt: number; at: number; receivedAt: number }): { offset: number; rtt: number } | undefined {
+  const { sentAt, at, receivedAt } = times;
+  if (![sentAt, at, receivedAt].every(Number.isFinite)) return undefined;
+  const rtt = receivedAt - sentAt;
+  if (rtt < 0 || rtt > 60_000) return undefined;
+  return { offset: at - (sentAt + receivedAt) / 2, rtt };
+}
+
+/** How long a clock sample stays useful before it is dropped. */
+export const CLOCK_SAMPLE_WINDOW_MS = 120_000;
+/** Most clock samples kept per peer. */
+export const CLOCK_SAMPLE_MAX = 10;
+
+/** Where each role's room lives. Page beats the host session, which beats a followed room. */
+export const MESH_ROOM_PRIORITY = ["page", "host", "member"] as const;
+export type MeshRoomOwner = (typeof MESH_ROOM_PRIORITY)[number];
+
+/**
+ * The room one account's single mesh should serve: the open room page if there is one, else the
+ * host's sharing session, else the room the member is following. Closed rooms are skipped.
+ */
+export function pickActiveMeshRoom(rooms: Partial<Record<MeshRoomOwner, ListeningRoom | undefined>>): ListeningRoom | undefined {
+  for (const owner of MESH_ROOM_PRIORITY) {
+    const room = rooms[owner];
+    if (room && !room.closed) return room;
+  }
+  return undefined;
+}
 
 /** Callbacks the hook provides to receive mesh traffic. */
 export interface RoomMeshHandlers {
@@ -77,6 +168,45 @@ export class RoomMesh {
 
   /** ICE candidates gathered before the other side's offer or answer can be applied. Flushed after each signal. */
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
+
+  /** Best clock-offset sample per peer: that peer's clock minus this device's clock. */
+  private offsets = new Map<string, { offset: number; rtt: number; at: number }[]>();
+  /** Pings we sent and are waiting on, per peer: id -> the time we sent it. A pong must match one of these. */
+  private outstanding = new Map<string, Map<number, number>>();
+  private nextPingId = 1;
+
+  /** This device's estimate of `peer`'s clock minus its own, in milliseconds. Undefined until a pong arrives. */
+  offset(peer: string): number | undefined {
+    const samples = this.offsets.get(peer);
+    if (!samples?.length) return undefined;
+    // The lowest-RTT sample in the recent window is the most accurate one. Old samples age out,
+    // so the estimate follows clock drift rather than locking to the first good measurement.
+    const now = Date.now();
+    const fresh = samples.filter(sample => now - sample.at <= CLOCK_SAMPLE_WINDOW_MS);
+    if (!fresh.length) return undefined;
+    return fresh.reduce((best, sample) => (sample.rtt < best.rtt ? sample : best)).offset;
+  }
+
+  /** Ping every connected peer, so the clock estimate stays fresh and a reconnected peer gets one. */
+  pingAll(): void {
+    for (const [peer, dc] of this.channels) {
+      if (dc.readyState === "open") this.ping(peer);
+    }
+  }
+
+  private ping(peer: string): void {
+    const id = this.nextPingId++;
+    const sentAt = Date.now();
+    let pending = this.outstanding.get(peer);
+    if (!pending) {
+      pending = new Map();
+      this.outstanding.set(peer, pending);
+    }
+    pending.set(id, sentAt);
+    // Forget pings that never got an answer, so the map stays small.
+    if (pending.size > 20) pending.delete(pending.keys().next().value as number);
+    this.send(peer, { t: "ping", id, sentAt });
+  }
 
   /**
    * Send an ICE candidate. If the peer has no PeerConnection yet (an early candidate from the other
@@ -280,6 +410,8 @@ export class RoomMesh {
     this.channels.set(peer, dc);
     dc.onopen = () => {
       this.handlers.onPeer?.(peer, true);
+      // Start measuring the clock offset as soon as the channel is up.
+      this.ping(peer);
     };
     dc.onclose = () => {
       this.handlers.onPeer?.(peer, false);
@@ -288,6 +420,29 @@ export class RoomMesh {
     dc.onmessage = e => {
       try {
         const msg = JSON.parse(e.data) as RoomMeshMessage;
+        // Clock pings are answered and timed here; listeners never see them.
+        if (msg.t === "ping") {
+          if (typeof msg.id === "number" && typeof msg.sentAt === "number") {
+            this.send(peer, { t: "pong", id: msg.id, sentAt: msg.sentAt, at: Date.now() });
+          }
+          return;
+        }
+        if (msg.t === "pong") {
+          const pending = this.outstanding.get(peer);
+          // Accept only an answer to a ping we actually sent, and only once, with the send time we recorded.
+          const sentAt = pending?.get(msg.id);
+          if (sentAt === undefined || sentAt !== msg.sentAt) return;
+          pending?.delete(msg.id);
+          if (typeof msg.at !== "number") return;
+          const receivedAt = Date.now();
+          const sample = computeClockOffset({ sentAt, at: msg.at, receivedAt });
+          if (!sample) return;
+          const samples = this.offsets.get(peer) ?? [];
+          samples.push({ ...sample, at: receivedAt });
+          // Keep only the recent window; older samples are dropped so drift is corrected.
+          this.offsets.set(peer, samples.filter(item => receivedAt - item.at <= CLOCK_SAMPLE_WINDOW_MS).slice(-CLOCK_SAMPLE_MAX));
+          return;
+        }
         this.handlers.onMessage?.(peer, msg);
       } catch {
         // Malformed message
@@ -309,6 +464,8 @@ export class RoomMesh {
     this.makingOffer.delete(peer);
     this.ignoreOffer.delete(peer);
     this.pendingIce.delete(peer);
+    this.offsets.delete(peer);
+    this.outstanding.delete(peer);
   }
 }
 

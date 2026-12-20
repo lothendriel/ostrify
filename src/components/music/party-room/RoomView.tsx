@@ -37,8 +37,7 @@ import { HostSuggestions } from "@/components/music/party-room/RoomSuggestions";
 import { InviteMore } from "@/components/music/party-room/InviteMore";
 import { ListeningSharingControl } from "@/components/music/ListeningSharingControl";
 import { useRoomReactions } from "@/hooks/useRoomReactions";
-import { useRoomMesh } from "@/hooks/useRoomMesh";
-import { RoomMeshContext } from "@/contexts/RoomMeshContext";
+import { useRegisterRoomMesh } from "@/hooks/useRegisterRoomMesh";
 import { useRoomSuggestions, type RoomSuggestion } from "@/hooks/useRoomSuggestions";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { trackFromRoomTrack, useInviteToListeningRoom } from "@/hooks/useListeningRooms";
@@ -50,12 +49,9 @@ const MAX_QUEUE_RETRIES = 4;
 
 /** One party room. Mounts the WebRTC mesh for live state, then renders the room. */
 export function RoomView(props: { room: ListeningRoom; playback: ReceivedRoomPlayback | undefined }) {
-  const mesh = useRoomMesh(props.room, !props.room.closed);
-  return (
-    <RoomMeshContext.Provider value={mesh}>
-      <RoomViewInner {...props} />
-    </RoomMeshContext.Provider>
-  );
+  // The shared mesh lives in RoomMeshHost (app layout). The open page only registers its room with it.
+  useRegisterRoomMesh("page", props.room, !props.room.closed);
+  return <RoomViewInner {...props} />;
 }
 
 /** One party room: its header, play controls, sync status, and chat. */

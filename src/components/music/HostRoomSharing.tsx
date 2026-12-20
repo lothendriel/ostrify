@@ -4,8 +4,10 @@ import { Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayer } from "@/hooks/usePlayer";
-import { readHostedRoom, roomTrackKey, useLiveRoomQueueSender, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { readHostedRoom, roomQueueVersion, roomTrackKey, useLiveRoomQueueSender, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { useRoomMeshFor } from "@/contexts/roomMeshState";
 import { usePublishRoomPlayback } from "@/hooks/useListeningRoomPlayback";
+import { useRegisterRoomMesh } from "@/hooks/useRegisterRoomMesh";
 import { isPresenceFresh, usePresenceHeartbeat, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
 import { useNow } from "@/hooks/useNow";
 import { HOST_SESSION_LIMIT_MS, setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
@@ -29,6 +31,7 @@ export function HostRoomSharing() {
   const pubkey = user?.pubkey;
   const onRoomPage = !!session && location.pathname === `/rooms/${session.roomId}`;
   const hasRoom = !!room;
+  useRegisterRoomMesh("host", room, !!room && !room.closed);
 
   useEffect(() => {
     if (!pubkey || !session) return;
@@ -68,6 +71,19 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
     playing: player.isPlaying,
     progress: player.progress,
   }, listening);
+
+  // A peer that joins the mesh gets the current queue at once, instead of at the next resend.
+  const mesh = useRoomMeshFor(room.id);
+  useEffect(() => {
+    if (!mesh) return;
+    return mesh.onPeer((peer, connected) => {
+      if (!connected) return;
+      const current = latest.current;
+      if (current.details.queue.length) {
+        mesh.send(peer, { t: "queue", version: roomQueueVersion(current.details), queue: current.details.queue, updatedAt: current.details.queueUpdatedAt ?? 0 });
+      }
+    });
+  }, [mesh]);
 
   // Send the queue when someone starts listening, then every 10 minutes while they are. A remote
   // signer's queue resend runs on the shared remote beat, so it is not an extra approval every ten minutes.
