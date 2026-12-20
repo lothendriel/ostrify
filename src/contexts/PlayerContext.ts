@@ -63,8 +63,9 @@ export interface PlayerState {
    * Apply playback state sent by another of this account's browsers (live device sync). Play, pause,
    * seek and queue edits take effect immediately. Keeps the loaded audio when the track has not changed,
    * so a pause on one browser does not restart the track on the other.
+   * Returns false when the state was ignored (a party-room video is playing here), true otherwise.
    */
-  applyLiveState: (state: LivePlaybackState) => void;
+  applyLiveState: (state: LivePlaybackState) => boolean;
   /** Tune in without discarding the existing queue. */
   playStation: (station: Track) => void;
   /** Play a track immediately, inserting it after the current track without discarding the queue. */

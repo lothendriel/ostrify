@@ -17,6 +17,19 @@ vi.mock("@/contexts/deviceLinkContext", () => ({
 vi.mock("@/hooks/usePlayer", () => ({
   usePlayer: () => mocks.player,
 }));
+/** Lets a test make one message's decode finish late, to check that messages are applied in order. */
+const slowDecode = vi.hoisted(() => ({ gates: [] as Array<Promise<void>> }));
+vi.mock("@/lib/deviceLive", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/deviceLive")>();
+  return {
+    ...actual,
+    decodeLiveState: async (text: string) => {
+      const gate = slowDecode.gates.shift();
+      if (gate) await gate;
+      return actual.decodeLiveState(text);
+    },
+  };
+});
 vi.mock("@/lib/deviceSync", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/deviceSync")>()),
   readDeviceId: () => mocks.deviceId,
@@ -77,6 +90,7 @@ function makePlayer(overrides: Partial<PlayerState> = {}) {
   } as unknown as PlayerState;
 }
 
+const APPLY_SETTLE_MS_FOR_TEST = 10_000;
 const liveBody = (body: string) => JSON.parse(body) as Record<string, unknown>;
 
 beforeEach(() => {
@@ -272,6 +286,105 @@ describe("LiveDeviceSync", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
+    expect(link.send).not.toHaveBeenCalled();
+  });
+  it("blocked autoplay: local isPlaying stays false after applying playing=true, and nothing is sent back", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer();
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+
+    emit("peer-b", { t: "live", body: JSON.stringify({ v: 1, queue: [track(1)], index: 0, position: 0, playing: true, shuffle: false, repeat: "off", updatedAt: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    // The browser refused to start: the player still reports paused.
+    mocks.player = makePlayer({ queue: [track(1)], index: 0, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(APPLY_SETTLE_MS_FOR_TEST + 2_000); });
+    expect(link.send).not.toHaveBeenCalled();
+  });
+
+  it("slow local load (over 1.2 s): no intermediate paused state is sent back", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer();
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+
+    emit("peer-b", { t: "live", body: JSON.stringify({ v: 1, queue: [track(2)], index: 0, position: 5, playing: true, shuffle: false, repeat: "off", updatedAt: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    // Still loading after 1.5 s: the queue and index already changed, playback has not started.
+    mocks.player = makePlayer({ queue: [track(2)], index: 0, progress: 0, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(link.send).not.toHaveBeenCalled();
+
+    // Playback starts: the state now matches the remote one, so still nothing is sent.
+    mocks.player = makePlayer({ queue: [track(2)], index: 0, progress: 5, isPlaying: true });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(link.send).not.toHaveBeenCalled();
+  });
+
+  it("video active / ignored apply: the remote state is not later echoed back as local state", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer();
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+
+    emit("peer-b", { t: "live", body: JSON.stringify({ v: 1, queue: [track(2)], index: 1, position: 0, playing: true, shuffle: false, repeat: "off", updatedAt: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    // applyLiveState returns false (ignored), so the local player stays on track 1, paused.
+    vi.mocked(mocks.player.applyLiveState).mockReturnValue(false);
+    mocks.player = makePlayer({ queue: [track(1), track(2)], index: 0, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(APPLY_SETTLE_MS_FOR_TEST + 5_000); });
+    expect(link.send).not.toHaveBeenCalled();
+
+    // A real local change after the window is sent.
+    mocks.player = makePlayer({ queue: [track(1), track(2)], index: 0, isPlaying: true });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(link.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a slow decoded message followed by a fast one ends with the later message applied last", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer();
+    render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+
+    const state = (index: number) => JSON.stringify({ v: 1, queue: [track(1), track(2)], index, position: 0, playing: true, shuffle: false, repeat: "off", updatedAt: 1 });
+    // The first message's decode is held until released; the second decodes at once.
+    let release!: () => void;
+    slowDecode.gates.push(new Promise<void>(resolve => { release = resolve; }));
+    emit("peer-b", { t: "live", body: state(1) }); // older, slow
+    emit("peer-b", { t: "live", body: state(0) }); // newer, fast
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    release();
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+
+    const calls = vi.mocked(mocks.player.applyLiveState).mock.calls;
+    // The older message is superseded by the newer one, so only the newer one is applied, and last.
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[calls.length - 1][0].index).toBe(0);
+  });
+
+  it("does not resend when only the progress changes", async () => {
+    const { link } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer({ progress: 1, isPlaying: false });
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+    mocks.player = makePlayer({ progress: 1.1, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
     expect(link.send).not.toHaveBeenCalled();
   });
 });

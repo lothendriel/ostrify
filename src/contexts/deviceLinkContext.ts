@@ -14,6 +14,12 @@ export interface DeviceLinkContextValue extends DeviceLinkState {
   setLiveSync: (enabled: boolean) => void;
   /** Listen for channel messages. Returns an unsubscribe function. */
   subscribe: (handler: DeviceLinkMessageHandler) => () => void;
+  /**
+   * Keep the link open while the Device sync panel is visible. Returns a release function.
+   * The link listens for offers while it is open, and answering one asks the signer to decrypt it,
+   * so the host only opens it while Live sync is on or the panel is open.
+   */
+  acquire: () => () => void;
 }
 
 export const DeviceLinkContext = createContext<DeviceLinkContextValue | undefined>(undefined);

@@ -59,6 +59,8 @@ export function useDeviceLink(options: {
   const { user } = useCurrentUser();
   const [linkState, setLinkState] = useState<LinkState>({ peers: [], busy: false });
   const linkRef = useRef<DeviceLink | undefined>(undefined);
+  /** Set when connect() is called before the link exists, so the first connect is not lost. */
+  const pendingConnectRef = useRef(false);
   const messageRef = useRef(onMessage);
   const relayKey = [...new Set(options.relays)].sort().join("|");
   const pubkey = user?.pubkey;
@@ -69,7 +71,10 @@ export function useDeviceLink(options: {
   }, [onMessage]);
 
   useEffect(() => {
-    if (!enabled || !pubkey || !user?.signer.nip44 || !relayKey) return;
+    if (!enabled || !pubkey || !user?.signer.nip44 || !relayKey) {
+      pendingConnectRef.current = false;
+      return;
+    }
     const relays = relayKey.split("|");
     const deviceId = readDeviceId();
     // IDs of signal events we published, so our own subscription echo does not prompt the signer to decrypt them.
@@ -112,6 +117,11 @@ export function useDeviceLink(options: {
     });
     link.onSignal = sig => { void sendSignal(sig); };
     linkRef.current = link;
+    // A child effect (live sync) runs before this effect creates the link. If it asked to connect, connect now.
+    if (pendingConnectRef.current) {
+      pendingConnectRef.current = false;
+      void link.connect();
+    }
 
     const controller = new AbortController();
     subscribeLive({
@@ -148,8 +158,14 @@ export function useDeviceLink(options: {
   }, [enabled, pubkey, user, nostr, relayKey]);
 
   const connect = useCallback(() => {
+    const link = linkRef.current;
+    if (!link) {
+      // The link is created in an effect, which runs after child effects. Remember the request until then.
+      pendingConnectRef.current = true;
+      return;
+    }
     // The link ignores this while it is already busy or connected, so the status cannot get stuck.
-    void linkRef.current?.connect();
+    void link.connect();
   }, []);
 
   const cancel = useCallback(() => {

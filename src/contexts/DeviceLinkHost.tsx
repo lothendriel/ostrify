@@ -10,6 +10,10 @@ import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 /**
  * One WebRTC link per account for the whole app, shared by the device list and live sync.
  * Opening a second link to the same peer would make the two halves of the app fight over the channel.
+ *
+ * The link is only enabled while Live sync is on or the Device sync panel is open. While enabled it
+ * listens for offers from the account's other browsers and answers them (which asks the signer to
+ * decrypt the offer), so it is not kept on otherwise.
  */
 export function DeviceLinkHost({ children }: { children: ReactNode }) {
   const { user } = useCurrentUser();
@@ -25,20 +29,6 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
   }, [config, pubkey]);
 
   const canLink = Boolean(user?.signer.nip44) && relays.length > 0;
-  const handlersRef = useRef(new Set<DeviceLinkMessageHandler>());
-
-  const subscribe = useCallback((handler: DeviceLinkMessageHandler) => {
-    handlersRef.current.add(handler);
-    return () => {
-      handlersRef.current.delete(handler);
-    };
-  }, []);
-
-  const onMessage = useCallback((from: string, msg: DeviceChannelMessage) => {
-    for (const handler of [...handlersRef.current]) handler(from, msg);
-  }, []);
-
-  const link = useDeviceLink({ enabled: canLink, relays, onMessage });
 
   const [liveSyncState, setLiveSyncState] = useState<{ owner: string | undefined; enabled: boolean }>(() => ({
     owner: pubkey,
@@ -53,9 +43,32 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
     setLiveSyncState({ owner: pubkey, enabled });
   }, [pubkey]);
 
+  // How many mounted parts of the UI (the Device sync panel) need the link open.
+  const [panelUsers, setPanelUsers] = useState(0);
+  const acquire = useCallback(() => {
+    setPanelUsers(count => count + 1);
+    return () => setPanelUsers(count => Math.max(0, count - 1));
+  }, []);
+
+  const handlersRef = useRef(new Set<DeviceLinkMessageHandler>());
+
+  const subscribe = useCallback((handler: DeviceLinkMessageHandler) => {
+    handlersRef.current.add(handler);
+    return () => {
+      handlersRef.current.delete(handler);
+    };
+  }, []);
+
+  const onMessage = useCallback((from: string, msg: DeviceChannelMessage) => {
+    for (const handler of [...handlersRef.current]) handler(from, msg);
+  }, []);
+
+  const enabled = canLink && (liveSync || panelUsers > 0);
+  const link = useDeviceLink({ enabled, relays, onMessage });
+
   const value = useMemo<DeviceLinkContextValue>(
-    () => ({ ...link, relays, canLink, liveSync, setLiveSync, subscribe }),
-    [link, relays, canLink, liveSync, setLiveSync, subscribe],
+    () => ({ ...link, relays, canLink, liveSync, setLiveSync, subscribe, acquire }),
+    [link, relays, canLink, liveSync, setLiveSync, subscribe, acquire],
   );
 
   return <DeviceLinkContext.Provider value={value}>{children}</DeviceLinkContext.Provider>;

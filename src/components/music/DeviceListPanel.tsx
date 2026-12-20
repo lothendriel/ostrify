@@ -86,7 +86,8 @@ function describeSnapshot(snapshot: DeviceSnapshot) {
 }
 
 /**
- * The browsers on this account and the explicit sync actions. Nothing syncs in the background.
+ * The browsers on this account and the explicit sync actions. Snapshot sync is manual: nothing is sent
+ * until the user presses a button. Live sync is the only background part, and only while its switch is on.
  *
  * Listing browsers never calls the signer: snapshots stay encrypted until the user presses Continue. Continue
  * reads the newest copy from every relay, decrypts it once, and asks for confirmation. Before anything is
@@ -226,8 +227,10 @@ export function DeviceListPanel() {
   useEffect(() => {
     handleLiveMessageRef.current = handleLiveMessage;
   });
-  const { subscribe } = link;
+  const { subscribe, acquire } = link;
   useEffect(() => subscribe((from, msg) => handleLiveMessageRef.current(from, msg)), [subscribe]);
+  // Keep the link open while this panel is visible, so Connect live works with Live sync off.
+  useEffect(() => acquire(), [acquire]);
 
   if (!user) return <p className="text-sm text-muted-foreground">Log in to see your browsers.</p>;
   if (!user.signer.nip44) return <p role="alert" className="text-sm text-destructive">Your signer does not support encryption (NIP-44), so browsers cannot sync. Use a signer that supports NIP-44.</p>;
@@ -470,7 +473,7 @@ export function DeviceListPanel() {
           <div className="min-w-0">
             <label htmlFor="device-live-sync" className="font-medium">Live sync</label>
             <p className="text-xs text-muted-foreground">
-              Keep both browsers in step: play, pause, seek, track changes and queue edits apply as they happen. Turn it on in both browsers. This browser keeps the live connection open while Live sync is on.
+              Keep both browsers in step: play, pause, seek, track changes and queue edits apply as they happen. Turn it on in both browsers. While it is on, this browser keeps the live connection open and listens for requests from your other browsers.
             </p>
           </div>
           <Switch id="device-live-sync" checked={link.liveSync} onCheckedChange={link.setLiveSync} aria-label="Live sync" />

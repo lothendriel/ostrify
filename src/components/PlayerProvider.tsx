@@ -18,6 +18,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 import { FLUSH_PLAYER_STATE_EVENT, isDeviceSyncApplying } from "@/lib/deviceSync";
 import type { LivePlaybackState } from "@/lib/deviceLive";
+import { planLiveApply } from "@/lib/liveApply";
 
 const PLAYER_VOLUME_STORAGE_KEY = "ostrify-player-volume";
 const PLAYER_STATE_STORAGE_PREFIX = "ostrify-player-state:";
@@ -1604,28 +1605,44 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
 
   /**
    * Apply live playback state from another browser on this account.
-   * Same track and slot: update the queue and preferences, seek only when the position differs noticeably,
-   * and play or pause to match, without reloading the audio. A different track loads through cueQueue.
+   * The decision (ignore, clear, cue, commit, seek, toggle) is planLiveApply; this only carries it out.
+   * Returns false when ignored (a video is playing here).
    */
-  const applyLiveState = useCallback((remote: LivePlaybackState) => {
-    if (videoActiveRef.current) return;
+  const applyLiveState = useCallback((remote: LivePlaybackState): boolean => {
     const tracks = remote.queue.map(restoreTrack).filter((track): track is Track => track !== undefined);
-
-    if (playerPreferencesRef.current.shuffle !== remote.shuffle) {
-      if (remote.shuffle) setSmartShuffle(false);
-      else autoplayEpochRef.current++;
-      playerPreferencesRef.current = { ...playerPreferencesRef.current, shuffle: remote.shuffle };
-      setShuffle(remote.shuffle);
-    }
-    if (playerPreferencesRef.current.repeat !== remote.repeat) {
-      autoplayEpochRef.current++;
-      playerPreferencesRef.current = { ...playerPreferencesRef.current, repeat: remote.repeat };
-      setRepeat(remote.repeat);
-    }
-
     const audio = audioRef.current;
-    if (tracks.length === 0) {
-      // The other browser cleared its queue: stop here too.
+    const plan = planLiveApply({
+      videoActive: videoActiveRef.current,
+      remote,
+      tracks,
+      currentTrack: queueRef.current[indexRef.current],
+      currentIndex: indexRef.current,
+      shuffle: playerPreferencesRef.current.shuffle,
+      repeat: playerPreferencesRef.current.repeat,
+      audio: audio
+        ? {
+          paused: audio.paused,
+          currentTime: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+          duration: audio.duration,
+        }
+        : null,
+      isStream: track => isHlsRadio(track) || track.source === "radio-browser",
+    });
+    if (plan.ignored) return false;
+
+    if (plan.shuffle !== undefined) {
+      if (plan.shuffle) setSmartShuffle(false);
+      else autoplayEpochRef.current++;
+      playerPreferencesRef.current = { ...playerPreferencesRef.current, shuffle: plan.shuffle };
+      setShuffle(plan.shuffle);
+    }
+    if (plan.repeat !== undefined) {
+      autoplayEpochRef.current++;
+      playerPreferencesRef.current = { ...playerPreferencesRef.current, repeat: plan.repeat };
+      setRepeat(plan.repeat);
+    }
+
+    if (plan.clear) {
       autoplayEpochRef.current++;
       playAttemptRef.current++;
       pendingAutoplayRef.current = false;
@@ -1637,38 +1654,18 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setIsPlaying(false);
       setProgress(0);
       commitQueue([], -1);
-      return;
+      return true;
     }
 
-    const index = Math.max(0, Math.min(Math.floor(remote.index), tracks.length - 1));
-    const target = tracks[index];
-    const position = Number.isFinite(remote.position) ? Math.max(0, remote.position) : 0;
-    const currentTrack = queueRef.current[indexRef.current];
-    const sameTrack = currentTrack?.id === target.id && currentTrack.url === target.url;
-
-    if (!sameTrack || indexRef.current !== index) {
-      if (sameTrack) {
-        // Same audio in another queue slot: keep it loaded, move the queue, then match position and play state.
-        commitQueue(tracks, index);
-        if (audio) {
-          if (!isHlsRadio(target)) seek(position);
-          if (remote.playing === audio.paused) togglePlay();
-        }
-        return;
-      }
-      cueQueue(tracks, index, position, remote.playing);
-      return;
+    if (plan.cue) {
+      cueQueue(tracks, plan.cue.index, plan.cue.position, plan.cue.playing);
+      return true;
     }
 
-    commitQueue(tracks, index);
-    if (!audio) return;
-    if (!isHlsRadio(target) && target.source !== "radio-browser") {
-      const limit = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Infinity;
-      const clamped = Math.min(position, limit);
-      const currentTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-      if (Math.abs(currentTime - clamped) > 0.75) seek(clamped);
-    }
-    if (remote.playing === audio.paused) togglePlay();
+    if (plan.commit) commitQueue(tracks, plan.commit.index);
+    if (plan.seekTo !== undefined) seek(plan.seekTo);
+    if (plan.togglePlay) togglePlay();
+    return true;
   }, [commitQueue, cueQueue, seek, togglePlay, setSmartShuffle]);
 
   const getPlaybackElement = useCallback(() => audioRef.current, []);
