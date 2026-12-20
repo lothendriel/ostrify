@@ -11,6 +11,7 @@ import { queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { hostWriteRelays, noteSignedBeat, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
+import { partyRoomDTag } from "@/lib/partyRoomSync";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { AppConfig } from "@/contexts/AppContext";
@@ -375,9 +376,9 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
           queryFn: async () => (await readInvites(user, nostr, AbortSignal.timeout(15_000), selfInviteRelays)).invites,
         }).catch(() => [] as RoomInvite[])
         : [];
-      // Every readable invite is remembered on this device. A scan sees only the newest messages, and
-      // relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
-      for (const invite of invites) rememberJoined(user, invite);
+      // Every readable invite is remembered on this device, unless the room was deleted. A scan sees only
+      // the newest messages, and relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
+      for (const invite of invites) rememberJoined(user.pubkey, invite);
       const joined = readJoinedRooms(user.pubkey).filter(room => room.host !== user.pubkey);
       const inviteKeys = new Map([
         ...invites.map(invite => [invite.roomId, invite.key] as const),
@@ -537,6 +538,28 @@ function joinedRoomsKey(pubkey: string) {
   return `ostrify-party-rooms-joined-v1:${pubkey}`;
 }
 
+/** One stored joined room, normalized the same way whether it came from storage or is about to be saved. */
+export function normalizeJoinedRoom(value: Partial<JoinedRoom>): JoinedRoom | null {
+  if (typeof value.id !== "string" || !IDENTIFIER.test(value.id)) return null;
+  if (typeof value.host !== "string" || !HEX.test(value.host) || !isRoomKey(value.key)) return null;
+  const track = normalizeRoomTrack(value.track);
+  if (!track) return null;
+  return {
+    id: value.id,
+    host: value.host,
+    key: value.key,
+    title: typeof value.title === "string" ? value.title.slice(0, 200) : "Party room",
+    track,
+    queue: normalizeRoomQueue(value.queue),
+    queueVersion: readQueueVersion(value.queueVersion),
+    members: Array.isArray(value.members)
+      ? value.members.filter((member): member is string => typeof member === "string" && HEX.test(member)).slice(0, 200)
+      : [],
+    closed: value.closed === true,
+    joinedAt: typeof value.joinedAt === "number" && Number.isFinite(value.joinedAt) ? value.joinedAt : 0,
+  };
+}
+
 export function readJoinedRooms(pubkey: string): JoinedRoom[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(joinedRoomsKey(pubkey)) ?? "[]") as unknown;
@@ -544,25 +567,8 @@ export function readJoinedRooms(pubkey: string): JoinedRoom[] {
     const rooms: JoinedRoom[] = [];
     for (const item of parsed) {
       if (!item || typeof item !== "object") continue;
-      const value = item as Partial<JoinedRoom>;
-      if (typeof value.id !== "string" || !IDENTIFIER.test(value.id)) continue;
-      if (typeof value.host !== "string" || !HEX.test(value.host) || !isRoomKey(value.key)) continue;
-      const track = normalizeRoomTrack(value.track);
-      if (!track) continue;
-      rooms.push({
-        id: value.id,
-        host: value.host,
-        key: value.key,
-        title: typeof value.title === "string" ? value.title.slice(0, 200) : "Party room",
-        track,
-        queue: normalizeRoomQueue(value.queue),
-        queueVersion: readQueueVersion(value.queueVersion),
-        members: Array.isArray(value.members)
-          ? value.members.filter((member): member is string => typeof member === "string" && HEX.test(member)).slice(0, 200)
-          : [],
-        closed: value.closed === true,
-        joinedAt: typeof value.joinedAt === "number" && Number.isFinite(value.joinedAt) ? value.joinedAt : 0,
-      });
+      const room = normalizeJoinedRoom(item as Partial<JoinedRoom>);
+      if (room) rooms.push(room);
     }
     return rooms;
   } catch {
@@ -570,20 +576,39 @@ export function readJoinedRooms(pubkey: string): JoinedRoom[] {
   }
 }
 
+import { canonicalJson } from "@/lib/canonicalJson";
+
+/** Order-insensitive form of a stored room list, so reordering alone is not a change. */
+function canonicalRoomList(serialized: string): string {
+  try {
+    const parsed = JSON.parse(serialized) as unknown;
+    if (!Array.isArray(parsed)) return serialized;
+    return canonicalJson(parsed.map(item => canonicalJson(item)).sort());
+  } catch {
+    return serialized;
+  }
+}
+
 /** Remember a room this device joined, so it stays listed and openable without finding the invite again. */
 export function saveJoinedRoom(pubkey: string, room: Omit<JoinedRoom, "joinedAt"> & { joinedAt?: number }): void {
   try {
     const key = roomMarkKey(room.host, room.id);
-    const others = readJoinedRooms(pubkey).filter(item => roomMarkKey(item.host, item.id) !== key);
-    const next: JoinedRoom = {
+    const current = readJoinedRooms(pubkey);
+    const others = current.filter(item => roomMarkKey(item.host, item.id) !== key);
+    const existing = current.find(item => roomMarkKey(item.host, item.id) === key);
+    // A refresh keeps the join time this device already recorded, so the time does not drift.
+    const next = normalizeJoinedRoom({
       ...room,
-      queue: normalizeRoomQueue(room.queue),
-      joinedAt: room.joinedAt ?? Math.floor(Date.now() / 1000),
-    };
+      joinedAt: room.joinedAt ?? existing?.joinedAt ?? Math.floor(Date.now() / 1000),
+    });
+    if (!next) return;
     const serialized = JSON.stringify([next, ...others].slice(0, MAX_JOINED_ROOMS));
-    // A room page refreshes its record on a timer. An unchanged copy is not written again.
-    if (localStorage.getItem(joinedRoomsKey(pubkey)) === serialized) return;
+    // A room page refreshes its record on a timer. An unchanged list is not written again. The check
+    // compares contents without order, so rotating several invites does not count as a change.
+    const stored = localStorage.getItem(joinedRoomsKey(pubkey));
+    if (stored !== null && canonicalRoomList(stored) === canonicalRoomList(serialized)) return;
     localStorage.setItem(joinedRoomsKey(pubkey), serialized);
+    notifyPartyRoomChange(pubkey, room.host, room.id);
   } catch {
     // Storage unavailable: the room is still openable while its invite can be read.
   }
@@ -648,9 +673,11 @@ function joinedInviteFor(room: ListeningRoom): RoomInvite {
 }
 
 /** Keep a readable invite on this device, so the room can be reopened without reading the message again. */
-function rememberJoined(user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>, invite: RoomInvite): void {
-  if (invite.host === user.pubkey) return;
-  saveJoinedRoom(user.pubkey, {
+export function rememberJoined(pubkey: string, invite: RoomInvite): void {
+  if (invite.host === pubkey) return;
+  // A deleted room stays gone: a rescan, an invite page or a join link must not bring it back.
+  if (isDeletedRoom(pubkey, invite.host, invite.roomId)) return;
+  saveJoinedRoom(pubkey, {
     id: invite.roomId,
     host: invite.host,
     key: invite.key,
@@ -713,6 +740,66 @@ function addDeletedRoom(pubkey: string, room: { id: string; host: string; detail
   const next = marks.filter(mark => mark.key !== key);
   next.push({ key, roomId: room.id, host: room.host, title: room.details.title, requestedAt });
   saveDeletedRooms(pubkey, next);
+  notifyPartyRoomChange(pubkey, room.host, room.id);
+}
+
+/** Replace the deletion marks from a sync merge. Nothing was deleted on this device, so no change is announced. */
+export function replaceDeletedRooms(pubkey: string, marks: DeletedRoomMark[]): void {
+  saveDeletedRooms(pubkey, marks);
+}
+
+/** Replace the joined-room list from a sync merge. Nothing was joined on this device, so no change is announced. */
+export function replaceJoinedRooms(pubkey: string, rooms: JoinedRoom[]): void {
+  try {
+    localStorage.setItem(joinedRoomsKey(pubkey), JSON.stringify(rooms.slice(0, MAX_JOINED_ROOMS)));
+  } catch {
+    // Storage unavailable: the rooms stay in memory for this visit only.
+  }
+}
+
+type PartyRoomChangeListener = (dTag: string) => void;
+const partyRoomChangeListeners = new Set<PartyRoomChangeListener>();
+
+/** Listen for rooms or deletion marks written on this device, so the room sync can publish them. */
+export function subscribePartyRoomLocalChanges(listener: PartyRoomChangeListener): () => void {
+  partyRoomChangeListeners.add(listener);
+  return () => { partyRoomChangeListeners.delete(listener); };
+}
+
+function partyRoomSyncMetaKey(pubkey: string) {
+  return `ostrify-party-room-sync-meta-v1:${pubkey}`;
+}
+
+/** The time of the last local change per room `d` tag, so a local edit beats an older copy from another device. */
+export function readPartyRoomSyncMeta(pubkey: string): Record<string, number> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(partyRoomSyncMetaKey(pubkey)) ?? "{}") as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const meta: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === "number" && Number.isFinite(value)) meta[key] = value;
+    }
+    return meta;
+  } catch {
+    return {};
+  }
+}
+
+export function writePartyRoomSyncMeta(pubkey: string, meta: Record<string, number>): void {
+  try {
+    localStorage.setItem(partyRoomSyncMetaKey(pubkey), JSON.stringify(meta));
+  } catch {
+    // Storage unavailable: the next sync falls back to the stored room times.
+  }
+}
+
+/** A local change is newer than whatever another device wrote before, even within the same second. */
+function notifyPartyRoomChange(pubkey: string, host: string, roomId: string): void {
+  const dTag = partyRoomDTag(host, roomId);
+  const meta = readPartyRoomSyncMeta(pubkey);
+  meta[dTag] = Math.max(Math.floor(Date.now() / 1000), (meta[dTag] ?? 0) + 1);
+  writePartyRoomSyncMeta(pubkey, meta);
+  for (const listener of partyRoomChangeListeners) listener(dTag);
 }
 
 /** Drop a deletion mark, for a room the host has republished since the request. */
@@ -721,6 +808,7 @@ export function clearDeletedRoom(pubkey: string, host: string, roomId: string): 
   const marks = readDeletedRooms(pubkey);
   if (!marks.some(mark => mark.key === key)) return;
   saveDeletedRooms(pubkey, marks.filter(mark => mark.key !== key));
+  notifyPartyRoomChange(pubkey, host, roomId);
 }
 
 function isDeletedRoom(pubkey: string, host: string, roomId: string): boolean {
@@ -744,7 +832,7 @@ function hostedRoomsKey(pubkey: string) {
   return `ostrify-party-rooms-hosted-v1:${pubkey}`;
 }
 
-function isStoredRoom(value: unknown): value is ListeningRoom {
+export function isStoredRoom(value: unknown): value is ListeningRoom {
   if (!value || typeof value !== "object") return false;
   const room = value as Record<string, unknown>;
   const details = room.details as Record<string, unknown> | undefined;
@@ -761,7 +849,7 @@ export function readHostedRoom(pubkey: string, roomId: string): ListeningRoom | 
   return readHostedRooms(pubkey).find(room => room.id === roomId);
 }
 
-function readHostedRooms(pubkey: string): ListeningRoom[] {
+export function readHostedRooms(pubkey: string): ListeningRoom[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(hostedRoomsKey(pubkey)) ?? "[]") as unknown;
     return Array.isArray(parsed) ? parsed.filter(isStoredRoom) : [];
@@ -774,15 +862,29 @@ function saveHostedRoom(pubkey: string, room: ListeningRoom): void {
   try {
     const rooms = readHostedRooms(pubkey).filter(existing => existing.id !== room.id);
     rooms.push(room);
-    localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(rooms.slice(-100)));
+    const serialized = JSON.stringify(rooms.slice(-100));
+    // An unchanged copy is not written or synced again.
+    if (localStorage.getItem(hostedRoomsKey(pubkey)) === serialized) return;
+    localStorage.setItem(hostedRoomsKey(pubkey), serialized);
+    notifyPartyRoomChange(pubkey, room.host, room.id);
   } catch {
     // Storage unavailable: the room still works from its relay record when that is reachable.
+  }
+}
+
+/** Replace the hosted-room list from a sync merge. Nothing changed on this device, so no change is announced. */
+export function replaceHostedRooms(pubkey: string, rooms: ListeningRoom[]): void {
+  try {
+    localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(rooms.filter(isStoredRoom).slice(-100)));
+  } catch {
+    // Storage unavailable: the rooms stay in memory for this visit only.
   }
 }
 
 function forgetHostedRoom(pubkey: string, roomId: string): void {
   try {
     localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(readHostedRooms(pubkey).filter(room => room.id !== roomId)));
+    notifyPartyRoomChange(pubkey, pubkey, roomId);
   } catch {
     // Storage unavailable: the room may still appear on this device.
   }
@@ -1022,7 +1124,7 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
       if (wrap) {
         const direct = await readInviteByWrap(user, nostr, wrap, timeout, relayUrls).catch((): InviteUnwrapResult => ({ status: "none" }));
         if (direct.status === "invite" && matches(direct.invite)) {
-          rememberJoined(user, direct.invite);
+          rememberJoined(user.pubkey, direct.invite);
           return { invite: direct.invite, signerFailed: false };
         }
         signerFailed = direct.status === "failed";
@@ -1033,7 +1135,7 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
       const found = scan.invites.find(matches) ?? null;
       // Opening a join link is often the only time an invite is read. Keeping it means the room stays
       // listed and openable after the message has scrolled out of the scan.
-      if (found) rememberJoined(user, found);
+      if (found) rememberJoined(user.pubkey, found);
       return { invite: found, signerFailed: signerFailed || scan.signerFailed };
     },
   });

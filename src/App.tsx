@@ -19,6 +19,7 @@ import { APP_RELAYS } from '@/lib/appRelays';
 import { ServiceWorkerUpdateNotice } from '@/components/ServiceWorkerUpdateNotice';
 import { AudiobookSyncProvider } from '@/hooks/useAudiobookLibrarySync';
 import { RadioFavoritesSyncProvider } from '@/hooks/useRadioFavoritesSync';
+import { PartyRoomSyncProvider } from '@/hooks/usePartyRoomSync';
 import { restorePublicPageCache, watchPublicPageCache } from '@/lib/publicPageCache';
 import { shouldRetryQuery } from '@/lib/httpErrors';
 import AppRouter from './AppRouter';
@@ -90,11 +91,13 @@ function AccountApp() {
             <ServiceWorkerUpdateNotice />
             <AudiobookSyncProvider>
               <RadioFavoritesSyncProvider>
+                <PartyRoomSyncProvider>
                 <Suspense>
                   <PublicPageCacheSync>
                     <AppRouter />
                   </PublicPageCacheSync>
                 </Suspense>
+                </PartyRoomSyncProvider>
               </RadioFavoritesSyncProvider>
             </AudiobookSyncProvider>
           </TooltipProvider>

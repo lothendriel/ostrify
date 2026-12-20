@@ -1,7 +1,8 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { z } from 'zod';
 import { accountStorageKey } from '@/lib/utils';
-import { SyncedAppSettingsSchema } from '@/lib/appConfigSchemas';
+import { SyncedAppSettingsSchema, RelayAuthSettingsSchema } from '@/lib/appConfigSchemas';
+import { getRelayAuthSettings, replaceRelayAuthSettings, type RelayAuthSettings } from '@/lib/relayAuth';
 import { MAX_CHANNEL_BODY_CHARS } from '@/lib/deviceRtc';
 
 /** App settings carried by a snapshot: appearance, the Privacy-tab likes setting, and the Relays tab. */
@@ -82,6 +83,8 @@ export interface DeviceSnapshot {
   /** The saved player state as the player stores it. The player validates it when restoring. */
   player: Record<string, unknown> | null;
   history: unknown[] | null;
+  /** Relay authentication choices (NIP-42), which live outside the app config. */
+  relayAuth?: RelayAuthSettings;
 }
 
 /** The random ID for this browser. It is created once and kept in local storage. */
@@ -179,6 +182,7 @@ export function readLocalSnapshot(owner: string): DeviceSnapshot {
     prefs,
     player: isRecord(player) ? player : null,
     history: Array.isArray(history) ? history : null,
+    relayAuth: getRelayAuthSettings(owner),
   };
 }
 
@@ -195,6 +199,8 @@ export function writeLocalSnapshot(owner: string, snapshot: DeviceSnapshot): voi
     else if (key !== 'blossomServerMetadata') delete next[key];
   }
   localStorage.setItem(configKey, JSON.stringify(next));
+
+  if (snapshot.relayAuth) replaceRelayAuthSettings(owner, snapshot.relayAuth);
 
   const { prefs } = snapshot;
   if (prefs.volume !== undefined) localStorage.setItem(accountStorageKey(localStorage, VOLUME_KEY, owner), JSON.stringify(prefs.volume));
@@ -236,7 +242,13 @@ export function parseSnapshot(text: string): DeviceSnapshot | null {
   if (typeof raw.audiobookSpeed === 'number' && raw.audiobookSpeed >= 0.75 && raw.audiobookSpeed <= 2) prefs.audiobookSpeed = raw.audiobookSpeed;
   if (typeof raw.visualiser === 'string' && raw.visualiser.length <= 40) prefs.visualiser = raw.visualiser;
 
-  return { v: 1, app, prefs, player: parsed.player, history: parsed.history };
+  let relayAuth: RelayAuthSettings | undefined;
+  if (parsed.relayAuth !== undefined) {
+    const checked = RelayAuthSettingsSchema.safeParse(parsed.relayAuth);
+    if (checked.success) relayAuth = checked.data;
+  }
+
+  return { v: 1, app, prefs, player: parsed.player, history: parsed.history, ...(relayAuth ? { relayAuth } : {}) };
 }
 
 /** Version of the compressed envelope. Plain snapshots stay at version 1 so older browsers can still read them. */
