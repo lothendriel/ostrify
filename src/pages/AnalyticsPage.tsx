@@ -12,10 +12,7 @@ import { useFollowedArtists } from "@/hooks/useFollowedArtists";
 import { usePodcastFavorites } from "@/hooks/usePodcasts";
 import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
 import { clearListeningRecords, clearVideoRecords, readListeningRecords, readVideoRecords, type ListeningRecord } from "@/lib/listeningAnalytics";
-import { AudioCatalogCapturePanel } from "@/components/AudioCatalogCapturePanel";
 import { PageStatusBadge } from "@/components/music/PageStatusBadge";
-import { SignerLogPanel } from "@/components/SignerLogPanel";
-import { isAllowedAudioCatalogCaptureUser } from "@/lib/audioCatalogCapture";
 
 function formatListeningTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
@@ -53,7 +50,6 @@ function recordTotals(records: ListeningRecord[]) {
 export default function AnalyticsPage() {
   useSeoMeta({ title: "Analytics — Ostrify", description: "Private listening and video viewing insights, plus Nostr audio discovery stats." });
   const { user } = useCurrentUser();
-  const canViewCatalogStats = isAllowedAudioCatalogCaptureUser(user?.pubkey);
   const network = useNetworkPulse();
   const player = usePlayer();
   const playlists = usePlaylists();
@@ -238,8 +234,6 @@ export default function AnalyticsPage() {
         </div>
         {network.data.tracks === 0 && <p className="text-sm text-muted-foreground">No playable audio surfaced in this sample. Results depend on relay coverage and event formats.</p>}
       </>}
-      {canViewCatalogStats && <AudioCatalogCapturePanel />}
-      <SignerLogPanel />
     </section>
 
     <section aria-labelledby="library-analytics-heading" className="space-y-3">
