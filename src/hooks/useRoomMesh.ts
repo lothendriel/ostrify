@@ -60,7 +60,9 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const [mesh, setMesh] = useState<RoomMesh | undefined>(undefined);
+  // The room id is stored with the mesh instance, so the pair is always set together.
+  const [meshEntry, setMeshEntry] = useState<{ roomId: string; mesh: RoomMesh } | undefined>(undefined);
+  const mesh = meshEntry?.mesh;
   const [peers, setPeers] = useState<Set<string>>(new Set());
   const meshRef = useRef<RoomMesh | undefined>(undefined);
   const signalQueue = useRef<Map<string, RtcSignal[]>>(new Map());
@@ -113,7 +115,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
   useEffect(() => {
     const current = roomRef.current;
     if (!enabled || !current || !user?.signer.nip44 || !current.key || members.length < 2) {
-      setMesh(undefined);
+      setMeshEntry(undefined);
       meshRef.current = undefined;
       return;
     }
@@ -135,7 +137,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     );
     m.onSignal = sendSignal;
     meshRef.current = m;
-    setMesh(m);
+    setMeshEntry({ roomId: current.id, mesh: m });
 
     // Subscribe to signaling events from other members.
     const controller = new AbortController();
@@ -176,7 +178,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       controller.abort();
       m.close();
       meshRef.current = undefined;
-      setMesh(undefined);
+      setMeshEntry(undefined);
       setPeers(new Set());
     };
   }, [enabled, user?.pubkey, user?.signer.nip44, roomId, roomHost, roomKey, members, selfPubkey, nostr, relayKey, sendSignal]);
@@ -206,17 +208,17 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     return () => { peerListenersRef.current.delete(handler); };
   }, []);
 
-  const activeRoomId = room?.id ?? null;
-  const state = useMemo<RoomMeshState | undefined>(() => (mesh ? {
-    roomId: activeRoomId,
-    mesh,
+  // The mesh's own room id, never the current prop, so a room switch cannot mix old connections with a new id.
+  const state = useMemo<RoomMeshState | undefined>(() => (meshEntry ? {
+    roomId: meshEntry.roomId,
+    mesh: meshEntry.mesh,
     peers,
     active: peers.size > 0,
     broadcast,
     send,
     onMessage,
     onPeer,
-  } : undefined), [mesh, activeRoomId, peers, broadcast, send, onMessage, onPeer]);
+  } : undefined), [meshEntry, peers, broadcast, send, onMessage, onPeer]);
 
   // Return the shared idle value while unconnected so consumers don't re-run effects every render.
   return state ?? IDLE_ROOM_MESH;

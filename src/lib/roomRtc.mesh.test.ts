@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   RoomMesh,
   computeClockOffset,
-  parseRoomChatMessage,
+  parseRoomChatEvent,
   pickActiveMeshRoom,
   type RoomMeshMessage,
 } from "@/lib/roomRtc";
@@ -94,13 +94,16 @@ afterEach(() => {
 
 describe("RoomMesh data path", () => {
   it("delivers chat and queue messages with the sender's pubkey", async () => {
-    const { a, b, bMsgs } = pair();
+    const { a, bMsgs } = pair();
     await a.connect(B);
     await flush();
     await flush();
     expect(a.isConnected(B)).toBe(true);
 
-    const chat = { t: "chat" as const, message: { id: "e1", pubkey: A, createdAt: 10, text: "hi" } };
+    const chat = {
+      t: "chat" as const,
+      event: { id: "e".repeat(64), pubkey: A, created_at: 10, kind: 1311, tags: [["a", "x"]], content: "c", sig: "5".repeat(128) },
+    };
     const queue = { t: "queue" as const, version: 3, queue: [{ id: "t1" }], updatedAt: 11 };
     a.broadcast(chat);
     a.broadcast(queue);
@@ -128,7 +131,7 @@ describe("RoomMesh data path", () => {
     expect(b.peerCount).toBe(1);
   });
 
-  it("ignores pongs that were never asked for and malformed clock fields", () => {
+  it("computeClockOffset returns offset and round trip, and rejects bad input", () => {
     const offset = computeClockOffset({ sentAt: 1000, at: 1050, receivedAt: 1100 });
     expect(offset).toEqual({ offset: 0, rtt: 100 });
     expect(computeClockOffset({ sentAt: 1000, at: Number.NaN, receivedAt: 1100 })).toBeUndefined();
@@ -137,29 +140,20 @@ describe("RoomMesh data path", () => {
   });
 });
 
-describe("parseRoomChatMessage", () => {
-  const good = { id: "abc", pubkey: "a".repeat(64), createdAt: 123, text: "hello" };
+describe("parseRoomChatEvent", () => {
+  const good = { id: "e".repeat(64), pubkey: "a".repeat(64), created_at: 123, kind: 1311, tags: [["a", "x"]], content: "c", sig: "5".repeat(128) };
 
-  it("accepts a well-formed chat message, with or without an https image", () => {
-    expect(parseRoomChatMessage(good)).toEqual(good);
-    expect(parseRoomChatMessage({ ...good, image: "https://example.com/a.png" }))
-      .toEqual({ ...good, image: "https://example.com/a.png" });
+  it("accepts a well-formed signed event", () => {
+    expect(parseRoomChatEvent(good)).toEqual(good);
   });
 
-  it("rejects missing fields, oversized text, bad pubkeys and non-https images", () => {
-    expect(parseRoomChatMessage(null)).toBeUndefined();
-    expect(parseRoomChatMessage({ ...good, id: "" })).toBeUndefined();
-    expect(parseRoomChatMessage({ ...good, pubkey: "short" })).toBeUndefined();
-    expect(parseRoomChatMessage({ ...good, createdAt: Number.NaN })).toBeUndefined();
-    expect(parseRoomChatMessage({ ...good, text: "x".repeat(501) })).toBeUndefined();
-    expect(parseRoomChatMessage({ ...good, text: 7 })).toBeUndefined();
-    expect(parseRoomChatMessage({ ...good, image: "http://example.com/a.png" })).toBeUndefined();
-    expect(parseRoomChatMessage({ ...good, image: "javascript:alert(1)" })).toBeUndefined();
-  });
-
-  it("accepts an image-only message", () => {
-    expect(parseRoomChatMessage({ ...good, text: "", image: "https://example.com/a.gif" }))
-      .toEqual({ ...good, text: "", image: "https://example.com/a.gif" });
+  it("rejects a non-hex id, bad pubkey, short signature, or missing fields", () => {
+    expect(parseRoomChatEvent(null)).toBeUndefined();
+    expect(parseRoomChatEvent({ ...good, id: "abc" })).toBeUndefined();
+    expect(parseRoomChatEvent({ ...good, pubkey: "short" })).toBeUndefined();
+    expect(parseRoomChatEvent({ ...good, sig: "00" })).toBeUndefined();
+    expect(parseRoomChatEvent({ ...good, created_at: Number.NaN })).toBeUndefined();
+    expect(parseRoomChatEvent({ ...good, content: 7 })).toBeUndefined();
   });
 });
 

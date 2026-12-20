@@ -1253,13 +1253,9 @@ export function useLiveRoomQueueSender() {
   return (room: ListeningRoom, details: RoomDetails) => {
     if (!user?.signer.nip44 || user.pubkey !== room.host || details.queue.length === 0) return;
     const payload = { version: roomQueueVersion(details), queue: details.queue, updatedAt: details.queueUpdatedAt ?? 0 };
-    // Prefer the WebRTC mesh when it serves this room and at least one peer is connected — zero signer cost.
+    // The mesh reaches only connected peers, so the Nostr event still goes out for everyone else.
     const current = meshRef.current;
-    if (current?.active && current.roomId === room.id) {
-      current.broadcast({ t: "queue", ...payload });
-      updateRoomSync(room.id, { lastSentAt: Date.now(), lastSentAccepted: current.peers.size });
-      return;
-    }
+    if (current?.active && current.roomId === room.id) current.broadcast({ t: "queue", ...payload });
     noteSignedBeat(user.pubkey);
     void sendLiveRoomEvent({
       nostr,

@@ -181,12 +181,8 @@ export function usePublishRoomPlayback(
     const payload: RoomPlaybackPayload = { ...next, sentAt };
     last.current = payload;
 
-    // Prefer the WebRTC mesh when at least one peer is connected — zero signer cost.
-    if (roomMesh?.active) {
-      roomMesh.broadcast({ t: "playback", payload });
-      updateRoomSync(current.id, { lastSentAt: Date.now(), lastSentAccepted: roomMesh.peers.size });
-      return;
-    }
+    // The mesh reaches only connected peers, so the Nostr event still goes out for everyone else.
+    if (roomMesh?.active) roomMesh.broadcast({ t: "playback", payload });
 
     noteSignedBeat(signedIn.pubkey);
     // Best effort: the next change or heartbeat sends again.
@@ -331,16 +327,20 @@ export function useRoomPlaybackFeed(room: ListeningRoom | undefined, enabled: bo
   const roomHost = room?.host ?? "";
   const roomKey = room?.key ?? "";
   const active = enabled && !!room && !!userPubkey && userPubkey !== roomHost;
-  const meshActive = mesh?.active ?? false;
   // Compare relay lists as strings, so a new config object alone does not reopen the subscription.
   const relayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, userPubkey, config.excludedUserRelays).join("|")
     + "#" + hostWriteRelays(config, roomHost).join("|");
 
   // Mesh listener: receives playback and queue updates directly from the host.
+  // Attached as soon as the mesh exists (not when a peer connects), so a catch-up sent the moment a
+  // channel opens cannot be dropped before the listener is in place.
+  const meshInstance = mesh?.mesh;
+  const meshOnMessage = mesh?.onMessage;
   useEffect(() => {
-    if (!meshActive || !mesh || !roomHost || !roomKey) return;
-    const unsubscribe = mesh.onMessage((from, msg) => {
-      if (from !== roomHost) return;
+    if (!meshInstance || !meshOnMessage || !roomHost || !roomKey) return;
+    const unsubscribe = meshOnMessage((from, msg) => {
+      // Only the host of this room is trusted, and only for this room's state.
+      if (from !== roomHost || mesh?.roomId !== roomId) return;
       if (msg.t === "playback") {
         const payload = parsePlayback(msg.payload);
         if (!payload) return;
@@ -348,7 +348,7 @@ export function useRoomPlaybackFeed(room: ListeningRoom | undefined, enabled: bo
           const previous = current.playback;
           if (previous && payload.sentAt <= previous.sentAt) return current;
           const now = Date.now();
-          return { ...current, playback: receivePlayback(payload, now, mesh.mesh?.offset(from)) };
+          return { ...current, playback: receivePlayback(payload, now, meshInstance.offset(from)) };
         });
         updateRoomSync(roomId, { lastReceivedAt: Date.now() });
       } else if (msg.t === "queue") {
@@ -359,7 +359,7 @@ export function useRoomPlaybackFeed(room: ListeningRoom | undefined, enabled: bo
       }
     });
     return unsubscribe;
-  }, [meshActive, mesh, roomHost, roomKey, roomId]);
+  }, [meshInstance, meshOnMessage, roomHost, roomKey, roomId]);
 
   useEffect(() => {
     setFeed({});

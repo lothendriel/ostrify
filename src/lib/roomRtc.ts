@@ -25,13 +25,18 @@ export interface RtcSignal {
   data: string;
 }
 
-/** A chat message as it crosses the mesh. `id` is the signed Nostr event id, so the relay copy dedupes against it. */
-export interface RoomMeshChatMessage {
+/** A chat message crosses the mesh as its full signed Nostr event, verified on arrival like a relay copy. */
+export type RoomMeshChatEvent = NostrEventLike;
+
+/** The minimum shape of a signed Nostr event that the mesh carries. */
+export interface NostrEventLike {
   id: string;
   pubkey: string;
-  createdAt: number;
-  text: string;
-  image?: string;
+  created_at: number;
+  kind: number;
+  tags: string[][];
+  content: string;
+  sig: string;
 }
 
 /** Messages that travel over the DataChannel. */
@@ -40,34 +45,43 @@ export type RoomMeshMessage =
   | { t: "queue"; version: number; queue: unknown[]; updatedAt: number }
   | { t: "presence"; pubkey: string; at: number; leaving?: boolean }
   | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number }
-  | { t: "chat"; message: RoomMeshChatMessage }
+  | { t: "chat"; event: RoomMeshChatEvent }
   | { t: "ping"; id: number; sentAt: number }
   | { t: "pong"; id: number; sentAt: number; at: number };
 
-/** Only https images of sane length are allowed through, matching the room chat rules. */
-function safeImageUrl(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    const url = new URL(value.trim());
-    if (url.protocol !== "https:" || url.username || url.password || url.href.length > 2048) return undefined;
-    return url.href;
-  } catch {
-    return undefined;
-  }
+/**
+ * Shape check for a chat event received over the mesh. This does NOT prove authorship: the caller must
+ * also run `verifyEvent` (signature and id) and check the room tag before trusting it.
+ */
+export function parseRoomChatEvent(value: unknown): RoomMeshChatEvent | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const e = value as Record<string, unknown>;
+  if (typeof e.id !== "string" || !/^[0-9a-f]{64}$/.test(e.id)) return undefined;
+  if (typeof e.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(e.pubkey)) return undefined;
+  if (typeof e.sig !== "string" || !/^[0-9a-f]{128}$/.test(e.sig)) return undefined;
+  if (typeof e.created_at !== "number" || !Number.isFinite(e.created_at)) return undefined;
+  if (typeof e.kind !== "number") return undefined;
+  if (typeof e.content !== "string" || e.content.length > 16_384) return undefined;
+  if (!Array.isArray(e.tags) || e.tags.length > 50 || !e.tags.every(t => Array.isArray(t) && t.every(x => typeof x === "string"))) return undefined;
+  return { id: e.id, pubkey: e.pubkey, created_at: e.created_at, kind: e.kind, tags: e.tags as string[][], content: e.content, sig: e.sig };
 }
 
-/** Validate a chat message received over the mesh. Undefined when anything is off. */
-export function parseRoomChatMessage(value: unknown): RoomMeshChatMessage | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const item = value as Record<string, unknown>;
-  if (typeof item.id !== "string" || item.id.length === 0 || item.id.length > 128) return undefined;
-  if (typeof item.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(item.pubkey)) return undefined;
-  if (typeof item.createdAt !== "number" || !Number.isFinite(item.createdAt)) return undefined;
-  if (typeof item.text !== "string" || item.text.length > ROOM_CHAT_MAX_LENGTH) return undefined;
-  const image = item.image === undefined ? undefined : safeImageUrl(item.image);
-  if (item.image !== undefined && image === undefined) return undefined;
-  if (!item.text && !image) return undefined;
-  return { id: item.id, pubkey: item.pubkey, createdAt: item.createdAt, text: item.text, ...(image ? { image } : {}) };
+/**
+ * Decide whether a chat event that arrived over the mesh may be shown. It must be a well-formed,
+ * validly signed kind-1311 chat event tagged with this room's address. The caller still decrypts it
+ * with the room key. `verify` is injected so tests can run without real crypto.
+ */
+export function acceptMeshChatEvent(
+  value: unknown,
+  roomAddress: string,
+  chatKind: number,
+  verify: (event: RoomMeshChatEvent) => boolean,
+): RoomMeshChatEvent | undefined {
+  const event = parseRoomChatEvent(value);
+  if (!event || event.kind !== chatKind) return undefined;
+  if (!event.tags.some(tag => tag[0] === "a" && tag[1] === roomAddress)) return undefined;
+  if (!verify(event)) return undefined;
+  return event;
 }
 
 /**
@@ -83,6 +97,11 @@ export function computeClockOffset(times: { sentAt: number; at: number; received
   if (rtt < 0 || rtt > 60_000) return undefined;
   return { offset: at - (sentAt + receivedAt) / 2, rtt };
 }
+
+/** How long a clock sample stays useful before it is dropped. */
+export const CLOCK_SAMPLE_WINDOW_MS = 120_000;
+/** Most clock samples kept per peer. */
+export const CLOCK_SAMPLE_MAX = 10;
 
 /** Where each role's room lives. Page beats the host session, which beats a followed room. */
 export const MESH_ROOM_PRIORITY = ["page", "host", "member"] as const;
@@ -151,12 +170,21 @@ export class RoomMesh {
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
 
   /** Best clock-offset sample per peer: that peer's clock minus this device's clock. */
-  private offsets = new Map<string, { offset: number; rtt: number }>();
+  private offsets = new Map<string, { offset: number; rtt: number; at: number }[]>();
+  /** Pings we sent and are waiting on, per peer: id -> the time we sent it. A pong must match one of these. */
+  private outstanding = new Map<string, Map<number, number>>();
   private nextPingId = 1;
 
   /** This device's estimate of `peer`'s clock minus its own, in milliseconds. Undefined until a pong arrives. */
   offset(peer: string): number | undefined {
-    return this.offsets.get(peer)?.offset;
+    const samples = this.offsets.get(peer);
+    if (!samples?.length) return undefined;
+    // The lowest-RTT sample in the recent window is the most accurate one. Old samples age out,
+    // so the estimate follows clock drift rather than locking to the first good measurement.
+    const now = Date.now();
+    const fresh = samples.filter(sample => now - sample.at <= CLOCK_SAMPLE_WINDOW_MS);
+    if (!fresh.length) return undefined;
+    return fresh.reduce((best, sample) => (sample.rtt < best.rtt ? sample : best)).offset;
   }
 
   /** Ping every connected peer, so the clock estimate stays fresh and a reconnected peer gets one. */
@@ -167,7 +195,17 @@ export class RoomMesh {
   }
 
   private ping(peer: string): void {
-    this.send(peer, { t: "ping", id: this.nextPingId++, sentAt: Date.now() });
+    const id = this.nextPingId++;
+    const sentAt = Date.now();
+    let pending = this.outstanding.get(peer);
+    if (!pending) {
+      pending = new Map();
+      this.outstanding.set(peer, pending);
+    }
+    pending.set(id, sentAt);
+    // Forget pings that never got an answer, so the map stays small.
+    if (pending.size > 20) pending.delete(pending.keys().next().value as number);
+    this.send(peer, { t: "ping", id, sentAt });
   }
 
   /**
@@ -390,12 +428,19 @@ export class RoomMesh {
           return;
         }
         if (msg.t === "pong") {
-          if (typeof msg.id === "number" && typeof msg.sentAt === "number" && typeof msg.at === "number") {
-            const sample = computeClockOffset({ sentAt: msg.sentAt, at: msg.at, receivedAt: Date.now() });
-            const previous = this.offsets.get(peer);
-            // Keep the sample with the smallest round trip; a slower one is more likely to be skewed.
-            if (sample && (!previous || sample.rtt <= previous.rtt)) this.offsets.set(peer, sample);
-          }
+          const pending = this.outstanding.get(peer);
+          // Accept only an answer to a ping we actually sent, and only once, with the send time we recorded.
+          const sentAt = pending?.get(msg.id);
+          if (sentAt === undefined || sentAt !== msg.sentAt) return;
+          pending?.delete(msg.id);
+          if (typeof msg.at !== "number") return;
+          const receivedAt = Date.now();
+          const sample = computeClockOffset({ sentAt, at: msg.at, receivedAt });
+          if (!sample) return;
+          const samples = this.offsets.get(peer) ?? [];
+          samples.push({ ...sample, at: receivedAt });
+          // Keep only the recent window; older samples are dropped so drift is corrected.
+          this.offsets.set(peer, samples.filter(item => receivedAt - item.at <= CLOCK_SAMPLE_WINDOW_MS).slice(-CLOCK_SAMPLE_MAX));
           return;
         }
         this.handlers.onMessage?.(peer, msg);
@@ -420,6 +465,7 @@ export class RoomMesh {
     this.ignoreOffer.delete(peer);
     this.pendingIce.delete(peer);
     this.offsets.delete(peer);
+    this.outstanding.delete(peer);
   }
 }
 
