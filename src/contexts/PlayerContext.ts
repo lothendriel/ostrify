@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import type { LivePlaybackState } from "@/lib/deviceLive";
 import type { Track } from "@/lib/music";
 
 export type RepeatMode = "off" | "all" | "one";
@@ -58,6 +59,12 @@ export interface PlayerState {
    * member can join partway through the host's track. Follows the same path as restoring a saved session.
    */
   cueQueue: (tracks: Track[], startIndex: number, positionSeconds: number, autoplay: boolean) => void;
+  /**
+   * Apply playback state sent by another of this account's browsers (live device sync). Play, pause,
+   * seek and queue edits take effect immediately. Keeps the loaded audio when the track has not changed,
+   * so a pause on one browser does not restart the track on the other.
+   */
+  applyLiveState: (state: LivePlaybackState) => void;
   /** Tune in without discarding the existing queue. */
   playStation: (station: Track) => void;
   /** Play a track immediately, inserting it after the current track without discarding the queue. */

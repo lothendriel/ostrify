@@ -434,6 +434,35 @@ describe("DeviceLink", () => {
     expect(a.connectedPeers).toHaveLength(1);
   });
 
+  it("delivers a live state chunked and reassembled, separate from snapshot chunks", async () => {
+    const { a, bMsgs } = pair("device-aaa", "device-bbb");
+    await a.connect();
+    await flush();
+    await flush();
+    const live = JSON.stringify({ v: 1, pad: "l".repeat(CHUNK_CHARS * 2 + 5) });
+    const snapshot = JSON.stringify({ v: 1, pad: "s".repeat(CHUNK_CHARS + 3) });
+    expect(await a.send("device-bbb", { t: "snapshot", body: snapshot })).toBe(true);
+    expect(await a.send("device-bbb", { t: "live", body: live })).toBe(true);
+    await flush();
+    expect(bMsgs).toEqual([
+      { from: "device-aaa", msg: { t: "snapshot", body: snapshot } },
+      { from: "device-aaa", msg: { t: "live", body: live } },
+    ]);
+    const raw = [...FakePC.all.values()].flatMap(pc => pc.dc?.sent ?? []);
+    expect(raw.some(text => text.includes('"live-part"'))).toBe(true);
+  });
+
+  it("delivers live-ask and refuses an oversized live body", async () => {
+    const { a, bMsgs } = pair("device-aaa", "device-bbb");
+    await a.connect();
+    await flush();
+    await flush();
+    expect(await a.send("device-bbb", { t: "live-ask" })).toBe(true);
+    expect(await a.send("device-bbb", { t: "live", body: "x".repeat(MAX_CHANNEL_BODY_CHARS + 1) })).toBe(false);
+    await flush();
+    expect(bMsgs).toEqual([{ from: "device-aaa", msg: { t: "live-ask" } }]);
+  });
+
   it("closes cleanly and fires no callbacks afterwards", async () => {
     const { a, states } = pair("device-aaa", "device-bbb");
     await a.connect();

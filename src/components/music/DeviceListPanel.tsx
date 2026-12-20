@@ -13,7 +13,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useDeviceLink } from '@/hooks/useDeviceLink';
+import { useDeviceLinkContext } from '@/contexts/deviceLinkContext';
+import { Switch } from '@/components/ui/switch';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
 import { queryLibraryEventsSafe } from '@/lib/libraryQuery';
@@ -168,6 +169,8 @@ export function DeviceListPanel() {
    * for a copy that was rejected or skipped. A request is answered with this browser's current state.
    */
   function handleLiveMessage(from: string, msg: DeviceChannelMessage) {
+    // Live playback state and live-ask belong to live device sync (useLiveDeviceSync), not to snapshots.
+    if (msg.t === 'live' || msg.t === 'live-ask') return;
     if (msg.t === 'done') {
       setLiveNotice({ tone: 'ok', text: 'The other browser received this browser’s state. Confirm the copy there to finish.' });
       return;
@@ -217,11 +220,14 @@ export function DeviceListPanel() {
     })();
   }
 
-  const link = useDeviceLink({
-    enabled: Boolean(user?.signer.nip44) && relays.length > 0,
-    relays,
-    onMessage: handleLiveMessage,
+  const link = useDeviceLinkContext();
+  // The link lives app-wide in DeviceLinkHost; subscribe this panel to the messages it cares about.
+  const handleLiveMessageRef = useRef(handleLiveMessage);
+  useEffect(() => {
+    handleLiveMessageRef.current = handleLiveMessage;
   });
+  const { subscribe } = link;
+  useEffect(() => subscribe((from, msg) => handleLiveMessageRef.current(from, msg)), [subscribe]);
 
   if (!user) return <p className="text-sm text-muted-foreground">Log in to see your browsers.</p>;
   if (!user.signer.nip44) return <p role="alert" className="text-sm text-destructive">Your signer does not support encryption (NIP-44), so browsers cannot sync. Use a signer that supports NIP-44.</p>;
@@ -459,6 +465,15 @@ export function DeviceListPanel() {
               Connect live
             </Button>
           )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-2">
+          <div className="min-w-0">
+            <label htmlFor="device-live-sync" className="font-medium">Live sync</label>
+            <p className="text-xs text-muted-foreground">
+              Keep both browsers in step: play, pause, seek, track changes and queue edits apply as they happen. Turn it on in both browsers. This browser keeps the live connection open while Live sync is on.
+            </p>
+          </div>
+          <Switch id="device-live-sync" checked={link.liveSync} onCheckedChange={link.setLiveSync} aria-label="Live sync" />
         </div>
         {liveNotice && (
           <p role={liveNotice.tone === 'error' ? 'alert' : 'status'} className={liveNotice.tone === 'error' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>

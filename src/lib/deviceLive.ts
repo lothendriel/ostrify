@@ -1,0 +1,161 @@
+import type { PlayerState, RepeatMode } from "@/contexts/PlayerContext";
+import { MAX_CHANNEL_BODY_CHARS } from "@/lib/deviceRtc";
+import { gunzipFromBase64, gzipToBase64 } from "@/lib/deviceSync";
+
+/**
+ * Live playback state shared between two of this account's browsers over the DeviceLink channel.
+ *
+ * Unlike a snapshot (which replaces saved state and reloads the page), a live state is applied to the
+ * running player: play, pause, seek, track changes and queue edits take effect at once. Volume and
+ * other browser-local settings stay per browser.
+ */
+export const LIVE_STATE_VERSION = 1;
+/** Most tracks a live state may carry. Matches the largest queue the player restores. */
+export const LIVE_QUEUE_LIMIT = 2000;
+/** Version of the compressed envelope. Plain states stay at version 1. */
+const COMPRESSED_LIVE_VERSION = 2;
+
+/** The part of a live state that is applied to the player. */
+export interface LivePlaybackState {
+  queue: unknown[];
+  index: number;
+  position: number;
+  playing: boolean;
+  shuffle: boolean;
+  repeat: RepeatMode;
+}
+
+export interface LiveDeviceState extends LivePlaybackState {
+  v: 1;
+  /** Sender's clock when the state was built. */
+  updatedAt: number;
+}
+
+const REPEAT_MODES: ReadonlySet<string> = new Set(["off", "all", "one"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseLiveObject(value: unknown): LiveDeviceState | null {
+  if (!isRecord(value)) return null;
+  if (value.v !== LIVE_STATE_VERSION) return null;
+  if (!Array.isArray(value.queue) || value.queue.length > LIVE_QUEUE_LIMIT) return null;
+  if (typeof value.index !== "number" || !Number.isInteger(value.index) || value.index < 0) return null;
+  if (typeof value.position !== "number" || !Number.isFinite(value.position) || value.position < 0) return null;
+  if (typeof value.playing !== "boolean") return null;
+  if (typeof value.shuffle !== "boolean") return null;
+  if (typeof value.repeat !== "string" || !REPEAT_MODES.has(value.repeat)) return null;
+  if (typeof value.updatedAt !== "number" || !Number.isFinite(value.updatedAt)) return null;
+  return {
+    v: 1,
+    queue: value.queue,
+    index: value.index,
+    position: value.position,
+    playing: value.playing,
+    shuffle: value.shuffle,
+    repeat: value.repeat as RepeatMode,
+    updatedAt: value.updatedAt,
+  };
+}
+
+/** Validate plain live state text. Returns null if malformed. */
+export function parseLiveState(text: string): LiveDeviceState | null {
+  try {
+    return parseLiveObject(JSON.parse(text) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+/** Read live state text, plain or gzip-compressed. Returns null if it cannot be read or validated. */
+export async function decodeLiveState(text: string): Promise<LiveDeviceState | null> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (isRecord(parsed) && parsed.v === COMPRESSED_LIVE_VERSION) {
+    if (parsed.z !== "gzip" || typeof parsed.data !== "string") return null;
+    try {
+      return parseLiveState(await gunzipFromBase64(parsed.data));
+    } catch {
+      return null;
+    }
+  }
+  return parseLiveObject(parsed);
+}
+
+/** Serialize live state for the channel, compressing when the plain text would not fit. Returns null if it cannot fit. */
+export async function encodeLiveStateForChannel(state: LiveDeviceState): Promise<string | null> {
+  const plain = JSON.stringify(state);
+  if (plain.length <= MAX_CHANNEL_BODY_CHARS) return plain;
+  try {
+    const envelope = JSON.stringify({ v: COMPRESSED_LIVE_VERSION, z: "gzip", data: await gzipToBase64(plain) });
+    return envelope.length <= MAX_CHANNEL_BODY_CHARS ? envelope : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the sender decides when something other than the position changes. Two states with the same key
+ * describe the same queue, track, play/pause, shuffle and repeat, so one is not sent again for the other.
+ */
+export function liveStateKey(state: Pick<LiveDeviceState, "queue" | "index" | "playing" | "shuffle" | "repeat">): string {
+  const items = state.queue.map(item => {
+    if (!isRecord(item)) return "";
+    return `${String(item.id ?? "")}\u0000${String(item.url ?? "")}`;
+  });
+  return [state.index, state.playing ? 1 : 0, state.shuffle ? 1 : 0, state.repeat, ...items].join("\u0001");
+}
+
+/** Whether the user turned on live sync for this account, stored per account so two accounts on one browser do not share it. */
+const LIVE_SYNC_STORAGE_PREFIX = "ostrify-device-live-sync:";
+
+export function liveSyncStorageKey(owner: string): string {
+  return `${LIVE_SYNC_STORAGE_PREFIX}${owner}`;
+}
+
+export function readLiveSyncFlag(owner: string): boolean {
+  try {
+    return window.localStorage.getItem(liveSyncStorageKey(owner)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeLiveSyncFlag(owner: string, enabled: boolean): void {
+  try {
+    if (enabled) window.localStorage.setItem(liveSyncStorageKey(owner), "1");
+    else window.localStorage.removeItem(liveSyncStorageKey(owner));
+  } catch {
+    // Storage is unavailable. The setting lasts for this session only.
+  }
+}
+
+/** Where the sender is now, counted from when the state arrived here. Avoids comparing two devices' clocks. */
+export function expectedLivePosition(state: Pick<LiveDeviceState, "position" | "playing">, receivedAt: number, now: number): number {
+  return state.position + (state.playing ? Math.max(0, now - receivedAt) / 1000 : 0);
+}
+
+/** Build the live state from the running player. Uses the audio element for the real position and play state. */
+export function liveStateFromPlayer(
+  player: Pick<PlayerState, "queue" | "index" | "progress" | "isPlaying" | "shuffle" | "repeat" | "getPlaybackElement">,
+  now: number,
+): LiveDeviceState {
+  const audio = player.getPlaybackElement();
+  const playing = audio ? !audio.paused : player.isPlaying;
+  const position = audio && Number.isFinite(audio.currentTime) ? audio.currentTime : player.progress;
+  return {
+    v: 1,
+    queue: player.queue,
+    index: Math.max(0, player.index),
+    position: Number.isFinite(position) ? Math.max(0, position) : 0,
+    playing,
+    shuffle: player.shuffle,
+    repeat: player.repeat,
+    updatedAt: now,
+  };
+}
