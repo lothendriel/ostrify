@@ -382,20 +382,6 @@ export function DeviceListPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <Button onClick={() => void send()} disabled={busy !== null || relays.length === 0}>
-          {busy === 'send' ? 'Sending…' : "Send this browser's state"}
-        </Button>
-        <p className="text-xs text-muted-foreground">
-          Sends the queue, history and settings saved in this browser, once. Nothing is sent until you press this.
-        </p>
-        {notice && (
-          <p role={notice.tone === 'error' ? 'alert' : 'status'} className={notice.tone === 'error' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
-            {notice.text}
-          </p>
-        )}
-      </div>
-
       <div className="space-y-2 rounded-lg border border-border/60 p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -425,6 +411,20 @@ export function DeviceListPanel() {
         {liveNotice && (
           <p role={liveNotice.tone === 'error' ? 'alert' : 'status'} className={liveNotice.tone === 'error' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
             {liveNotice.text}
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <Button onClick={() => void send()} disabled={busy !== null || relays.length === 0}>
+          {busy === 'send' ? 'Sending…' : "Send this browser's state"}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          Sends the queue, history and settings saved in this browser, once. Nothing is sent until you press this.
+        </p>
+        {notice && (
+          <p role={notice.tone === 'error' ? 'alert' : 'status'} className={notice.tone === 'error' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+            {notice.text}
           </p>
         )}
       </div>
