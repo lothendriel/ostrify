@@ -536,7 +536,7 @@ export default function MusicDiscovery() {
             <TabsTrigger value="nostr" className="min-h-9">Nostr music</TabsTrigger>
             <TabsTrigger value="wavlake" className="min-h-9">Wavlake catalog</TabsTrigger>
             <TabsTrigger value="podcast-index" className="min-h-9">Tuniverse</TabsTrigger>
-            {user && <TabsTrigger value="publish" className="min-h-9"><Upload className="size-4" aria-hidden="true" /> Publish</TabsTrigger>}
+            {user && <TabsTrigger value="publish" className="publish-cta min-h-9 gap-1.5 px-3.5"><Upload className="size-4" aria-hidden="true" /> Publish</TabsTrigger>}
           </div>
         </div>
         <div role="group" aria-label="Video sources" className="min-w-0 space-y-2">

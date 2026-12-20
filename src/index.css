@@ -483,6 +483,47 @@
 }
 .music-event-cta:hover { filter: brightness(1.1); }
 
+/* "Publish" entry points and final publish buttons. Unlayered on purpose so it beats
+   Tailwind's data-state utilities on TabsTrigger (active tab background/text), and reads
+   as the main action in every light, dark and seasonal palette. */
+.publish-cta {
+  background-color: var(--primary);
+  background-image: linear-gradient(120deg, var(--primary), color-mix(in oklab, var(--primary) 58%, var(--brand-violet)));
+  color: var(--primary-foreground);
+  font-weight: 700;
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--primary) 60%, transparent),
+    0 6px 20px -6px var(--primary),
+    0 0 20px -4px var(--brand-violet);
+  transition: filter 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+.publish-cta:hover {
+  color: var(--primary-foreground);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--primary) 80%, transparent),
+    0 10px 26px -6px var(--primary),
+    0 0 26px -4px var(--brand-violet);
+}
+.publish-cta:active { transform: translateY(0); filter: brightness(0.97); }
+.publish-cta[data-state="active"],
+.publish-cta[data-state="active"]:hover {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+  background-image: linear-gradient(120deg, var(--primary), color-mix(in oklab, var(--primary) 58%, var(--brand-violet)));
+  box-shadow:
+    0 0 0 2px var(--card),
+    0 0 0 3px color-mix(in oklab, var(--primary) 70%, transparent),
+    0 8px 24px -6px var(--primary),
+    0 0 24px -4px var(--brand-violet);
+}
+.publish-cta:disabled {
+  transform: none;
+  filter: none;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--primary) 40%, transparent);
+}
+
 /* Color palettes chosen in Settings. Each replaces the Ostrify variables and sets its own light or dark mode. */
 :root.palette-vinyl {
   color-scheme: dark;

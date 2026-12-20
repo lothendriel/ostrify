@@ -351,7 +351,7 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
           <label className="space-y-2 text-sm font-medium">Cover artwork (Blossom upload)<Input key={coverReset} type="file" accept="image/*" onChange={event => { showEdited.current = true; setCover(event.target.files?.[0]); }} /></label>
           <label className="space-y-2 text-sm font-medium">Or HTTPS cover URL<Input type="url" value={show.image} onChange={event => { showEdited.current = true; setShow({ ...show, image: event.target.value }); }} placeholder="https://…" /></label>
           <label className="space-y-2 text-sm font-medium sm:col-span-2">Website (optional)<Input type="url" value={show.website} onChange={event => { showEdited.current = true; setShow({ ...show, website: event.target.value }); }} placeholder="https://…" /></label>
-          <div className="sm:col-span-2"><Button type="submit" disabled={busy || showQuery.isFetching}>{busy ? 'Publishing…' : 'Publish show'}</Button></div>
+          <div className="sm:col-span-2"><Button type="submit" className="publish-cta" disabled={busy || showQuery.isFetching}>{busy ? 'Publishing…' : 'Publish show'}</Button></div>
         </form>
       </TabsContent>
       <TabsContent value="episode" className="space-y-4 pt-5">
@@ -363,7 +363,7 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
         <label className="space-y-2 text-sm font-medium">Audio file (Blossom upload)<Input key={fileReset} type="file" accept="audio/*" onChange={event => setAudioFile(event.target.files?.[0])} /></label>
         <label className="space-y-2 text-sm font-medium">Or HTTPS audio URL<Input type="url" value={audio} onChange={event => setAudio(event.target.value)} placeholder="https://…" /></label>
         <label className="space-y-2 text-sm font-medium sm:col-span-2">Episode artwork (optional)<Input key={fileReset} type="file" accept="image/*" onChange={event => setEpisodeImage(event.target.files?.[0])} /></label>
-        <div className="sm:col-span-2"><Button type="submit" disabled={busy || !!pendingEpisode || !title.trim()}>{busy ? 'Publishing…' : 'Publish episode'}</Button></div>
+        <div className="sm:col-span-2"><Button type="submit" className="publish-cta" disabled={busy || !!pendingEpisode || !title.trim()}>{busy ? 'Publishing…' : 'Publish episode'}</Button></div>
       </form></TabsContent>
       <TabsContent value="rss" className="space-y-4 pt-5">
         <div className="publish-studio-inset flex items-start gap-3"><Rss aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-violet" /><p className="text-sm leading-6 text-muted-foreground"><span className="block font-semibold text-foreground">Bring your feed, on your schedule</span>Manual import only: return here and preview the feed again to check for new episodes. Importing does not change your original RSS feed. Audio stays on its existing host and may stop working if that host changes or removes it.</p></div>
@@ -380,7 +380,7 @@ export function PublishPodcastPanel({ artist, pubkey }: { artist: string; pubkey
           {filteredEpisodes.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>Showing {currentPage * EPISODES_PER_PAGE + 1}–{Math.min((currentPage + 1) * EPISODES_PER_PAGE, filteredEpisodes.length)} of {filteredEpisodes.length} {episodeSearch.trim() ? 'matching episodes' : 'episodes'}</span><div className="flex gap-2"><Button type="button" size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setEpisodePage(currentPage - 1)}>Previous</Button><Button type="button" size="sm" variant="outline" disabled={currentPage >= pageCount - 1} onClick={() => setEpisodePage(currentPage + 1)}>Next</Button></div></div>}
           {Object.keys(results).length > 0 && <p className="text-xs text-muted-foreground">Results are shown beside episodes on their respective pages. {Object.values(results).filter(result => result.startsWith('Not confirmed:')).length} not confirmed.</p>}
           <p className="text-xs text-muted-foreground">Duplicate detection is best effort, based on this feed URL and episode GUID (or audio URL). Changed identifiers, other clients, incomplete relay checks or interrupted imports can cause duplicates. Unconfirmed sends may have succeeded; retries on this device reuse the same signed event.</p>
-          <Button type="button" disabled={busy || (!selected.size && showAction === 'none')} onClick={() => void importEpisodes()}>{busy ? 'Importing…' : `Import selected (${selected.size})`}</Button>
+          <Button type="button" className="publish-cta" disabled={busy || (!selected.size && showAction === 'none')} onClick={() => void importEpisodes()}>{busy ? 'Importing…' : `Import selected (${selected.size})`}</Button>
           {progress && <p role="status" className="text-sm">{progress}</p>}
         </div>}
       </TabsContent>
