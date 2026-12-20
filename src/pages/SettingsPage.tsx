@@ -143,7 +143,7 @@ const SettingsPage = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link another device</CardTitle>
-          <CardDescription>Use Ostrify on another device with the same account. Connect live to send this browser&rsquo;s state directly, or send it through your relays and continue on another browser. Ostrify does not send your key, and nothing syncs in the background.</CardDescription>
+          <CardDescription>Use Ostrify on another device with the same account. Connect live to send this browser&rsquo;s state directly, or send it through your relays and continue on another browser. Ostrify does not send your key. Snapshot sync is manual: nothing is sent until you press a button. Live sync keeps your browsers in step only while you have it switched on.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-3">

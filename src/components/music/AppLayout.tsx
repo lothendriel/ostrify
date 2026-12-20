@@ -38,6 +38,8 @@ import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useQueryClient } from '@tanstack/react-query';
 import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
+import { DeviceLinkHost } from '@/contexts/DeviceLinkHost';
+import { LiveDeviceSync } from '@/hooks/useLiveDeviceSync';
 import { RoomMeshHost } from '@/contexts/RoomMeshHost';
 import { CHAT_COORDINATE, CHAT_OWNER } from '@/lib/chat';
 import { useChatUnread } from '@/hooks/useChatUnread';
@@ -918,13 +920,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <div className={nowPlayingOpen ? 'hidden' : 'flex min-h-0 min-w-0 flex-1'} inert={expanded || nowPlayingOpen} aria-hidden={expanded || nowPlayingOpen}>
               <ScrollArea type="always" className="app-content-scroll relative min-w-0 max-w-full flex-1 min-h-0 bg-transparent">
                 <div className="min-w-0 max-w-full overflow-x-hidden pb-6">
-                  <HostSharingBanner />
-                  <MemberFollowingBanner />
-                  <RoomMeshHost>
-                    <HostRoomSharing />
-                    <MemberRoomFollowing />
-                    <HomeSessionProvider value={accountScope}>{children}</HomeSessionProvider>
-                  </RoomMeshHost>
+                  <DeviceLinkHost>
+                    <LiveDeviceSync />
+                    <HostSharingBanner />
+                    <MemberFollowingBanner />
+                    <RoomMeshHost>
+                      <HostRoomSharing />
+                      <MemberRoomFollowing />
+                      <HomeSessionProvider value={accountScope}>{children}</HomeSessionProvider>
+                    </RoomMeshHost>
+                  </DeviceLinkHost>
                 </div>
               </ScrollArea>
             </div>

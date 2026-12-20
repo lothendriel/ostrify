@@ -17,6 +17,8 @@ import { readSmartShuffleFeedback, smartShuffleBlockedArtists, markSmartDismisse
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { accountStorageKey } from "@/lib/utils";
 import { FLUSH_PLAYER_STATE_EVENT, isDeviceSyncApplying } from "@/lib/deviceSync";
+import type { LivePlaybackState } from "@/lib/deviceLive";
+import { planLiveApply } from "@/lib/liveApply";
 
 const PLAYER_VOLUME_STORAGE_KEY = "ostrify-player-volume";
 const PLAYER_STATE_STORAGE_PREFIX = "ostrify-player-state:";
@@ -1601,6 +1603,71 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     setRepeat(nextMode);
   }, []);
 
+  /**
+   * Apply live playback state from another browser on this account.
+   * The decision (ignore, clear, cue, commit, seek, toggle) is planLiveApply; this only carries it out.
+   * Returns false when ignored (a video is playing here).
+   */
+  const applyLiveState = useCallback((remote: LivePlaybackState): boolean => {
+    const tracks = remote.queue.map(restoreTrack).filter((track): track is Track => track !== undefined);
+    const audio = audioRef.current;
+    const plan = planLiveApply({
+      videoActive: videoActiveRef.current,
+      remote,
+      tracks,
+      currentTrack: queueRef.current[indexRef.current],
+      currentIndex: indexRef.current,
+      shuffle: playerPreferencesRef.current.shuffle,
+      repeat: playerPreferencesRef.current.repeat,
+      audio: audio
+        ? {
+          paused: audio.paused,
+          currentTime: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+          duration: audio.duration,
+        }
+        : null,
+      isStream: track => isHlsRadio(track) || track.source === "radio-browser",
+    });
+    if (plan.ignored) return false;
+
+    if (plan.shuffle !== undefined) {
+      if (plan.shuffle) setSmartShuffle(false);
+      else autoplayEpochRef.current++;
+      playerPreferencesRef.current = { ...playerPreferencesRef.current, shuffle: plan.shuffle };
+      setShuffle(plan.shuffle);
+    }
+    if (plan.repeat !== undefined) {
+      autoplayEpochRef.current++;
+      playerPreferencesRef.current = { ...playerPreferencesRef.current, repeat: plan.repeat };
+      setRepeat(plan.repeat);
+    }
+
+    if (plan.clear) {
+      autoplayEpochRef.current++;
+      playAttemptRef.current++;
+      pendingAutoplayRef.current = false;
+      wantsPlaybackRef.current = false;
+      if (audio) {
+        audio.pause();
+        hlsRef.current?.player?.stopLoad();
+      }
+      setIsPlaying(false);
+      setProgress(0);
+      commitQueue([], -1);
+      return true;
+    }
+
+    if (plan.cue) {
+      cueQueue(tracks, plan.cue.index, plan.cue.position, plan.cue.playing);
+      return true;
+    }
+
+    if (plan.commit) commitQueue(tracks, plan.commit.index);
+    if (plan.seekTo !== undefined) seek(plan.seekTo);
+    if (plan.togglePlay) togglePlay();
+    return true;
+  }, [commitQueue, cueQueue, seek, togglePlay, setSmartShuffle]);
+
   const getPlaybackElement = useCallback(() => audioRef.current, []);
   // Queue positions that Smart Shuffle filled. Keys include the URL so duplicate tracks stay distinct.
   const recommendedQueueIndexes = useMemo(
@@ -1640,6 +1707,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setSleepTimer,
       playQueue,
       cueQueue,
+      applyLiveState,
       playStation,
       playTrack,
       addToQueue,
@@ -1690,6 +1758,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setSleepTimer,
       playQueue,
       cueQueue,
+      applyLiveState,
       playStation,
       playTrack,
       addToQueue,

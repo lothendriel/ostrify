@@ -244,20 +244,44 @@ const COMPRESSED_SNAPSHOT_VERSION = 2;
 /** Largest decompressed snapshot accepted when reading. Guards against a crafted payload that expands hugely. */
 const MAX_DECOMPRESSED_BYTES = 5 * 1024 * 1024;
 
+/** A one-chunk readable stream over bytes. Works where Blob.stream() is missing (older Safari, jsdom). */
+function bytesStream(bytes: Uint8Array): ReadableStream<BufferSource> {
+  const copy = new Uint8Array(bytes);
+  return new ReadableStream<BufferSource>({
+    start(controller) {
+      controller.enqueue(copy);
+      controller.close();
+    },
+  });
+}
+
 /** Gzip a string and return the bytes as base64, so the result can be encrypted as text. */
-async function gzipToBase64(text: string): Promise<string> {
-  const compressed = new Blob([utf8Encoder.encode(text)]).stream().pipeThrough(new CompressionStream('gzip'));
-  const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
+export async function gzipToBase64(text: string): Promise<string> {
+  const reader = bytesStream(utf8Encoder.encode(text)).pipeThrough(new CompressionStream('gzip')).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
 
 /** Reverse of gzipToBase64. Throws if the data is not valid base64 or gzip, or expands past the limit. */
-async function gunzipFromBase64(data: string): Promise<string> {
+export async function gunzipFromBase64(data: string): Promise<string> {
   const binary = atob(data);
   const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const reader = bytesStream(bytes).pipeThrough(new DecompressionStream('gzip')).getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {

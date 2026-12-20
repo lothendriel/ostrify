@@ -47,17 +47,33 @@ export const MAX_CHUNKS = 16;
 /** Largest snapshot text we will accept over the channel. */
 export const MAX_CHANNEL_BODY_CHARS = CHUNK_CHARS * MAX_CHUNKS;
 
-/** Messages the app sees. A snapshot arrives whole, after its pieces are reassembled. */
+/** Messages the app sees. A snapshot or live state arrives whole, after its pieces are reassembled. */
 export type DeviceChannelMessage =
   | { t: "snapshot"; body: string }
+  | { t: "live"; body: string }
+  | { t: "live-ask" }
   | { t: "done" }
   | { t: "request" };
 
-/** What travels on the wire: a snapshot is split into numbered parts. */
+/** What travels on the wire: a snapshot or live state is split into numbered parts. */
 export type WireMessage =
   | { t: "part"; id: string; i: number; n: number; d: string }
+  | { t: "live-part"; id: string; i: number; n: number; d: string }
+  | { t: "live-ask" }
   | { t: "done" }
   | { t: "request" };
+
+/** Kinds of chunked body, kept apart so an interleaved snapshot and live state never mix. */
+type ChunkKind = "part" | "live-part";
+
+function parsePartMessage(msg: Record<string, unknown>, t: ChunkKind): WireMessage | undefined {
+  const { id, i, n, d } = msg;
+  if (typeof id !== "string" || id.length === 0 || id.length > 64) return undefined;
+  if (typeof i !== "number" || !Number.isInteger(i) || typeof n !== "number" || !Number.isInteger(n)) return undefined;
+  if (n < 1 || n > MAX_CHUNKS || i < 0 || i >= n) return undefined;
+  if (typeof d !== "string" || d.length > CHUNK_CHARS) return undefined;
+  return { t, id, i, n, d };
+}
 
 export function parseWireMessage(text: string): WireMessage | undefined {
   let value: unknown;
@@ -70,13 +86,9 @@ export function parseWireMessage(text: string): WireMessage | undefined {
   const msg = value as Record<string, unknown>;
   if (msg.t === "done") return { t: "done" };
   if (msg.t === "request") return { t: "request" };
-  if (msg.t !== "part") return undefined;
-  const { id, i, n, d } = msg;
-  if (typeof id !== "string" || id.length === 0 || id.length > 64) return undefined;
-  if (typeof i !== "number" || !Number.isInteger(i) || typeof n !== "number" || !Number.isInteger(n)) return undefined;
-  if (n < 1 || n > MAX_CHUNKS || i < 0 || i >= n) return undefined;
-  if (typeof d !== "string" || d.length > CHUNK_CHARS) return undefined;
-  return { t: "part", id, i, n, d };
+  if (msg.t === "live-ask") return { t: "live-ask" };
+  if (msg.t !== "part" && msg.t !== "live-part") return undefined;
+  return parsePartMessage(msg, msg.t);
 }
 
 /** Split snapshot text into DataChannel-sized pieces. Always returns at least one piece. */
@@ -113,10 +125,16 @@ export interface DeviceLinkHandlers {
 }
 
 interface Reassembly {
+  kind: ChunkKind;
   id: string;
   n: number;
   parts: Array<string | undefined>;
   received: number;
+}
+
+/** Key for a peer's in-progress body of one kind, so a snapshot and a live state can arrive together. */
+function reassemblyKey(peer: string, kind: ChunkKind): string {
+  return `${peer}:${kind}`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -271,16 +289,21 @@ export class DeviceLink {
         dc.send(JSON.stringify({ t: "request" }));
         return true;
       }
+      if (msg.t === "live-ask") {
+        dc.send(JSON.stringify({ t: "live-ask" }));
+        return true;
+      }
       const parts = splitForChannel(msg.body);
       if (parts.length > MAX_CHUNKS) return false;
       const id = newPartId();
+      const partType = msg.t === "live" ? "live-part" : "part";
       for (let i = 0; i < parts.length; i++) {
         for (let waited = 0; dc.bufferedAmount > BUFFER_HIGH_WATER; waited++) {
           if (waited >= BUFFER_WAIT_MAX_STEPS || dc.readyState !== "open") return false;
           await sleep(BUFFER_WAIT_STEP_MS);
         }
         if (dc.readyState !== "open") return false;
-        dc.send(JSON.stringify({ t: "part", id, i, n: parts.length, d: parts[i] }));
+        dc.send(JSON.stringify({ t: partType, id, i, n: parts.length, d: parts[i] }));
       }
       return true;
     } catch {
@@ -374,12 +397,17 @@ export class DeviceLink {
       this.handlers.onMessage?.(peer, { t: "request" });
       return;
     }
-    let entry = this.reassembly.get(peer);
+    if (msg.t === "live-ask") {
+      this.handlers.onMessage?.(peer, { t: "live-ask" });
+      return;
+    }
+    const key = reassemblyKey(peer, msg.t);
+    let entry = this.reassembly.get(key);
     if (!entry || entry.id !== msg.id || entry.n !== msg.n) {
-      entry = { id: msg.id, n: msg.n, parts: new Array<string | undefined>(msg.n), received: 0 };
-      this.reassembly.set(peer, entry);
-      this.setTimer(`${peer}:reassemble`, REASSEMBLY_TIMEOUT_MS, () => {
-        if (this.reassembly.get(peer) === entry) this.reassembly.delete(peer);
+      entry = { kind: msg.t, id: msg.id, n: msg.n, parts: new Array<string | undefined>(msg.n), received: 0 };
+      this.reassembly.set(key, entry);
+      this.setTimer(`${key}:reassemble`, REASSEMBLY_TIMEOUT_MS, () => {
+        if (this.reassembly.get(key) === entry) this.reassembly.delete(key);
       });
     }
     if (entry.parts[msg.i] === undefined) {
@@ -387,16 +415,20 @@ export class DeviceLink {
       entry.received++;
     }
     if (entry.received < entry.n) return;
-    this.clearTimer(`${peer}:reassemble`);
-    this.reassembly.delete(peer);
-    this.handlers.onMessage?.(peer, { t: "snapshot", body: entry.parts.join("") });
+    this.clearTimer(`${key}:reassemble`);
+    this.reassembly.delete(key);
+    const body = entry.parts.join("");
+    this.handlers.onMessage?.(peer, msg.t === "live-part" ? { t: "live", body } : { t: "snapshot", body });
   }
 
   private cleanup(peer: string): void {
     this.clearTimer(`${peer}:connect`);
     this.clearTimer(`${peer}:disconnect`);
-    this.clearTimer(`${peer}:reassemble`);
-    this.reassembly.delete(peer);
+    for (const kind of ["part", "live-part"] as const) {
+      const key = reassemblyKey(peer, kind);
+      this.clearTimer(`${key}:reassemble`);
+      this.reassembly.delete(key);
+    }
 
     // Detach handlers before closing, so closing does not call back into cleanup.
     const dc = this.channels.get(peer);
