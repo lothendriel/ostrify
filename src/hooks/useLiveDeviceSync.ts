@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useDeviceLinkContext } from "@/contexts/deviceLinkContext";
+import type { PlayerState } from "@/contexts/PlayerContext";
 import { usePlayer } from "@/hooks/usePlayer";
 import {
   decodeLiveState,
@@ -24,6 +25,43 @@ const HEARTBEAT_MS = 30_000;
  * it, or this long has passed. Covers slow loads and autoplay that takes a while to start or is blocked.
  */
 const APPLY_SETTLE_MS = 10_000;
+
+/** A remote state that was applied here, and what the local player should look like while it settles. */
+interface PendingApply {
+  until: number;
+  key: string;
+  queue: unknown[];
+  index: number;
+  shuffle: boolean;
+  repeat: string;
+}
+
+/**
+ * True when the local player differs from the applied remote state only in play/pause. That is the
+ * settling of an apply (autoplay still starting, a slow load). Queue, index, shuffle or repeat
+ * differences are user actions and are not settling.
+ */
+function isSettlingNoise(
+  pending: PendingApply,
+  player: Pick<PlayerState, "queue" | "index" | "shuffle" | "repeat">,
+): boolean {
+  if (Math.max(0, player.index) !== pending.index) return false;
+  if (player.shuffle !== pending.shuffle) return false;
+  if (player.repeat !== pending.repeat) return false;
+  return sameQueue(player.queue, pending.queue);
+}
+
+/** Same tracks in the same order, by id and url. */
+function sameQueue(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((item, i) => trackKey(item) === trackKey(b[i]));
+}
+
+function trackKey(item: unknown): string {
+  if (typeof item !== "object" || item === null) return "";
+  const record = item as Record<string, unknown>;
+  return `${String(record.id ?? "")}\u0000${String(record.url ?? "")}`;
+}
 
 /**
  * Live device sync: Spotify-Connect-style handoff over the persistent DeviceLink channel.
@@ -56,10 +94,14 @@ export function LiveDeviceSync(): null {
   const prevPeersRef = useRef<Set<string>>(new Set());
   /** Chain of decode-and-apply steps per peer, so messages are applied in the order they arrived. */
   const peerChainsRef = useRef(new Map<string, Promise<void>>());
-  /** Incremented on every remote message. A step applies only if no newer message arrived after it. */
+  /** Incremented on every remote message. A step applies only if no newer message from the same peer arrived after it. */
   const applySeqRef = useRef(0);
-  /** Set by a remote apply: changes until `until` are the apply settling, not the user, so they are not sent. */
-  const pendingApplyRef = useRef<{ until: number; key: string } | null>(null);
+  const peerSeqRef = useRef(new Map<string, number>());
+  /**
+   * Set by a successful remote apply. Until `until`, a play/pause-only difference from the applied state is
+   * treated as the apply settling and is not sent. Any other difference clears it and is sent.
+   */
+  const pendingApplyRef = useRef<PendingApply | null>(null);
 
   const sendState = useCallback(async (target?: string): Promise<boolean> => {
     const current = linkRef.current;
@@ -102,23 +144,15 @@ export function LiveDeviceSync(): null {
   const { subscribe, sendTo } = link;
   useEffect(() => {
     if (!link.liveSync) return;
-    const applyRemote = async (body: string, receivedAt: number, seq: number) => {
+    const applyRemote = async (from: string, body: string, receivedAt: number, seq: number) => {
       const remote = await decodeLiveState(body);
       if (!remote || !liveSyncRef.current) return;
-      // A newer message was queued after this one for the same peer: that one is the current state.
-      if (seq !== applySeqRef.current) return;
+      // A newer message from the same peer was queued after this one: that one is the current state.
+      if (seq !== peerSeqRef.current.get(from)) return;
       const now = Date.now();
       // Anchor the position at arrival: no clock comparison between the two devices is needed.
       const position = expectedLivePosition(remote, receivedAt, now);
-      const key = liveStateKey(remote);
-      lastSentKeyRef.current = key;
-      pendingApplyRef.current = { until: now + APPLY_SETTLE_MS, key };
-      lastProgressRef.current = { progress: position, at: now, playing: remote.playing };
-      if (sendTimerRef.current !== null) {
-        clearTimeout(sendTimerRef.current);
-        sendTimerRef.current = null;
-      }
-      playerRef.current.applyLiveState({
+      const applied = playerRef.current.applyLiveState({
         queue: remote.queue,
         index: remote.index,
         position,
@@ -126,6 +160,24 @@ export function LiveDeviceSync(): null {
         shuffle: remote.shuffle,
         repeat: remote.repeat,
       });
+      // Ignored (for example a party-room video is playing here): nothing was applied, so do not mark the
+      // state as applied and do not open the settle window. Local changes keep their normal behaviour.
+      if (applied === false) return;
+      const key = liveStateKey(remote);
+      lastSentKeyRef.current = key;
+      pendingApplyRef.current = {
+        until: now + APPLY_SETTLE_MS,
+        key,
+        queue: remote.queue,
+        index: remote.index,
+        shuffle: remote.shuffle,
+        repeat: remote.repeat,
+      };
+      lastProgressRef.current = { progress: position, at: now, playing: remote.playing };
+      if (sendTimerRef.current !== null) {
+        clearTimeout(sendTimerRef.current);
+        sendTimerRef.current = null;
+      }
     };
     const onMessage = (from: string, msg: DeviceChannelMessage) => {
       if (msg.t === "live-ask") {
@@ -135,10 +187,11 @@ export function LiveDeviceSync(): null {
       if (msg.t !== "live") return;
       const receivedAt = Date.now();
       const seq = ++applySeqRef.current;
+      peerSeqRef.current.set(from, seq);
       // Decode and apply one message at a time per peer. A large gzipped state that decodes slowly
       // cannot be overtaken by a later plain state from the same peer.
       const previous = peerChainsRef.current.get(from) ?? Promise.resolve();
-      const next = previous.then(() => applyRemote(msg.body, receivedAt, seq));
+      const next = previous.then(() => applyRemote(from, msg.body, receivedAt, seq));
       peerChainsRef.current.set(from, next.catch(() => undefined));
     };
     return subscribe(onMessage);
@@ -180,12 +233,13 @@ export function LiveDeviceSync(): null {
       return;
     }
     const pending = pendingApplyRef.current;
-    if (pending && Date.now() < pending.until) {
-      // This change came from applying a remote state (slow load, blocked autoplay, normalisation).
-      // Do not send it back. Record it so the next real change is compared against it.
+    if (pending && Date.now() < pending.until && isSettlingNoise(pending, player)) {
+      // Only play/pause (or position) differs from the applied state: slow load, blocked autoplay.
+      // This is the apply settling, not a user action, so do not send it back.
       lastSentKeyRef.current = signature;
       return;
     }
+    // Anything else (queue, track, shuffle, repeat, or any change after the window) is a real local action.
     pendingApplyRef.current = null;
     scheduleSend();
   }, [signature, link.liveSync, link.peers.length, scheduleSend]);

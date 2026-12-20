@@ -85,7 +85,7 @@ function makePlayer(overrides: Partial<PlayerState> = {}) {
     shuffle: false,
     repeat: "off" as const,
     getPlaybackElement: () => null,
-    applyLiveState: vi.fn(),
+    applyLiveState: vi.fn(() => true),
     ...overrides,
   } as unknown as PlayerState;
 }
@@ -351,6 +351,114 @@ describe("LiveDeviceSync", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(link.send).toHaveBeenCalledTimes(1);
   });
+
+  it("after a blocked-autoplay apply, a local skip inside the settle window IS sent", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer();
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+
+    emit("peer-b", { t: "live", body: JSON.stringify({ v: 1, queue: [track(1), track(2)], index: 0, position: 0, playing: true, shuffle: false, repeat: "off", updatedAt: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    // Autoplay blocked: still paused locally, same queue.
+    mocks.player = makePlayer({ queue: [track(1), track(2)], index: 0, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(link.send).not.toHaveBeenCalled();
+
+    // The user skips to track 2 inside the 10 s window: a real action, so it is sent.
+    mocks.player = makePlayer({ queue: [track(1), track(2)], index: 1, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(link.send).toHaveBeenCalledTimes(1);
+    expect(liveBody((vi.mocked(link.send).mock.calls[0][0] as { body: string }).body)).toMatchObject({ index: 1 });
+  });
+
+  it("a local queue edit or shuffle/repeat change inside the settle window IS sent", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer();
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+
+    emit("peer-b", { t: "live", body: JSON.stringify({ v: 1, queue: [track(1), track(2)], index: 0, position: 0, playing: true, shuffle: false, repeat: "off", updatedAt: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    mocks.player = makePlayer({ queue: [track(1), track(2)], index: 0, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(link.send).not.toHaveBeenCalled();
+
+    // Queue edit: a track is added locally.
+    mocks.player = makePlayer({ queue: [track(1), track(2), track(3)], index: 0, isPlaying: false });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(link.send).toHaveBeenCalledTimes(1);
+    expect(liveBody((vi.mocked(link.send).mock.calls[0][0] as { body: string }).body)).toMatchObject({ queue: expect.any(Array) });
+    vi.mocked(link.send).mockClear();
+
+    // Shuffle changed locally.
+    mocks.player = makePlayer({ queue: [track(1), track(2), track(3)], index: 0, isPlaying: false, shuffle: true });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(link.send).toHaveBeenCalledTimes(1);
+    vi.mocked(link.send).mockClear();
+
+    // Repeat changed locally.
+    mocks.player = makePlayer({ queue: [track(1), track(2), track(3)], index: 0, isPlaying: false, shuffle: true, repeat: "all" });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(link.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("play/position settling with the same queue, index, shuffle and repeat is still not sent back", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer();
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+
+    emit("peer-b", { t: "live", body: JSON.stringify({ v: 1, queue: [track(1), track(2)], index: 1, position: 30, playing: true, shuffle: true, repeat: "all", updatedAt: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    // Still loading: the same track, paused, at a different position.
+    mocks.player = makePlayer({ queue: [track(1), track(2)], index: 1, isPlaying: false, progress: 0, shuffle: true, repeat: "all" });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    mocks.player = makePlayer({ queue: [track(1), track(2)], index: 1, isPlaying: true, progress: 30, shuffle: true, repeat: "all" });
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(link.send).not.toHaveBeenCalled();
+  });
+
+  it("applyLiveState returning false (video active) does not mark the state applied and does not swallow a local change", async () => {
+    const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
+    mocks.link = link;
+    mocks.player = makePlayer({
+      applyLiveState: vi.fn(() => false),
+    } as Partial<PlayerState>);
+    const view = render(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    vi.mocked(link.send).mockClear();
+
+    emit("peer-b", { t: "live", body: JSON.stringify({ v: 1, queue: [track(2)], index: 0, position: 0, playing: true, shuffle: false, repeat: "off", updatedAt: 1 }) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    expect(mocks.player.applyLiveState).toHaveBeenCalledTimes(1);
+
+    // The apply was ignored, so the local user's change (a play) is sent as normal.
+    mocks.player = makePlayer({
+      queue: [track(1), track(2)],
+      index: 0,
+      isPlaying: true,
+      applyLiveState: vi.fn(() => false),
+    } as Partial<PlayerState>);
+    view.rerender(<LiveDeviceSync />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(link.send).toHaveBeenCalledTimes(1);
+  });
+
 
   it("a slow decoded message followed by a fast one ends with the later message applied last", async () => {
     const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected" });
