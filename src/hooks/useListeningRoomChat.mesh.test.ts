@@ -65,16 +65,26 @@ describe("acceptMeshChatEvent with the real signature verifier", () => {
     tags: [["a", ROOM, "", "root"]],
     content: "ciphertext",
   }, secret);
+  // Events cross the mesh as JSON, which strips nostr-tools' internal [verifiedSymbol] cache that
+  // finalizeEvent attaches. Object spread would copy that symbol and make verifyEvent short-circuit.
+  const overWire = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
   const realVerify = (candidate: RoomMeshChatEvent) => verifyEvent(candidate as NostrEvent);
 
   it("accepts a real signed kind-1311 event for this room", () => {
     expect(verifyEvent(signed)).toBe(true);
-    expect(acceptMeshChatEvent(signed, ROOM, CHAT_KIND, realVerify)).toBeDefined();
+    expect(acceptMeshChatEvent(overWire(signed), ROOM, CHAT_KIND, realVerify)).toBeDefined();
   });
 
   it("rejects a real signed event after its signature is tampered with", () => {
     const sig = signed.sig;
-    const tampered = { ...signed, sig: `${sig[0] === "0" ? "1" : "0"}${sig.slice(1)}` };
+    const tampered = overWire({ ...signed, sig: `${sig[0] === "0" ? "1" : "0"}${sig.slice(1)}` });
+    expect(verifyEvent(tampered)).toBe(false);
+    expect(acceptMeshChatEvent(tampered, ROOM, CHAT_KIND, realVerify)).toBeUndefined();
+  });
+
+  it("rejects a real signed event after its id is tampered with", () => {
+    const id = signed.id;
+    const tampered = overWire({ ...signed, id: `${id[0] === "0" ? "1" : "0"}${id.slice(1)}` });
     expect(verifyEvent(tampered)).toBe(false);
     expect(acceptMeshChatEvent(tampered, ROOM, CHAT_KIND, realVerify)).toBeUndefined();
   });
