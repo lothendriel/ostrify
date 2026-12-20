@@ -2,7 +2,7 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode
 import { TunestrPlayerContext } from '@/lib/tunestrPlayerContext';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { AudioLines, ExternalLink, Maximize2, Minus, PictureInPicture2, ShieldAlert, X } from 'lucide-react';
+import { ExternalLink, Headphones, Maximize2, Minus, PictureInPicture2, ShieldAlert, X } from 'lucide-react';
 import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
 import { parseN94Stream, parseTunestrStreamEvent, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
@@ -441,7 +441,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {!minimized && supportsAudioOnly(stream) && <Button type="button" variant="ghost" size="icon" className="size-9" aria-label="Audio only" title="Play this stream’s audio in the player bar" onClick={() => onAudioOnly(stream)}><AudioLines className="size-4" /></Button>}
+            {!minimized && supportsAudioOnly(stream) && <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" title="Play this stream’s audio in the player bar" onClick={() => onAudioOnly(stream)}><Headphones aria-hidden="true" className="size-4" /><span>Audio</span></Button>}
             {!minimized && stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <PlayerZapButton key={stream.event.id} track={{ ...stream.track, artistPubkey: undefined, pubkey: stream.event.pubkey }} video className="size-9 text-primary" />}
             {!minimized && <div role="group" aria-label="Player size" className="flex items-center rounded-lg border border-border/70 bg-background/60 p-0.5">
               {(['small', 'medium', 'large'] as const).map(option => <button
