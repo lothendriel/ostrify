@@ -143,7 +143,7 @@ export default function AnalyticsPage() {
         </div>
         <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-black/20 px-3 py-2 text-xs text-white/75"><Radio className="size-4 text-violet-200" /> {network.data ? `Relay snapshot · ${new Date(network.data.sampledAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Relay snapshot"}</div>
       </div>
-      <PageStatusBadge className="relative mt-4" showRelaySettingsLink issues={network.isError ? [{ label: "Could not read the current relay snapshot" }] : []} onRetry={() => void network.refetch()} isRetrying={network.isFetching} />
+      <PageStatusBadge className="relative mt-4" showRelaySettingsLink issues={network.isError ? [{ label: "Could not read the current relay snapshot" }] : []} onRetry={() => network.refetch()} isRetrying={network.isFetching} />
     </header>
 
     <section aria-labelledby="personal-analytics-heading" className="space-y-4">

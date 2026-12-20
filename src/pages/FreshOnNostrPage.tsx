@@ -27,7 +27,7 @@ export default function FreshOnNostrPage() {
       <header>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Fresh on Nostr</h1>
         <p className="mt-2 max-w-2xl text-muted-foreground">The newest tracks hitting the relays, across your tastes and beyond.</p>
-        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={query.isError ? [{ label: "Recent music couldn't be loaded from your relays" }] : []} onRetry={() => void query.refetch()} isRetrying={query.isFetching} />
+        <PageStatusBadge className="mt-4" showRelaySettingsLink issues={query.isError ? [{ label: "Recent music couldn't be loaded from your relays" }] : []} onRetry={() => query.refetch()} isRetrying={query.isFetching} />
       </header>
 
       {query.isLoading && tracks.length === 0 ? (

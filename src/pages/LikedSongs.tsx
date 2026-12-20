@@ -96,7 +96,7 @@ const LikedSongs = () => {
         tracks={sortedTracks}
       />
       <div className="px-3 sm:px-6">
-        <div className="mb-4"><LibrarySyncStatus name="Liked Songs" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => { void refetchLibrary(); void refetch(); }} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your library` }] : []} /></div>
+        <div className="mb-4"><LibrarySyncStatus name="Liked Songs" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => Promise.all([refetchLibrary(), refetch()])} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your library` }] : []} /></div>
         {/* Only resolved tracks are offered: a track that could not be loaded here cannot be reacted to either.
             The offer itself is off unless it is turned on in Settings. */}
         <LikedReactionsBackfill trackIds={tracks.map(track => track.id)} enabled={config.likeReactionBackfill === true} />

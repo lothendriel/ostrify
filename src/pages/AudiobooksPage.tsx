@@ -121,7 +121,7 @@ function LibriVoxCatalog() {
     ...(catalog.isError && !catalog.data ? [{ label: "LibriVox audiobooks couldn't be loaded" }] : []),
     ...(catalog.isFetchNextPageError ? [{ label: "The next LibriVox page couldn't be loaded" }] : []),
   ];
-  const retryCatalog = () => { if (catalog.isFetchNextPageError) void nextPage(); else void catalog.refetch(); };
+  const retryCatalog = () => (catalog.isFetchNextPageError ? nextPage() : catalog.refetch());
 
   return <div className="space-y-5">
     <section className="space-y-3">
@@ -183,7 +183,7 @@ function GutenbergCatalog() {
     ...(catalog.isError && !catalog.data ? [{ label: "Gutenberg audiobooks couldn't be loaded" }] : []),
     ...(catalog.isFetchNextPageError ? [{ label: "The next Gutenberg page couldn't be loaded" }] : []),
   ];
-  const retryCatalog = () => { if (catalog.isFetchNextPageError) void nextPage(); else void catalog.refetch(); };
+  const retryCatalog = () => (catalog.isFetchNextPageError ? nextPage() : catalog.refetch());
 
   return <div className="space-y-5">
     <section className="space-y-3">
@@ -232,7 +232,7 @@ function BookDetail({ id, source }: { id: string; source: 'librivox' | 'gutenber
   if (source === 'gutenberg' && !/^[a-z0-9][a-z0-9_-]{0,159}$/i.test(id)) return <div className="p-6">Audiobook not found. </div>;
   if (isLoading) return <div className="space-y-4 p-6"><Skeleton className="h-48 w-full" /><Skeleton className="h-48 w-full" /></div>;
   if (isError) return <div className="space-y-4 p-4 sm:p-6">
-    <PageStatusBadge issues={[{ label: "This audiobook couldn't be loaded" }]} onRetry={() => void (source === 'librivox' ? libriVoxBook.refetch() : gutenbergBook.refetch())} isRetrying={source === 'librivox' ? libriVoxBook.isFetching : gutenbergBook.isFetching} />
+    <PageStatusBadge issues={[{ label: "This audiobook couldn't be loaded" }]} onRetry={() => (source === 'librivox' ? libriVoxBook.refetch() : gutenbergBook.refetch())} isRetrying={source === 'librivox' ? libriVoxBook.isFetching : gutenbergBook.isFetching} />
     <p role="status" className="text-muted-foreground">Couldn’t load this audiobook right now.</p>
   </div>;
   if (!data) return <div className="p-6">Audiobook not found. </div>;

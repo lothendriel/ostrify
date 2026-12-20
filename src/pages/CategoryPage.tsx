@@ -44,7 +44,7 @@ const CategoryPage = () => {
   const wavlakeTracks = wavlakeQueries.flatMap((query) => query.data ?? []);
   const isWavlakeLoading = wavlakeQueries.some((query) => query.isLoading);
   const isWavlakeError = wavlakeQueries.some((query) => query.isError);
-  const refetchWavlake = () => Promise.all(wavlakeQueries.map((query) => query.refetch()));
+  const refetchWavlake = () => Promise.all(wavlakeQueries.filter(query => query.isError).map((query) => query.refetch()));
   const tuniverse = usePodcastIndexCategoryTracks(category?.id);
   const tuniverseTracks = useMemo(() => tuniverse.data?.tracks ?? [], [tuniverse.data]);
   const tracks = useMemo(() => {
@@ -74,11 +74,11 @@ const CategoryPage = () => {
     ...(isWavlakeError ? [{ label: "Some Wavlake catalog results are unavailable right now" }] : []),
     ...(tuniverse.isError ? [{ label: "Some Tuniverse tracks couldn't be loaded for this genre" }] : []),
   ];
-  const retryCategory = () => {
-    void refetch();
-    void refetchWavlake();
-    void tuniverse.refetch();
-  };
+  const retryCategory = () => Promise.all([
+    ...(isError && !nostrTracks.length ? [refetch()] : []),
+    ...(isWavlakeError ? [refetchWavlake()] : []),
+    ...(tuniverse.isError ? [tuniverse.refetch()] : []),
+  ]);
   const categoryRetrying = isLoading || isWavlakeLoading || tuniverse.isFetching;
 
   useEffect(() => {

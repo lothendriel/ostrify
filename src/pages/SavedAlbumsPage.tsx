@@ -52,7 +52,7 @@ export default function SavedAlbumsPage() {
     </header>
 
     {!library.isEnabled && <p className="rounded-lg border border-dashed p-6 text-muted-foreground">Log in with Nostr to save albums and sync your collection across devices.</p>}
-    {library.isEnabled && <LibrarySyncStatus name="Saved albums" hasReadRelays={library.hasReadRelays} isFetching={library.isFetching} isError={library.isError} isPartial={library.data?.complete === false} onRetry={() => void library.refetch()} />}
+    {library.isEnabled && <LibrarySyncStatus name="Saved albums" hasReadRelays={library.hasReadRelays} isFetching={library.isFetching} isError={library.isError} isPartial={library.data?.complete === false} onRetry={() => library.refetch()} />}
 
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><h3 className="flex items-center gap-2 text-2xl font-bold"><Disc3 className="size-5 text-primary" /> Albums</h3><span className="text-sm text-muted-foreground">{library.albums.length} saved</span></div><Button variant="outline" disabled={loading || !library.isEnabled} onClick={playSavedAlbum}>{loading ? <LoaderCircle className="size-4 animate-spin" /> : isSavedAlbumQueue && player.isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}{isSavedAlbumQueue ? player.isPlaying ? 'Pause album' : 'Resume album' : 'Play a random album'}</Button></div>

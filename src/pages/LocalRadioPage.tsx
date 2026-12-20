@@ -63,10 +63,10 @@ export default function LocalRadioPage() {
     ...(countries.isError ? [{ label: "Country filters are unavailable right now; you can still search by station or region" }] : []),
     ...(stations.isError ? [{ label: "The station directory couldn't be reached" }] : []),
   ];
-  const retryPage = () => {
-    void countries.refetch();
-    void stationsQuery.refetch();
-  };
+  const retryPage = () => Promise.all([
+    ...(countries.isError ? [countries.refetch()] : []),
+    ...(stationsQuery.isError ? [stationsQuery.refetch()] : []),
+  ]);
   const retryingPage = countries.isFetching || stationsQuery.isFetching;
   return <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-8 sm:py-10">
     <header className="relative overflow-hidden rounded-2xl border border-violet-400/20 bg-gradient-to-br from-violet-900/80 via-indigo-950/80 to-card p-6 sm:p-10">

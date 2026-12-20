@@ -20,7 +20,7 @@ export interface SearchSourceStatus {
   isError: boolean;
   error: Error | null;
   /** Refetches this source's failed queries only. */
-  retry: () => void;
+  retry: () => Promise<unknown>;
 }
 
 export interface SearchResults {
@@ -169,7 +169,7 @@ function sourceStatus(id: string, label: string, queries: (Loadable | undefined)
     isError: !!failed,
     error: failed?.error ?? null,
     // Retries only this source's queries, so one flaky catalog doesn't re-run the whole search.
-    retry: () => { for (const query of active) if (query.isError) void query.refetch(); },
+    retry: () => Promise.all(active.filter(query => query.isError).map(query => query.refetch())),
   };
 }
 

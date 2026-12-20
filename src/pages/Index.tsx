@@ -272,8 +272,10 @@ const Index = () => {
   })();
 
   const [homeSectionIssues, setHomeSectionIssues] = useState<PageStatusIssue[]>([]);
+  const [homeNewsRetrying, setHomeNewsRetrying] = useState(false);
   const [homeNewsRetrySignal, setHomeNewsRetrySignal] = useState(0);
   const handleHomeSectionIssues = useCallback((issues: PageStatusIssue[]) => setHomeSectionIssues(issues), []);
+  const handleHomeNewsRetrying = useCallback((retrying: boolean) => setHomeNewsRetrying(retrying), []);
   const homeIssues: PageStatusIssue[] = [
     ...(homeTracksQuery.data?.failedRelays.length ? [{ label: "Some read relays didn't respond. Showing available music while they're unavailable.", relays: homeTracksQuery.data.failedRelays }] : []),
     ...(homeTracksQuery.isError ? [{ label: "Music couldn't be loaded from your read relays. Genre shelves may be unavailable." }] : []),
@@ -282,13 +284,16 @@ const Index = () => {
     ...homeSectionIssues,
   ];
   const retryHome = () => {
-    void homeTracksQuery.refetch();
-    void wavlake.refetch();
-    void (tuniverse.catalogFailed ? tuniverse.catalogRefetch() : tuniverse.refetch());
-    for (const query of genreCatalogQueries) void query.refetch();
-    setHomeNewsRetrySignal(signal => signal + 1);
+    const pending: Promise<unknown>[] = [];
+    if (homeTracksQuery.isError || homeTracksQuery.data?.failedRelays.length) pending.push(homeTracksQuery.refetch());
+    if (wavlake.isError) pending.push(wavlake.refetch());
+    if (tuniverse.catalogFailed) pending.push(tuniverse.catalogRefetch());
+    else if (tuniverse.isError || tuniverse.data?.failed) pending.push(tuniverse.refetch());
+    for (const query of genreCatalogQueries) if (query.isError) pending.push(query.refetch());
+    if (homeSectionIssues.length > 0) setHomeNewsRetrySignal(signal => signal + 1);
+    return Promise.all(pending);
   };
-  const homeRetrying = homeTracksQuery.isFetching || wavlake.isFetching || tuniverse.isFetching || tuniverse.catalogLoading || genreCatalogQueries.some(query => query.isFetching);
+  const homeRetrying = homeTracksQuery.isFetching || wavlake.isFetching || tuniverse.isFetching || tuniverse.catalogLoading || genreCatalogQueries.some(query => query.isFetching) || homeNewsRetrying;
 
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
@@ -338,7 +343,7 @@ const Index = () => {
         <DeferredHomeSection title="Discover something new">{near => <DailyDiscoverySection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading || !near} active={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
       </div>
 
-      <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} onIssuesChange={handleHomeSectionIssues} retrySignal={homeNewsRetrySignal} />}</DeferredHomeSection>
+      <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} onIssuesChange={handleHomeSectionIssues} onRetryingChange={handleHomeNewsRetrying} retrySignal={homeNewsRetrySignal} />}</DeferredHomeSection>
       <DeferredHomeSection title="Fresh on Nostr">{near => <HomeFreshTracks candidates={tracks} enabled={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
       <div id="home-podcasts" className="scroll-mt-4">
         <DeferredHomeSection title="Podcasts">{near => <HomePodcastsSection enabled={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>

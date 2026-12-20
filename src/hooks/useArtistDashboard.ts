@@ -103,12 +103,12 @@ export function useArtistDashboard(pubkey: string | undefined, since?: number) {
     isLoading: published.isLoading || credited.isLoading,
     isError: published.isError && credited.isError,
     error: published.error ?? credited.error,
-    refetch: () => {
-      void published.refetch();
-      void credited.refetch();
-      void engagement.refetch();
-      void catalog.refetch();
-    },
+    refetch: () => Promise.all([
+      published.refetch(),
+      credited.refetch(),
+      engagement.refetch(),
+      catalog.refetch(),
+    ]),
     isRefetching: published.isFetching || credited.isFetching || engagement.isFetching || catalog.isFetching,
   };
 }

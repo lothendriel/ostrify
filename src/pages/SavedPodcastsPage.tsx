@@ -51,7 +51,7 @@ export default function SavedPodcastsPage() {
     </header>
 
     {!favorites.isEnabled && <p className="rounded-lg border border-dashed p-6 text-muted-foreground">Log in with Nostr to save podcasts and sync them across your devices.</p>}
-    {favorites.isEnabled && <LibrarySyncStatus name="Saved podcasts" hasReadRelays={favorites.hasReadRelays} isFetching={favorites.isFetching} isError={favorites.isError} isPartial={favorites.isPartial} onRetry={() => void favorites.refetch()} />}
+    {favorites.isEnabled && <LibrarySyncStatus name="Saved podcasts" hasReadRelays={favorites.hasReadRelays} isFetching={favorites.isFetching} isError={favorites.isError} isPartial={favorites.isPartial} onRetry={() => favorites.refetch()} />}
 
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-2xl font-bold"><Mic className="size-5 text-primary" /> Shows</h2>

@@ -290,19 +290,19 @@ export default function AudioDetailPage() {
   if (!trackId) return <div className="p-6"><h1 className="text-2xl font-bold">Audio item not found</h1><p className="mt-2 text-muted-foreground">This link is missing its track identifier.</p></div>;
 
   if (isLoading) return <div className="space-y-5 p-4 sm:p-6"><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-24 rounded-xl" /></div>;
-  if (!trackWithPodcastShow && radioId) return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this station" : "Station unavailable"}</h1><PageStatusBadge issues={detailLoadError ? [{ label: "The Radio Browser directory couldn't be reached" }] : []} onRetry={() => void radioStation.refetch()} isRetrying={radioStation.isFetching} /><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The Radio Browser directory could not be reached." : "This station may have been removed or no longer has a secure stream."}</p><Link to="/radio" className="text-sm font-semibold text-primary underline">Browse radio stations</Link></div>;
+  if (!trackWithPodcastShow && radioId) return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this station" : "Station unavailable"}</h1><PageStatusBadge issues={detailLoadError ? [{ label: "The Radio Browser directory couldn't be reached" }] : []} onRetry={() => radioStation.refetch()} isRetrying={radioStation.isFetching} /><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The Radio Browser directory could not be reached." : "This station may have been removed or no longer has a secure stream."}</p><Link to="/radio" className="text-sm font-semibold text-primary underline">Browse radio stations</Link></div>;
   if (!trackWithPodcastShow) {
-    const retryDetail = () => {
-      void directLookup.refetch();
-      void librivoxBook.refetch();
-      void gutenbergBook.refetch();
-      void fountainShow.refetch();
-      void fountainEpisodes.refetch();
-      void podcastIndexShow.refetch();
-      void podcastIndexEpisodes.refetch();
-      void podcastIndexEpisode.refetch();
-    };
-    return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this audio" : "Audio item unavailable"}</h1><PageStatusBadge showRelaySettingsLink issues={detailLoadError ? [{ label: "This audio item couldn't be loaded from the available sources" }] : []} onRetry={retryDetail} isRetrying={directLookup.isFetching || fountainShow.isFetching || fountainEpisodes.isFetching || podcastIndexShow.isFetching || podcastIndexEpisodes.isFetching || podcastIndexEpisode.isFetching} /><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The source may be temporarily unavailable. You can also open the item from its original list." : <>This item is no longer available from the selected relays or catalog. It may have been removed, or your current sources may not include it. <strong className="font-semibold text-foreground">The relay hosting the track may not have responded.</strong></>}</p>{unsupportedExternalId && <p className="text-sm text-muted-foreground">This external podcast link doesn’t contain a supported episode identifier.</p>}<Link to="/music" className="text-sm font-semibold text-primary underline">Explore music</Link></div>;
+    const retryDetail = () => Promise.all([
+      directLookup.refetch(),
+      librivoxBook.refetch(),
+      gutenbergBook.refetch(),
+      fountainShow.refetch(),
+      fountainEpisodes.refetch(),
+      podcastIndexShow.refetch(),
+      podcastIndexEpisodes.refetch(),
+      podcastIndexEpisode.refetch(),
+    ]);
+    return <div className="space-y-3 p-6"><h1 className="text-2xl font-bold">{detailLoadError ? "Couldn’t load this audio" : "Audio item unavailable"}</h1><PageStatusBadge showRelaySettingsLink issues={detailLoadError ? [{ label: "This audio item couldn't be loaded from the available sources" }] : []} onRetry={retryDetail} isRetrying={directLookup.isFetching || librivoxBook.isFetching || gutenbergBook.isFetching || fountainShow.isFetching || fountainEpisodes.isFetching || podcastIndexShow.isFetching || podcastIndexEpisodes.isFetching || podcastIndexEpisode.isFetching} /><p className="max-w-xl text-sm text-muted-foreground">{detailLoadError ? "The source may be temporarily unavailable. You can also open the item from its original list." : <>This item is no longer available from the selected relays or catalog. It may have been removed, or your current sources may not include it. <strong className="font-semibold text-foreground">The relay hosting the track may not have responded.</strong></>}</p>{unsupportedExternalId && <p className="text-sm text-muted-foreground">This external podcast link doesn’t contain a supported episode identifier.</p>}<Link to="/music" className="text-sm font-semibold text-primary underline">Explore music</Link></div>;
   }
 
   // A loaded Wavlake catalog record is richer than a link's own fields, so it wins; the link's playable
@@ -355,7 +355,7 @@ export default function AudioDetailPage() {
       </div>
     </header>
 
-    <PageStatusBadge issues={pageIssues} onRetry={() => void radioStation.refetch()} isRetrying={radioStation.isFetching} />
+    <PageStatusBadge issues={pageIssues} onRetry={() => radioStation.refetch()} isRetrying={radioStation.isFetching} />
 
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" className="rounded-full" onClick={() => isCurrent ? player.togglePlay() : track.source === 'radio-browser' ? player.playStation(track) : player.playTrack(track)}><span className="mr-2">{isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}</span>{isPlaying ? "Pause" : "Play"}</Button>

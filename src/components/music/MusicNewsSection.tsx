@@ -97,7 +97,7 @@ function isNewsEventsSnapshot(value: unknown): value is NewsEventsSnapshot {
   return snapshot.news !== undefined || snapshot.events !== undefined;
 }
 
-export function MusicNewsSection({ enabled = true, home = false, sessionScope, onIssuesChange, retrySignal }: { enabled?: boolean; home?: boolean; sessionScope?: string; onIssuesChange?: (issues: PageStatusIssue[]) => void; retrySignal?: number } = {}) {
+export function MusicNewsSection({ enabled = true, home = false, sessionScope, onIssuesChange, onRetryingChange, retrySignal }: { enabled?: boolean; home?: boolean; sessionScope?: string; onIssuesChange?: (issues: PageStatusIssue[]) => void; onRetryingChange?: (retrying: boolean) => void; retrySignal?: number } = {}) {
   const { user } = useCurrentUser();
   const snapshotKey = `music-news-events:${user?.pubkey ?? "public"}`;
   const stored = useMemo(() => home ? readHomeSessionSnapshot(snapshotKey, isNewsEventsSnapshot) : null, [home, snapshotKey]);
@@ -166,6 +166,10 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope, o
     if (enabled) void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retrySignal]);
+
+  useEffect(() => {
+    onRetryingChange?.(enabled && refreshing);
+  }, [enabled, refreshing, onRetryingChange]);
 
   useEffect(() => {
     if (!onIssuesChange) return;

@@ -63,7 +63,7 @@ export function MyUploadsManager() {
   const hasError = authorTracks.isError && identifiedTracks.isError && allOwnedTracks.length === 0;
   const visibleAlbumCount = albums.filter(album => album.tracks.some(track => track.visibility !== "hidden")).length;
   const [expandedAlbumId, setExpandedAlbumId] = useState<string>();
-  const retryUploads = () => { void authorTracks.refetch(); void identifiedTracks.refetch(); };
+  const retryUploads = () => Promise.all([authorTracks.refetch(), identifiedTracks.refetch()]);
   const uploadsRetrying = authorTracks.isFetching || identifiedTracks.isFetching;
   useSeoMeta({ title: `My uploads — ${ownerName} — Ostrify` });
 

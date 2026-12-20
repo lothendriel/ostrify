@@ -430,7 +430,7 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
               <HostSuggestions
                 suggestions={suggestions.pending}
                 failed={suggestions.isError}
-                onRetry={() => void suggestions.refetch()}
+                onRetry={() => suggestions.refetch()}
                 onAccept={acceptSuggestion}
                 onDismiss={dismissSuggestion}
                 disabled={false}
@@ -442,7 +442,7 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
                 loading={followedPeople.isLoading || mutual.isLoading}
                 failed={!(followedPeople.isLoading || mutual.isLoading) && (followedPeople.isError || mutual.isError)}
                 onInvite={inviteFriends}
-                onRetry={() => { void followedPeople.refetch(); void mutual.refetch(); }}
+                onRetry={() => Promise.all([followedPeople.refetch(), mutual.refetch()])}
               />
             </div>
           )}
@@ -452,7 +452,7 @@ export function RoomView({ room, playback }: { room: ListeningRoom; playback: Re
           messages={chat.data ?? []}
           isLoading={chat.isLoading}
           failed={chat.isError}
-          onRetry={() => void chat.refetch()}
+          onRetry={() => chat.refetch()}
           closed={room.closed}
           pending={chat.send.isPending}
           onSend={async payload => { await chat.send.mutateAsync(payload); }}

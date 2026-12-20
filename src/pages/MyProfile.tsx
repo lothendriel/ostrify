@@ -72,15 +72,16 @@ export default function MyProfile() {
     ...(playlists.isError ? [{ label: "Couldn't load playlists and liked songs" }] : []),
     ...(savedTracks.data?.unavailable ? [{ label: `${savedTracks.data.unavailable} saved track${savedTracks.data.unavailable === 1 ? '' : 's'} couldn't be loaded` }] : []),
   ];
-  const retryProfile = () => {
-    void privacy.refetch();
-    void artists.refetch();
-    void followedPeople.refetch();
-    void savedAlbums.refetch();
-    void podcastFavorites.refetch();
-    void playlists.refetch();
-  };
-  const profileRetrying = privacy.isLoading || artists.isFetching || followedPeople.isFetching || savedAlbums.isFetching || podcastFavorites.isFetching || playlists.isFetching;
+  const retryProfile = () => Promise.all([
+    privacy.refetch(),
+    artists.refetch(),
+    followedPeople.refetch(),
+    savedAlbums.refetch(),
+    podcastFavorites.refetch(),
+    playlists.refetch(),
+    savedTracks.refetch(),
+  ]);
+  const profileRetrying = privacy.isLoading || artists.isFetching || followedPeople.isFetching || savedAlbums.isFetching || podcastFavorites.isFetching || playlists.isFetching || savedTracks.isFetching;
   return <div className="min-h-full w-full pb-10">
     <header className="relative isolate flex min-h-[320px] flex-col justify-start gap-5 overflow-hidden ostrify-profile-hero px-5 pb-7 pt-16 sm:min-h-[340px] sm:flex-row sm:items-end sm:gap-6 sm:px-6 sm:pb-7">
       {banner && <img src={banner} alt="" fetchPriority="high" decoding="async" className="absolute inset-0 z-0 size-full object-cover opacity-40" />}

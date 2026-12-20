@@ -59,7 +59,7 @@ export function NostrPodcastShowPage() {
       <TrackArtwork track={{ id: `nostr:${pubkey}`, title, image, kind: 'podcast' }} className="size-32 shrink-0" rounded="rounded-xl" />
       <div className="min-w-0 flex-1"><p className="text-sm font-semibold uppercase tracking-wider text-brand-violet">Nostr podcast show</p><h1 className="mt-2 break-words text-3xl font-bold sm:text-4xl">{title}</h1>{show.data?.description && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground">{show.data.description}</p>}<div className="mt-4 flex flex-wrap items-center gap-2"><span className="rounded-full bg-card text-card-foreground"><SharePageButton title={title} pagePath={`/podcasts/show/${pubkey}`} pageType="podcast show" referenceTags={show.data?.event ? [['q', show.data.event.id, '', pubkey]] : [['p', pubkey]]} /></span>{favorite && <Button type="button" variant="secondary" size="sm" disabled={!favorites.isEnabled || favorites.isLoading || actions.toggleFavorite.isPending} aria-pressed={!!saved} onClick={() => actions.toggleFavorite.mutate({ favorite: saved ?? favorite, saved: !saved })}><Heart className="size-4" fill={saved ? 'currentColor' : 'none'} />{!favorites.isEnabled ? 'Log in to save' : saved ? 'Saved' : 'Save show'}</Button>}<Link to={`/${nip19.npubEncode(pubkey)}`} className="text-sm font-medium text-primary hover:underline">View publisher profile</Link><PlayerZapButton profilePubkey={pubkey} className="size-9 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" iconClassName="size-4" /></div></div>
     </header>
-    <div className="-mt-2"><PageStatusBadge issues={showIssues} onRetry={() => { void show.refetch(); void episodes.refetch(); }} isRetrying={show.isFetching || episodes.isFetching} /></div>
+    <div className="-mt-2"><PageStatusBadge issues={showIssues} onRetry={() => Promise.all([show.refetch(), episodes.refetch()])} isRetrying={show.isFetching || episodes.isFetching} /></div>
     <section className="space-y-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-2xl font-bold">Episodes</h2><p className="text-sm text-muted-foreground">Recent playable episodes from this show’s Nostr account. Relay results may be incomplete.</p></div><div className="flex gap-2"><Button type="button" disabled={!tracks.length} onClick={() => player.playQueue(tracks)}><Play className="size-4 fill-current" />Play episodes</Button></div></div>
       {episodes.isLoading && !tracks.length ? <div className="space-y-3"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div> : episodes.isError && !tracks.length ? <div role="alert" className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Couldn’t check this show’s episodes on your relays. <button type="button" className="font-semibold text-primary underline" onClick={() => void episodes.refetch()}>Try again</button></div> : tracks.length && showInfo ? <PodcastEpisodeList tracks={tracks} show={showInfo} favorites={favorites.data} onToggleFavorite={(item, value) => actions.toggleFavorite.mutate({ favorite: item, saved: value })} onPlayTrack={track => player.playTrack(track)} saving={actions.toggleFavorite.isPending} userLoggedIn={favorites.isEnabled} /> : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No playable episodes were found on the relays that responded. Check your relay settings or refresh.</div>}
       {tracks.length >= 100 && <p className="text-xs text-muted-foreground">Showing up to 100 recent episodes per event type; older episodes may not appear.</p>}
@@ -91,11 +91,11 @@ export function CombinedPodcastEpisodesPage() {
     ...(nostrEpisodes.isError && fountainTracks.length > 0 ? [{ label: "Nostr episodes couldn't be refreshed" }] : []),
     ...(isError ? [{ label: "Podcast episodes couldn't be loaded" }] : []),
   ];
-  const retryCombined = () => {
-    void nostrEpisodes.refetch();
-    void fountainQuery.refetch();
-    void fountainQuery.retryFountainLookups();
-  };
+  const retryCombined = () => Promise.all([
+    nostrEpisodes.refetch(),
+    fountainQuery.refetch(),
+    fountainQuery.retryFountainLookups(),
+  ]);
 
   useSeoMeta({ title: "Podcast episodes — Ostrify" });
   useEffect(() => {
@@ -125,9 +125,9 @@ export function CombinedPodcastEpisodesPage() {
       <p className="text-sm font-semibold uppercase tracking-wider text-primary">Nostr + Fountain.fm</p>
       <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Podcast episodes</h1>
       <p className="mt-2 text-muted-foreground">Recent playable episodes from Nostr and Fountain.fm, combined and ordered by publish date.</p>
-      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={combinedIssues} onRetry={retryCombined} isRetrying={nostrEpisodes.isFetching || fountainQuery.isFetching} />
+      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={combinedIssues} onRetry={retryCombined} isRetrying={nostrEpisodes.isFetching || fountainQuery.isFetching || fountainQuery.isRetryingFountainLookups} />
     </header>
-    {fountainQuery.fountainLookupFailures.length > 0 && <FountainLookupStatus item="episode" count={fountainQuery.fountainLookupFailures.length} summary={fountainQuery.fountainLookupFailureSummary} isRetrying={fountainQuery.isRetryingFountainLookups} onRetry={() => void fountainQuery.retryFountainLookups()} hasResults={fountainTracks.length > 0} />}
+    {fountainQuery.fountainLookupFailures.length > 0 && <FountainLookupStatus item="episode" count={fountainQuery.fountainLookupFailures.length} summary={fountainQuery.fountainLookupFailureSummary} isRetrying={fountainQuery.isRetryingFountainLookups} onRetry={() => fountainQuery.retryFountainLookups()} hasResults={fountainTracks.length > 0} />}
     {nostrEpisodes.isError && fountainTracks.length > 0 && <p role="status" className="text-sm text-muted-foreground">Nostr episodes couldn’t be refreshed; available Fountain results are shown. <button type="button" className="underline" onClick={() => void nostrEpisodes.refetch()}>Retry Nostr</button></p>}
     {isError && <p role="alert" className="text-sm text-destructive">Couldn’t load podcast episodes. <button type="button" className="underline" onClick={() => { void nostrEpisodes.refetch(); void fountainQuery.refetch(); }}>Try again</button></p>}
     {!isLoading && !isError && !tracks.length && !nostrEpisodes.hasNextPage
@@ -236,7 +236,7 @@ export function PodcastBrowsePage({ type }: { type: "shows" | "episodes" }) {
   return <div className="p-4 sm:p-6 space-y-6">
 
     <header><p className="text-sm font-semibold text-primary uppercase tracking-wider">Nostr podcasts</p><h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">{title}</h1><p className="mt-2 text-muted-foreground">{type === "shows" ? "Shows discovered from NIP-F4 episodes and podcast metadata on your read relays, ordered by episode references." : "Recent playable podcast episodes discovered from your read relays."}</p>
-      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={browseIssues} onRetry={() => void (type === "shows" ? showsQuery.refetch() : episodesQuery.refetch())} isRetrying={type === "shows" ? showsQuery.isFetching : episodesQuery.isFetching} /></header>
+      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={browseIssues} onRetry={() => (type === "shows" ? showsQuery.refetch() : episodesQuery.refetch())} isRetrying={type === "shows" ? showsQuery.isFetching : episodesQuery.isFetching} /></header>
     {isLoading && itemsCount === 0 && (type === "shows" ? <ShowSkeletonGrid /> : <TrackSkeletonGrid />)}
     {((type === "shows" ? showsQuery.data.length > 0 && showsQuery.isRefetchError : tracks.length > 0 && episodesQuery.isRefetchError) || (type === "shows" ? showsQuery.data.length > 0 && showsQuery.isFetchNextPageError : tracks.length > 0 && episodesQuery.isFetchNextPageError)) && <p role="status" className="text-sm text-muted-foreground">Some relay results could not be refreshed. Previously loaded results are still shown. <button type="button" className="underline" onClick={() => void (type === "shows" ? showsQuery.refetch() : episodesQuery.refetch())}>Retry</button></p>}
     {isError && !itemsCount && <p role="alert" className="text-sm text-destructive">Couldn’t load Nostr {type}. <button type="button" className="underline" onClick={() => void (type === "shows" ? showsQuery.refetch() : episodesQuery.refetch())}>Try again</button></p>}
@@ -266,10 +266,10 @@ function FountainShowsPage() {
     ...(showsQuery.lookupFailures.length > 0 ? [{ label: `${showsQuery.lookupFailures.length} Fountain show lookup${showsQuery.lookupFailures.length === 1 ? "" : "s"} failed` }] : []),
     ...(showsQuery.isError && !shows.length ? [{ label: "Fountain RSS shows couldn't be loaded" }] : []),
   ];
-  const retryShows = () => {
-    void showsQuery.refetch();
-    void showsQuery.retryFountainShowLookups();
-  };
+  const retryShows = () => Promise.all([
+    showsQuery.refetch(),
+    showsQuery.retryFountainShowLookups(),
+  ]);
 
   useSeoMeta({ title: "Fountain RSS shows — Podcasts — Ostrify" });
   useEffect(() => {
@@ -300,7 +300,7 @@ function FountainShowsPage() {
 
     <header><p className="text-sm font-semibold uppercase tracking-wider text-primary">Fountain.fm</p><h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Fountain RSS shows</h1><p className="mt-2 text-muted-foreground">Shows found through Nostr references with a public Fountain RSS feed.</p>
       <PageStatusBadge className="mt-4" issues={showsIssues} onRetry={retryShows} isRetrying={showsQuery.isFetching || showsQuery.isRetryingFountainLookups} /></header>
-    {showsQuery.lookupFailures.length > 0 && <FountainLookupStatus item="show" count={showsQuery.lookupFailures.length} summary={showsQuery.fountainLookupFailureSummary} isRetrying={showsQuery.isRetryingFountainLookups} onRetry={() => void showsQuery.retryFountainShowLookups()} hasResults={shows.length > 0} />}
+    {showsQuery.lookupFailures.length > 0 && <FountainLookupStatus item="show" count={showsQuery.lookupFailures.length} summary={showsQuery.fountainLookupFailureSummary} isRetrying={showsQuery.isRetryingFountainLookups} onRetry={() => showsQuery.retryFountainShowLookups()} hasResults={shows.length > 0} />}
     {showsQuery.isResolvingFountainShows && shows.length > 0 && <p role="status" className="text-sm text-muted-foreground">Loading more Fountain show references…</p>}
     {showsQuery.isLoading && !shows.length && <ShowSkeletonGrid />}
     {showsQuery.isError && !shows.length && <p role="alert" className="text-sm text-destructive">Couldn’t load Fountain shows. <button type="button" className="underline" onClick={() => void showsQuery.refetch()}>Try again</button></p>}
@@ -325,10 +325,10 @@ function FountainEpisodesPage() {
     ...(episodes.fountainLookupFailures.length > 0 ? [{ label: `${episodes.fountainLookupFailures.length} Fountain episode lookup${episodes.fountainLookupFailures.length === 1 ? "" : "s"} failed` }] : []),
     ...(episodes.isError && !tracks.length ? [{ label: "Fountain episodes couldn't be loaded" }] : []),
   ];
-  const retryEpisodes = () => {
-    void episodes.refetch();
-    void episodes.retryFountainLookups();
-  };
+  const retryEpisodes = () => Promise.all([
+    episodes.refetch(),
+    episodes.retryFountainLookups(),
+  ]);
 
   useSeoMeta({ title: "Latest Fountain episodes — Podcasts — Ostrify" });
   useEffect(() => {
@@ -358,8 +358,8 @@ function FountainEpisodesPage() {
   return <main className="space-y-6 p-4 sm:p-6">
 
     <header><p className="text-sm font-semibold uppercase tracking-wider text-primary">Fountain.fm</p><h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Latest Fountain episodes</h1><p className="mt-2 text-muted-foreground">Fountain episodes currently referenced on Nostr.</p>
-      <PageStatusBadge className="mt-4" issues={episodeIssues} onRetry={retryEpisodes} isRetrying={episodes.isFetching} /></header>
-    {episodes.fountainLookupFailures.length > 0 && <FountainLookupStatus item="episode" count={episodes.fountainLookupFailures.length} summary={episodes.fountainLookupFailureSummary} isRetrying={episodes.isRetryingFountainLookups} onRetry={() => void episodes.retryFountainLookups()} hasResults={tracks.length > 0} />}
+      <PageStatusBadge className="mt-4" issues={episodeIssues} onRetry={retryEpisodes} isRetrying={episodes.isFetching || episodes.isRetryingFountainLookups} /></header>
+    {episodes.fountainLookupFailures.length > 0 && <FountainLookupStatus item="episode" count={episodes.fountainLookupFailures.length} summary={episodes.fountainLookupFailureSummary} isRetrying={episodes.isRetryingFountainLookups} onRetry={() => episodes.retryFountainLookups()} hasResults={tracks.length > 0} />}
     {episodes.isResolvingFountainReferences && tracks.length > 0 && <p role="status" className="text-sm text-muted-foreground">Resolving more Fountain episode references…</p>}
     {episodes.isLoading && !tracks.length && <TrackSkeletonGrid />}
     {episodes.isError && !tracks.length && <p role="alert" className="text-sm text-destructive">Couldn’t load podcast episodes. <button type="button" className="underline" onClick={() => void episodes.refetch()}>Try again</button></p>}
@@ -428,17 +428,16 @@ const PodcastsPage = () => {
   const mainPageIssues = usePodcastPageIssues({ source, nostrShows, nostrEpisodes, fountainShows, fountainEpisodes: episodes });
   const mainPageRetrying = source === "nostr"
     ? nostrShows.isFetching || nostrEpisodes.isFetching
-    : source === "fountain" ? fountainShows.isFetching || episodes.isFetching : false;
+    : source === "fountain" ? fountainShows.isFetching || episodes.isFetching || fountainShows.isRetryingFountainLookups || episodes.isRetryingFountainLookups : false;
   const retryMainPage = () => {
-    if (source === "nostr") {
-      void nostrShows.refetch();
-      void nostrEpisodes.refetch();
-    } else if (source === "fountain") {
-      void fountainShows.refetch();
-      void episodes.refetch();
-      fountainShows.retryFountainShowLookups();
-      episodes.retryFountainLookups();
-    }
+    if (source === "nostr") return Promise.all([nostrShows.refetch(), nostrEpisodes.refetch()]);
+    if (source === "fountain") return Promise.all([
+      fountainShows.refetch(),
+      episodes.refetch(),
+      fountainShows.retryFountainShowLookups(),
+      episodes.retryFountainLookups(),
+    ]);
+    return Promise.resolve();
   };
   const selectedTracks = source === "nostr" ? nostrTracks : fountainTracks;
   const selectedTracksLoading = source === "nostr" ? nostrEpisodes.isLoading : source === "fountain" && episodes.isLoading;
@@ -486,7 +485,7 @@ const PodcastsPage = () => {
         </TabsList>
 
         <TabsContent value="directory" className="mt-6 space-y-8">
-          {activeShow ? <PodcastIndexShow show={activeShow} tracks={directoryEpisodes.data ?? []} isLoading={directoryEpisodes.isLoading} isError={directoryEpisodes.isError} onRetry={() => void directoryEpisodes.refetch()} onPlay={() => { if (directoryEpisodes.data?.length) player.playQueue(directoryEpisodes.data); }} onPlayTrack={track => player.playTrack(track)} favorites={podcastFavorites.data} onToggleFavorite={(favorite, saved) => podcastFavoriteActions.toggleFavorite.mutate({ favorite, saved })} saving={podcastFavoriteActions.toggleFavorite.isPending} userLoggedIn={podcastFavorites.isEnabled} /> : <section className="space-y-4">
+          {activeShow ? <PodcastIndexShow show={activeShow} tracks={directoryEpisodes.data ?? []} isLoading={directoryEpisodes.isLoading} isError={directoryEpisodes.isError} onRetry={() => directoryEpisodes.refetch()} onPlay={() => { if (directoryEpisodes.data?.length) player.playQueue(directoryEpisodes.data); }} onPlayTrack={track => player.playTrack(track)} favorites={podcastFavorites.data} onToggleFavorite={(favorite, saved) => podcastFavoriteActions.toggleFavorite.mutate({ favorite, saved })} saving={podcastFavoriteActions.toggleFavorite.isPending} userLoggedIn={podcastFavorites.isEnabled} /> : <section className="space-y-4">
             <div><h2 className="text-2xl font-bold">Search podcasts</h2><p className="text-sm text-muted-foreground">Find shows in the Podcast Index directory and browse their latest episodes.</p></div>
             <div className="relative max-w-xl"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search shows, hosts, and topics" aria-label="Search podcasts" maxLength={120} className="pl-10" /></div>
             {search.trim().length < 2 ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">Enter at least two characters to search the podcast directory.</div> : ((podcastSearch.isLoading || debouncedSearch !== search.trim()) && !podcastSearch.data?.length) ? <ShowSkeletonGrid /> : podcastSearch.isError && !podcastSearch.data?.length ? <p role="alert" className="text-sm text-destructive">Couldn’t search Podcast Index: {podcastSearch.error.message}. <button type="button" className="underline" onClick={() => void podcastSearch.refetch()}>Try again</button></p> : podcastSearch.data?.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">{podcastSearch.data.map(show => <article key={show.id} className="rounded-xl bg-secondary/40 p-3"><button type="button" onClick={() => setSelectedShow(show)} className="group block w-full text-left focus-visible:outline-2 focus-visible:outline-primary"><div className="mb-3 aspect-square overflow-hidden rounded-lg bg-gradient-to-br from-fuchsia-800 to-purple-950">{sanitizeUrl(show.image) ? <img src={sanitizeUrl(show.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center"><Mic className="size-12 text-white/70" /></div>}</div><p className="truncate font-semibold">{show.title}</p><p className="mt-1 truncate text-sm text-muted-foreground">{show.publisher || "Podcast show"}</p></button></article>)}</div> : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No shows found. Try another search.</div>}

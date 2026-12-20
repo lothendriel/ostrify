@@ -167,7 +167,7 @@ const SearchPage = () => {
   const failedSources = sources.filter(source => source.isError);
   // Every source failed and nothing came back: report an outage rather than an empty result.
   const allFailed = noResults && failedSources.length > 0 && failedSources.length === sources.length;
-  const retryFailed = () => { for (const source of failedSources) source.retry(); };
+  const retryFailed = () => Promise.all(failedSources.map(source => source.retry()));
   const pageIssues = failedSources.map(source => ({ label: `${source.label} is unavailable right now` }));
   const retryingSearch = sources.some(source => source.isLoading);
 

@@ -31,10 +31,7 @@ export default function PublicMusicPlaylistPage() {
   const name = authorQuery.data?.metadata?.display_name || authorQuery.data?.metadata?.name || (playlist ? genUserName(playlist.pubkey) : 'Nostr publisher');
   const image = sanitizeUrl(playlist?.image);
   const isRetryPending = tracksQuery.isFetching || playlistQuery.isFetching;
-  const retryPage = () => {
-    void playlistQuery.refetch();
-    void tracksQuery.refetch();
-  };
+  const retryPage = () => Promise.all([playlistQuery.refetch(), tracksQuery.refetch()]);
   const { user } = useCurrentUser();
   const savedPlaylists = useSavedPlaylists(!!user);
   const savedActions = useSavedPlaylistActions();
@@ -49,7 +46,7 @@ export default function PublicMusicPlaylistPage() {
   useSeoMeta({ title: `${playlist?.title ?? 'Ostrify playlist'} — Ostrify`, description: playlist?.description ?? 'An Ostrify playlist shared on Nostr.' });
 
   if (playlistQuery.isLoading && !playlistQuery.data) return <div className="space-y-6 p-6"><Skeleton className="h-56 w-full rounded-xl" /><Skeleton className="h-80 w-full rounded-xl" /></div>;
-  if (playlistQuery.isError && !playlistQuery.data) return <div className="space-y-3 p-6 text-center"><h1 className="text-2xl font-bold">Couldn’t load this Ostrify playlist</h1><PageStatusBadge showRelaySettingsLink issues={[{ label: "This playlist couldn't be loaded from your relays" }]} onRetry={() => void playlistQuery.refetch()} isRetrying={playlistQuery.isFetching} /><p className="text-muted-foreground">Check your read relays.</p></div>;
+  if (playlistQuery.isError && !playlistQuery.data) return <div className="space-y-3 p-6 text-center"><h1 className="text-2xl font-bold">Couldn’t load this Ostrify playlist</h1><PageStatusBadge showRelaySettingsLink issues={[{ label: "This playlist couldn't be loaded from your relays" }]} onRetry={() => playlistQuery.refetch()} isRetrying={playlistQuery.isFetching} /><p className="text-muted-foreground">Check your read relays.</p></div>;
   if (!playlist) return <div className="space-y-3 py-24 text-center"><p className="text-muted-foreground">Public Ostrify playlist not found on the configured read relays. It may have been removed or the relays may not have synced it yet.</p></div>;
 
   const unavailableTracks = tracksQuery.data?.unavailable ?? 0;

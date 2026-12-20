@@ -465,13 +465,31 @@ export default function MusicDiscovery() {
     return [];
   })();
   const retryActiveTab = () => {
-    if (activeTab === 'nostr') void feed.refetch();
-    else if (activeTab === 'streams') { void live.refetch(); void tunestr.refetch(); }
-    else if (activeTab === 'wavlake') { void wavlakeCatalog.refetch(); void wavlakeRankings.refetch(); }
-    else if (activeTab === 'podcast-index') void tuniverseReleases.refetch();
-    else if (activeTab === 'odysee') void odysee.refetch();
+    // Retry only the sources that are actually reporting problems on this tab.
+    if (activeTab === 'nostr') {
+      const pending: Promise<unknown>[] = [];
+      if (feed.isError || failed.length > 0) pending.push(feed.refetch());
+      if (playlists.isError || playlistFailed.length > 0) pending.push(playlists.refetch());
+      if (pending.length === 0) pending.push(feed.refetch());
+      return Promise.all(pending);
+    }
+    if (activeTab === 'streams') {
+      const pending: Promise<unknown>[] = [];
+      if (liveFailedRelays.length > 0 || liveNeverCompleted) pending.push(live.refetch());
+      if (tunestr.isError || tunestrFailed.length > 0 || tunestrRevisionsUnconfirmed) pending.push(tunestr.refetch());
+      return Promise.all(pending);
+    }
+    if (activeTab === 'wavlake') {
+      const pending: Promise<unknown>[] = [];
+      if (wavlakeCatalog.isError) pending.push(wavlakeCatalog.refetch());
+      if (wavlakeRankings.isError) pending.push(wavlakeRankings.refetch());
+      return Promise.all(pending);
+    }
+    if (activeTab === 'podcast-index') return tuniverseReleases.isError ? tuniverseReleases.refetch() : Promise.resolve();
+    if (activeTab === 'odysee') return odysee.isError ? odysee.refetch() : Promise.resolve();
+    return Promise.resolve();
   };
-  const retryingActiveTab = activeTab === 'nostr' ? feed.isFetching : activeTab === 'streams' ? live.isFetching || tunestr.isFetching : activeTab === 'wavlake' ? wavlakeCatalog.isFetching || wavlakeRankings.isFetching : activeTab === 'podcast-index' ? tuniverseReleases.isFetching : activeTab === 'odysee' ? odysee.isFetching : false;
+  const retryingActiveTab = activeTab === 'nostr' ? feed.isFetching || playlists.isFetching : activeTab === 'streams' ? live.isFetching || tunestr.isFetching : activeTab === 'wavlake' ? wavlakeCatalog.isFetching || wavlakeRankings.isFetching : activeTab === 'podcast-index' ? tuniverseReleases.isFetching : activeTab === 'odysee' ? odysee.isFetching : false;
   const tunedStreams = useMemo(() => mergeTunestrPages(tunestr.data?.pages ?? []), [tunestr.data]);
   const liveStreams = live.streams;
   const recordings = tunedStreams.filter(stream => !stream.isLive);

@@ -48,7 +48,7 @@ export default function ArtistAlbumPage() {
     <header>
       <p className="text-sm font-semibold uppercase tracking-wider text-brand-violet">Nostr album</p>
       <h1 className="mt-2 break-words text-3xl font-bold tracking-tight sm:text-4xl">{title || 'Album'}</h1>
-      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[{ label: "This album's tracks couldn't be loaded from your relays" }]} onRetry={() => void query.refetch()} isRetrying={query.isFetching} />
+      <PageStatusBadge className="mt-4" showRelaySettingsLink issues={[{ label: "This album's tracks couldn't be loaded from your relays" }]} onRetry={() => query.refetch()} isRetrying={query.isFetching} />
     </header>
     <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">This album’s tracks couldn’t be loaded from your selected relays right now.</div>
   </div>;

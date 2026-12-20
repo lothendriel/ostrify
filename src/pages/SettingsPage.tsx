@@ -161,7 +161,7 @@ const SettingsPage = () => {
         <CardHeader>
           <CardTitle>Ostrify directory</CardTitle>
           <CardDescription>Opt in to a public Nostr listing so people can find your name and profile picture in Ostrify. This does not share your listening activity. Turning it off publishes a withdrawal; relays or clients may retain older copies.</CardDescription>
-          <PageStatusBadge className="mt-2 self-start" showRelaySettingsLink issues={directoryIssues} onRetry={() => void directory.refetch()} isRetrying={directory.isFetching} />
+          <PageStatusBadge className="mt-2 self-start" showRelaySettingsLink issues={directoryIssues} onRetry={() => directory.refetch()} isRetrying={directory.isFetching} />
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex items-center gap-3"><Switch id="directory-visibility" checked={directory.enabled} disabled={!user || !directory.hasReadRelays || directory.isLoading || directory.isError || directory.update.isPending} onCheckedChange={(active) => directory.update.mutate(active, { onSuccess: () => toast({ title: active ? 'Directory listing published' : 'Directory listing withdrawn', description: active ? 'Your profile is publicly discoverable on relays that received the listing.' : 'Your withdrawal was published. Other relays may retain older copies.' }), onError: (error) => toast({ title: 'Could not update directory visibility', description: error.message, variant: 'destructive' }) })} /><label htmlFor="directory-visibility" className="text-sm font-medium">Make my Ostrify profile discoverable</label></div>
@@ -176,7 +176,7 @@ const SettingsPage = () => {
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><UserRound className="size-5 text-primary" /> Profile privacy</CardTitle>
           <CardDescription>Choose which sections are visible on your public Ostrify profile. These privacy preferences are published in your Ostrify Nostr follow set. This only controls how Ostrify displays the sections; data and older copies may remain available on relays or to other clients.</CardDescription>
-          <PageStatusBadge className="mt-2 self-start" showRelaySettingsLink issues={privacyIssues} onRetry={() => void privacy.refetch()} isRetrying={privacy.isLoading} />
+          <PageStatusBadge className="mt-2 self-start" showRelaySettingsLink issues={privacyIssues} onRetry={() => privacy.refetch()} isRetrying={privacy.isLoading} />
         </CardHeader>
         <CardContent className="space-y-4">
           {privacy.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading privacy preferences…</p>}

@@ -69,6 +69,18 @@ export function resetRelayHealth(url: string): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * Forget failure history for several relays at once. An explicit retry should check
+ * them like healthy relays instead of treating them as dormant and cutting them short.
+ */
+export function resetRelayHealthFor(urls: Iterable<string>): void {
+  let changed = false;
+  for (const url of urls) {
+    if (health.delete(relayKey(url))) changed = true;
+  }
+  if (changed) for (const listener of listeners) listener();
+}
+
 /** Run `listener` after each recorded outcome. Returns a function that stops listening. */
 export function onRelayHealthChange(listener: () => void): () => void {
   listeners.add(listener);

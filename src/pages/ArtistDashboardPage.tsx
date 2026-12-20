@@ -154,10 +154,7 @@ export default function ArtistDashboardPage() {
     ...(followersIncomplete ? [{ label: "Some follow lists could not be read; follower counts may be incomplete" }] : []),
     ...(dashboard.catalog.isError ? [{ label: "The Ostrify catalog status couldn't be checked right now" }] : []),
   ];
-  const retryDashboard = () => {
-    dashboard.refetch();
-    void followers.refetch();
-  };
+  const retryDashboard = () => Promise.all([dashboard.refetch(), followers.refetch()]);
   const dashboardRetrying = dashboard.isRefetching || followers.isFetching;
 
   if (invalidIdentifier) {

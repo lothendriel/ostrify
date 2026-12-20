@@ -49,7 +49,7 @@ export default function StreamPage() {
   if (!data) {
     return <div className="space-y-3 p-6">
       <h1 className="flex items-center gap-2 text-2xl font-bold"><TriangleAlert className="size-5 text-amber-500" aria-hidden="true" /> Stream unavailable</h1>
-      <PageStatusBadge showRelaySettingsLink issues={stream.isError ? [{ label: "This stream couldn't be loaded from your relays" }] : []} onRetry={() => void stream.refetch()} isRetrying={stream.isFetching} />
+      <PageStatusBadge showRelaySettingsLink issues={stream.isError ? [{ label: "This stream couldn't be loaded from your relays" }] : []} onRetry={() => stream.refetch()} isRetrying={stream.isFetching} />
       <p className="max-w-xl text-muted-foreground">This stream could not be found on your current relays. It may have ended, been replaced by a newer announcement, or be published to a relay you do not read from.</p>
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="ghost"><Link to="/music?source=streams">Browse live streams</Link></Button>

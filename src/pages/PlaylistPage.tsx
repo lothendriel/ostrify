@@ -168,7 +168,7 @@ const PlaylistPage = () => {
         <h1 className="text-2xl font-bold">Playlist</h1>
         {isOwn ? (
           user
-            ? <LibrarySyncStatus name="This playlist" hasReadRelays={own.hasReadRelays} isFetching={own.isFetching} isError={own.isError} isPartial={!!own.isPartial} onRetry={() => { void own.refetch(); void refetch(); }} isRetrying={own.isFetching || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} />
+            ? <LibrarySyncStatus name="This playlist" hasReadRelays={own.hasReadRelays} isFetching={own.isFetching} isError={own.isError} isPartial={!!own.isPartial} onRetry={() => Promise.all([own.refetch(), refetch()])} isRetrying={own.isFetching || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} />
             : <p className="text-muted-foreground">Sign in to load your playlists.</p>
         ) : (
           <p className="text-muted-foreground">
@@ -238,7 +238,7 @@ const PlaylistPage = () => {
             canInvite={isRegularOwnerPlaylist}
           />
         )}
-        <div className="mb-4"><LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => { void refetchLibrary(); void refetch(); }} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} /></div>
+        <div className="mb-4"><LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => Promise.all([refetchLibrary(), refetch()])} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} /></div>
         {tracks.length > 1 && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-64">

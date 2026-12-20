@@ -25,10 +25,10 @@ export default function MusicNewsPage() {
     ...(news.isFetchNextPageError ? [{ label: "More music news couldn't be loaded" }] : []),
     ...(newsIncomplete ? [{ label: `${news.incomplete} relay${news.incomplete === 1 ? "" : "s"} didn't finish checking; music news may be incomplete` }] : []),
   ];
-  const retryPage = () => {
-    void calendar.refetch();
-    void news.refetch();
-  };
+  const retryPage = () => Promise.all([
+    ...(calendarFailed || calendarIncomplete ? [calendar.refetch()] : []),
+    ...(news.isError || news.isFetchNextPageError || newsIncomplete ? [news.refetch()] : []),
+  ]);
   const retryingPage = calendar.loading || news.isFetching;
 
   useSeoMeta({

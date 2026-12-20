@@ -89,7 +89,7 @@ export default function MusicNewsPostPage({ filter }: { filter: NostrFilter }) {
 
       {!query.isPending && !event && (
         <div className="rounded-xl border border-dashed p-8 text-center">
-          {query.isError && <PageStatusBadge className="mb-4" showRelaySettingsLink issues={[{ label: "This music news post couldn't be loaded from your relays" }]} onRetry={() => void query.refetch()} isRetrying={query.isFetching} />}
+          {query.isError && <PageStatusBadge className="mb-4" showRelaySettingsLink issues={[{ label: "This music news post couldn't be loaded from your relays" }]} onRetry={() => query.refetch()} isRetrying={query.isFetching} />}
           <h1 className="text-xl font-semibold">Post not found</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             This music news post couldn’t be loaded from your enabled read relays. It may have been removed or may not be available yet.
