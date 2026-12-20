@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -103,6 +103,11 @@ export function DeviceListPanel() {
   const [liveBusy, setLiveBusy] = useState(false);
   const [liveNotice, setLiveNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [showOlder, setShowOlder] = useState(false);
+  /** Captured once, for the age cutoff when the list has not been fetched yet. */
+  const [mountedAt] = useState(() => Math.floor(Date.now() / 1000));
+  /** Mirrors `pending` so a second live snapshot can see one already waiting, even before a re-render. */
+  const pendingRef = useRef<PendingCopy | null>(null);
+  useEffect(() => { pendingRef.current = pending; }, [pending]);
   const pubkey = user?.pubkey;
 
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
@@ -155,7 +160,12 @@ export function DeviceListPanel() {
     },
   });
 
-  /** Messages arriving over the live DataChannel. The sender confirms nothing else; the receiver confirms the copy here. */
+  /**
+   * Messages arriving over the live DataChannel. A received snapshot opens the same confirmation dialog
+   * as the Nostr path; nothing replaces this browser's state until the user confirms. `done` is sent back
+   * only after a snapshot was decoded and accepted into the dialog, so the sender is not told "received"
+   * for a copy that was rejected or skipped.
+   */
   function handleLiveMessage(_from: string, msg: DeviceChannelMessage) {
     if (msg.t === 'done') {
       setLiveNotice({ tone: 'ok', text: 'The other browser received this browser’s state. Confirm the copy there to finish.' });
@@ -167,8 +177,14 @@ export function DeviceListPanel() {
         setLiveNotice({ tone: 'error', text: 'The state sent over the live connection could not be read.' });
         return;
       }
-      setPending({ snapshot, sentAt: Math.floor(Date.now() / 1000), newerFound: false });
-      link.send({ t: 'done' });
+      if (pendingRef.current) {
+        setLiveNotice({ tone: 'error', text: 'A copy is already waiting for you to confirm. Confirm or dismiss it first, then ask the other browser to send again.' });
+        return;
+      }
+      const copy = { snapshot, sentAt: Math.floor(Date.now() / 1000), newerFound: false };
+      pendingRef.current = copy;
+      setPending(copy);
+      void link.send({ t: 'done' });
     })();
   }
 
@@ -319,7 +335,7 @@ export function DeviceListPanel() {
         setLiveNotice({ tone: 'error', text: 'Your saved state is too large to send, even compressed. Remove some queued tracks and try again.' });
         return;
       }
-      const sent = link.send({ t: 'snapshot', body: text });
+      const sent = await link.send({ t: 'snapshot', body: text });
       if (sent === 0) {
         setLiveNotice({ tone: 'error', text: 'No connected browser could take it. Press Connect live again.' });
         return;
@@ -333,7 +349,8 @@ export function DeviceListPanel() {
   };
 
   const entries = query.data ?? [];
-  const { recent: recentEntries, older: olderEntries } = partitionByAge(entries, Math.floor(Date.now() / 1000));
+  const ageNow = query.dataUpdatedAt ? Math.floor(query.dataUpdatedAt / 1000) : mountedAt;
+  const { recent: recentEntries, older: olderEntries } = partitionByAge(entries, ageNow);
   const backup = readBackup(user.pubkey);
   const pendingSummary = pending ? describeSnapshot(pending.snapshot) : null;
 

@@ -2,7 +2,7 @@ import type { NUser } from '@nostrify/react/login';
 import type { NPool, NostrEvent } from '@nostrify/nostrify';
 import { nip44 } from 'nostr-tools';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
-import { nextLibraryTimestamp, queryLibraryEventsSafe } from '@/lib/libraryQuery';
+import { nextLibraryTimestamp } from '@/lib/libraryQuery';
 import {
   DEVICE_SYNC_ALT,
   DEVICE_SYNC_KIND,
@@ -151,39 +151,12 @@ export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: st
   const accepted = await publishToRelays(nostr, event, relays);
   if (accepted === 0) return { ok: false, reason: 'No relay accepted the update.' };
 
-  // Best effort: ask relays to drop this browser's previous snapshot, so old copies do not pile up behind
-  // the newest one. The list already shows only the newest copy, so a failure here changes nothing.
-  try {
-    const found = await queryLibraryEventsSafe(
-      nostr,
-      relays,
-      [{ kinds: [DEVICE_SYNC_KIND], authors: [user.pubkey], '#d': [dTag], limit: 10 }],
-      AbortSignal.timeout(8000),
-    );
-    const previous = found.events
-      .filter(candidate => candidate.id !== event.id)
-      .reduce<NostrEvent | undefined>((best, candidate) => (!best || candidate.created_at > best.created_at ? candidate : best), undefined);
-    if (previous) {
-      const deletion = await withTimeout(
-        user.signer.signEvent({
-          kind: 5,
-          content: '',
-          created_at: Math.max(Math.floor(Date.now() / 1000), previous.created_at),
-          tags: [
-            ['e', previous.id],
-            ['k', String(DEVICE_SYNC_KIND)],
-            ['alt', 'Request to delete an older Ostrify browser sync snapshot'],
-          ],
-        }),
-        SIGNER_TIMEOUT_MS,
-        'Your signer did not respond in time. Try again.',
-      );
-      if (deletion.pubkey === user.pubkey) await publishToRelays(nostr, deletion, relays);
-    }
-  } catch {
-    // The older copy stays; the list still shows only the newest one.
-  }
-
+  // No deletion request is needed here. The snapshot kind (30078) is parameterized replaceable, so
+  // relays keep only the newest snapshot per browser and drop the one this replaces. Its timestamp
+  // comes from nextLibraryTimestamp, so it is always newer than the previous copy. An "a" tag
+  // deletion would remove the whole address (including this new snapshot) and an "e" tag deletion
+  // needs a relay lookup plus another signer call, which would make "Send" look hung. "Remove" in
+  // the browser list still sends an explicit deletion for a browser the user wants gone.
   return {
     ok: true,
     accepted,
