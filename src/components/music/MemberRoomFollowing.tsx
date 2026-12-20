@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readJoinedRooms, roomFromJoined, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { saveFollowing, useFollowRoomPlayback, useRoomPlaybackFeed } from "@/hooks/useListeningRoomPlayback";
+import { useRegisterRoomMesh } from "@/hooks/useRegisterRoomMesh";
 import { usePresenceHeartbeat } from "@/hooks/useRoomPresence";
 import { withLiveQueue } from "@/lib/partyRoomView";
 import { setMemberRoomSession, useMemberRoomSession } from "@/lib/memberRoomSession";
@@ -25,6 +26,7 @@ export function MemberRoomFollowing() {
     return joined ? roomFromJoined(joined) : undefined;
   }, [user?.pubkey, session?.roomId, session?.host]);
   const hasRoom = !!room;
+  useRegisterRoomMesh("member", room, !!room && !room.closed);
 
   // A session whose room is no longer on this device has nothing to follow.
   useEffect(() => {

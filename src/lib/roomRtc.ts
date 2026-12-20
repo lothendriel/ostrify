@@ -1,5 +1,9 @@
 import type { RoomPlaybackPayload } from "@/hooks/useListeningRoomPlayback";
+import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import type { RoomReactionEmoji } from "@/lib/listeningRoom";
+
+/** Longest chat message that may cross the mesh, matching the room chat limit. */
+export const ROOM_CHAT_MAX_LENGTH = 500;
 
 /**
  * WebRTC mesh for a party room's live state.
@@ -21,12 +25,80 @@ export interface RtcSignal {
   data: string;
 }
 
+/** A chat message as it crosses the mesh. `id` is the signed Nostr event id, so the relay copy dedupes against it. */
+export interface RoomMeshChatMessage {
+  id: string;
+  pubkey: string;
+  createdAt: number;
+  text: string;
+  image?: string;
+}
+
 /** Messages that travel over the DataChannel. */
 export type RoomMeshMessage =
   | { t: "playback"; payload: RoomPlaybackPayload }
   | { t: "queue"; version: number; queue: unknown[]; updatedAt: number }
   | { t: "presence"; pubkey: string; at: number; leaving?: boolean }
-  | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number };
+  | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number }
+  | { t: "chat"; message: RoomMeshChatMessage }
+  | { t: "ping"; id: number; sentAt: number }
+  | { t: "pong"; id: number; sentAt: number; at: number };
+
+/** Only https images of sane length are allowed through, matching the room chat rules. */
+function safeImageUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.href.length > 2048) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Validate a chat message received over the mesh. Undefined when anything is off. */
+export function parseRoomChatMessage(value: unknown): RoomMeshChatMessage | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const item = value as Record<string, unknown>;
+  if (typeof item.id !== "string" || item.id.length === 0 || item.id.length > 128) return undefined;
+  if (typeof item.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(item.pubkey)) return undefined;
+  if (typeof item.createdAt !== "number" || !Number.isFinite(item.createdAt)) return undefined;
+  if (typeof item.text !== "string" || item.text.length > ROOM_CHAT_MAX_LENGTH) return undefined;
+  const image = item.image === undefined ? undefined : safeImageUrl(item.image);
+  if (item.image !== undefined && image === undefined) return undefined;
+  if (!item.text && !image) return undefined;
+  return { id: item.id, pubkey: item.pubkey, createdAt: item.createdAt, text: item.text, ...(image ? { image } : {}) };
+}
+
+/**
+ * Clock offset between two peers from one ping/pong round trip. Times are in milliseconds:
+ * `sentAt` and `receivedAt` on the pinging side's clock, `at` on the answering side's clock.
+ * Returns the answering side's clock minus the pinging side's clock, and the round-trip time.
+ * Undefined when the numbers cannot be a real exchange.
+ */
+export function computeClockOffset(times: { sentAt: number; at: number; receivedAt: number }): { offset: number; rtt: number } | undefined {
+  const { sentAt, at, receivedAt } = times;
+  if (![sentAt, at, receivedAt].every(Number.isFinite)) return undefined;
+  const rtt = receivedAt - sentAt;
+  if (rtt < 0 || rtt > 60_000) return undefined;
+  return { offset: at - (sentAt + receivedAt) / 2, rtt };
+}
+
+/** Where each role's room lives. Page beats the host session, which beats a followed room. */
+export const MESH_ROOM_PRIORITY = ["page", "host", "member"] as const;
+export type MeshRoomOwner = (typeof MESH_ROOM_PRIORITY)[number];
+
+/**
+ * The room one account's single mesh should serve: the open room page if there is one, else the
+ * host's sharing session, else the room the member is following. Closed rooms are skipped.
+ */
+export function pickActiveMeshRoom(rooms: Partial<Record<MeshRoomOwner, ListeningRoom | undefined>>): ListeningRoom | undefined {
+  for (const owner of MESH_ROOM_PRIORITY) {
+    const room = rooms[owner];
+    if (room && !room.closed) return room;
+  }
+  return undefined;
+}
 
 /** Callbacks the hook provides to receive mesh traffic. */
 export interface RoomMeshHandlers {
@@ -77,6 +149,26 @@ export class RoomMesh {
 
   /** ICE candidates gathered before the other side's offer or answer can be applied. Flushed after each signal. */
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
+
+  /** Best clock-offset sample per peer: that peer's clock minus this device's clock. */
+  private offsets = new Map<string, { offset: number; rtt: number }>();
+  private nextPingId = 1;
+
+  /** This device's estimate of `peer`'s clock minus its own, in milliseconds. Undefined until a pong arrives. */
+  offset(peer: string): number | undefined {
+    return this.offsets.get(peer)?.offset;
+  }
+
+  /** Ping every connected peer, so the clock estimate stays fresh and a reconnected peer gets one. */
+  pingAll(): void {
+    for (const [peer, dc] of this.channels) {
+      if (dc.readyState === "open") this.ping(peer);
+    }
+  }
+
+  private ping(peer: string): void {
+    this.send(peer, { t: "ping", id: this.nextPingId++, sentAt: Date.now() });
+  }
 
   /**
    * Send an ICE candidate. If the peer has no PeerConnection yet (an early candidate from the other
@@ -280,6 +372,8 @@ export class RoomMesh {
     this.channels.set(peer, dc);
     dc.onopen = () => {
       this.handlers.onPeer?.(peer, true);
+      // Start measuring the clock offset as soon as the channel is up.
+      this.ping(peer);
     };
     dc.onclose = () => {
       this.handlers.onPeer?.(peer, false);
@@ -288,6 +382,22 @@ export class RoomMesh {
     dc.onmessage = e => {
       try {
         const msg = JSON.parse(e.data) as RoomMeshMessage;
+        // Clock pings are answered and timed here; listeners never see them.
+        if (msg.t === "ping") {
+          if (typeof msg.id === "number" && typeof msg.sentAt === "number") {
+            this.send(peer, { t: "pong", id: msg.id, sentAt: msg.sentAt, at: Date.now() });
+          }
+          return;
+        }
+        if (msg.t === "pong") {
+          if (typeof msg.id === "number" && typeof msg.sentAt === "number" && typeof msg.at === "number") {
+            const sample = computeClockOffset({ sentAt: msg.sentAt, at: msg.at, receivedAt: Date.now() });
+            const previous = this.offsets.get(peer);
+            // Keep the sample with the smallest round trip; a slower one is more likely to be skewed.
+            if (sample && (!previous || sample.rtt <= previous.rtt)) this.offsets.set(peer, sample);
+          }
+          return;
+        }
         this.handlers.onMessage?.(peer, msg);
       } catch {
         // Malformed message
@@ -309,6 +419,7 @@ export class RoomMesh {
     this.makingOffer.delete(peer);
     this.ignoreOffer.delete(peer);
     this.pendingIce.delete(peer);
+    this.offsets.delete(peer);
   }
 }
 

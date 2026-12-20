@@ -10,6 +10,8 @@ import { getUserDataReadRelays } from "@/lib/appRelays";
 import { queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { appWriteRelays, subscribeLive } from "@/lib/roomLiveChannel";
+import { useRoomMeshFor } from "@/contexts/roomMeshState";
+import { parseRoomChatMessage } from "@/lib/roomRtc";
 import { decryptForRoom, encryptForRoom, isRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND } from "@/lib/listeningRoom";
 
 /** A chat message in a room, after decryption. */
@@ -67,11 +69,15 @@ export function safeChatImage(value: unknown): string | undefined {
  * you send appears at once and is confirmed when your relays accept it.
  */
 export function useListeningRoomChat(roomAddress: string, roomKey: string | undefined, members: string[], enabled = true, hostRelayUrls: string[] = []) {
+  // The room id is the last part of the address "30311:<host>:<id>".
+  const roomId = roomAddress.split(":").slice(2).join(":");
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const { mutateAsync: publish } = useLibraryPublish();
   const queryClient = useQueryClient();
+  // The shared mesh, only when it serves this room. Chat still goes through Nostr, so history persists.
+  const mesh = useRoomMeshFor(roomId);
   const ownRelays = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? "", config.excludedUserRelays);
   const memberKey = [...new Set(members.filter(pubkey => /^[0-9a-f]{64}$/.test(pubkey)))].sort().join("|");
   const ready = enabled && !!roomKey && isRoomKey(roomKey);
@@ -134,6 +140,15 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       queryClient.setQueryData<RoomChatMessage[]>(chatKeyRef.current, old => mergeMessages(old ?? [], [message]));
     };
 
+    // Messages from peers over the mesh. The same id dedupes them against the relay copy.
+    const unsubscribe = mesh?.onMessage((from, msg) => {
+      if (msg.t !== "chat") return;
+      const message = parseRoomChatMessage(msg.message);
+      // A peer may only relay its own messages, so the sender must be the message's author.
+      if (!message || message.pubkey !== from) return;
+      queryClient.setQueryData<RoomChatMessage[]>(chatKeyRef.current, old => mergeMessages(old ?? [], [message]));
+    });
+
     // Shared live channel: it reconnects with a growing pause and resumes when the network returns.
     void (async () => {
       const relays = await resolveRelays(controller.signal).catch(() => ownRelays);
@@ -147,9 +162,12 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
       });
     })();
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      unsubscribe?.();
+    };
     // The chat key is compared as a string, so a new array with the same contents does not restart the subscription.
-  }, [ready, roomAddress, roomKey, chatKeyString, hostRelayKey]);
+  }, [ready, roomAddress, roomKey, chatKeyString, hostRelayKey, mesh]);
 
   const send = useMutation({
     mutationFn: async ({ text, image }: { text: string; image?: string }) => {
@@ -164,7 +182,11 @@ export function useListeningRoomChat(roomAddress: string, roomKey: string | unde
         content: encryptForRoom(roomKey, { text: trimmed, ...(safeImage ? { image: safeImage } : {}) }),
         tags: [["a", roomAddress, "", "root"], ["t", ROOM_APP_TAG]],
       });
-      return { id: event.id, pubkey: event.pubkey, createdAt: event.created_at, text: trimmed, image: safeImage } satisfies RoomChatMessage;
+      const message = { id: event.id, pubkey: event.pubkey, createdAt: event.created_at, text: trimmed, image: safeImage } satisfies RoomChatMessage;
+      // Dual-write: the relay copy keeps history; the mesh copy makes it appear at once for connected members.
+      // Sent after the publish, so a message that fails to publish is never shown to peers.
+      if (mesh?.active) mesh.broadcast({ t: "chat", message });
+      return message;
     },
     onMutate: ({ text, image }) => {
       const trimmed = text.trim().slice(0, MAX_MESSAGE_LENGTH);

@@ -6,7 +6,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, isRoomReaction, ROOM_KIND, type RoomReactionEmoji } from "@/lib/listeningRoom";
 import { appWriteRelays, ROOM_REACTION_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
-import { useRoomMeshContext } from "@/contexts/RoomMeshContext";
+import { useRoomMeshFor } from "@/contexts/roomMeshState";
 
 /** A reaction on screen. It is removed once its animation has finished. */
 export interface ShownReaction {
@@ -45,7 +45,7 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
   const canSend = enabled && !room.closed && !!user?.signer.nip44 && room.details.members.includes(ownPubkey);
   // Timers for reactions on screen, cleared on unmount or when the room changes.
   const timers = useRef(new Set<number>());
-  const mesh = useRoomMeshContext();
+  const mesh = useRoomMeshFor(room.id);
   const meshActive = mesh?.active ?? false;
   const meshRef = useRef(mesh);
   meshRef.current = mesh;

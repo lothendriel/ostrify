@@ -19,7 +19,8 @@ Run this before deploying. Unit tests do not cover the real connection.
 
 ## Known limits
 - STUN only (no TURN). Some networks (strict NAT, corporate firewalls) will fail to connect. Nostr fallback covers them.
-- Queue pushes still use Nostr.
+- Queue and chat use the mesh when connected, and always keep the Nostr copy (chat history persists on Nostr).
+- Chat relayed over the mesh is accepted only when the sender matches the message author.
 - Rooms above roughly 10 members use a full mesh and will be heavy.
 
 ## Record results
@@ -32,3 +33,5 @@ Run this before deploying. Unit tests do not cover the real connection.
 | 5 Queue | | |
 | 6 Fallback | | |
 | 7 Signer prompts | | |
+| 8 Chat over mesh | | Send in browser A while connected; B sees it at once, and it appears once after refresh |
+| 9 Late join catch-up | | Open B after A has a queue and playing track; B gets playback and queue without waiting for the heartbeat |

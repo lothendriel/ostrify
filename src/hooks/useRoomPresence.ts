@@ -7,7 +7,7 @@ import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
 import { appWriteRelays, beatWaitMs, noteSignedBeat, ROOM_PRESENCE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
-import { useRoomMeshContext } from "@/contexts/RoomMeshContext";
+import { useRoomMeshFor } from "@/contexts/roomMeshState";
 import type { RoomMeshState } from "@/hooks/useRoomMesh";
 
 /**
@@ -146,7 +146,7 @@ export function useRoomPresenceFeed(
   const left = useRef<Record<string, number>>({});
   const relayKey = appWriteRelays(config).join("|");
   const meshRef = useRef<RoomMeshState | undefined>(undefined);
-  meshRef.current = useRoomMeshContext();
+  meshRef.current = useRoomMeshFor(room.id);
   const meshActive = meshRef.current?.active ?? false;
 
   useEffect(() => {
@@ -260,7 +260,7 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
   const pubkeyRef = useRef(user?.pubkey ?? "");
   pubkeyRef.current = user?.pubkey ?? "";
   const meshRef = useRef<RoomMeshState | undefined>(undefined);
-  meshRef.current = useRoomMeshContext();
+  meshRef.current = useRoomMeshFor(room.id);
   const lastSent = useRef(0);
   const lastReply = useRef(0);
   const lastRequest = useRef(0);

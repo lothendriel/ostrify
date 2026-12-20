@@ -39,6 +39,7 @@ import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useQueryClient } from '@tanstack/react-query';
 import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
+import { RoomMeshHost } from '@/contexts/RoomMeshHost';
 import { CHAT_COORDINATE, CHAT_OWNER } from '@/lib/chat';
 import { useChatUnread } from '@/hooks/useChatUnread';
 import { useChatRelays } from '@/hooks/useChatRelays';
@@ -972,9 +973,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <div className="min-w-0 max-w-full overflow-x-hidden pb-6">
                   <HostSharingBanner />
                   <MemberFollowingBanner />
-                  <HostRoomSharing />
-                  <MemberRoomFollowing />
-                  <HomeSessionProvider value={accountScope}>{children}</HomeSessionProvider>
+                  <RoomMeshHost>
+                    <HostRoomSharing />
+                    <MemberRoomFollowing />
+                    <HomeSessionProvider value={accountScope}>{children}</HomeSessionProvider>
+                  </RoomMeshHost>
                 </div>
               </ScrollArea>
             </div>
