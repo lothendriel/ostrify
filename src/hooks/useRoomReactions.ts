@@ -109,11 +109,11 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
     const trackKey = trackRef.current;
     // Show your own reaction at once; the relay copy is skipped by the subscriber above.
     showReaction(`local-${now}-${Math.random().toString(36).slice(2, 8)}`, emoji);
-    // Connected peers get the reaction directly: no signature, no relay.
+    // Connected peers get the reaction directly, and the Nostr event still goes out so a member
+    // who is not on the mesh (or whose WebRTC failed) receives it too.
     const current = meshRef.current;
     if (current?.active) {
       current.broadcast({ t: "reaction", pubkey: user.pubkey, emoji, trackKey, at: Math.floor(now / 1000) });
-      return true;
     }
     void sendLiveRoomEvent({
       nostr,

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { finalizeEvent, verifyEvent } from "nostr-tools";
+import type { NostrEvent } from "@nostrify/nostrify";
 import { acceptMeshChatEvent, parseRoomChatEvent, type RoomMeshChatEvent } from "@/lib/roomRtc";
 import { mergeMessages } from "@/hooks/useListeningRoomChat";
 
@@ -52,6 +54,29 @@ describe("acceptMeshChatEvent (the mesh chat trust gate)", () => {
   it("rejects oversized content and too many tags", () => {
     expect(parseRoomChatEvent(event({ content: "x".repeat(16_385) }))).toBeUndefined();
     expect(parseRoomChatEvent(event({ tags: Array.from({ length: 51 }, () => ["t", "x"]) }))).toBeUndefined();
+  });
+});
+
+describe("acceptMeshChatEvent with the real signature verifier", () => {
+  const secret = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
+  const signed = finalizeEvent({
+    kind: CHAT_KIND,
+    created_at: 100,
+    tags: [["a", ROOM, "", "root"]],
+    content: "ciphertext",
+  }, secret);
+  const realVerify = (candidate: RoomMeshChatEvent) => verifyEvent(candidate as NostrEvent);
+
+  it("accepts a real signed kind-1311 event for this room", () => {
+    expect(verifyEvent(signed)).toBe(true);
+    expect(acceptMeshChatEvent(signed, ROOM, CHAT_KIND, realVerify)).toBeDefined();
+  });
+
+  it("rejects a real signed event after its signature is tampered with", () => {
+    const sig = signed.sig;
+    const tampered = { ...signed, sig: `${sig[0] === "0" ? "1" : "0"}${sig.slice(1)}` };
+    expect(verifyEvent(tampered)).toBe(false);
+    expect(acceptMeshChatEvent(tampered, ROOM, CHAT_KIND, realVerify)).toBeUndefined();
   });
 });
 

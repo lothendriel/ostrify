@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  CLOCK_SAMPLE_WINDOW_MS,
   RoomMesh,
   computeClockOffset,
   parseRoomChatEvent,
@@ -90,6 +91,64 @@ function pair() {
 
 afterEach(() => {
   FakePC.all.clear();
+  vi.restoreAllMocks();
+});
+
+/**
+ * A mesh with one open fake channel whose peer never answers pings. Opening through RoomMesh's own
+ * wiring sends its initial ping, so the ping/pong handler can be exercised directly.
+ */
+function openChannelWithoutPong() {
+  const dc = new FakeDC("ostrify-room");
+  const mesh = new RoomMesh({}, A);
+  (mesh as unknown as { wireChannel(channel: FakeDC, peer: string): void }).wireChannel(dc, B);
+  dc.open();
+  const ping = JSON.parse(dc.sent[0] ?? "{}") as { id?: number; sentAt?: number };
+  if (typeof ping.id !== "number" || typeof ping.sentAt !== "number") throw new Error("Expected an initial ping");
+  return { mesh, dc, ping: { id: ping.id, sentAt: ping.sentAt } };
+}
+
+function deliverPong(dc: FakeDC, msg: { id: number; sentAt: number; at: number }) {
+  dc.onmessage?.({ data: JSON.stringify({ t: "pong", ...msg }) });
+}
+
+describe("RoomMesh clock sync", () => {
+  it("ignores an unsolicited pong and leaves the offset unknown", () => {
+    const { mesh, dc, ping } = openChannelWithoutPong();
+    deliverPong(dc, { id: ping.id + 1, sentAt: ping.sentAt, at: ping.sentAt + 500 });
+    expect(mesh.offset(B)).toBeUndefined();
+  });
+
+  it("ignores a pong whose sentAt does not match the recorded ping", () => {
+    const { mesh, dc, ping } = openChannelWithoutPong();
+    deliverPong(dc, { id: ping.id, sentAt: ping.sentAt + 1, at: ping.sentAt + 500 });
+    expect(mesh.offset(B)).toBeUndefined();
+  });
+
+  it("accepts a replayed pong only once", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    const { mesh, dc, ping } = openChannelWithoutPong();
+    now.mockReturnValue(10_100);
+    deliverPong(dc, { id: ping.id, sentAt: ping.sentAt, at: 10_050 });
+    const first = mesh.offset(B);
+    expect(first).toBe(0);
+    // Move the local clock backwards so a wrongly accepted replay would have a smaller RTT and win.
+    now.mockReturnValue(10_050);
+    deliverPong(dc, { id: ping.id, sentAt: ping.sentAt, at: 20_000 });
+    expect(mesh.offset(B)).toBe(first);
+  });
+
+  it("stops counting samples older than the two-minute window", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const { mesh, dc, ping } = openChannelWithoutPong();
+    now.mockReturnValue(1_000_100);
+    deliverPong(dc, { id: ping.id, sentAt: ping.sentAt, at: 1_000_050 });
+    expect(mesh.offset(B)).toBeDefined();
+    now.mockReturnValue(1_000_100 + CLOCK_SAMPLE_WINDOW_MS);
+    expect(mesh.offset(B)).toBeDefined();
+    now.mockReturnValue(1_000_100 + CLOCK_SAMPLE_WINDOW_MS + 1);
+    expect(mesh.offset(B)).toBeUndefined();
+  });
 });
 
 describe("RoomMesh data path", () => {

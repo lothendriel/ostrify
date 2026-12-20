@@ -271,11 +271,11 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
     const { room: current, user: signedIn, config: appConfig, ttl: claimed } = latest.current;
     if (!signedIn?.signer.nip44) return;
     lastSent.current = Date.now();
-    // Connected peers get presence over the direct channel: no signature, no relay.
+    // Connected peers get presence over the direct channel as well, but the Nostr beat still goes
+    // out so a member who is not on the mesh (or whose WebRTC failed) stays in the room's view.
     const meshNow = meshRef.current;
     if (meshNow?.active) {
       meshNow.broadcast({ t: "presence", pubkey: signedIn.pubkey, at: Date.now(), leaving: extra.leaving });
-      return;
     }
     noteSignedBeat(signedIn.pubkey);
     void sendLiveRoomEvent({
