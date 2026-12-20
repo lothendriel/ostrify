@@ -48,10 +48,16 @@ export const MAX_CHUNKS = 16;
 export const MAX_CHANNEL_BODY_CHARS = CHUNK_CHARS * MAX_CHUNKS;
 
 /** Messages the app sees. A snapshot arrives whole, after its pieces are reassembled. */
-export type DeviceChannelMessage = { t: "snapshot"; body: string } | { t: "done" };
+export type DeviceChannelMessage =
+  | { t: "snapshot"; body: string }
+  | { t: "done" }
+  | { t: "request" };
 
 /** What travels on the wire: a snapshot is split into numbered parts. */
-export type WireMessage = { t: "part"; id: string; i: number; n: number; d: string } | { t: "done" };
+export type WireMessage =
+  | { t: "part"; id: string; i: number; n: number; d: string }
+  | { t: "done" }
+  | { t: "request" };
 
 export function parseWireMessage(text: string): WireMessage | undefined {
   let value: unknown;
@@ -63,6 +69,7 @@ export function parseWireMessage(text: string): WireMessage | undefined {
   if (!value || typeof value !== "object") return undefined;
   const msg = value as Record<string, unknown>;
   if (msg.t === "done") return { t: "done" };
+  if (msg.t === "request") return { t: "request" };
   if (msg.t !== "part") return undefined;
   const { id, i, n, d } = msg;
   if (typeof id !== "string" || id.length === 0 || id.length > 64) return undefined;
@@ -260,6 +267,10 @@ export class DeviceLink {
         dc.send(JSON.stringify({ t: "done" }));
         return true;
       }
+      if (msg.t === "request") {
+        dc.send(JSON.stringify({ t: "request" }));
+        return true;
+      }
       const parts = splitForChannel(msg.body);
       if (parts.length > MAX_CHUNKS) return false;
       const id = newPartId();
@@ -357,6 +368,10 @@ export class DeviceLink {
     if (!msg) return;
     if (msg.t === "done") {
       this.handlers.onMessage?.(peer, { t: "done" });
+      return;
+    }
+    if (msg.t === "request") {
+      this.handlers.onMessage?.(peer, { t: "request" });
       return;
     }
     let entry = this.reassembly.get(peer);

@@ -2,6 +2,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import type { z } from 'zod';
 import { accountStorageKey } from '@/lib/utils';
 import { SyncedAppSettingsSchema } from '@/lib/appConfigSchemas';
+import { MAX_CHANNEL_BODY_CHARS } from '@/lib/deviceRtc';
 
 /** App settings carried by a snapshot: appearance, the Privacy-tab likes setting, and the Relays tab. */
 export type SyncedAppSettings = z.infer<typeof SyncedAppSettingsSchema>;
@@ -285,29 +286,46 @@ export function serializePlainSnapshot(snapshot: DeviceSnapshot): string {
   return JSON.stringify({ ...snapshot, history: null });
 }
 
+/** Whether text fits the Nostr snapshot limit, measured after JSON escaping. */
+function fitsInSync(text: string): boolean {
+  return byteLength(JSON.stringify(text)) <= MAX_SNAPSHOT_BYTES;
+}
+
 /**
- * Serialize for encryption. Tries, in order: the full snapshot as plain JSON, the full snapshot compressed,
- * then the same two without listening history. Compression keeps the queue intact. Returns null only if even
- * the compressed snapshot without history is too large.
+ * Whether text fits the live DataChannel. The channel splits text into chunks, so this is a
+ * character limit rather than the remote-signer byte limit the Nostr path must respect.
  */
-export async function encodeSnapshotForSync(snapshot: DeviceSnapshot): Promise<string | null> {
+function fitsInChannel(text: string): boolean {
+  return text.length <= MAX_CHANNEL_BODY_CHARS;
+}
+
+/** Try full, compressed, then without history, checking each candidate against `fits`. */
+async function encodeSnapshot(snapshot: DeviceSnapshot, fits: (text: string) => boolean): Promise<string | null> {
   const candidates = [snapshot, { ...snapshot, history: null }];
   for (const candidate of candidates) {
     const plain = JSON.stringify(candidate);
-    if (fitsInSync(plain)) return plain;
+    if (fits(plain)) return plain;
     const envelope = JSON.stringify({ v: COMPRESSED_SNAPSHOT_VERSION, z: 'gzip', data: await gzipToBase64(plain) });
-    if (fitsInSync(envelope)) return envelope;
+    if (fits(envelope)) return envelope;
   }
   return null;
 }
 
 /**
- * Whether text fits the sync limit. Remote signers (for example, a phone wallet over NIP-46) carry the text
- * inside another JSON request before NIP-44 encrypts it. Quotes and backslashes therefore take up extra bytes,
- * so the check measures the text as it appears once JSON-escaped, not the raw text.
+ * Serialize for encryption and the Nostr sync event. Tries, in order, the full snapshot as plain JSON,
+ * the full snapshot compressed, then the same two without listening history. Compression keeps the queue
+ * intact. Returns null only if even the compressed snapshot without history is too large.
  */
-function fitsInSync(text: string): boolean {
-  return byteLength(JSON.stringify(text)) <= MAX_SNAPSHOT_BYTES;
+export async function encodeSnapshotForSync(snapshot: DeviceSnapshot): Promise<string | null> {
+  return encodeSnapshot(snapshot, fitsInSync);
+}
+
+/**
+ * Serialize for the live DataChannel. The channel has no remote-signer size limit, so a much larger
+ * queue and history fit; the same compression and history-dropping fallbacks still apply.
+ */
+export async function encodeSnapshotForChannel(snapshot: DeviceSnapshot): Promise<string | null> {
+  return encodeSnapshot(snapshot, fitsInChannel);
 }
 
 /** Read decrypted snapshot text in either format. Returns null if it cannot be read or validated. */

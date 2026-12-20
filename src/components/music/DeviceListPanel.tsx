@@ -25,7 +25,7 @@ import {
   DEVICE_SYNC_PREFIX,
   type DeviceSnapshot,
   decodeSyncedSnapshot,
-  encodeSnapshotForSync,
+  encodeSnapshotForChannel,
   flushPlayerState,
   isQueueDTag,
   queueDTagFor,
@@ -107,6 +107,7 @@ export function DeviceListPanel() {
   const [mountedAt] = useState(() => Math.floor(Date.now() / 1000));
   /** Mirrors `pending` so a second live snapshot can see one already waiting, even before a re-render. */
   const pendingRef = useRef<PendingCopy | null>(null);
+  const liveReplyRef = useRef(false);
   useEffect(() => { pendingRef.current = pending; }, [pending]);
   const pubkey = user?.pubkey;
 
@@ -164,11 +165,39 @@ export function DeviceListPanel() {
    * Messages arriving over the live DataChannel. A received snapshot opens the same confirmation dialog
    * as the Nostr path; nothing replaces this browser's state until the user confirms. `done` is sent back
    * only after a snapshot was decoded and accepted into the dialog, so the sender is not told "received"
-   * for a copy that was rejected or skipped.
+   * for a copy that was rejected or skipped. A request is answered with this browser's current state.
    */
-  function handleLiveMessage(_from: string, msg: DeviceChannelMessage) {
+  function handleLiveMessage(from: string, msg: DeviceChannelMessage) {
     if (msg.t === 'done') {
       setLiveNotice({ tone: 'ok', text: 'The other browser received this browser’s state. Confirm the copy there to finish.' });
+      return;
+    }
+    if (msg.t === 'request') {
+      if (liveReplyRef.current || !user) return;
+      liveReplyRef.current = true;
+      setLiveBusy(true);
+      setLiveNotice(null);
+      void (async () => {
+        try {
+          flushPlayerState();
+          const text = await encodeSnapshotForChannel(readLocalSnapshot(user.pubkey));
+          if (text === null) {
+            setLiveNotice({ tone: 'error', text: 'Your saved state is too large to send over the live connection, even compressed. Remove some queued tracks and try again.' });
+            return;
+          }
+          const sent = await link.sendTo(from, { t: 'snapshot', body: text });
+          if (!sent) {
+            setLiveNotice({ tone: 'error', text: 'Could not send this browser’s state to the other browser.' });
+            return;
+          }
+          setLiveNotice({ tone: 'ok', text: 'Sent this browser’s state to the other browser. Confirm the copy there to finish.' });
+        } catch (error) {
+          setLiveNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Sending failed.' });
+        } finally {
+          liveReplyRef.current = false;
+          setLiveBusy(false);
+        }
+      })();
       return;
     }
     void (async () => {
@@ -184,7 +213,7 @@ export function DeviceListPanel() {
       const copy = { snapshot, sentAt: Math.floor(Date.now() / 1000), newerFound: false };
       pendingRef.current = copy;
       setPending(copy);
-      void link.send({ t: 'done' });
+      void link.sendTo(from, { t: 'done' });
     })();
   }
 
@@ -330,9 +359,9 @@ export function DeviceListPanel() {
     setLiveNotice(null);
     try {
       flushPlayerState();
-      const text = await encodeSnapshotForSync(readLocalSnapshot(user.pubkey));
+      const text = await encodeSnapshotForChannel(readLocalSnapshot(user.pubkey));
       if (text === null) {
-        setLiveNotice({ tone: 'error', text: 'Your saved state is too large to send, even compressed. Remove some queued tracks and try again.' });
+        setLiveNotice({ tone: 'error', text: 'Your saved state is too large to send over the live connection, even compressed. Remove some queued tracks and try again.' });
         return;
       }
       const sent = await link.send({ t: 'snapshot', body: text });
@@ -343,6 +372,24 @@ export function DeviceListPanel() {
       setLiveNotice({ tone: 'ok', text: 'Sent over the live connection. Confirm the copy on the other browser.' });
     } catch (error) {
       setLiveNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Sending failed.' });
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
+  /** Ask the other browser for its state over the open live channel. */
+  const requestLive = async () => {
+    setLiveBusy(true);
+    setLiveNotice(null);
+    try {
+      const sent = await link.send({ t: 'request' });
+      if (sent === 0) {
+        setLiveNotice({ tone: 'error', text: 'No connected browser could take the request. Press Connect live again.' });
+        return;
+      }
+      setLiveNotice({ tone: 'ok', text: 'Asked the other browser for its state. Confirm the copy here when it arrives.' });
+    } catch (error) {
+      setLiveNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Request failed.' });
     } finally {
       setLiveBusy(false);
     }
@@ -388,16 +435,21 @@ export function DeviceListPanel() {
             <p className="font-medium">Live connection</p>
             <p className="text-xs text-muted-foreground">
               {link.status === 'connected'
-                ? `Connected to ${link.peers.length} other browser${link.peers.length === 1 ? '' : 's'}. Either side can send its state.`
+                ? `Connected to ${link.peers.length} other browser${link.peers.length === 1 ? '' : 's'}. Either side can send or request its state.`
                 : link.status === 'connecting'
                   ? 'Looking for another browser on this account…'
                   : 'Open this page on both browsers, then press Connect live on one of them. State goes straight from one browser to the other.'}
             </p>
           </div>
           {link.status === 'connected' ? (
-            <Button size="sm" onClick={() => void sendLive()} disabled={liveBusy || pending !== null}>
-              {liveBusy ? 'Sending…' : 'Send over live connection'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => void requestLive()} disabled={liveBusy || pending !== null}>
+                {liveBusy ? 'Working…' : 'Request other browser’s state'}
+              </Button>
+              <Button size="sm" onClick={() => void sendLive()} disabled={liveBusy || pending !== null}>
+                {liveBusy ? 'Working…' : 'Send over live connection'}
+              </Button>
+            </div>
           ) : link.status === 'connecting' ? (
             <Button variant="outline" size="sm" onClick={link.cancel}>
               Cancel

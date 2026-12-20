@@ -36,6 +36,8 @@ export interface DeviceLinkState {
   cancel: () => void;
   /** Send a message to every connected device. Resolves with how many channels took it. */
   send: (msg: DeviceChannelMessage) => Promise<number>;
+  /** Send a message to one connected device. */
+  sendTo: (peer: string, msg: DeviceChannelMessage) => Promise<boolean>;
 }
 
 /**
@@ -158,10 +160,14 @@ export function useDeviceLink(options: {
     return linkRef.current?.broadcast(msg) ?? Promise.resolve(0);
   }, []);
 
+  const sendTo = useCallback((peer: string, msg: DeviceChannelMessage) => {
+    return linkRef.current?.send(peer, msg) ?? Promise.resolve(false);
+  }, []);
+
   // When the link is not active, report idle without waiting for an effect to reset state.
   const visible = active ? linkState : { peers: [], busy: false };
   const status: DeviceLinkState["status"] =
     visible.peers.length > 0 ? "connected" : visible.busy ? "connecting" : "idle";
 
-  return { status, peers: visible.peers, connect, cancel, send };
+  return { status, peers: visible.peers, connect, cancel, send, sendTo };
 }

@@ -116,10 +116,11 @@ describe("parseDeviceSignal", () => {
 });
 
 describe("parseWireMessage and splitForChannel", () => {
-  it("parses a valid part and done", () => {
+  it("parses a valid part, done and request", () => {
     expect(parseWireMessage(JSON.stringify({ t: "part", id: "p1", i: 0, n: 1, d: "abc" })))
       .toEqual({ t: "part", id: "p1", i: 0, n: 1, d: "abc" });
     expect(parseWireMessage(JSON.stringify({ t: "done" }))).toEqual({ t: "done" });
+    expect(parseWireMessage(JSON.stringify({ t: "request" }))).toEqual({ t: "request" });
   });
 
   it("rejects malformed messages", () => {
@@ -228,6 +229,16 @@ describe("DeviceLink", () => {
     expect(await b.send("device-aaa", { t: "done" })).toBe(true);
     await flush();
     expect(aMsgs).toEqual([{ from: "device-bbb", msg: { t: "done" } }]);
+  });
+
+  it("sends a request and receives it", async () => {
+    const { a, bMsgs } = pair("device-aaa", "device-bbb");
+    await a.connect();
+    await flush();
+    await flush();
+    expect(await a.send("device-bbb", { t: "request" })).toBe(true);
+    await flush();
+    expect(bMsgs).toEqual([{ from: "device-aaa", msg: { t: "request" } }]);
   });
 
   it("chunks a large snapshot and reassembles it whole on the other side", async () => {
