@@ -1,9 +1,8 @@
 import { useSeoMeta } from "@unhead/react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Ban, Smartphone, ShieldCheck } from "lucide-react";
+import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Smartphone, ShieldCheck } from "lucide-react";
 import { LinkDevicePanel } from "@/components/music/LinkDevicePanel";
 import { DeviceListPanel } from "@/components/music/DeviceListPanel";
-import { isBlocklistModerator } from "@/lib/artistBlocklist";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { getUserRelayUrls } from "@/lib/appRelays";
@@ -324,22 +323,6 @@ const SettingsPage = () => {
         </CardContent>
       </Card>
 
-      {isBlocklistModerator(user?.pubkey) && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Ban className="size-5 text-primary" /> Moderation</CardTitle>
-            <CardDescription>Only visible to the two Ostrify moderators.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild variant="outline" className="gap-2">
-              <Link to="/artist-blocklist"><Ban className="size-4" /> Artist blocklist</Link>
-            </Button>
-            <Button asChild variant="outline" className="ml-2 gap-2">
-              <Link to="/audiobook-moderation"><Ban className="size-4" /> Audiobook reports</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      )}
         </TabsContent>
       </Tabs>
     </div>
