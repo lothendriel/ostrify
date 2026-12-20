@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -13,15 +13,19 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useDeviceLink } from '@/hooks/useDeviceLink';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
 import { queryLibraryEventsSafe } from '@/lib/libraryQuery';
 import { decryptDeviceEvent, forgetBrowser, SYNC_KEY_TAG, sendThisBrowserState } from '@/lib/deviceSyncActions';
+import { partitionByAge, DEVICE_LIST_MAX_AGE_DAYS } from '@/lib/deviceListAge';
+import { type DeviceChannelMessage } from '@/lib/deviceRtc';
 import {
   DEVICE_SYNC_KIND,
   DEVICE_SYNC_PREFIX,
   type DeviceSnapshot,
   decodeSyncedSnapshot,
+  encodeSnapshotForSync,
   flushPlayerState,
   isQueueDTag,
   queueDTagFor,
@@ -33,6 +37,7 @@ import {
   writeLocalSnapshot,
 } from '@/lib/deviceSync';
 import type { NostrEvent } from '@nostrify/nostrify';
+
 
 /** A browser's published snapshot. The content stays encrypted until the user continues from it. */
 interface DeviceEntry {
@@ -95,6 +100,14 @@ export function DeviceListPanel() {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [pending, setPending] = useState<PendingCopy | null>(null);
   const [removing, setRemoving] = useState<DeviceEntry | null>(null);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [liveNotice, setLiveNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [showOlder, setShowOlder] = useState(false);
+  /** Captured once, for the age cutoff when the list has not been fetched yet. */
+  const [mountedAt] = useState(() => Math.floor(Date.now() / 1000));
+  /** Mirrors `pending` so a second live snapshot can see one already waiting, even before a re-render. */
+  const pendingRef = useRef<PendingCopy | null>(null);
+  useEffect(() => { pendingRef.current = pending; }, [pending]);
   const pubkey = user?.pubkey;
 
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
@@ -145,6 +158,40 @@ export function DeviceListPanel() {
         };
       }).sort((a, b) => b.createdAt - a.createdAt);
     },
+  });
+
+  /**
+   * Messages arriving over the live DataChannel. A received snapshot opens the same confirmation dialog
+   * as the Nostr path; nothing replaces this browser's state until the user confirms. `done` is sent back
+   * only after a snapshot was decoded and accepted into the dialog, so the sender is not told "received"
+   * for a copy that was rejected or skipped.
+   */
+  function handleLiveMessage(_from: string, msg: DeviceChannelMessage) {
+    if (msg.t === 'done') {
+      setLiveNotice({ tone: 'ok', text: 'The other browser received this browser’s state. Confirm the copy there to finish.' });
+      return;
+    }
+    void (async () => {
+      const snapshot = await decodeSyncedSnapshot(msg.body);
+      if (!snapshot) {
+        setLiveNotice({ tone: 'error', text: 'The state sent over the live connection could not be read.' });
+        return;
+      }
+      if (pendingRef.current) {
+        setLiveNotice({ tone: 'error', text: 'A copy is already waiting for you to confirm. Confirm or dismiss it first, then ask the other browser to send again.' });
+        return;
+      }
+      const copy = { snapshot, sentAt: Math.floor(Date.now() / 1000), newerFound: false };
+      pendingRef.current = copy;
+      setPending(copy);
+      void link.send({ t: 'done' });
+    })();
+  }
+
+  const link = useDeviceLink({
+    enabled: Boolean(user?.signer.nip44) && relays.length > 0,
+    relays,
+    onMessage: handleLiveMessage,
   });
 
   if (!user) return <p className="text-sm text-muted-foreground">Log in to see your browsers.</p>;
@@ -277,9 +324,61 @@ export function DeviceListPanel() {
     }
   };
 
+  /** Send this browser's state over the open live channel. The other browser asks before replacing its own state. */
+  const sendLive = async () => {
+    setLiveBusy(true);
+    setLiveNotice(null);
+    try {
+      flushPlayerState();
+      const text = await encodeSnapshotForSync(readLocalSnapshot(user.pubkey));
+      if (text === null) {
+        setLiveNotice({ tone: 'error', text: 'Your saved state is too large to send, even compressed. Remove some queued tracks and try again.' });
+        return;
+      }
+      const sent = await link.send({ t: 'snapshot', body: text });
+      if (sent === 0) {
+        setLiveNotice({ tone: 'error', text: 'No connected browser could take it. Press Connect live again.' });
+        return;
+      }
+      setLiveNotice({ tone: 'ok', text: 'Sent over the live connection. Confirm the copy on the other browser.' });
+    } catch (error) {
+      setLiveNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Sending failed.' });
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
   const entries = query.data ?? [];
+  const ageNow = query.dataUpdatedAt ? Math.floor(query.dataUpdatedAt / 1000) : mountedAt;
+  const { recent: recentEntries, older: olderEntries } = partitionByAge(entries, ageNow);
   const backup = readBackup(user.pubkey);
   const pendingSummary = pending ? describeSnapshot(pending.snapshot) : null;
+
+  const renderEntry = (entry: DeviceEntry) => {
+    const isThisBrowser = entry.deviceId === ownId;
+    const local = isThisBrowser ? describeSnapshot(readLocalSnapshot(user.pubkey)) : null;
+    return (
+      <li key={entry.dTag} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+        <div className="min-w-0">
+          <p className="font-medium">{isThisBrowser ? 'This browser' : 'Another browser'}</p>
+          <p className="text-xs text-muted-foreground">Sent {formatWhen(entry.createdAt)}</p>
+          {local && <p className="text-xs text-muted-foreground">{local.queue} in queue, {local.settings} settings</p>}
+          {entry.answered > 0 && <p className="text-xs text-muted-foreground">Newest copy on {entry.newestOn} of {entry.answered} relays</p>}
+          {entry.olderOn > 0 && <p className="text-xs text-muted-foreground">Some relays have an older copy. Continue uses the newest one found.</p>}
+        </div>
+        {!isThisBrowser && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={() => void continueOn(entry)}>
+              {busy === entry.dTag ? 'Reading…' : 'Continue on this browser'}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy !== null || pending !== null} onClick={() => setRemoving(entry)}>
+              {busy === `remove:${entry.dTag}` ? 'Removing…' : 'Remove'}
+            </Button>
+          </div>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -297,11 +396,44 @@ export function DeviceListPanel() {
         )}
       </div>
 
+      <div className="space-y-2 rounded-lg border border-border/60 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-medium">Live connection</p>
+            <p className="text-xs text-muted-foreground">
+              {link.status === 'connected'
+                ? `Connected to ${link.peers.length} other browser${link.peers.length === 1 ? '' : 's'}. Either side can send its state.`
+                : link.status === 'connecting'
+                  ? 'Looking for another browser on this account…'
+                  : 'Open this page on both browsers, then press Connect live on one of them. State goes straight from one browser to the other.'}
+            </p>
+          </div>
+          {link.status === 'connected' ? (
+            <Button size="sm" onClick={() => void sendLive()} disabled={liveBusy || pending !== null}>
+              {liveBusy ? 'Sending…' : 'Send over live connection'}
+            </Button>
+          ) : link.status === 'connecting' ? (
+            <Button variant="outline" size="sm" onClick={link.cancel}>
+              Cancel
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" onClick={link.connect} disabled={relays.length === 0}>
+              Connect live
+            </Button>
+          )}
+        </div>
+        {liveNotice && (
+          <p role={liveNotice.tone === 'error' ? 'alert' : 'status'} className={liveNotice.tone === 'error' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+            {liveNotice.text}
+          </p>
+        )}
+      </div>
+
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           {query.isFetching ? 'Looking for browsers…' :
             query.isError ? 'Could not load browsers. Try Refresh.' :
-              entries.length === 0 ? 'No browsers found yet.' : `${entries.length} browser${entries.length === 1 ? '' : 's'} found.`}
+              recentEntries.length === 0 ? 'No recent browsers found.' : `${recentEntries.length} browser${recentEntries.length === 1 ? '' : 's'} found.`}
         </p>
         <Button variant="outline" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
           {query.isFetching ? 'Refreshing…' : 'Refresh'}
@@ -309,32 +441,24 @@ export function DeviceListPanel() {
       </div>
 
       <ul className="space-y-2">
-        {entries.map(entry => {
-          const isThisBrowser = entry.deviceId === ownId;
-          const local = isThisBrowser ? describeSnapshot(readLocalSnapshot(user.pubkey)) : null;
-          return (
-            <li key={entry.dTag} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-              <div className="min-w-0">
-                <p className="font-medium">{isThisBrowser ? 'This browser' : 'Another browser'}</p>
-                <p className="text-xs text-muted-foreground">Sent {formatWhen(entry.createdAt)}</p>
-                {local && <p className="text-xs text-muted-foreground">{local.queue} in queue, {local.settings} settings</p>}
-                {entry.answered > 0 && <p className="text-xs text-muted-foreground">Newest copy on {entry.newestOn} of {entry.answered} relays</p>}
-                {entry.olderOn > 0 && <p className="text-xs text-muted-foreground">Some relays have an older copy. Continue uses the newest one found.</p>}
-              </div>
-              {!isThisBrowser && (
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={() => void continueOn(entry)}>
-                    {busy === entry.dTag ? 'Reading…' : 'Continue on this browser'}
-                  </Button>
-                  <Button variant="ghost" size="sm" disabled={busy !== null || pending !== null} onClick={() => setRemoving(entry)}>
-                    {busy === `remove:${entry.dTag}` ? 'Removing…' : 'Remove'}
-                  </Button>
-                </div>
-              )}
-            </li>
-          );
-        })}
+        {recentEntries.map(renderEntry)}
       </ul>
+
+      {olderEntries.length > 0 && (
+        <div className="space-y-2">
+          <Button variant="ghost" size="sm" onClick={() => setShowOlder(value => !value)} aria-expanded={showOlder}>
+            {showOlder ? 'Hide' : 'Show'} older browsers · {olderEntries.length}
+          </Button>
+          {showOlder && (
+            <>
+              <p className="text-xs text-muted-foreground">Not synced in the last {DEVICE_LIST_MAX_AGE_DAYS} days.</p>
+              <ul className="space-y-2">
+                {olderEntries.map(renderEntry)}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
 
       {backup && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border p-3">

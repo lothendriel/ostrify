@@ -135,12 +135,13 @@ export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: st
   if (text === null) return { ok: false, reason: 'Your saved state is too large to send, even compressed. Remove some queued tracks and try again.' };
 
   const { content, keyTag } = await encryptForSync(user, text);
+  const dTag = deviceSnapshotId(readDeviceId());
   const event = await withTimeout(
     user.signer.signEvent({
       kind: DEVICE_SYNC_KIND,
       content,
       created_at: await nextLibraryTimestamp(0),
-      tags: [['d', deviceSnapshotId(readDeviceId())], ['alt', DEVICE_SYNC_ALT], [SYNC_KEY_TAG, keyTag]],
+      tags: [['d', dTag], ['alt', DEVICE_SYNC_ALT], [SYNC_KEY_TAG, keyTag]],
     }),
     SIGNER_TIMEOUT_MS,
     'Your signer did not respond in time. Try again.',
@@ -149,6 +150,13 @@ export async function sendThisBrowserState(user: NUser, nostr: NPool, relays: st
 
   const accepted = await publishToRelays(nostr, event, relays);
   if (accepted === 0) return { ok: false, reason: 'No relay accepted the update.' };
+
+  // No deletion request is needed here. The snapshot kind (30078) is parameterized replaceable, so
+  // relays keep only the newest snapshot per browser and drop the one this replaces. Its timestamp
+  // comes from nextLibraryTimestamp, so it is always newer than the previous copy. An "a" tag
+  // deletion would remove the whole address (including this new snapshot) and an "e" tag deletion
+  // needs a relay lookup plus another signer call, which would make "Send" look hung. "Remove" in
+  // the browser list still sends an explicit deletion for a browser the user wants gone.
   return {
     ok: true,
     accepted,
