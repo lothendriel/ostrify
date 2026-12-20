@@ -5,7 +5,6 @@ import { LoginArea } from "@/components/auth/LoginArea";
 import { AudioCatalogCapturePanel } from "@/components/AudioCatalogCapturePanel";
 import { SignerLogPanel } from "@/components/SignerLogPanel";
 import { ChatModerationPanel } from "@/components/moderator/ChatModerationPanel";
-import { RelayQueryPanel } from "@/components/moderator/RelayQueryPanel";
 import { ModeratorBlocklist } from "@/pages/ArtistBlocklistPage";
 import { Moderation as AudiobookTakedowns } from "@/pages/AudiobookModerationPage";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -47,11 +46,6 @@ export default function ModeratorHubPage() {
       <Card>
         <CardHeader><CardTitle>Chat moderation</CardTitle><CardDescription>Messages hidden in Ostrify Chat.</CardDescription></CardHeader>
         <CardContent><ChatModerationPanel /></CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle>Relay query</CardTitle><CardDescription>A sample of audio events on your read relays.</CardDescription></CardHeader>
-        <CardContent><RelayQueryPanel /></CardContent>
       </Card>
 
       <Card>
