@@ -5,6 +5,7 @@ import { verifyEvent } from "nostr-tools";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayer } from "@/hooks/usePlayer";
+import { useRoomMeshContext } from "@/contexts/RoomMeshContext";
 import { normalizeRoomQueue, roomQueue, roomTrackKey, type ListeningRoom, type RoomTrack } from "@/hooks/useListeningRooms";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
@@ -136,8 +137,9 @@ export function usePublishRoomPlayback(
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const remoteSigner = useRemoteSigner();
-  const latest = useRef({ room, snapshot, config, nostr, user, listening, remoteSigner });
-  latest.current = { room, snapshot, config, nostr, user, listening, remoteSigner };
+  const mesh = useRoomMeshContext();
+  const latest = useRef({ room, snapshot, config, nostr, user, listening, remoteSigner, mesh });
+  latest.current = { room, snapshot, config, nostr, user, listening, remoteSigner, mesh };
   const last = useRef<RoomPlaybackPayload | undefined>(undefined);
   const wasActive = useRef(false);
   const lastSent = useRef(0);
@@ -145,7 +147,7 @@ export function usePublishRoomPlayback(
   const pending = useRef<number | undefined>(undefined);
 
   const send = useCallback((nextActive: boolean, heartbeat: boolean) => {
-    const { room: current, snapshot: state, config: appConfig, nostr: pool, user: signedIn, listening: someoneListening } = latest.current;
+    const { room: current, snapshot: state, config: appConfig, nostr: pool, user: signedIn, listening: someoneListening, mesh: roomMesh } = latest.current;
     if (!signedIn?.signer.nip44 || signedIn.pubkey !== current.host) return;
     // With nobody listening, updates would only cost signatures. The next one sent after someone joins is current.
     if (!someoneListening) return;
@@ -162,6 +164,14 @@ export function usePublishRoomPlayback(
     lastSent.current = sentAt;
     const payload: RoomPlaybackPayload = { ...next, sentAt };
     last.current = payload;
+
+    // Prefer the WebRTC mesh when at least one peer is connected — zero signer cost.
+    if (roomMesh?.active) {
+      roomMesh.broadcast({ t: "playback", payload });
+      updateRoomSync(current.id, { lastSentAt: Date.now(), lastSentAccepted: roomMesh.peers.size });
+      return;
+    }
+
     noteSignedBeat(signedIn.pubkey);
     // Best effort: the next change or heartbeat sends again.
     void sendLiveRoomEvent({
@@ -288,15 +298,41 @@ export function useRoomPlaybackFeed(room: ListeningRoom | undefined, enabled: bo
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
+  const mesh = useRoomMeshContext();
   const [feed, setFeed] = useState<RoomLiveFeed>({});
   const userPubkey = user?.pubkey ?? "";
   const roomId = room?.id ?? "";
   const roomHost = room?.host ?? "";
   const roomKey = room?.key ?? "";
   const active = enabled && !!room && !!userPubkey && userPubkey !== roomHost;
+  const meshActive = mesh?.active ?? false;
   // Compare relay lists as strings, so a new config object alone does not reopen the subscription.
   const relayKey = getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, userPubkey, config.excludedUserRelays).join("|")
     + "#" + hostWriteRelays(config, roomHost).join("|");
+
+  // Mesh listener: receives playback and queue updates directly from the host.
+  useEffect(() => {
+    if (!meshActive || !mesh || !roomHost || !roomKey) return;
+    const unsubscribe = mesh.onMessage((from, msg) => {
+      if (from !== roomHost) return;
+      if (msg.t === "playback") {
+        const payload = parsePlayback(msg.payload);
+        if (!payload) return;
+        setFeed(current => {
+          const previous = current.playback;
+          if (previous && payload.sentAt <= previous.sentAt) return current;
+          return { ...current, playback: { ...payload, receivedAt: Date.now() } };
+        });
+        updateRoomSync(roomId, { lastReceivedAt: Date.now() });
+      } else if (msg.t === "queue") {
+        const queue = parseLiveQueue(msg);
+        if (!queue) return;
+        setFeed(current => current.queue && queue.version <= current.queue.version ? current : { ...current, queue });
+        updateRoomSync(roomId, { lastReceivedAt: Date.now() });
+      }
+    });
+    return unsubscribe;
+  }, [meshActive, mesh, roomHost, roomKey, roomId]);
 
   useEffect(() => {
     setFeed({});

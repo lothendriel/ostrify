@@ -15,6 +15,8 @@ export const ROOM_QUEUE_KIND = 22207;
 export const ROOM_PRESENCE_KIND = 27193;
 /** Ephemeral kind for a quick reaction to the room's current track. Relays do not store it. */
 export const ROOM_REACTION_KIND = 26777;
+/** Ephemeral kind for WebRTC SDP/ICE signaling between room members. Relays do not store it. */
+export const ROOM_SIGNAL_KIND = 27392;
 
 /** When each account last signed a room heartbeat (presence or playback), in this tab. */
 const lastSignedBeat = new Map<string, number>();

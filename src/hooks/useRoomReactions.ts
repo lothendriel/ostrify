@@ -6,6 +6,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, isRoomReaction, ROOM_KIND, type RoomReactionEmoji } from "@/lib/listeningRoom";
 import { appWriteRelays, ROOM_REACTION_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
+import { useRoomMeshContext } from "@/contexts/RoomMeshContext";
 
 /** A reaction on screen. It is removed once its animation has finished. */
 export interface ShownReaction {
@@ -44,6 +45,10 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
   const canSend = enabled && !room.closed && !!user?.signer.nip44 && room.details.members.includes(ownPubkey);
   // Timers for reactions on screen, cleared on unmount or when the room changes.
   const timers = useRef(new Set<number>());
+  const mesh = useRoomMeshContext();
+  const meshActive = mesh?.active ?? false;
+  const meshRef = useRef(mesh);
+  meshRef.current = mesh;
 
   const showReaction = useCallback((id: string, emoji: RoomReactionEmoji) => {
     setShown(current => [...current, { id, emoji, left: 10 + Math.random() * 80 }].slice(-MAX_SHOWN));
@@ -82,6 +87,20 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
     };
   }, [enabled, room.id, room.host, room.key, nostr, relayKey, address, ownPubkey, showReaction]);
 
+  // Reactions that arrive over the mesh. They are already plaintext from the peer's channel, so the
+  // same track and age checks apply.
+  useEffect(() => {
+    const current = meshRef.current;
+    if (!enabled || !meshActive || !current) return;
+    return current.onMessage((from, msg) => {
+      if (msg.t !== "reaction" || msg.pubkey !== from) return;
+      if (from === ownPubkey || !membersRef.current.has(from)) return;
+      if (msg.trackKey !== trackRef.current) return;
+      if (Math.abs(Date.now() / 1000 - msg.at) > REACTION_MAX_AGE_S) return;
+      showReaction(`mesh-${from}-${msg.at}-${Math.random().toString(36).slice(2, 8)}`, msg.emoji);
+    });
+  }, [enabled, meshActive, ownPubkey, showReaction]);
+
   const send = useCallback((emoji: RoomReactionEmoji) => {
     if (!canSend || !user) return false;
     const now = Date.now();
@@ -90,6 +109,12 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
     const trackKey = trackRef.current;
     // Show your own reaction at once; the relay copy is skipped by the subscriber above.
     showReaction(`local-${now}-${Math.random().toString(36).slice(2, 8)}`, emoji);
+    // Connected peers get the reaction directly: no signature, no relay.
+    const current = meshRef.current;
+    if (current?.active) {
+      current.broadcast({ t: "reaction", pubkey: user.pubkey, emoji, trackKey, at: Math.floor(now / 1000) });
+      return true;
+    }
     void sendLiveRoomEvent({
       nostr,
       relays: appWriteRelays(config),
