@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BlossomServerMetadata, RelayMetadata } from '@/contexts/AppContext';
+import type { RelayAuthSettings } from '@/lib/relayAuth';
 import { COLOR_THEME_IDS } from '@/lib/colorThemes';
 
 // Zod schemas for the relay and Blossom settings stored in the account's app config. They are shared by the
@@ -25,6 +26,13 @@ export const BlossomServerMetadataSchema = z.object({
   isLocal: z.boolean().optional(),
 }) satisfies z.ZodType<BlossomServerMetadata>;
 
+/** Relay authentication choices (NIP-42). Stored outside the app config, but carried by the same snapshot. */
+export const RelayAuthSettingsSchema = z.object({
+  defaultMode: z.enum(['always', 'ask', 'never']),
+  proactive: z.boolean(),
+  overrides: z.record(z.string(), z.enum(['always', 'ask', 'never'])),
+}) satisfies z.ZodType<RelayAuthSettings>;
+
 export const UserRelayExclusionsSchema = z.object({
   pubkey: z.string(),
   read: z.array(z.url()),
@@ -41,6 +49,8 @@ export const SyncedAppSettingsSchema = z.object({
   overrideSeasonalTheme: z.boolean().optional(),
   likeReactionBackfill: z.boolean().optional(),
   appRelayMetadata: RelayMetadataSchema.optional(),
+  /** The account's NIP-65 relay list, as this browser last loaded it. */
+  userRelayMetadata: RelayMetadataSchema.optional(),
   includeUserRelays: z.boolean().optional(),
   excludedUserRelays: UserRelayExclusionsSchema.optional(),
   useAppBlossomServers: z.boolean().optional(),

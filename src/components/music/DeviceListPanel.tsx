@@ -294,7 +294,7 @@ export function DeviceListPanel() {
         }
         const settings = await readEvent(chosen);
         const queue = await readEvent(newest(queueEvents));
-        snapshot = { v: 1, app: settings.app, prefs: settings.prefs, player: queue.player, history: queue.history };
+        snapshot = { v: 1, app: settings.app, prefs: settings.prefs, player: queue.player, history: queue.history, ...(settings.relayAuth ? { relayAuth: settings.relayAuth } : {}) };
       }
       setPending({ snapshot, sentAt: chosen.created_at, newerFound: chosen.created_at > entry.createdAt });
     } catch (error) {

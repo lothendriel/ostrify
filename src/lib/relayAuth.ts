@@ -144,6 +144,32 @@ export function setRelayAuthOverride(pubkey: string | undefined, url: string, mo
   });
 }
 
+/** Replace an account's relay auth settings with a copy from another browser. */
+export function replaceRelayAuthSettings(pubkey: string | undefined, settings: RelayAuthSettings): void {
+  const key = accountKey(pubkey);
+  const overrides: Record<string, RelayAuthMode> = {};
+  let count = 0;
+  for (const [url, mode] of Object.entries(settings.overrides ?? {})) {
+    if (count >= MAX_OVERRIDES) break;
+    const validUrl = normalizeRelayUrl(url);
+    if (!validUrl || !isAuthMode(mode)) continue;
+    overrides[normalizeRelayAddress(validUrl)] = mode;
+    count += 1;
+  }
+  const next: RelayAuthSettings = {
+    defaultMode: isAuthMode(settings.defaultMode) ? settings.defaultMode : DEFAULT_RELAY_AUTH_SETTINGS.defaultMode,
+    proactive: settings.proactive === true,
+    overrides,
+  };
+  settingsCache.set(key, next);
+  try {
+    localStorage.setItem(storageKey(key), JSON.stringify(next));
+  } catch {
+    // The choice still applies for this visit.
+  }
+  notifySettings();
+}
+
 /** The mode that applies to one relay: its own choice, or the account default. */
 export function resolveRelayAuthMode(settings: RelayAuthSettings, url: string): RelayAuthMode {
   return settings.overrides[normalizeRelayAddress(url)] ?? settings.defaultMode;

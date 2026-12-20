@@ -11,6 +11,7 @@ import { queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
 import { getUserDataReadRelays } from "@/lib/appRelays";
 import { hostWriteRelays, noteSignedBeat, ROOM_QUEUE_KIND, sendLiveRoomEvent } from "@/lib/roomLiveChannel";
+import { partyRoomDTag } from "@/lib/partyRoomSync";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { useAppContext } from "@/hooks/useAppContext";
 import type { AppConfig } from "@/contexts/AppContext";
@@ -584,6 +585,7 @@ export function saveJoinedRoom(pubkey: string, room: Omit<JoinedRoom, "joinedAt"
     // A room page refreshes its record on a timer. An unchanged copy is not written again.
     if (localStorage.getItem(joinedRoomsKey(pubkey)) === serialized) return;
     localStorage.setItem(joinedRoomsKey(pubkey), serialized);
+    notifyPartyRoomChange(pubkey, room.host, room.id);
   } catch {
     // Storage unavailable: the room is still openable while its invite can be read.
   }
@@ -713,6 +715,66 @@ function addDeletedRoom(pubkey: string, room: { id: string; host: string; detail
   const next = marks.filter(mark => mark.key !== key);
   next.push({ key, roomId: room.id, host: room.host, title: room.details.title, requestedAt });
   saveDeletedRooms(pubkey, next);
+  notifyPartyRoomChange(pubkey, room.host, room.id);
+}
+
+/** Replace the deletion marks from a sync merge. Nothing was deleted on this device, so no change is announced. */
+export function replaceDeletedRooms(pubkey: string, marks: DeletedRoomMark[]): void {
+  saveDeletedRooms(pubkey, marks);
+}
+
+/** Replace the joined-room list from a sync merge. Nothing was joined on this device, so no change is announced. */
+export function replaceJoinedRooms(pubkey: string, rooms: JoinedRoom[]): void {
+  try {
+    localStorage.setItem(joinedRoomsKey(pubkey), JSON.stringify(rooms.slice(0, MAX_JOINED_ROOMS)));
+  } catch {
+    // Storage unavailable: the rooms stay in memory for this visit only.
+  }
+}
+
+type PartyRoomChangeListener = (dTag: string) => void;
+const partyRoomChangeListeners = new Set<PartyRoomChangeListener>();
+
+/** Listen for rooms or deletion marks written on this device, so the room sync can publish them. */
+export function subscribePartyRoomLocalChanges(listener: PartyRoomChangeListener): () => void {
+  partyRoomChangeListeners.add(listener);
+  return () => { partyRoomChangeListeners.delete(listener); };
+}
+
+function partyRoomSyncMetaKey(pubkey: string) {
+  return `ostrify-party-room-sync-meta-v1:${pubkey}`;
+}
+
+/** The time of the last local change per room `d` tag, so a local edit beats an older copy from another device. */
+export function readPartyRoomSyncMeta(pubkey: string): Record<string, number> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(partyRoomSyncMetaKey(pubkey)) ?? "{}") as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const meta: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === "number" && Number.isFinite(value)) meta[key] = value;
+    }
+    return meta;
+  } catch {
+    return {};
+  }
+}
+
+export function writePartyRoomSyncMeta(pubkey: string, meta: Record<string, number>): void {
+  try {
+    localStorage.setItem(partyRoomSyncMetaKey(pubkey), JSON.stringify(meta));
+  } catch {
+    // Storage unavailable: the next sync falls back to the stored room times.
+  }
+}
+
+/** A local change is newer than whatever another device wrote before, even within the same second. */
+function notifyPartyRoomChange(pubkey: string, host: string, roomId: string): void {
+  const dTag = partyRoomDTag(host, roomId);
+  const meta = readPartyRoomSyncMeta(pubkey);
+  meta[dTag] = Math.max(Math.floor(Date.now() / 1000), (meta[dTag] ?? 0) + 1);
+  writePartyRoomSyncMeta(pubkey, meta);
+  for (const listener of partyRoomChangeListeners) listener(dTag);
 }
 
 /** Drop a deletion mark, for a room the host has republished since the request. */
@@ -721,6 +783,7 @@ export function clearDeletedRoom(pubkey: string, host: string, roomId: string): 
   const marks = readDeletedRooms(pubkey);
   if (!marks.some(mark => mark.key === key)) return;
   saveDeletedRooms(pubkey, marks.filter(mark => mark.key !== key));
+  notifyPartyRoomChange(pubkey, host, roomId);
 }
 
 function isDeletedRoom(pubkey: string, host: string, roomId: string): boolean {
@@ -761,7 +824,7 @@ export function readHostedRoom(pubkey: string, roomId: string): ListeningRoom | 
   return readHostedRooms(pubkey).find(room => room.id === roomId);
 }
 
-function readHostedRooms(pubkey: string): ListeningRoom[] {
+export function readHostedRooms(pubkey: string): ListeningRoom[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(hostedRoomsKey(pubkey)) ?? "[]") as unknown;
     return Array.isArray(parsed) ? parsed.filter(isStoredRoom) : [];
@@ -774,15 +837,29 @@ function saveHostedRoom(pubkey: string, room: ListeningRoom): void {
   try {
     const rooms = readHostedRooms(pubkey).filter(existing => existing.id !== room.id);
     rooms.push(room);
-    localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(rooms.slice(-100)));
+    const serialized = JSON.stringify(rooms.slice(-100));
+    // An unchanged copy is not written or synced again.
+    if (localStorage.getItem(hostedRoomsKey(pubkey)) === serialized) return;
+    localStorage.setItem(hostedRoomsKey(pubkey), serialized);
+    notifyPartyRoomChange(pubkey, room.host, room.id);
   } catch {
     // Storage unavailable: the room still works from its relay record when that is reachable.
+  }
+}
+
+/** Replace the hosted-room list from a sync merge. Nothing changed on this device, so no change is announced. */
+export function replaceHostedRooms(pubkey: string, rooms: ListeningRoom[]): void {
+  try {
+    localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(rooms.filter(isStoredRoom).slice(-100)));
+  } catch {
+    // Storage unavailable: the rooms stay in memory for this visit only.
   }
 }
 
 function forgetHostedRoom(pubkey: string, roomId: string): void {
   try {
     localStorage.setItem(hostedRoomsKey(pubkey), JSON.stringify(readHostedRooms(pubkey).filter(room => room.id !== roomId)));
+    notifyPartyRoomChange(pubkey, pubkey, roomId);
   } catch {
     // Storage unavailable: the room may still appear on this device.
   }
