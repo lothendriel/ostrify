@@ -57,14 +57,15 @@ export function useDeviceLink(options: {
   const [peers, setPeers] = useState<string[]>([]);
   const linkRef = useRef<DeviceLink | undefined>(undefined);
   const messageRef = useRef(onMessage);
-  messageRef.current = onMessage;
   const relayKey = [...new Set(options.relays)].sort().join("|");
   const pubkey = user?.pubkey;
 
   useEffect(() => {
+    messageRef.current = onMessage;
+  }, [onMessage]);
+
+  useEffect(() => {
     if (!enabled || !pubkey || !user?.signer.nip44 || !relayKey) {
-      setStatus("idle");
-      setPeers([]);
       return;
     }
     const relays = relayKey.split("|");
