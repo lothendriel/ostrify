@@ -6,6 +6,7 @@ import type { NostrEvent } from "@nostrify/nostrify";
 import { PartyRoomSyncProvider, usePartyRoomSync } from "@/hooks/usePartyRoomSync";
 import {
   readDeletedRooms,
+  readHostedRooms,
   readJoinedRooms,
   saveJoinedRoom,
   writePartyRoomSyncMeta,
@@ -219,5 +220,50 @@ describe("party room sync", () => {
       expect(readJoinedRooms(ME).some(room => room.id === GONE_ID)).toBe(false);
     });
     expect(readDeletedRooms(ME).map(mark => mark.key)).toContain(`${HOST}:${GONE_ID}`);
+  });
+});
+
+describe("party room sync: hosted rooms the reader would reject", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    remoteEvents.length = 0;
+    published.length = 0;
+    silentRelays = false;
+    syncState = { status: "idle" };
+    vi.clearAllMocks();
+  });
+
+  const HOSTED_ID = "e".repeat(24);
+  const hosted = (extra: Record<string, unknown> = {}) => ({
+    id: HOSTED_ID,
+    host: ME,
+    key: "d".repeat(64),
+    createdAt: 1,
+    closed: false,
+    details: { title: "My room", host: ME, members: [], queue: [], track: { ...track, pubkey: ME } },
+    ...extra,
+  });
+
+  it("ignores a hosted record that fails the local reader check", async () => {
+    const bad = hosted();
+    delete (bad as Record<string, unknown>).closed;
+    remoteEvents.push(remoteRecord(partyRoomDTag(ME, HOSTED_ID), { v: 1, updatedAt: 5, deleted: false, hosted: bad as never }, 10));
+
+    renderSync();
+
+    await waitFor(() => {
+      expect(syncState.status).toBe("synced");
+    });
+    expect(readHostedRooms(ME)).toEqual([]);
+  });
+
+  it("applies a well-formed hosted room from the other browser", async () => {
+    remoteEvents.push(remoteRecord(partyRoomDTag(ME, HOSTED_ID), { v: 1, updatedAt: 5, deleted: false, hosted: hosted() as never }, 10));
+
+    renderSync();
+
+    await waitFor(() => {
+      expect(readHostedRooms(ME).map(room => room.id)).toEqual([HOSTED_ID]);
+    });
   });
 });

@@ -378,9 +378,7 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
         : [];
       // Every readable invite is remembered on this device, unless the room was deleted. A scan sees only
       // the newest messages, and relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
-      for (const invite of invites) {
-        if (!isDeletedRoom(user.pubkey, invite.host, invite.roomId)) rememberJoined(user, invite);
-      }
+      for (const invite of invites) rememberJoined(user.pubkey, invite);
       const joined = readJoinedRooms(user.pubkey).filter(room => room.host !== user.pubkey);
       const inviteKeys = new Map([
         ...invites.map(invite => [invite.roomId, invite.key] as const),
@@ -675,9 +673,11 @@ function joinedInviteFor(room: ListeningRoom): RoomInvite {
 }
 
 /** Keep a readable invite on this device, so the room can be reopened without reading the message again. */
-function rememberJoined(user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>, invite: RoomInvite): void {
-  if (invite.host === user.pubkey) return;
-  saveJoinedRoom(user.pubkey, {
+export function rememberJoined(pubkey: string, invite: RoomInvite): void {
+  if (invite.host === pubkey) return;
+  // A deleted room stays gone: a rescan, an invite page or a join link must not bring it back.
+  if (isDeletedRoom(pubkey, invite.host, invite.roomId)) return;
+  saveJoinedRoom(pubkey, {
     id: invite.roomId,
     host: invite.host,
     key: invite.key,
@@ -832,7 +832,7 @@ function hostedRoomsKey(pubkey: string) {
   return `ostrify-party-rooms-hosted-v1:${pubkey}`;
 }
 
-function isStoredRoom(value: unknown): value is ListeningRoom {
+export function isStoredRoom(value: unknown): value is ListeningRoom {
   if (!value || typeof value !== "object") return false;
   const room = value as Record<string, unknown>;
   const details = room.details as Record<string, unknown> | undefined;
@@ -1124,7 +1124,7 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
       if (wrap) {
         const direct = await readInviteByWrap(user, nostr, wrap, timeout, relayUrls).catch((): InviteUnwrapResult => ({ status: "none" }));
         if (direct.status === "invite" && matches(direct.invite)) {
-          rememberJoined(user, direct.invite);
+          rememberJoined(user.pubkey, direct.invite);
           return { invite: direct.invite, signerFailed: false };
         }
         signerFailed = direct.status === "failed";
@@ -1135,7 +1135,7 @@ export function useListeningRoomInvite(roomId: string, host?: string, enabled = 
       const found = scan.invites.find(matches) ?? null;
       // Opening a join link is often the only time an invite is read. Keeping it means the room stays
       // listed and openable after the message has scrolled out of the scan.
-      if (found) rememberJoined(user, found);
+      if (found) rememberJoined(user.pubkey, found);
       return { invite: found, signerFailed: signerFailed || scan.signerFailed };
     },
   });

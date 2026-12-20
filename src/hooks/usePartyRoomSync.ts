@@ -20,6 +20,7 @@ import {
   type PartyRoomSyncRecord,
 } from "@/lib/partyRoomSync";
 import {
+  isStoredRoom,
   normalizeJoinedRoom,
   readDeletedRooms,
   readHostedRooms,
@@ -185,12 +186,15 @@ function useCoordinator() {
           const plannedJoined = plan.joined
             .map(room => normalizeJoinedRoom(room))
             .filter((room): room is NonNullable<typeof room> => room !== null);
+          // Same for hosted rooms: only keep copies the local reader would accept, so a record the reader
+          // drops does not make the plan look different on every sync.
+          const plannedHosted = plan.hosted.filter(isStoredRoom);
           const localChanged = canonicalJson(plannedJoined) !== canonicalJson(localState.joined)
-            || canonicalJson(plan.hosted) !== canonicalJson(localState.hosted)
+            || canonicalJson(plannedHosted) !== canonicalJson(localState.hosted)
             || canonicalJson(plan.deleted) !== canonicalJson(localState.deleted);
           if (localChanged) {
             replaceJoinedRooms(pubkey, plannedJoined);
-            replaceHostedRooms(pubkey, plan.hosted);
+            replaceHostedRooms(pubkey, plannedHosted);
             replaceDeletedRooms(pubkey, plan.deleted);
             void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] });
           }

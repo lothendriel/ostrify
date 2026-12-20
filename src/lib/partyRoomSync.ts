@@ -53,10 +53,23 @@ function isJoinedShape(value: unknown): value is JoinedRoom {
     && Array.isArray(value.members) && typeof value.joinedAt === "number";
 }
 
+const ROOM_ID = /^[0-9a-f]{24}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/** Mirrors isStoredRoom in useListeningRooms: a hosted room is only kept if the local reader accepts it. */
 function isHostedShape(value: unknown): value is ListeningRoom {
   if (!isRecord(value)) return false;
-  return typeof value.id === "string" && typeof value.host === "string" && typeof value.key === "string"
-    && typeof value.createdAt === "number" && isRecord(value.details) && typeof value.details.title === "string";
+  if (typeof value.id !== "string" || !ROOM_ID.test(value.id)) return false;
+  if (typeof value.host !== "string" || !HEX64.test(value.host)) return false;
+  if (typeof value.key !== "string" || !HEX64.test(value.key)) return false;
+  if (typeof value.createdAt !== "number" || !Number.isFinite(value.createdAt)) return false;
+  if (typeof value.closed !== "boolean") return false;
+  if (!isRecord(value.details)) return false;
+  const details = value.details;
+  return typeof details.title === "string" && typeof details.host === "string"
+    && Array.isArray(details.members) && details.members.every(member => typeof member === "string")
+    && isRecord(details.track) && typeof details.track.title === "string"
+    && typeof details.track.url === "string" && typeof details.track.id === "string";
 }
 
 /** Validate a record already decoded from JSON. Anything malformed is ignored rather than trusted. */

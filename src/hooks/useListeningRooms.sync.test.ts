@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   readJoinedRooms,
   readPartyRoomSyncMeta,
+  rememberJoined,
+  replaceDeletedRooms,
   replaceJoinedRooms,
   saveJoinedRoom,
   subscribePartyRoomLocalChanges,
@@ -81,5 +83,39 @@ describe("review fixes: rotating invites and join time", () => {
     saveJoinedRoom(ME, { ...joined, joinedAt: 100 });
     saveJoinedRoom(ME, { ...joined, title: "Renamed" });
     expect(readJoinedRooms(ME).find(room => room.id === ROOM_ID)?.joinedAt).toBe(100);
+  });
+});
+
+describe("review fixes: deleted rooms stay deleted when an invite is opened", () => {
+  const invite = {
+    id: "f".repeat(64),
+    from: HOST,
+    createdAt: 5,
+    roomId: ROOM_ID,
+    host: HOST,
+    key: KEY,
+    title: "Room",
+    track,
+    queue: [],
+    members: [],
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("remembers an invite for a room that is not deleted", () => {
+    rememberJoined(ME, invite);
+    expect(readJoinedRooms(ME).map(room => room.id)).toContain(ROOM_ID);
+  });
+
+  it("does not re-add a deleted room from an invite or join link", () => {
+    replaceDeletedRooms(ME, [{ key: `${HOST}:${ROOM_ID}`, roomId: ROOM_ID, host: HOST, title: "Room", requestedAt: 5 }]);
+    const seen: string[] = [];
+    const unsubscribe = subscribePartyRoomLocalChanges(dTag => seen.push(dTag));
+    rememberJoined(ME, invite);
+    unsubscribe();
+    expect(readJoinedRooms(ME)).toEqual([]);
+    expect(seen).toEqual([]);
   });
 });

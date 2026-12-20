@@ -15,7 +15,7 @@ import {
 const HOST = "a".repeat(64);
 const OTHER_HOST = "b".repeat(64);
 const ME = "c".repeat(64);
-const ROOM_KEY = "k".repeat(64);
+const ROOM_KEY = "d".repeat(64);
 
 function room(id: string, host = HOST, title = `Room ${id}`): JoinedRoom {
   return {
@@ -41,6 +41,8 @@ function hosted(id: string, createdAt = 1): ListeningRoom {
   };
 }
 
+const HOSTED_ID = "e".repeat(24);
+const OTHER_ROOM = "f".repeat(24);
 const live = (id: string, updatedAt: number, host = HOST): PartyRoomSyncRecord => ({ v: 1, updatedAt, deleted: false, joined: room(id, host) });
 const hostedLive = (id: string, updatedAt: number): PartyRoomSyncRecord => ({ v: 1, updatedAt, deleted: false, hosted: hosted(id) });
 const gone = (updatedAt: number, title?: string): PartyRoomSyncRecord => ({ v: 1, updatedAt, deleted: true, ...(title ? { title } : {}) });
@@ -69,7 +71,7 @@ describe("party room d tags", () => {
 describe("parsePartyRoomSyncRecord", () => {
   it("accepts a joined record, a hosted record and a deletion", () => {
     expect(parsePartyRoomSyncRecord(JSON.stringify(live("r", 5)))?.updatedAt).toBe(5);
-    expect(parsePartyRoomSyncRecord(JSON.stringify(hostedLive("h", 7)))?.hosted?.id).toBe("h");
+    expect(parsePartyRoomSyncRecord(JSON.stringify(hostedLive(HOSTED_ID, 7)))?.hosted?.id).toBe(HOSTED_ID);
     expect(parsePartyRoomSyncRecord(JSON.stringify(gone(6)))?.deleted).toBe(true);
   });
 
@@ -152,11 +154,11 @@ describe("mergeRecords and planLocalRooms", () => {
 
   it("keeps the host's own rooms on the host's device and ignores a hosted record for another host", () => {
     const merged = mergeRecords([
-      [partyRoomDTag(ME, "mine"), hostedLive("mine", 1)],
-      [partyRoomDTag(OTHER_HOST, "theirs"), { v: 1, updatedAt: 1, deleted: false, hosted: { ...hosted("theirs"), host: OTHER_HOST } }],
+      [partyRoomDTag(ME, HOSTED_ID), hostedLive(HOSTED_ID, 1)],
+      [partyRoomDTag(OTHER_HOST, OTHER_ROOM), { v: 1, updatedAt: 1, deleted: false, hosted: { ...hosted(OTHER_ROOM), host: OTHER_HOST } }],
     ]);
     const local = planLocalRooms(merged, ME);
-    expect(local.hosted.map(r => r.id)).toEqual(["mine"]);
+    expect(local.hosted.map(r => r.id)).toEqual([HOSTED_ID]);
   });
 
   it("keeps a confirmed time from the existing mark", () => {
@@ -168,9 +170,9 @@ describe("mergeRecords and planLocalRooms", () => {
 
 describe("recordsFromLocal", () => {
   it("uses joinedAt and createdAt unless a local change time is recorded", () => {
-    const records = recordsFromLocal({ joined: [room("r")], hosted: [hosted("h", 3)], deleted: [] });
+    const records = recordsFromLocal({ joined: [room("r")], hosted: [hosted(HOSTED_ID, 3)], deleted: [] });
     expect(records.get(partyRoomDTag(HOST, "r"))?.updatedAt).toBe(1);
-    expect(records.get(partyRoomDTag(ME, "h"))?.updatedAt).toBe(3);
+    expect(records.get(partyRoomDTag(ME, HOSTED_ID))?.updatedAt).toBe(3);
   });
 
   it("a local change time overrides the stored time, so an edit beats the other device's older copy", () => {
@@ -224,9 +226,9 @@ describe("review fixes: validation, hosted ownership and ties", () => {
   });
 
   it("does not accept a hosted record filed under another host's d tag", () => {
-    const hostedByMe = { id: "r2", host: ME, key: ROOM_KEY, createdAt: 1, closed: false, details: { title: "Mine", track: room("x").track, queue: [], members: [] } };
+    const hostedByMe = { id: OTHER_ROOM, host: ME, key: ROOM_KEY, createdAt: 1, closed: false, details: { title: "Mine", track: room("x").track, queue: [], members: [] } };
     const forged = { v: 1 as const, updatedAt: 5, deleted: false, hosted: hostedByMe as unknown as PartyRoomSyncRecord["hosted"] };
-    const merged = mergeRecords([[partyRoomDTag(OTHER_HOST, "r2"), forged]]);
+    const merged = mergeRecords([[partyRoomDTag(OTHER_HOST, OTHER_ROOM), forged]]);
     const plan = planLocalRooms(merged, ME, {});
     expect(plan.hosted).toEqual([]);
   });
@@ -235,5 +237,21 @@ describe("review fixes: validation, hosted ownership and ties", () => {
     const a = { v: 1 as const, updatedAt: 3, deleted: true, title: "T" };
     const b = { title: "T", deleted: true, updatedAt: 3, v: 1 as const };
     expect(recordsToPublish(new Map([["d", a]]), new Map([["d", b]]))).toEqual([]);
+  });
+});
+
+describe("review fixes: hosted shape matches the local reader", () => {
+  it("rejects a hosted room missing fields isStoredRoom requires", () => {
+    const noClosed = { ...hosted(HOSTED_ID) } as Record<string, unknown>;
+    delete noClosed.closed;
+    expect(parsePartyRoomSyncRecord(JSON.stringify({ v: 1, updatedAt: 5, deleted: false, hosted: noClosed }))).toBeNull();
+    const badKey = { ...hosted(HOSTED_ID), key: "k".repeat(64) };
+    expect(parsePartyRoomSyncRecord(JSON.stringify({ v: 1, updatedAt: 5, deleted: false, hosted: badKey }))).toBeNull();
+    const badDetails = { ...hosted(HOSTED_ID), details: { title: "No host or members" } };
+    expect(parsePartyRoomSyncRecord(JSON.stringify({ v: 1, updatedAt: 5, deleted: false, hosted: badDetails }))).toBeNull();
+  });
+
+  it("still accepts a well-formed hosted room", () => {
+    expect(parsePartyRoomSyncRecord(JSON.stringify(hostedLive(HOSTED_ID, 5)))?.hosted?.id).toBe(HOSTED_ID);
   });
 });
