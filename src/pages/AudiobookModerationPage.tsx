@@ -1,8 +1,7 @@
-import { useSeoMeta } from '@unhead/react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
-import { ArrowLeft, Ban, RotateCcw } from 'lucide-react';
+import { Ban, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LoginArea } from '@/components/auth/LoginArea';
@@ -32,8 +31,7 @@ function bookPath(catalogId: string): string {
   return `/audiobooks/nostr/${encodeURIComponent(catalogId)}`;
 }
 
-function Moderation() {
-  useSeoMeta({ title: 'Audiobook reports — Ostrify' });
+export function Moderation() {
   const editor = useAudiobookTakedownEditor();
   const reportsQuery = useAudiobookReports(true);
   const reports = reportsQuery.data?.reports ?? [];
@@ -54,11 +52,8 @@ function Moderation() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
-      <Link to="/settings" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" aria-hidden="true" /> Back to settings
-      </Link>
       <div>
-        <h1 className="text-3xl font-bold">Audiobook reports</h1>
+        <h2 className="text-xl font-bold">Audiobook reports</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           A takedown hides a book from Ostrify for everyone, including its publisher. Either moderator can take down or restore, and the newest decision wins.
           The book stays on Nostr relays and the media server. To remove everything from one publisher, use the artist blocklist.

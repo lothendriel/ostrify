@@ -63,7 +63,7 @@ const ListenPage = lazy(() => import("./pages/ListenPage"));
 const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const ArtistDashboardPage = lazy(() => import("./pages/ArtistDashboardPage"));
-const ArtistBlocklistPage = lazy(() => import("./pages/ArtistBlocklistPage"));
+const ModeratorHubPage = lazy(() => import("./pages/ModeratorHubPage"));
 const PairDevicePage = lazy(() => import("./pages/PairDevicePage"));
 
 /**
@@ -178,7 +178,7 @@ export function AppRouter() {
                     <Route path="/friends/:nip19" element={<LegacyProfileRedirect prefix="friends" />} />
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
-                    <Route path="/artist-blocklist" element={<ArtistBlocklistPage />} />
+                    <Route path="/moderator" element={<ModeratorHubPage />} />
                     <Route path="/audiobook-moderation" element={<AudiobookModerationPage />} />
                     <Route path="/pair" element={<PairDevicePage />} />
                     {/* NIP-19 route for npub1, note1, naddr1, nevent1, nprofile1 */}

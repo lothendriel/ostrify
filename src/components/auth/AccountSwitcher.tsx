@@ -11,6 +11,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar.tsx';
+import { Ban } from 'lucide-react';
+import { isModeratorHubUser } from '@/lib/moderatorHub';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { useLoggedInAccounts, type Account } from '@/hooks/useLoggedInAccounts';
 
@@ -114,6 +116,14 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
           <Zap className='w-4 h-4' />
           <span>Zap the Developer</span>
         </DropdownMenuItem>
+        {isModeratorHubUser(currentUser.pubkey) && (
+          <DropdownMenuItem asChild className='flex items-center gap-2 cursor-pointer p-2 rounded-md'>
+            <Link to="/moderator">
+              <Ban className='w-4 h-4' />
+              <span>Moderator hub</span>
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem asChild className='flex items-center gap-2 cursor-pointer p-2 rounded-md'>
           <Link to="/settings">
             <Settings className='w-4 h-4' />

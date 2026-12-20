@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
 import { Library, Music2, UserRound, Mic, Play, Shuffle, Disc3 } from 'lucide-react';
 import { LoginArea } from '@/components/auth/LoginArea';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TrackList } from '@/components/music/TrackList';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
