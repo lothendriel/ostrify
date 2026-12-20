@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-20
+
+- Feeds and pages stay responsive while Ostrify checks relay data. Event signatures are verified in background workers instead of on the page, so the Home feed loading or scrolling no longer freezes while events arrive.
+- Changing a setting that has nothing to do with relays (such as the theme) no longer makes every Nostr query refetch, and the first page load no longer repeats its queries right after starting them. Queries refresh only when the relays in use actually change.
+- The Home feed skips relays that have been failing until they recover, instead of waiting on them for every section.
+
 ## Updates — 2026-12-19
 
 - You can now publish audiobooks. Open **Audiobooks > Community > Publish an audiobook**, add the book details and one audio file per chapter, and put the chapters in order. Each chapter can be up to 200 MB. You must confirm that you have the rights to the book and the recording before publishing.

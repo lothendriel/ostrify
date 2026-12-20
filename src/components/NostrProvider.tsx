@@ -8,8 +8,10 @@ import {
   NPool,
   NRelay1,
 } from '@nostrify/nostrify';
-import { getEventHash } from 'nostr-tools';
-import { verifyEventCached } from '@/lib/verifiedEvents';
+import { isVerifiedCached } from '@/lib/verifiedEvents';
+import { getEventVerifier } from '@/lib/eventVerification';
+import { OrderedRelayMessages } from '@/lib/orderedRelayMessages';
+import { relayConfigKey } from '@/lib/relayConfigKey';
 import { NostrContext } from '@nostrify/react';
 import { NUser, useNostrLogin } from '@nostrify/react/login';
 import { useQueryClient } from '@tanstack/react-query';
@@ -261,21 +263,35 @@ class RelayAuthGate {
   }
 }
 
-/** NRelay1 with profile-controlled NIP-42 authentication and auth status reporting. */
+/** NRelay1 with profile-controlled NIP-42 authentication, auth status reporting, and
+ * signature checks that run in a worker instead of on the main thread. */
 class AuthenticatedRelay extends NRelay1 {
   private readonly gate: RelayAuthGate;
+  private readonly messages: OrderedRelayMessages;
 
   constructor(
     url: string,
-    verifyEvent: (event: NostrEvent) => boolean,
+    verifyEvent: (event: NostrEvent) => Promise<boolean>,
     getIdentity: () => RelayIdentity | undefined,
   ) {
     const gate = new RelayAuthGate(url, getIdentity);
-    super(url, { verifyEvent, auth: (challenge) => gate.auth(challenge) });
+    // NRelay1 re-checks events it forwards with this option. Events reach it only after the
+    // worker verified them and recorded them in the cache, so this is a cheap cache lookup.
+    super(url, { verifyEvent: isVerifiedCached, auth: (challenge) => gate.auth(challenge) });
     this.gate = gate;
+    this.messages = new OrderedRelayMessages(verifyEvent, (msg) => this.dispatchVerified(msg));
+  }
+
+  /** Hand a verified message to NRelay1 so its subscriptions see it in relay order. */
+  private dispatchVerified(msg: NostrRelayMsg): void {
+    super.receive(msg);
   }
 
   protected override receive(msg: NostrRelayMsg): void {
+    if (msg[0] === 'EVENT' || msg[0] === 'EOSE') {
+      this.messages.accept(msg);
+      return;
+    }
     if (msg[0] === 'AUTH' && this.gate.hasPending()) {
       // The relay re-sent a challenge while we already have a request in progress. Fold it into
       // that request; starting a second NRelay1 auth attempt would discard the user's answer.
@@ -294,6 +310,7 @@ class AuthenticatedRelay extends NRelay1 {
 
   protected override send(msg: NostrClientMsg): void {
     if (msg[0] === 'AUTH') this.gate.authSent(msg[1]);
+    if (msg[0] === 'CLOSE') this.messages.forget(msg[1]);
     super.send(msg);
   }
 
@@ -338,12 +355,9 @@ export async function publishWithAuth(
   }
 }
 
-/** Verify signatures (gift-wrap outer signatures are skipped; everything else is checked once). */
-function verifyRelayEvent(event: NostrEvent): boolean {
-  if (event.kind === 1059 || event.kind === 21059) {
-    return event.id === getEventHash(event);
-  }
-  return verifyEventCached(event);
+/** Verify signatures off the main thread (gift-wrap outer signatures are skipped; everything else is checked once). */
+function verifyRelayEvent(event: NostrEvent): Promise<boolean> {
+  return getEventVerifier().verify(event);
 }
 
 interface NostrProviderProps {
@@ -453,14 +467,19 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     void queryClient.invalidateQueries({ queryKey: ['audiobook-library-remote'] });
   }, [currentLogin?.id, queryClient]);
 
-  // Invalidate Nostr queries when relay metadata changes.
+  // Invalidate Nostr queries when the relay set actually changes. AppProvider rebuilds its config
+  // objects on every render, so the relay key (not object identity) decides whether anything changed.
+  const relayKeyRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     relayMetadataRef.current = config.relayMetadata;
     readSwitchedOffRef.current = new Set(config.excludedUserRelays.read.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
     writeSwitchedOffRef.current = new Set(config.excludedUserRelays.write.map(url => url.trim().replace(/\/+$/, '').toLowerCase()));
     // Outbox lookups and friend checks also honor the read switch.
     setReadSwitchedOffRelays(config.excludedUserRelays.read);
-    queryClient.invalidateQueries({ queryKey: ['nostr'] });
+    const key = relayConfigKey(config.relayMetadata, config.excludedUserRelays);
+    const changed = relayKeyRef.current !== undefined && relayKeyRef.current !== key;
+    relayKeyRef.current = key;
+    if (changed) void queryClient.invalidateQueries({ queryKey: ['nostr'] });
   }, [config.relayMetadata, config.excludedUserRelays, queryClient]);
 
   const contextValue = useMemo(() => ({ nostr: pool }), [pool]);

@@ -10,6 +10,7 @@ import { isTrackVisibleInOstrify } from "@/lib/musicVisibility";
 import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
 import { OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import { homeSessionQueryKey } from '@/lib/homeSession';
+import { homeReadRelays } from '@/lib/homeRelays';
 
 const RELAY_LIMIT = 150;
 const FEATURED_LIMIT = 250;
@@ -48,7 +49,7 @@ export function useHomeTracks(enabled = true, sessionScope?: string) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const { user } = useCurrentUser();
-  const relays = [...new Set([...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url), DROPS_MUSIC_RELAY, OSTRIFY_RELAY_URL])].sort();
+  const relays = homeReadRelays([...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url), DROPS_MUSIC_RELAY, OSTRIFY_RELAY_URL]);
   const relayKey = relays.join("|");
 
   return useQuery({

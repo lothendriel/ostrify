@@ -297,6 +297,38 @@ This session changed device sync after live tests on a phone signer (Amber, over
 2. Measure how large a sync event can get before a relay rejects it, to decide whether the 16 KB limit can be raised.
 3. Remove the two-event read path once no browser on any account still holds a copy in that format.
 
+## Session review: 2026-12-20 (relay performance, PR 14)
+
+PR 14 targets relay interaction: first-load and refresh speed, relay/tab switching, and scrolling freezes. Measured on the Raspberry Pi host in headless Chromium (built `dist`, Home page, 12 s after load, one tab per run).
+
+### Measured
+
+- Old build: about 2.5 s of Schnorr signature verification on the main thread in the first 12 s (elliptic-curve self time in a CPU profile); main thread busy about 10.3 s of 12.5 s.
+- New build: 0 ms of signature verification on the main thread; main thread busy about 7.9 s of 12.5 s. Verification runs in a small Web Worker pool (up to 3 workers, sized to leave a core free).
+- Time-to-first-tracks was too network-bound to compare (4.9–11 s across runs in both builds).
+- Earlier live probe (Node, 12 public app relays, Home filters): 3,771 EVENT messages → 2,245 unique events; about 2.6 ms per `verifyEvent` on this host.
+
+### Changes
+
+- `src/lib/eventVerification.ts` and `src/workers/verifyEvents.worker.ts`: worker pool, batches of 64, successful results cached, gift wraps (kinds 1059 and 21059) still checked by id hash only, and a main-thread fallback when workers are unavailable or crash.
+- `src/lib/orderedRelayMessages.ts`: keeps relay order per subscription (an EVENT waits for the events before it, EOSE waits for its subscription's events, failed events are dropped, CLOSE forgets the subscription).
+- `src/lib/verifiedEvents.ts`: `isVerifiedCached` re-derives the id hash so a relay cannot reuse a verified id and signature with different content. `markVerified` sets nostr-tools' verified symbol on the main-thread copy, because nostr-tools memoizes on the event object and the worker only saw a copy; without it the app's own `verifyEvent()` calls (for example audio catalog capture) would re-verify every event on the main thread.
+- `src/components/NostrProvider.tsx`: `AuthenticatedRelay` routes EVENT and EOSE through the ordered queue. The invalidation effect compares `relayConfigKey` instead of object identity (AppProvider rebuilds `config` on every render) and no longer invalidates on first mount.
+- `src/lib/homeRelays.ts`: Home feed queries skip relays in cooldown, falling back to all relays when every relay is cooling down.
+
+### Limits
+
+- Time-to-content depends mostly on relay latency and was not measurable in the headless environment.
+- The worker pool is covered by unit tests with a fake worker; real Worker execution was confirmed in Chromium (no main-thread verification in the CPU profile), not on iOS Safari or Firefox.
+- The invalidation fix is unit-tested (`relayConfigKey`), but "no refetch on theme change" was not measured end to end.
+- PR 13 (`party-room-sync`) also touches `src/App.tsx`; PR 14 does not.
+
+### Recommended next steps
+
+1. Incremental refresh (`since` the newest seen event) instead of refetching full Home filters on refresh.
+2. A cross-reload verified-event cache (IndexedDB) so a reload does not re-verify everything.
+3. Measure time-to-content on a real device and network.
+
 ## Validation and review history
 
 - The original re-audit compared previous findings to source and reviewed NIP-17 and NIP-59 for the wrapper/seal author correction. Its review was static; it did not exercise live signers, relays, multiple devices, playback, screen readers, or performance.
