@@ -9,8 +9,7 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { matchMention, useMentionSearch, type MentionCandidate } from '@/hooks/useMentionSearch';
 import { MentionPicker } from '@/components/music/MentionPicker';
 import { useQuery } from '@tanstack/react-query';
-import { NSchema, type NostrEvent } from '@nostrify/nostrify';
-import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
+import type { NostrEvent } from '@nostrify/nostrify';
 import { normalizeRelayAddress } from '@/lib/appRelays';
 import { newestEventForCoordinate } from '@/lib/libraryQuery';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
@@ -44,6 +43,8 @@ import { CHAT_COORDINATE, CHAT_OWNER } from '@/lib/chat';
 import { useChatUnread } from '@/hooks/useChatUnread';
 import { useChatRelays } from '@/hooks/useChatRelays';
 import { useChatModeration } from '@/hooks/useChatModeration';
+import { useCommunityChatProfiles } from '@/hooks/useCommunityChatProfiles';
+import { useCommunityChatReactions } from '@/hooks/useCommunityChatReactions';
 import type { HiddenMessage } from '@/lib/chatModeration';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -159,6 +160,7 @@ const CHAT_REACTIONS = [
   { emoji: '🚀', name: 'Rocket' },
   { emoji: '👍', name: 'Thumbs up' },
 ] as const;
+const CHAT_REACTION_EMOJIS = CHAT_REACTIONS.map(reaction => reaction.emoji);
 
 function ChatImage({ href, label }: { href: string; label: string }) {
   const [failed, setFailed] = useState(false);
@@ -422,7 +424,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   const [hideTarget, setHideTarget] = useState<NostrEvent | null>(null);
   const [hideReason, setHideReason] = useState('');
   const [messages, setMessages] = useState<NostrEvent[]>([]);
-  const [reactions, setReactions] = useState<NostrEvent[]>([]);
+  const { reactions, addReaction } = useCommunityChatReactions(nostr, chatRelays, messages.map(message => message.id), CHAT_REACTION_EMOJIS);
   const [pendingReaction, setPendingReaction] = useState<string | null>(null);
   const reactionPendingRef = useRef(false);
   const [relayStatus, setRelayStatus] = useState<Record<string, 'connecting' | 'ready' | 'retrying'>>({});
@@ -529,37 +531,15 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   };
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const authors = [...new Set(messages.map(message => message.pubkey))].sort();
-  const authorKey = authors.join('|');
-  const authorProfiles = useQuery({
-    queryKey: ['community-chat-authors', authorKey],
-    enabled: authors.length > 0,
-    staleTime: 5 * 60_000,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const requested = new Set(authorKey.split('|').filter(Boolean));
-      const events = await nostr.query([{ kinds: [0], authors: [...requested], limit: Math.max(100, requested.size * 3) }], { signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
-      const latest = new Map<string, NostrEvent>();
-      for (const event of events) {
-        if (event.kind !== 0 || !requested.has(event.pubkey)) continue;
-        const prior = latest.get(event.pubkey);
-        if (!prior || isNewerReplaceableEvent(event, prior)) latest.set(event.pubkey, event);
-      }
-      const profiles: Record<string, { name?: string; picture?: string }> = {};
-      for (const [pubkey, event] of latest) {
-        try {
-          const metadata = NSchema.json().pipe(NSchema.metadata()).parse(event.content);
-          profiles[pubkey] = { name: metadata.display_name || metadata.name, picture: sanitizeUrl(metadata.picture) };
-        } catch { /* A malformed profile uses the fallback name. */ }
-      }
-      return profiles;
-    },
-  });
+  const authorProfiles = useCommunityChatProfiles(authors, nostr);
   // People already in the chat come first, so a short query still finds them when relay search misses.
-  const chatMentionCandidates: MentionCandidate[] = mentionQuery ? Object.entries(authorProfiles.data ?? {})
-    .filter(([pubkey]) => pubkey !== user.pubkey)
-    .map(([pubkey, profile]) => ({ pubkey, name: profile.name || genUserName(pubkey), picture: profile.picture, haystack: `${profile.name ?? ''} ${nip19.npubEncode(pubkey)}`.toLowerCase() }))
-    .filter(candidate => matchMention(candidate, mentionQuery.query))
-    .slice(0, 8) : [];
+  const chatMentionCandidates: MentionCandidate[] = mentionQuery ? authors.flatMap(pubkey => {
+    if (pubkey === user.pubkey) return [];
+    const profile = authorProfiles[pubkey];
+    if (!profile) return [];
+    const candidate: MentionCandidate = { pubkey, name: profile.name || genUserName(pubkey), picture: profile.picture, haystack: `${profile.name ?? ''} ${nip19.npubEncode(pubkey)}`.toLowerCase() };
+    return matchMention(candidate, mentionQuery.query) ? [candidate] : [];
+  }).slice(0, 8) : [];
   const mentionCandidates: MentionCandidate[] = mentionQuery ? [...new Map([...chatMentionCandidates, ...(mentionSearch.data ?? [])].map(candidate => [candidate.pubkey, candidate])).values()].slice(0, 8) : [];
 
   useEffect(() => {
@@ -595,39 +575,6 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     return () => controller.abort();
   }, [chatRelays, nostr]);
 
-  const messageIds = messages.map(message => message.id).sort().join('|');
-  useEffect(() => {
-    if (!messageIds) return;
-    const ids = messageIds.split('|');
-    const targets = new Set(ids);
-    const controller = new AbortController();
-    const watch = async (relay: string) => {
-      while (!controller.signal.aborted) {
-        const attempt = new AbortController();
-        const timer = setTimeout(() => attempt.abort(), 8000);
-        try {
-          for await (const item of nostr.relay(relay).req([{ kinds: [7], '#e': ids, limit: 3000 }], { signal: AbortSignal.any([controller.signal, attempt.signal]) })) {
-            if (item[0] === 'EOSE') clearTimeout(timer);
-            if (item[0] !== 'EVENT') continue;
-            const event = item[2];
-            const target = event.tags.filter(tag => tag[0] === 'e').at(-1)?.[1];
-            if (event.kind !== 7 || !target || !targets.has(target) || !CHAT_REACTIONS.some(reaction => reaction.emoji === event.content) || !verifyEvent(event)) continue;
-            setReactions(current => [...new Map([...current.filter(reaction => targets.has(reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] ?? '')), event].map(reaction => [reaction.id, reaction])).values()].slice(-5000));
-          }
-        } catch { /* Retry independently if a chat relay disconnects. */ }
-        finally { clearTimeout(timer); }
-        if (controller.signal.aborted) break;
-        await new Promise<void>(resolve => {
-          const timeout = setTimeout(done, 5000);
-          function done() { clearTimeout(timeout); controller.signal.removeEventListener('abort', done); resolve(); }
-          controller.signal.addEventListener('abort', done, { once: true });
-        });
-      }
-    };
-    for (const relay of chatRelays) void watch(relay);
-    return () => controller.abort();
-  }, [chatRelays, messageIds, nostr]);
-
   const react = async (message: NostrEvent, emoji: string) => {
     if (reactionPendingRef.current || reactions.some(reaction => reaction.pubkey === user.pubkey && reaction.content === emoji && reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)) return;
     reactionPendingRef.current = true;
@@ -638,7 +585,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       const outcomes = await Promise.allSettled(chatRelays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
       const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
       if (!accepted) throw new Error('No relay confirmed the reaction. It may still have arrived; check before retrying.');
-      setReactions(current => [...new Map([...current, event].map(reaction => [reaction.id, reaction])).values()]);
+      addReaction(event);
       if (accepted < chatRelays.length) setNotice(`Reaction accepted by ${accepted} of ${chatRelays.length} relays. It may not appear everywhere.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not send the reaction.');
@@ -650,7 +597,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
     if (viewport) viewport.scrollTop = viewport.scrollHeight;
   }, [messages.length]);
 
-  const chatAuthorName = (pubkey: string) => pubkey === user.pubkey ? 'yourself' : authorProfiles.data?.[pubkey]?.name || genUserName(pubkey);
+  const chatAuthorName = (pubkey: string) => pubkey === user.pubkey ? 'yourself' : authorProfiles[pubkey]?.name || genUserName(pubkey);
   const quoteFor = (message: NostrEvent): ChatQuote | undefined => {
     const parentId = message.tags.find(tag => tag[0] === 'e')?.[1];
     if (!parentId) return undefined;
@@ -769,7 +716,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       <Switch id="chat-show-hidden" checked={showHidden} onCheckedChange={setShowHidden} />
     </div>}
     <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full"><div className="min-w-0 space-y-4">
-      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().filter(message => showHidden || !hiddenMessages.has(message.id)).map(message => <ChatMessage key={message.id} message={message} name={authorProfiles.data?.[message.pubkey]?.name} picture={authorProfiles.data?.[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onReply={target => { setReplyTo(target); setNotice(''); }} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} quote={quoteFor(message)} hidden={hiddenMessages.get(message.id)} moderator={canModerate ? { canModerate, moderating, onHide: target => { setHideTarget(target); setHideReason(''); }, onRestore: target => void restore(target) } : undefined} />)}
+      {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().filter(message => showHidden || !hiddenMessages.has(message.id)).map(message => <ChatMessage key={message.id} message={message} name={authorProfiles[message.pubkey]?.name} picture={authorProfiles[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onReply={target => { setReplyTo(target); setNotice(''); }} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} quote={quoteFor(message)} hidden={hiddenMessages.get(message.id)} moderator={canModerate ? { canModerate, moderating, onHide: target => { setHideTarget(target); setHideReason(''); }, onRestore: target => void restore(target) } : undefined} />)}
       <div ref={messagesEndRef} />
     </div></ScrollArea>
     <div className="space-y-2 border-t border-border/70 p-4">

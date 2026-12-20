@@ -477,11 +477,11 @@ const PodcastsPage = () => {
       </PageBanner>
 
       <Tabs value={source} onValueChange={(value) => { if (value === "nostr" || value === "fountain" || value === "directory" || (value === "publish" && user)) { setSource(value as typeof source); setSearchParams(value === "nostr" || value === "publish" ? {} : { source: value }); setViewAllSource(null); setSelectedShow(null); } }}>
-        <TabsList className="grid h-auto w-full max-w-2xl grid-cols-3 gap-1">
+        <TabsList className={`grid h-auto w-full max-w-2xl ${user ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"} gap-1`}>
           <TabsTrigger value="nostr"><Radio className="size-4" /> Nostr podcasts</TabsTrigger>
           <TabsTrigger value="fountain"><Globe2 className="size-4" /> Fountain.fm</TabsTrigger>
           <TabsTrigger value="directory"><Search className="size-4" /> Discover podcasts</TabsTrigger>
-          {user && <TabsTrigger value="publish"><Upload className="size-4" /> Publish</TabsTrigger>}
+          {user && <TabsTrigger value="publish" className="publish-cta gap-1.5 px-3.5"><Upload className="size-4" /> Publish</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="directory" className="mt-6 space-y-8">

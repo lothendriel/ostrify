@@ -320,7 +320,7 @@ export function PublishAudiobookPanel({ targetBook, onCancelAppend }: { targetBo
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={busy || !attested || !chapters.length}>
+            <Button type="submit" className="publish-cta" disabled={busy || !attested || !chapters.length}>
               {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
               {busy ? 'Publishing…' : isAppend ? 'Add chapters' : 'Publish audiobook'}
             </Button>

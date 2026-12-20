@@ -66,7 +66,7 @@ export function NostrAudiobookCatalog() {
             <Search className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
             <Input value={term} onChange={event => { setTerm(event.target.value); setPage(1); }} aria-label="Search community audiobooks" placeholder="Search by title, author or narrator" className="h-11 pl-10" />
           </div>
-          {user && <Button asChild variant="outline" className="h-11"><Link to="/my-audiobooks"><Upload className="size-4" aria-hidden="true" /> Publish an audiobook</Link></Button>}
+          {user && <Button asChild className="publish-cta h-11 px-5"><Link to="/my-audiobooks"><Upload className="size-4" aria-hidden="true" /> Publish an audiobook</Link></Button>}
         </div>
         <p className="text-sm text-muted-foreground">
           Audiobooks published on Nostr by their narrators and rights holders. Publishers confirm they have the rights; use Report on a book’s page if something shouldn’t be here.
