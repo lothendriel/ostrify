@@ -134,7 +134,7 @@ describe('TuneStr playback safety and HLS regression', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     const { player } = renderPlayerWithBar(url);
     fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Audio only' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Audio' }));
 
     expect(player.setVideoActive).toHaveBeenLastCalledWith(false);
     expect(player.playStation).toHaveBeenCalledWith(expect.objectContaining({ id: url, url, source: 'tunestr' }));
