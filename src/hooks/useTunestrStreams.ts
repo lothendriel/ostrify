@@ -14,9 +14,10 @@ import { isNewerReplaceableEvent, reconcileLibraryEvent } from '@/lib/libraryQue
 
 const STREAM_PUBKEYS = [TUNESTR_PUBKEY, TUNESTR_STREAM_HOST_PUBKEY];
 // Match TuneStr's stream page topic filters (tags are case-sensitive at relays).
-// English and German music labels ("Musik") used by some stream publishers.
-const MUSIC_TAGS = ['music', 'Music', 'MUSIC', 'musik', 'Musik', 'MUSIK'];
-const MUSIC_LABELS = new Set(['music', 'musik']);
+// English and German music labels ("Musik") used by some stream publishers, plus the
+// "radio" topic used by internet-radio streams (e.g. Glass Radio on zap.stream).
+const MUSIC_TAGS = ['music', 'Music', 'MUSIC', 'musik', 'Musik', 'MUSIK', 'radio', 'Radio', 'RADIO'];
+const MUSIC_LABELS = new Set(['music', 'musik', 'radio']);
 
 function isMusicLabel(value: string | undefined): boolean {
   return !!value && MUSIC_LABELS.has(value.trim().toLowerCase());
@@ -97,7 +98,7 @@ export function parseN94Stream(event: NostrEvent): TunestrStream | null {
   if (event.kind !== 1053) return null;
   const hashtags = event.tags.flatMap(([name, value]) => name === 't' && value ? [value.toLowerCase()] : []);
   const isTuneStr = STREAM_PUBKEYS.includes(event.pubkey) || event.tags.some(([name, value]) => name === 'p' && STREAM_PUBKEYS.includes(value ?? ''));
-  if (!hashtags.includes('music') && !isTuneStr) return null;
+  if (!hashtags.includes('music') && !hashtags.includes('radio') && !isTuneStr) return null;
 
   const title = tagValue(event, 'title')?.trim();
   if (!title || isOriginalSoundTitle(title)) return null;
