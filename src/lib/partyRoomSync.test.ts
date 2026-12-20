@@ -207,3 +207,33 @@ describe("recordsToPublish", () => {
     expect(recordsToPublish(mergeRecords([[dTag, live("r", 4)]]), remote)).toEqual([]);
   });
 });
+
+describe("review fixes: validation, hosted ownership and ties", () => {
+  it("drops a tombstone whose hosted block has no details instead of throwing", () => {
+    const dTag = partyRoomDTag(HOST, "r1");
+    const bad = parsePartyRoomSyncRecord(JSON.stringify({ v: 1, updatedAt: 9, deleted: true, hosted: { id: "r1", host: HOST } }));
+    // Malformed hosted block is rejected at parse time, so it never reaches the merge.
+    expect(bad).toBeNull();
+    const ok = parsePartyRoomSyncRecord(JSON.stringify({ v: 1, updatedAt: 9, deleted: true, title: "Gone" }));
+    expect(ok).not.toBeNull();
+    expect(() => planLocalRooms(mergeRecords([[dTag, ok!]]), ME, {})).not.toThrow();
+  });
+
+  it("rejects a tombstone whose title is not a string", () => {
+    expect(parsePartyRoomSyncRecord(JSON.stringify({ v: 1, updatedAt: 9, deleted: true, title: 42 }))).toBeNull();
+  });
+
+  it("does not accept a hosted record filed under another host's d tag", () => {
+    const hostedByMe = { id: "r2", host: ME, key: ROOM_KEY, createdAt: 1, closed: false, details: { title: "Mine", track: room("x").track, queue: [], members: [] } };
+    const forged = { v: 1 as const, updatedAt: 5, deleted: false, hosted: hostedByMe as unknown as PartyRoomSyncRecord["hosted"] };
+    const merged = mergeRecords([[partyRoomDTag(OTHER_HOST, "r2"), forged]]);
+    const plan = planLocalRooms(merged, ME, {});
+    expect(plan.hosted).toEqual([]);
+  });
+
+  it("treats the same record with keys in a different order as unchanged", () => {
+    const a = { v: 1 as const, updatedAt: 3, deleted: true, title: "T" };
+    const b = { title: "T", deleted: true, updatedAt: 3, v: 1 as const };
+    expect(recordsToPublish(new Map([["d", a]]), new Map([["d", b]]))).toEqual([]);
+  });
+});

@@ -1,8 +1,9 @@
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { NostrEvent } from "@nostrify/nostrify";
-import { PartyRoomSyncProvider } from "@/hooks/usePartyRoomSync";
+import { PartyRoomSyncProvider, usePartyRoomSync } from "@/hooks/usePartyRoomSync";
 import {
   readDeletedRooms,
   readJoinedRooms,
@@ -14,6 +15,7 @@ import { PARTY_ROOM_SYNC_KIND, PARTY_ROOM_SYNC_TAG, partyRoomDTag, type PartyRoo
 const ME = "a".repeat(64);
 const HOST = "b".repeat(64);
 const RELAY = "wss://relay.test/";
+const SLOW_RELAY = "wss://slow.test/";
 const DESKTOP_ID = "1".repeat(24);
 const PHONE_ID = "2".repeat(24);
 const GONE_ID = "3".repeat(24);
@@ -46,9 +48,27 @@ function remoteRecord(dTag: string, record: PartyRoomSyncRecord, createdAt: numb
   };
 }
 
+// "all" = neither relay finishes; "slow" = only SLOW_RELAY does not finish.
+let silentRelays: false | "all" | "slow" = false;
+let syncState: { status: string; message?: string } = { status: "idle" };
+
+function StateProbe() {
+  const sync = usePartyRoomSync();
+  const status = sync?.status;
+  const message = sync && "message" in sync ? sync.message : undefined;
+  useEffect(() => {
+    if (status) syncState = { status, message };
+  }, [status, message]);
+  return null;
+}
+
 const pool = {
-  relay: () => ({
+  relay: (url: string) => ({
     req: async function* () {
+      if (silentRelays === "all" || (silentRelays === "slow" && url === SLOW_RELAY)) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return;
+      }
       for (const event of remoteEvents) yield ["EVENT", "sub", event];
       yield ["EOSE", "sub"];
     },
@@ -77,7 +97,7 @@ vi.mock("@nostrify/react", () => ({ useNostr: () => ({ nostr: pool }) }));
 vi.mock("@/hooks/useAppContext", () => ({
   useAppContext: () => ({
     config: {
-      relayMetadata: { relays: [{ url: RELAY, read: true, write: true }], updatedAt: 0 },
+      relayMetadata: { relays: [{ url: RELAY, read: true, write: true }, { url: SLOW_RELAY, read: true, write: true }], updatedAt: 0 },
       excludedUserRelays: { pubkey: ME, read: [], write: [] },
       userRelayMetadata: { relays: [], updatedAt: 0 },
       userRelayPubkey: ME,
@@ -90,7 +110,7 @@ function renderSync() {
   return render(
     <QueryClientProvider client={client}>
       <PartyRoomSyncProvider>
-        <div />
+        <StateProbe />
       </PartyRoomSyncProvider>
     </QueryClientProvider>,
   );
@@ -101,6 +121,8 @@ describe("party room sync", () => {
     localStorage.clear();
     remoteEvents.length = 0;
     published.length = 0;
+    silentRelays = false;
+    syncState = { status: "idle" };
     vi.clearAllMocks();
   });
 
@@ -124,6 +146,61 @@ describe("party room sync", () => {
     expect(published.map(event => event.tags[0][1])).not.toContain(partyRoomDTag(HOST, DESKTOP_ID));
     expect(published[0].kind).toBe(PARTY_ROOM_SYNC_KIND);
     expect(published[0].tags).toContainEqual(["t", PARTY_ROOM_SYNC_TAG]);
+  });
+
+  it("applies a same-second remote delete even when local meta already matches it", async () => {
+    // Local live room, joined at t=50. Meta is already 60 (last sync saw the same second).
+    saveJoinedRoom(ME, joinedRoom(GONE_ID, 50));
+    writePartyRoomSyncMeta(ME, { [partyRoomDTag(HOST, GONE_ID)]: 60 });
+    // Remote tombstone at the same second: deletion wins the tie, so the room must go.
+    remoteEvents.push(remoteRecord(
+      partyRoomDTag(HOST, GONE_ID),
+      { v: 1, updatedAt: 60, deleted: true, title: "Gone room" },
+      61,
+    ));
+
+    renderSync();
+
+    await waitFor(() => {
+      expect(readJoinedRooms(ME).some(room => room.id === GONE_ID)).toBe(false);
+    });
+    expect(readDeletedRooms(ME).map(mark => mark.key)).toContain(`${HOST}:${GONE_ID}`);
+  });
+
+  it("stops without publishing when no relay answered, so an old local copy cannot overwrite a newer one", async () => {
+    saveJoinedRoom(ME, joinedRoom(PHONE_ID, 100));
+    silentRelays = "all";
+
+    renderSync();
+
+    await waitFor(() => {
+      expect(syncState.status).toBe("error");
+      expect(syncState.message).toMatch(/No relay finished/);
+    });
+    expect(published).toEqual([]);
+    // Nothing was removed either: an empty read is not proof the rooms are gone.
+    expect(readJoinedRooms(ME).map(room => room.id)).toContain(PHONE_ID);
+  });
+
+  it("merges a partial read but publishes nothing until every relay answers", async () => {
+    saveJoinedRoom(ME, joinedRoom(PHONE_ID, 100));
+    remoteEvents.push(remoteRecord(
+      partyRoomDTag(HOST, DESKTOP_ID),
+      { v: 1, updatedAt: 50, deleted: false, joined: joinedRoom(DESKTOP_ID, 50) },
+      60,
+    ));
+    silentRelays = "slow";
+
+    renderSync();
+
+    await waitFor(() => {
+      expect(readJoinedRooms(ME).map(room => room.id)).toContain(DESKTOP_ID);
+    });
+    await waitFor(() => {
+      expect(syncState.status).toBe("error");
+      expect(syncState.message).toMatch(/Some relays did not answer/);
+    });
+    expect(published).toEqual([]);
   });
 
   it("removes a local room when the other browser deleted it", async () => {

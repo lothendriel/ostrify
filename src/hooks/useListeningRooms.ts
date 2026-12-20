@@ -376,9 +376,11 @@ export function useListeningRooms(options: { pollMs?: number; scanInbox?: boolea
           queryFn: async () => (await readInvites(user, nostr, AbortSignal.timeout(15_000), selfInviteRelays)).invites,
         }).catch(() => [] as RoomInvite[])
         : [];
-      // Every readable invite is remembered on this device. A scan sees only the newest messages, and
-      // relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
-      for (const invite of invites) rememberJoined(user, invite);
+      // Every readable invite is remembered on this device, unless the room was deleted. A scan sees only
+      // the newest messages, and relays drop gift wraps, so this copy is what keeps a joined room from disappearing later.
+      for (const invite of invites) {
+        if (!isDeletedRoom(user.pubkey, invite.host, invite.roomId)) rememberJoined(user, invite);
+      }
       const joined = readJoinedRooms(user.pubkey).filter(room => room.host !== user.pubkey);
       const inviteKeys = new Map([
         ...invites.map(invite => [invite.roomId, invite.key] as const),
@@ -538,6 +540,28 @@ function joinedRoomsKey(pubkey: string) {
   return `ostrify-party-rooms-joined-v1:${pubkey}`;
 }
 
+/** One stored joined room, normalized the same way whether it came from storage or is about to be saved. */
+export function normalizeJoinedRoom(value: Partial<JoinedRoom>): JoinedRoom | null {
+  if (typeof value.id !== "string" || !IDENTIFIER.test(value.id)) return null;
+  if (typeof value.host !== "string" || !HEX.test(value.host) || !isRoomKey(value.key)) return null;
+  const track = normalizeRoomTrack(value.track);
+  if (!track) return null;
+  return {
+    id: value.id,
+    host: value.host,
+    key: value.key,
+    title: typeof value.title === "string" ? value.title.slice(0, 200) : "Party room",
+    track,
+    queue: normalizeRoomQueue(value.queue),
+    queueVersion: readQueueVersion(value.queueVersion),
+    members: Array.isArray(value.members)
+      ? value.members.filter((member): member is string => typeof member === "string" && HEX.test(member)).slice(0, 200)
+      : [],
+    closed: value.closed === true,
+    joinedAt: typeof value.joinedAt === "number" && Number.isFinite(value.joinedAt) ? value.joinedAt : 0,
+  };
+}
+
 export function readJoinedRooms(pubkey: string): JoinedRoom[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(joinedRoomsKey(pubkey)) ?? "[]") as unknown;
@@ -545,25 +569,8 @@ export function readJoinedRooms(pubkey: string): JoinedRoom[] {
     const rooms: JoinedRoom[] = [];
     for (const item of parsed) {
       if (!item || typeof item !== "object") continue;
-      const value = item as Partial<JoinedRoom>;
-      if (typeof value.id !== "string" || !IDENTIFIER.test(value.id)) continue;
-      if (typeof value.host !== "string" || !HEX.test(value.host) || !isRoomKey(value.key)) continue;
-      const track = normalizeRoomTrack(value.track);
-      if (!track) continue;
-      rooms.push({
-        id: value.id,
-        host: value.host,
-        key: value.key,
-        title: typeof value.title === "string" ? value.title.slice(0, 200) : "Party room",
-        track,
-        queue: normalizeRoomQueue(value.queue),
-        queueVersion: readQueueVersion(value.queueVersion),
-        members: Array.isArray(value.members)
-          ? value.members.filter((member): member is string => typeof member === "string" && HEX.test(member)).slice(0, 200)
-          : [],
-        closed: value.closed === true,
-        joinedAt: typeof value.joinedAt === "number" && Number.isFinite(value.joinedAt) ? value.joinedAt : 0,
-      });
+      const room = normalizeJoinedRoom(item as Partial<JoinedRoom>);
+      if (room) rooms.push(room);
     }
     return rooms;
   } catch {
@@ -571,19 +578,37 @@ export function readJoinedRooms(pubkey: string): JoinedRoom[] {
   }
 }
 
+import { canonicalJson } from "@/lib/canonicalJson";
+
+/** Order-insensitive form of a stored room list, so reordering alone is not a change. */
+function canonicalRoomList(serialized: string): string {
+  try {
+    const parsed = JSON.parse(serialized) as unknown;
+    if (!Array.isArray(parsed)) return serialized;
+    return canonicalJson(parsed.map(item => canonicalJson(item)).sort());
+  } catch {
+    return serialized;
+  }
+}
+
 /** Remember a room this device joined, so it stays listed and openable without finding the invite again. */
 export function saveJoinedRoom(pubkey: string, room: Omit<JoinedRoom, "joinedAt"> & { joinedAt?: number }): void {
   try {
     const key = roomMarkKey(room.host, room.id);
-    const others = readJoinedRooms(pubkey).filter(item => roomMarkKey(item.host, item.id) !== key);
-    const next: JoinedRoom = {
+    const current = readJoinedRooms(pubkey);
+    const others = current.filter(item => roomMarkKey(item.host, item.id) !== key);
+    const existing = current.find(item => roomMarkKey(item.host, item.id) === key);
+    // A refresh keeps the join time this device already recorded, so the time does not drift.
+    const next = normalizeJoinedRoom({
       ...room,
-      queue: normalizeRoomQueue(room.queue),
-      joinedAt: room.joinedAt ?? Math.floor(Date.now() / 1000),
-    };
+      joinedAt: room.joinedAt ?? existing?.joinedAt ?? Math.floor(Date.now() / 1000),
+    });
+    if (!next) return;
     const serialized = JSON.stringify([next, ...others].slice(0, MAX_JOINED_ROOMS));
-    // A room page refreshes its record on a timer. An unchanged copy is not written again.
-    if (localStorage.getItem(joinedRoomsKey(pubkey)) === serialized) return;
+    // A room page refreshes its record on a timer. An unchanged list is not written again. The check
+    // compares contents without order, so rotating several invites does not count as a change.
+    const stored = localStorage.getItem(joinedRoomsKey(pubkey));
+    if (stored !== null && canonicalRoomList(stored) === canonicalRoomList(serialized)) return;
     localStorage.setItem(joinedRoomsKey(pubkey), serialized);
     notifyPartyRoomChange(pubkey, room.host, room.id);
   } catch {

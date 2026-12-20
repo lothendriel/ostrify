@@ -1,4 +1,5 @@
 import type { DeletedRoomMark, JoinedRoom, ListeningRoom } from "@/hooks/useListeningRooms";
+import { canonicalJson } from "@/lib/canonicalJson";
 
 /**
  * Party room sync rides on the same replaceable kind as the device snapshot, but every room has its
@@ -40,7 +41,38 @@ export function parsePartyRoomDTag(dTag: string): { host: string; roomId: string
   return { host: rest.slice(0, colon), roomId: rest.slice(colon + 1) };
 }
 
-/** Validate a decrypted record. Anything malformed is ignored rather than trusted. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/** The fields the merge and the room screens read. A copy missing any of them is ignored. */
+function isJoinedShape(value: unknown): value is JoinedRoom {
+  if (!isRecord(value)) return false;
+  return typeof value.id === "string" && typeof value.host === "string" && typeof value.key === "string"
+    && typeof value.title === "string" && isRecord(value.track) && Array.isArray(value.queue)
+    && Array.isArray(value.members) && typeof value.joinedAt === "number";
+}
+
+function isHostedShape(value: unknown): value is ListeningRoom {
+  if (!isRecord(value)) return false;
+  return typeof value.id === "string" && typeof value.host === "string" && typeof value.key === "string"
+    && typeof value.createdAt === "number" && isRecord(value.details) && typeof value.details.title === "string";
+}
+
+/** Validate a record already decoded from JSON. Anything malformed is ignored rather than trusted. */
+export function validatePartyRoomSyncRecord(value: unknown): PartyRoomSyncRecord | null {
+  if (!isRecord(value)) return null;
+  if (value.v !== 1) return null;
+  if (typeof value.updatedAt !== "number" || !Number.isFinite(value.updatedAt)) return null;
+  if (typeof value.deleted !== "boolean") return null;
+  if (value.title !== undefined && typeof value.title !== "string") return null;
+  if (value.joined !== undefined && !isJoinedShape(value.joined)) return null;
+  if (value.hosted !== undefined && !isHostedShape(value.hosted)) return null;
+  if (!value.deleted && value.joined === undefined && value.hosted === undefined) return null;
+  return value as unknown as PartyRoomSyncRecord;
+}
+
+/** Decode and validate a decrypted record. */
 export function parsePartyRoomSyncRecord(text: string): PartyRoomSyncRecord | null {
   let value: unknown;
   try {
@@ -48,18 +80,9 @@ export function parsePartyRoomSyncRecord(text: string): PartyRoomSyncRecord | nu
   } catch {
     return null;
   }
-  if (!value || typeof value !== "object") return null;
-  const record = value as Partial<PartyRoomSyncRecord>;
-  if (record.v !== 1) return null;
-  if (typeof record.updatedAt !== "number" || !Number.isFinite(record.updatedAt)) return null;
-  if (typeof record.deleted !== "boolean") return null;
-  if (!record.deleted) {
-    const joined = record.joined && typeof record.joined === "object";
-    const hosted = record.hosted && typeof record.hosted === "object";
-    if (!joined && !hosted) return null;
-  }
-  return record as PartyRoomSyncRecord;
+  return validatePartyRoomSyncRecord(value);
 }
+
 
 /**
  * Pick the record that should win for one room. The newest `updatedAt` wins. When two records have
@@ -69,7 +92,7 @@ export function parsePartyRoomSyncRecord(text: string): PartyRoomSyncRecord | nu
 export function winningRecord(a: PartyRoomSyncRecord, b: PartyRoomSyncRecord): PartyRoomSyncRecord {
   if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? a : b;
   if (a.deleted !== b.deleted) return a.deleted ? a : b;
-  return JSON.stringify(a) >= JSON.stringify(b) ? a : b;
+  return canonicalJson(a) >= canonicalJson(b) ? a : b;
 }
 
 /** Merge records by room. `records` pairs each room's `d` tag with a record. */
@@ -114,7 +137,7 @@ function markFromTombstone(key: string, record: PartyRoomSyncRecord, existing?: 
     key,
     roomId: key.slice(colon + 1),
     host: key.slice(0, colon),
-    title: record.title ?? existing?.title ?? record.joined?.title ?? record.hosted?.details.title ?? "Party room",
+    title: record.title ?? existing?.title ?? record.joined?.title ?? record.hosted?.details?.title ?? "Party room",
     requestedAt: record.updatedAt,
     ...(existing?.confirmedAt ? { confirmedAt: existing.confirmedAt } : {}),
   };
@@ -142,7 +165,8 @@ export function planLocalRooms(
       continue;
     }
     if (record.joined && record.joined.host === parsed.host && record.joined.id === parsed.roomId) liveJoined.set(key, record.joined);
-    if (record.hosted && record.hosted.host === pubkey && record.hosted.id === parsed.roomId) liveHosted.set(key, record.hosted);
+    // A hosted room is only ours when both the d tag and the record name this account as host.
+    if (parsed.host === pubkey && record.hosted && record.hosted.host === pubkey && record.hosted.id === parsed.roomId) liveHosted.set(key, record.hosted);
   }
 
   const joined: JoinedRoom[] = [];
@@ -193,7 +217,7 @@ export function recordsToPublish(
       out.push({ dTag, record });
       continue;
     }
-    if (winningRecord(record, other) === record && JSON.stringify(record) !== JSON.stringify(other)) out.push({ dTag, record });
+    if (winningRecord(record, other) === record && canonicalJson(record) !== canonicalJson(other)) out.push({ dTag, record });
   }
   return out;
 }

@@ -45,6 +45,7 @@ describe("party room local change notifications", () => {
     const before = readPartyRoomSyncMeta(ME)[partyRoomDTag(HOST, ROOM_ID)];
     const seen: string[] = [];
     const unsubscribe = subscribePartyRoomLocalChanges(dTag => seen.push(dTag));
+    // Same room again, no joinedAt given: the stored join time must be kept, not re-stamped.
     saveJoinedRoom(ME, joined);
     unsubscribe();
     expect(seen).toEqual([]);
@@ -59,5 +60,26 @@ describe("party room local change notifications", () => {
     expect(seen).toEqual([]);
     expect(readJoinedRooms(ME).map(room => room.id)).toEqual([ROOM_ID]);
     expect(readPartyRoomSyncMeta(ME)[partyRoomDTag(HOST, ROOM_ID)]).toBeUndefined();
+  });
+});
+
+describe("review fixes: rotating invites and join time", () => {
+  it("re-saving the same rooms in a different order does not notify", () => {
+    const first = { ...joined, id: "1".repeat(24), joinedAt: 10 };
+    const second = { ...joined, id: "2".repeat(24), joinedAt: 20 };
+    saveJoinedRoom(ME, first);
+    saveJoinedRoom(ME, second);
+    const seen: string[] = [];
+    const unsubscribe = subscribePartyRoomLocalChanges(dTag => seen.push(dTag));
+    // Saving the older room again moves it to the front of the stored list; the content is unchanged.
+    saveJoinedRoom(ME, first);
+    unsubscribe();
+    expect(seen).toEqual([]);
+  });
+
+  it("keeps the first join time when a room is refreshed without one", () => {
+    saveJoinedRoom(ME, { ...joined, joinedAt: 100 });
+    saveJoinedRoom(ME, { ...joined, title: "Renamed" });
+    expect(readJoinedRooms(ME).find(room => room.id === ROOM_ID)?.joinedAt).toBe(100);
   });
 });
