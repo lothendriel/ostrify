@@ -7,6 +7,8 @@ import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
 import { appWriteRelays, beatWaitMs, noteSignedBeat, ROOM_PRESENCE_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
+import { useRoomMeshContext } from "@/contexts/RoomMeshContext";
+import type { RoomMeshState } from "@/hooks/useRoomMesh";
 
 /**
  * How long a member's heartbeat stays good for. Someone who closes the tab without saying goodbye
@@ -143,6 +145,28 @@ export function useRoomPresenceFeed(
    */
   const left = useRef<Record<string, number>>({});
   const relayKey = appWriteRelays(config).join("|");
+  const meshRef = useRef<RoomMeshState | undefined>(undefined);
+  meshRef.current = useRoomMeshContext();
+  const meshActive = meshRef.current?.active ?? false;
+
+  useEffect(() => {
+    const mesh = meshRef.current;
+    if (!enabled || !meshActive || !mesh) return;
+    return mesh.onMessage((from, msg) => {
+      if (msg.t !== "presence" || msg.pubkey !== from) return;
+      if (!membersRef.current.has(from)) return;
+      if (msg.leaving) {
+        setSeen(current => {
+          if (!(from in current)) return current;
+          const next = { ...current };
+          delete next[from];
+          return next;
+        });
+        return;
+      }
+      setSeen(current => ({ ...current, [from]: { receivedAt: Date.now(), ttl: PRESENCE_TTL_MS } }));
+    });
+  }, [enabled, meshActive]);
 
   useEffect(() => {
     setSeen({});
@@ -235,6 +259,8 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
   activeRef.current = active;
   const pubkeyRef = useRef(user?.pubkey ?? "");
   pubkeyRef.current = user?.pubkey ?? "";
+  const meshRef = useRef<RoomMeshState | undefined>(undefined);
+  meshRef.current = useRoomMeshContext();
   const lastSent = useRef(0);
   const lastReply = useRef(0);
   const lastRequest = useRef(0);
@@ -245,6 +271,12 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
     const { room: current, user: signedIn, config: appConfig, ttl: claimed } = latest.current;
     if (!signedIn?.signer.nip44) return;
     lastSent.current = Date.now();
+    // Connected peers get presence over the direct channel: no signature, no relay.
+    const meshNow = meshRef.current;
+    if (meshNow?.active) {
+      meshNow.broadcast({ t: "presence", pubkey: signedIn.pubkey, at: Date.now(), leaving: extra.leaving });
+      return;
+    }
     noteSignedBeat(signedIn.pubkey);
     void sendLiveRoomEvent({
       nostr,
