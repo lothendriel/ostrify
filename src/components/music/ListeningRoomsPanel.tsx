@@ -228,21 +228,42 @@ function HiddenRooms({ total, unconfirmed, checking, onCheck, hidden, onRestore 
   );
 }
 
-/** A list of rooms with their live status, read from the panel's single status subscription. */
+/** A list of rooms with their live status, read from the panel's single status subscription. Closed rooms sit behind a toggle. */
 function RoomListSection({ heading, rooms, empty, statuses }: { heading: string; rooms: ListeningRoom[]; empty: string; statuses: Record<string, RoomListStatus> }) {
+  const [showClosed, setShowClosed] = useState(false);
+  const liveRooms = rooms.filter(room => !room.closed);
+  const closedRooms = rooms.filter(room => room.closed);
   return (
     <section className="space-y-3">
       <h2 className="text-xl font-semibold">{heading}</h2>
-      {rooms.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{empty}</p>
+      {liveRooms.length === 0 ? (
+        <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          {closedRooms.length > 0 ? "No live rooms right now." : empty}
+        </p>
       ) : (
         <ul className="space-y-2">
-          {rooms.map(room => (
+          {liveRooms.map(room => (
             <li key={room.id}>
               <RoomListItem room={room} status={statuses[room.id]} />
             </li>
           ))}
         </ul>
+      )}
+      {closedRooms.length > 0 && (
+        <div className="space-y-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowClosed(value => !value)} aria-expanded={showClosed}>
+            {showClosed ? "Hide" : "Show"} closed rooms · {closedRooms.length}
+          </Button>
+          {showClosed && (
+            <ul className="space-y-2">
+              {closedRooms.map(room => (
+                <li key={room.id}>
+                  <RoomListItem room={room} status={statuses[room.id]} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </section>
   );
