@@ -7,11 +7,23 @@ export type DeviceLinkMessageHandler = (from: string, msg: DeviceChannelMessage)
 export interface DeviceLinkContextValue extends DeviceLinkState {
   /** Write relays used for signaling. */
   relays: string[];
+  /** Account pubkey, used to store the active playback device per account. */
+  owner: string | undefined;
   /** This account has a NIP-44 signer and at least one relay, so a link can be opened. */
   canLink: boolean;
   /** Live sync: keep both browsers' players in step while the link is open. */
   liveSync: boolean;
   setLiveSync: (enabled: boolean) => void;
+  /** Device ID that should play audio. */
+  activeDeviceId: string;
+  setActiveDeviceId: (deviceId: string) => void;
+  /** True when this device took over playback but the browser blocked autoplay. */
+  autoplayBlocked: boolean;
+  setAutoplayBlocked: (blocked: boolean) => void;
+  /** Ask a device to become the active playback device. */
+  selectDevice: (deviceId: string) => void;
+  /** Register the handler that carries out selectDevice. Returns an unregister function. */
+  registerSelectDevice: (handler: (deviceId: string) => void) => () => void;
   /** Listen for channel messages. Returns an unsubscribe function. */
   subscribe: (handler: DeviceLinkMessageHandler) => () => void;
   /**

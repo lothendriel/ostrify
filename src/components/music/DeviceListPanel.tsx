@@ -170,8 +170,8 @@ export function DeviceListPanel() {
    * for a copy that was rejected or skipped. A request is answered with this browser's current state.
    */
   function handleLiveMessage(from: string, msg: DeviceChannelMessage) {
-    // Live playback state and live-ask belong to live device sync (useLiveDeviceSync), not to snapshots.
-    if (msg.t === 'live' || msg.t === 'live-ask') return;
+    // Live playback state, live-ask and claims belong to live device sync (useLiveDeviceSync), not to snapshots.
+    if (msg.t === 'live' || msg.t === 'live-ask' || msg.t === 'claim') return;
     if (msg.t === 'done') {
       setLiveNotice({ tone: 'ok', text: 'The other browser received this browser’s state. Confirm the copy there to finish.' });
       return;
@@ -473,7 +473,7 @@ export function DeviceListPanel() {
           <div className="min-w-0">
             <label htmlFor="device-live-sync" className="font-medium">Live sync</label>
             <p className="text-xs text-muted-foreground">
-              Keep both browsers in step: play, pause, seek, track changes and queue edits apply as they happen. Turn it on in both browsers. While it is on, this browser keeps the live connection open and listens for requests from your other browsers.
+              One device plays and the others stay in step: play, pause, seek, track changes and queue edits apply as they happen. Pick the playing device from the chip above the player bar. Turn it on in both browsers; while it is on, this browser keeps the live connection open and listens for requests from your other browsers.
             </p>
           </div>
           <Switch id="device-live-sync" checked={link.liveSync} onCheckedChange={link.setLiveSync} aria-label="Live sync" />

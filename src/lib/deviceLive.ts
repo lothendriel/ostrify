@@ -1,6 +1,6 @@
 import type { PlayerState, RepeatMode } from "@/contexts/PlayerContext";
 import { MAX_CHANNEL_BODY_CHARS } from "@/lib/deviceRtc";
-import { gunzipFromBase64, gzipToBase64 } from "@/lib/deviceSync";
+import { gunzipFromBase64, gzipToBase64, readDeviceId } from "@/lib/deviceSync";
 
 /**
  * Live playback state shared between two of this account's browsers over the DeviceLink channel.
@@ -29,6 +29,11 @@ export interface LiveDeviceState extends LivePlaybackState {
   v: 1;
   /** Sender's clock when the state was built. */
   updatedAt: number;
+  /**
+   * Device ID that should play audio. Missing on older clients, which are treated as legacy
+   * mirror mode (no single-active enforcement).
+   */
+  active?: string;
 }
 
 const REPEAT_MODES: ReadonlySet<string> = new Set(["off", "all", "one"]);
@@ -47,6 +52,7 @@ function parseLiveObject(value: unknown): LiveDeviceState | null {
   if (typeof value.shuffle !== "boolean") return null;
   if (typeof value.repeat !== "string" || !REPEAT_MODES.has(value.repeat)) return null;
   if (typeof value.updatedAt !== "number" || !Number.isFinite(value.updatedAt)) return null;
+  if (value.active !== undefined && (typeof value.active !== "string" || value.active.length === 0 || value.active.length > 128)) return null;
   return {
     v: 1,
     queue: value.queue,
@@ -56,6 +62,7 @@ function parseLiveObject(value: unknown): LiveDeviceState | null {
     shuffle: value.shuffle,
     repeat: value.repeat as RepeatMode,
     updatedAt: value.updatedAt,
+    ...(typeof value.active === "string" ? { active: value.active } : {}),
   };
 }
 
@@ -103,12 +110,44 @@ export async function encodeLiveStateForChannel(state: LiveDeviceState): Promise
  * What the sender decides when something other than the position changes. Two states with the same key
  * describe the same queue, track, play/pause, shuffle and repeat, so one is not sent again for the other.
  */
-export function liveStateKey(state: Pick<LiveDeviceState, "queue" | "index" | "playing" | "shuffle" | "repeat">): string {
+export function liveStateKey(state: Pick<LiveDeviceState, "queue" | "index" | "playing" | "shuffle" | "repeat" | "active">): string {
   const items = state.queue.map(item => {
     if (!isRecord(item)) return "";
     return `${String(item.id ?? "")}\u0000${String(item.url ?? "")}`;
   });
-  return [state.index, state.playing ? 1 : 0, state.shuffle ? 1 : 0, state.repeat, ...items].join("\u0001");
+  return [state.index, state.playing ? 1 : 0, state.shuffle ? 1 : 0, state.repeat, state.active ?? "", ...items].join("\u0001");
+}
+
+/** Where the active playback device is stored, per account. */
+const ACTIVE_DEVICE_STORAGE_PREFIX = "ostrify-device-active:";
+
+export function activeDeviceStorageKey(owner: string): string {
+  return `${ACTIVE_DEVICE_STORAGE_PREFIX}${owner}`;
+}
+
+/** The stored active device ID for this account, or null when none was chosen yet. */
+export function readStoredActiveDevice(owner: string | undefined): string | null {
+  if (!owner) return null;
+  try {
+    const value = window.localStorage.getItem(activeDeviceStorageKey(owner));
+    return value && value.length > 0 && value.length <= 128 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The active device ID for this account, defaulting to this browser. */
+export function readActiveDevice(owner: string | undefined): string {
+  return readStoredActiveDevice(owner) ?? readDeviceId();
+}
+
+export function writeActiveDevice(owner: string | undefined, deviceId: string): void {
+  if (!owner) return;
+  try {
+    window.localStorage.setItem(activeDeviceStorageKey(owner), deviceId);
+  } catch {
+    // Storage is unavailable. The choice lasts for this session only.
+  }
 }
 
 /** Whether the user turned on live sync for this account, stored per account so two accounts on one browser do not share it. */
@@ -144,6 +183,7 @@ export function expectedLivePosition(state: Pick<LiveDeviceState, "position" | "
 export function liveStateFromPlayer(
   player: Pick<PlayerState, "queue" | "index" | "progress" | "isPlaying" | "shuffle" | "repeat" | "getPlaybackElement">,
   now: number,
+  active?: string,
 ): LiveDeviceState {
   const audio = player.getPlaybackElement();
   const playing = audio ? !audio.paused : player.isPlaying;
@@ -157,5 +197,6 @@ export function liveStateFromPlayer(
     shuffle: player.shuffle,
     repeat: player.repeat,
     updatedAt: now,
+    ...(active ? { active } : {}),
   };
 }

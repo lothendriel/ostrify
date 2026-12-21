@@ -40,6 +40,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
 import { DeviceLinkHost } from '@/contexts/DeviceLinkHost';
 import { LiveDeviceSync } from '@/hooks/useLiveDeviceSync';
+import { DevicePickerChip } from './DevicePickerChip';
 import { RoomMeshHost } from '@/contexts/RoomMeshHost';
 import { CHAT_COORDINATE, CHAT_OWNER } from '@/lib/chat';
 import { useChatUnread } from '@/hooks/useChatUnread';
@@ -839,6 +840,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const chatLabel = `Ostrify Chat${chatUnread > 0 ? `, ${chatUnread > 9 ? '9+' : chatUnread} unread` : ''}`;
 
   return (
+    <DeviceLinkHost>
     <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground">
       <div className="flex-1 flex min-h-0 gap-0 md:gap-2 md:p-2">
         {/* Desktop sidebar */}
@@ -920,16 +922,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <div className={nowPlayingOpen ? 'hidden' : 'flex min-h-0 min-w-0 flex-1'} inert={expanded || nowPlayingOpen} aria-hidden={expanded || nowPlayingOpen}>
               <ScrollArea type="always" className="app-content-scroll relative min-w-0 max-w-full flex-1 min-h-0 bg-transparent">
                 <div className="min-w-0 max-w-full overflow-x-hidden pb-6">
-                  <DeviceLinkHost>
-                    <LiveDeviceSync />
-                    <HostSharingBanner />
-                    <MemberFollowingBanner />
-                    <RoomMeshHost>
-                      <HostRoomSharing />
-                      <MemberRoomFollowing />
-                      <HomeSessionProvider value={accountScope}>{children}</HomeSessionProvider>
-                    </RoomMeshHost>
-                  </DeviceLinkHost>
+                  <LiveDeviceSync />
+                  <HostSharingBanner />
+                  <MemberFollowingBanner />
+                  <RoomMeshHost>
+                    <HostRoomSharing />
+                    <MemberRoomFollowing />
+                    <HomeSessionProvider value={accountScope}>{children}</HomeSessionProvider>
+                  </RoomMeshHost>
                 </div>
               </ScrollArea>
             </div>
@@ -970,9 +970,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
  
       {/* Stays mounted while the room is open so playback never stops; it is hidden on phones because the room carries those controls. */}
-      <div className={nowPlayingOpen ? 'max-md:hidden' : undefined}>
+      <div className={`relative ${nowPlayingOpen ? 'max-md:hidden' : ''}`}>
+        <div className="pointer-events-none absolute inset-x-0 bottom-full z-30 flex justify-end px-3 pb-2 sm:px-5">
+          <DevicePickerChip />
+        </div>
         <PlayerBar onQueueToggle={() => togglePanel('queue')} queueOpen={activePanel === 'queue'} nowPlayingOpen={nowPlayingOpen} videoExpanded={expanded} onNowPlayingToggle={() => setListeningLocation(nowPlayingOpen ? null : locationKey)} />
       </div>
     </div>
+    </DeviceLinkHost>
   );
 }

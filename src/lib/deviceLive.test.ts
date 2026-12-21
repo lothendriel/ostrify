@@ -9,6 +9,7 @@ import {
   parseLiveState,
   type LiveDeviceState,
 } from "@/lib/deviceLive";
+import { deviceDisplayName, peerDisplayName } from "@/lib/deviceName";
 import { MAX_CHANNEL_BODY_CHARS } from "@/lib/deviceRtc";
 import type { Track } from "@/lib/music";
 
@@ -67,6 +68,17 @@ describe("parseLiveState", () => {
     const queue = Array.from({ length: LIVE_QUEUE_LIMIT + 1 }, (_, i) => track(i));
     expect(parseLiveState(JSON.stringify(state({ queue })))).toBeNull();
   });
+
+  it("keeps the optional active device, and accepts states without it", () => {
+    const withActive = parseLiveState(JSON.stringify(state({ active: "device-bbb" })));
+    expect(withActive).toEqual(state({ active: "device-bbb" }));
+    expect(withActive?.active).toBe("device-bbb");
+    const withoutActive = parseLiveState(JSON.stringify(state()));
+    expect(withoutActive).toEqual(state());
+    expect(withoutActive?.active).toBeUndefined();
+    expect(parseLiveState(JSON.stringify({ ...state(), active: "" }))).toBeNull();
+    expect(parseLiveState(JSON.stringify({ ...state(), active: 7 }))).toBeNull();
+  });
 });
 
 describe("liveStateKey", () => {
@@ -85,6 +97,37 @@ describe("liveStateKey", () => {
     expect(liveStateKey(state({ playing: false }))).not.toBe(base);
     expect(liveStateKey(state({ shuffle: true }))).not.toBe(base);
     expect(liveStateKey(state({ repeat: "all" }))).not.toBe(base);
+  });
+
+  it("changes when the active device changes", () => {
+    expect(liveStateKey(state({ active: "device-aaa" }))).not.toBe(liveStateKey(state({ active: "device-bbb" })));
+    expect(liveStateKey(state({ active: "device-aaa" }))).not.toBe(liveStateKey(state()));
+  });
+});
+
+describe("deviceDisplayName", () => {
+  it("names common browser and platform combinations", () => {
+    expect(deviceDisplayName("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"))
+      .toBe("Chrome on Linux");
+    expect(deviceDisplayName("Mozilla/5.0 (Android 14; Mobile; rv:121.0) Gecko/121.0 Firefox/121.0"))
+      .toBe("Firefox on Android");
+    expect(deviceDisplayName("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"))
+      .toBe("Safari on iPhone");
+    expect(deviceDisplayName("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"))
+      .toBe("Edge on Windows");
+    expect(deviceDisplayName("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"))
+      .toBe("Safari on macOS");
+  });
+
+  it("falls back when the user agent is unknown or empty", () => {
+    expect(deviceDisplayName("")).toBe("This browser");
+    expect(deviceDisplayName("curl/8.0")).toBe("This browser");
+  });
+
+  it("names a peer, falling back when no name was sent", () => {
+    expect(peerDisplayName({ peer: "Chrome on Linux" }, "peer")).toBe("Chrome on Linux");
+    expect(peerDisplayName({}, "peer")).toBe("Another browser");
+    expect(peerDisplayName(undefined, "peer")).toBe("Another browser");
   });
 });
 
@@ -126,6 +169,20 @@ describe("liveStateFromPlayer", () => {
     };
     const live = liveStateFromPlayer(player, 1234);
     expect(live).toMatchObject({ index: 0, position: 7, playing: true, queue: [] });
+  });
+
+  it("carries the active device when one is given", () => {
+    const player = {
+      queue: [],
+      index: 0,
+      progress: 0,
+      isPlaying: false,
+      shuffle: false,
+      repeat: "off" as const,
+      getPlaybackElement: () => null,
+    };
+    expect(liveStateFromPlayer(player, 1234, "device-aaa").active).toBe("device-aaa");
+    expect(liveStateFromPlayer(player, 1234).active).toBeUndefined();
   });
 });
 

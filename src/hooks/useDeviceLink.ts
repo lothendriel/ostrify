@@ -12,6 +12,7 @@ import {
   type DeviceSignal,
 } from "@/lib/deviceRtc";
 import { readDeviceId } from "@/lib/deviceSync";
+import { deviceDisplayName } from "@/lib/deviceName";
 import { subscribeLive } from "@/lib/roomLiveChannel";
 
 const SIGNER_TIMEOUT_MS = 60_000;
@@ -31,6 +32,8 @@ export interface DeviceLinkState {
   status: "idle" | "connecting" | "connected";
   /** Device IDs with an open channel. */
   peers: string[];
+  /** Names the peers sent with their signals, keyed by device ID. */
+  peerNames: Record<string, string>;
   connect: () => void;
   /** Withdraw our offer and drop peers that have not connected yet. Open peers stay. */
   cancel: () => void;
@@ -57,7 +60,7 @@ export function useDeviceLink(options: {
   const { enabled, onMessage } = options;
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const [linkState, setLinkState] = useState<LinkState>({ peers: [], busy: false });
+  const [linkState, setLinkState] = useState<LinkState>({ peers: [], peerNames: {}, busy: false });
   const linkRef = useRef<DeviceLink | undefined>(undefined);
   /** Set when connect() is called before the link exists, so the first connect is not lost. */
   const pendingConnectRef = useRef(false);
@@ -86,7 +89,7 @@ export function useDeviceLink(options: {
     const sendSignal = async (sig: DeviceSignal) => {
       if (!signer.nip44) return;
       try {
-        const payload = JSON.stringify({ from: deviceId, sig });
+        const payload = JSON.stringify({ from: deviceId, name: deviceDisplayName(), sig });
         const content = await withTimeout(
           signer.nip44.encrypt(accountPubkey, payload),
           "Your signer did not respond in time.",
@@ -141,7 +144,7 @@ export function useDeviceLink(options: {
             if (!active) return;
             const payload = parseDeviceSignal(JSON.parse(content) as unknown);
             if (!payload || payload.from === deviceId) return;
-            await link.handleSignal(payload.from, payload.sig);
+            await link.handleSignal(payload.from, payload.sig, payload.name);
           } catch {
             // A signal we cannot read or parse is ignored.
           }
@@ -181,9 +184,9 @@ export function useDeviceLink(options: {
   }, []);
 
   // When the link is not active, report idle without waiting for an effect to reset state.
-  const visible = active ? linkState : { peers: [], busy: false };
+  const visible = active ? linkState : { peers: [], peerNames: {}, busy: false };
   const status: DeviceLinkState["status"] =
     visible.peers.length > 0 ? "connected" : visible.busy ? "connecting" : "idle";
 
-  return { status, peers: visible.peers, connect, cancel, send, sendTo };
+  return { status, peers: visible.peers, peerNames: visible.peerNames, connect, cancel, send, sendTo };
 }
