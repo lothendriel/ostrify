@@ -28,6 +28,9 @@ describe('independent music stream detection', () => {
     expect(isMusicStreamLabel('music')).toBe(true);
     expect(isMusicStreamLabel('radio')).toBe(true);
     expect(isMusicStreamLabel(' Radio ')).toBe(true);
+    expect(isMusicStreamLabel('igdb:internal:music')).toBe(true);
+    expect(isMusicStreamLabel(' IGDB:INTERNAL:MUSIC ')).toBe(true);
+    expect(isMusicStreamLabel('igdb:internal:gaming')).toBe(false);
     expect(isMusicStreamLabel('neon')).toBe(false);
     expect(isMusicStreamLabel(undefined)).toBe(false);
   });
@@ -37,6 +40,25 @@ describe('independent music stream detection', () => {
     expect(parseTunestrStreamEvent(liveEvent([['category', 'Musik']]))).not.toBeNull();
     expect(parseTunestrStreamEvent(liveEvent([['t', 'radio']]))).not.toBeNull();
     expect(parseTunestrStreamEvent(liveEvent([['category', 'Radio']]))).not.toBeNull();
+  });
+
+  it('keeps a zap.stream stream tagged only with igdb:internal:music (e.g. Punk Christmas Music)', () => {
+    const zapStreamPubkey = 'cf45a6ba1363ad7ed213a078e710d24115ae721c9b47bd1ebf4458eaefb4c2a5';
+    const event: NostrEvent = {
+      ...liveEvent([['t', 'igdb:internal:music']]),
+      pubkey: zapStreamPubkey,
+      tags: [
+        ['d', 'f0d3013f-e79c-4446-9b4b-d9fec7d68a13'],
+        ['title', 'Punk Christmas Music'],
+        ['status', 'live'],
+        ['t', 'igdb:internal:music'],
+        ['streaming', 'https://api-uk.zap.stream/f0d3013f-e79c-4446-9b4b-d9fec7d68a13/hls/live.m3u8'],
+      ],
+    };
+    const parsed = parseTunestrStreamEvent(event);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.isLive).toBe(true);
+    expect(parsed?.url).toBe('https://api-uk.zap.stream/f0d3013f-e79c-4446-9b4b-d9fec7d68a13/hls/live.m3u8');
   });
 
   it('accepts a radio-tagged ended stream (recording) too', () => {

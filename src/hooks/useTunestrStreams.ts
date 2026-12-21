@@ -15,9 +15,11 @@ import { isNewerReplaceableEvent, reconcileLibraryEvent } from '@/lib/libraryQue
 const STREAM_PUBKEYS = [TUNESTR_PUBKEY, TUNESTR_STREAM_HOST_PUBKEY];
 // Match TuneStr's stream page topic filters (tags are case-sensitive at relays).
 // English and German music labels ("Musik") used by some stream publishers, plus the
-// "radio" topic used by internet-radio streams (e.g. Glass Radio on zap.stream).
-const MUSIC_TAGS = ['music', 'Music', 'MUSIC', 'musik', 'Musik', 'MUSIK', 'radio', 'Radio', 'RADIO'];
-const MUSIC_LABELS = new Set(['music', 'musik', 'radio']);
+// "radio" topic used by internet-radio streams (e.g. Glass Radio on zap.stream),
+// and zap.stream's internal "igdb:internal:music" auto-tag (e.g. Punk Christmas Music).
+// Relay #t matching is case-sensitive, so the exact lowercase string is required here.
+const MUSIC_TAGS = ['music', 'Music', 'MUSIC', 'musik', 'Musik', 'MUSIK', 'radio', 'Radio', 'RADIO', 'igdb:internal:music'];
+const MUSIC_LABELS = new Set(['music', 'musik', 'radio', 'igdb:internal:music']);
 
 function isMusicLabel(value: string | undefined): boolean {
   return !!value && MUSIC_LABELS.has(value.trim().toLowerCase());
