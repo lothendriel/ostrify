@@ -7,7 +7,7 @@ import { rankSearchItems, useSearchSources } from '@/hooks/useSearchSources';
 import { queryTerms } from '@/lib/searchMatch';
 import type { CatalogItem } from '@/hooks/useWavlake';
 import type { DirectoryPerson } from '@/hooks/useOstrifyDirectory';
-import type { PodcastShow } from '@/hooks/usePodcasts';
+import type { PodcastIndexMusicShow, PodcastShow } from '@/hooks/usePodcasts';
 import { audiobookPath, getAudiobookLibrarySnapshot, subscribeAudiobookLibrary, type SavedAudiobook } from '@/hooks/useAudiobookLibrary';
 import { CATEGORIES } from '@/lib/categories';
 import { TrackList } from '@/components/music/TrackList';
@@ -93,6 +93,11 @@ function PodcastShowResult({ show }: { show: PodcastShow }) {
   return <ResultCard title={show.title} subtitle={show.publisher ? `${show.publisher} · Podcast show` : `${show.source} podcast show`} image={show.image} href={`/podcasts?${params.toString()}`} icon={Mic} />;
 }
 
+/** Podcast Index music feeds are releases, not shows; open them in the Music page's Tuniverse tab. */
+function PodcastMusicResult({ show }: { show: PodcastIndexMusicShow }) {
+  return <ResultCard title={show.title} subtitle={show.publisher ? `${show.publisher} · Music` : 'Music'} image={show.image} href={`/tuniverse/artist/${show.feedId}`} icon={Music2} />;
+}
+
 
 type SearchType = 'all' | 'music' | 'podcasts' | 'audiobooks' | 'radio' | 'people';
 
@@ -141,18 +146,20 @@ const SearchPage = () => {
   const bookPager = usePagedList(audiobookBooks, `${pageKey}|books`);
   const episodePager = usePagedList(podcastEpisodeResults, `${pageKey}|episodes`);
   const showPager = usePagedList(results.podcastShows, `${pageKey}|shows`);
+  const podcastMusicPager = usePagedList(results.podcastMusic, `${pageKey}|podcast-music`);
   const peoplePager = usePagedList(results.people, `${pageKey}|people`);
   const radioPager = usePagedList(radioStations, `${pageKey}|radio`);
   const podcastShows = results.podcastShows;
+  const podcastMusic = results.podcastMusic;
   const matchingAuthors = results.people;
 
   const anyLoading = results.isDebouncing || results.isSearching;
-  const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastEpisodeResults.length && !matchingAuthors.length && !radioStations.length;
+  const noResults = !nostrAudio.length && !wavlakeTrackResults.length && !catalogLinks.length && !audiobookBooks.length && !podcastShows.length && !podcastMusic.length && !podcastEpisodeResults.length && !matchingAuthors.length && !radioStations.length;
   // Type filter, kept in the URL (?type=) so a filtered view can be shared and bookmarked.
   const activeType = parseSearchType(searchParams.get('type'));
   const counts: Record<SearchType, number> = {
-    all: nostrAudio.length + wavlakeTrackResults.length + catalogLinks.length + audiobookBooks.length + podcastShows.length + podcastEpisodeResults.length + matchingAuthors.length + radioStations.length,
-    music: nostrAudio.length + wavlakeTrackResults.length + catalogLinks.length,
+    all: nostrAudio.length + wavlakeTrackResults.length + catalogLinks.length + audiobookBooks.length + podcastShows.length + podcastMusic.length + podcastEpisodeResults.length + matchingAuthors.length + radioStations.length,
+    music: nostrAudio.length + wavlakeTrackResults.length + catalogLinks.length + podcastMusic.length,
     podcasts: podcastEpisodeResults.length + podcastShows.length,
     audiobooks: audiobookBooks.length,
     radio: radioStations.length,
@@ -225,6 +232,9 @@ const SearchPage = () => {
       </PagedSection>}
       {shows('music') && !!catalogLinks.length && <PagedSection title="Wavlake artists & albums" count={artistPager.total} pager={artistPager} label="Wavlake artists and albums">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{artistPager.visible.map(item => <CatalogResult key={`${item.type}:${item.id}`} item={item} />)}</div>
+      </PagedSection>}
+      {shows('music') && !!podcastMusic.length && <PagedSection title="Music from Podcast Index" count={podcastMusicPager.total} pager={podcastMusicPager} label="Podcast Index music">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{podcastMusicPager.visible.map(show => <PodcastMusicResult key={show.id} show={show} />)}</div>
       </PagedSection>}
       {shows('audiobooks') && !!audiobookBooks.length && <PagedSection title="Audiobooks" count={bookPager.total} pager={bookPager} label="Audiobooks">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{bookPager.visible.map(book => <BookResult key={book.id} book={book} />)}</div>
