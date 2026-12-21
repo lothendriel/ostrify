@@ -15,6 +15,8 @@ export const ROOM_QUEUE_KIND = 22207;
 export const ROOM_PRESENCE_KIND = 27193;
 /** Ephemeral kind for a quick reaction to the room's current track. Relays do not store it. */
 export const ROOM_REACTION_KIND = 26777;
+/** Ephemeral kind for a member's queue vote (which upcoming track plays next). Relays do not store it. */
+export const ROOM_VOTE_KIND = 26778;
 /** Ephemeral kind for WebRTC SDP/ICE signaling between room members. Relays do not store it. */
 export const ROOM_SIGNAL_KIND = 27392;
 

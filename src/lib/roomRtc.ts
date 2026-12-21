@@ -45,9 +45,12 @@ export type RoomMeshMessage =
   | { t: "queue"; version: number; queue: unknown[]; updatedAt: number }
   | { t: "presence"; pubkey: string; at: number; leaving?: boolean }
   | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number }
+  | { t: "vote"; pubkey: string; trackKey: string; at: number }
   | { t: "chat"; event: RoomMeshChatEvent }
   | { t: "collab-op"; event: RoomMeshChatEvent }
   | { t: "collab-presence"; pubkey: string; at: number; trackId: string | null; leaving?: boolean }
+  | { t: "friend-status"; event: NostrEventLike | null }
+  | { t: "friend-invite"; invite: unknown }
   | { t: "ping"; id: number; sentAt: number }
   | { t: "pong"; id: number; sentAt: number; at: number };
 

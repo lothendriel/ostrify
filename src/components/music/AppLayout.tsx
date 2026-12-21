@@ -1,6 +1,6 @@
 import { HostRoomSharing, HostSharingBanner } from "@/components/music/HostRoomSharing";
 import { MemberFollowingBanner, MemberRoomFollowing } from "@/components/music/MemberRoomFollowing";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, Play, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
@@ -27,6 +27,7 @@ import { PlayerBar } from "./PlayerBar";
 import { NowPlaying } from "./NowPlaying";
 import { QueuePanel } from "./QueuePanel";
 import { FriendsActivityPanel, FriendsActivitySheet } from "./FriendsActivitySheet";
+import { useFriendsLive } from "@/hooks/useFriendsLive";
 import { NotificationsBell, NotificationsPanel } from "./NotificationsBell";
 import { GlobalSearch } from "./GlobalSearch";
 import { useTunestrPlayer } from "@/lib/tunestrPlayerContext";
@@ -822,6 +823,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const mutualKeys = followedPeople.people.filter(pubkey => mutualPeople.data?.includes(pubkey));
   const friendKey = mutualKeys.join('|');
   const statuses = useFriendStatuses(mutualKeys, activePanel === 'friends' ? 5_000 : 60_000);
+  const friendsPanelOpen = activePanel === 'friends' || friendsPageOpen;
+  const liveFriends = useMemo(() => new Set((statuses.data ?? []).map(event => event.pubkey)), [statuses.data]);
+  const friendsLive = useFriendsLive({ friends: mutualKeys, liveFriends, panelOpen: friendsPanelOpen });
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const { previousTo } = usePreviousLocation();
@@ -937,7 +941,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         {!isMobile && <aside aria-hidden={!visiblePanel || visiblePanel === 'chat'} className={`h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-in-out ${visiblePanel === 'friends' ? 'w-72 opacity-100 lg:w-80' : visiblePanel === 'queue' ? 'w-80 opacity-100 xl:w-96' : visiblePanel === 'notifications' ? 'w-72 opacity-100 lg:w-80' : 'w-0 opacity-0'}`}>
-          {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} onClose={() => setActivePanel(null)} />}
+          {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} online={friendsLive.online} onClose={() => setActivePanel(null)} />}
           {visiblePanel === 'queue' && <QueuePanel open onClose={() => setActivePanel(null)} />}
           {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
 
@@ -945,7 +949,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         {isMobile && visiblePanel && <button type="button" className={`fixed inset-x-0 top-0 z-30 bg-black/45 backdrop-blur-[1px] ${sheetBottom}`} aria-label="Close open panel" onClick={() => setActivePanel(null)} />}
         {isMobile && <div className={`fixed inset-x-0 z-40 ${sheetBottom} transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
           <div className="mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)]">
-            {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} onClose={() => setActivePanel(null)} />}
+            {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} online={friendsLive.online} onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'queue' && <QueuePanel open onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
 
