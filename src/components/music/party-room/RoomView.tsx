@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,10 @@ import { MemberSyncStatus } from "@/components/music/party-room/MemberSyncStatus
 import { RoomTrackCard } from "@/components/music/party-room/RoomTrackCard";
 import { RoomChatPanel } from "@/components/music/party-room/RoomChatPanel";
 import { RoomReactions } from "@/components/music/party-room/RoomReactions";
+import { RoomLyrics } from "@/components/music/party-room/RoomLyrics";
+import { RoomQueueVotes } from "@/components/music/party-room/RoomQueueVotes";
+import { useRoomQueueVotes } from "@/hooks/useRoomQueueVotes";
+import { votedRoomOrder, voteReapplyMoves } from "@/lib/roomVotes";
 import { HostSuggestions } from "@/components/music/party-room/RoomSuggestions";
 import { InviteMore } from "@/components/music/party-room/InviteMore";
 import { ListeningSharingControl } from "@/components/music/ListeningSharingControl";
@@ -75,6 +79,15 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
   const suggestions = useRoomSuggestions(room, !room.closed);
   // Reactions and suggestions follow the track the room is playing, or the first track it starts with.
   const reactions = useRoomReactions(room, roomTrackKey(track), !room.closed);
+  // Queue votes cover the tracks after the one playing now (or after the room's first track).
+  const voteCurrentKey = roomTrackKey(player.current && sharedKeys.includes(roomTrackKey(player.current)) ? player.current : track);
+  const upcomingIndex = sharedKeys.indexOf(voteCurrentKey);
+  const upcomingTracks = useMemo(
+    () => (upcomingIndex >= 0 ? sharedQueue.slice(upcomingIndex + 1) : sharedQueue.slice(1)),
+    [sharedQueue, upcomingIndex],
+  );
+  const upcomingKeys = useMemo(() => upcomingTracks.map(roomTrackKey), [upcomingTracks]);
+  const queueVotes = useRoomQueueVotes(room, upcomingKeys, !room.closed);
   // Friends not yet in the room, for the host to invite. Same list as the create form.
   const followedPeople = useFollowedPeople();
   const mutual = useMutualPeople(user?.pubkey, followedPeople.people);
@@ -228,6 +241,29 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [hostNeedsUpdate, hostSignature, publishRetry]);
 
+  // Host: the voted order as moves on the host's own queue. Smart Shuffle picks are not part of the room
+  // queue, so they are left out of the pool the moves are worked out against. Null means the host's
+  // queue no longer lines up with the room's upcoming tracks, so the order cannot be applied safely.
+  // Smart Shuffle picks sitting after the current track would make these indexes differ from the
+  // queue's, so the order is only applied when there are none.
+  const hasUpcomingRecommendations = player.queue.some((_, index) => index > player.index && player.recommendedQueueIndexes.has(index));
+  const voteMoves: Array<[number, number]> | null = isHost && !room.closed && upcomingKeys.length > 1 && !hasUpcomingRecommendations
+    ? (() => {
+      const moves = voteReapplyMoves(player.queue.map(roomTrackKey), upcomingKeys, votedRoomOrder(upcomingKeys, queueVotes.votes));
+      // Upcoming tracks only: a move must never touch the playing track or anything before it.
+      return moves.every(([from, to]) => from > player.index && to > player.index) ? moves : null;
+    })()
+    : null;
+  const applyVotes = () => {
+    if (!voteMoves) return;
+    if (!voteMoves.length) {
+      toast({ title: "Already in voted order", description: "The queue already plays the most-voted tracks first." });
+      return;
+    }
+    for (const [from, to] of voteMoves) player.moveQueueItem(from, to);
+    toast({ title: "Voted order applied", description: "Members will see the new order shortly." });
+  };
+
   const togglePlay = () => {
     if (!track.url) return;
     if (!isHost) {
@@ -304,6 +340,7 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
 
   // Show the track playing from this room; before anything starts, show the track the room starts with.
   const playingFromRoom = !!player.current && sharedKeys.includes(roomTrackKey(player.current));
+  const playingTrack = playingFromRoom && player.current ? player.current : track;
   const followingNow = following && !isHost;
   const retryJoin = followingNow && !!player.playbackError;
   const playLabel = followingNow && !retryJoin
@@ -406,16 +443,29 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
           </Button>
 
           <RoomTrackCard
-            track={playingFromRoom && player.current ? player.current : track}
+            track={playingTrack}
             label={playingFromRoom ? "Now playing" : "Up first"}
             priority={playingFromRoom}
           />
+
+          <RoomLyrics track={playingTrack} />
 
           <RoomReactions
             shown={reactions.shown}
             canSend={reactions.canSend}
             disabled={!track.url}
             onSend={emoji => reactions.send(emoji)}
+          />
+
+          <RoomQueueVotes
+            tracks={upcomingTracks}
+            tally={queueVotes.tally}
+            myVote={queueVotes.myVote}
+            canVote={queueVotes.canVote}
+            isHost={isHost && !room.closed}
+            canApply={voteMoves !== null}
+            onVote={key => { queueVotes.vote(key); }}
+            onApply={applyVotes}
           />
 
           {!isHost && (

@@ -1,5 +1,4 @@
 import { useNostr } from '@nostrify/react';
-import type { NostrEvent } from '@nostrify/nostrify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -13,6 +12,8 @@ import { isOstrifyMusicPlaylist, playlistTrackRefs } from '@/lib/musicPlaylists'
 import { eventToTrack } from '@/lib/music';
 import { parseSavedAlbums, SAVED_ALBUMS_ID } from '@/lib/savedAlbums';
 import { isNewerReplaceableEvent, newestEventForCoordinate, queryLibraryEvents, saveLibraryCoverage, useLibraryCoverage } from '@/lib/libraryQuery';
+import { recordFriendActivity, type FriendActivityOrder } from '@/lib/friendStatusCache';
+import { isLiveStatus } from '@/lib/friendsLive';
 import { outboxEventsForProfile, relayListsForAuthors, relaysForStatusCheck, selectWriteRelays } from '@/lib/outboxRelays';
 
 /** Public library content is always queried for the specific profile owner. */
@@ -83,18 +84,6 @@ export function useFriendLibrary(pubkey: string | undefined) {
   });
 }
 
-interface FriendActivityOrder {
-  signature: string;
-  revisionId: string;
-  revisionTime: number;
-  changedAt: number;
-}
-
-function activitySignature(event: NostrEvent): string {
-  const references = event.tags.filter(([name, value]) => ['e', 'a', 'r'].includes(name) && value).map(([name, value]) => `${name}:${value}`).sort();
-  return JSON.stringify([event.content, references]);
-}
-
 /**
  * Each friend's write relays from their kind 10002 event, so statuses published outside our read
  * list can be found. Cached for ten minutes; a friend with no usable relay list gets an empty list.
@@ -163,29 +152,11 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
       client.setQueryData(revisionKey, latest);
       if (user) {
         const orderKey = ['friend-activity-order', user.pubkey];
-        client.setQueryData<Record<string, FriendActivityOrder>>(orderKey, previousOrder => {
-          const next = { ...previousOrder };
-          for (const event of latest) {
-            const signature = activitySignature(event);
-            const prior = next[event.pubkey];
-            if (prior && !isNewerReplaceableEvent(event, { id: prior.revisionId, created_at: prior.revisionTime })) continue;
-            next[event.pubkey] = {
-              signature,
-              revisionId: event.id,
-              revisionTime: event.created_at,
-              changedAt: prior?.signature === signature ? prior.changedAt : event.created_at,
-            };
-          }
-          return next;
-        });
+        client.setQueryData<Record<string, FriendActivityOrder>>(orderKey, previousOrder => recordFriendActivity(previousOrder, latest));
       }
       return latest;
     },
   });
-  const active = query.data?.filter(event => {
-    if (!event.content) return false;
-    const expiration = event.tags.find(([name]) => name === 'expiration')?.[1];
-    return expiration === undefined || /^\d+$/.test(expiration) && Number(expiration) > Date.now() / 1000;
-  });
+  const active = query.data?.filter(event => isLiveStatus(event));
   return { ...query, data: active, activityOrder, hasReadRelays: readRelays.length > 0, isPartial: !!coverage && !coverage.complete, checkedRelayCount: checkRelays.length };
 }

@@ -6,6 +6,7 @@ import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip44, ve
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
+import { pushFriendInvite } from "@/lib/friendsLive";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
 import { queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
@@ -1536,14 +1537,31 @@ async function sendInvite(
   const seal = await user.signer.signEvent({ kind: 13, content, created_at: randomTime(), tags: [] });
   const ciphertext = nip44.v2.encrypt(JSON.stringify(seal), nip44.v2.utils.getConversationKey(wrapKey, recipient));
   const wrap = finalizeEvent({ kind: 1059, created_at: randomTime(), tags: [["p", recipient]], content: ciphertext }, wrapKey);
+  // A live friend link delivers the invite straight away, even when DM relays are slow or missing.
+  const pushed = pushFriendInvite(recipient, {
+    id: wrap.id,
+    from: user.pubkey,
+    createdAt: wrap.created_at,
+    roomId: invite.roomId,
+    host: invite.host,
+    key: invite.roomKey,
+    title: invite.title,
+    track: invite.track,
+    queue: invite.queue,
+    queueVersion: invite.queueVersion,
+    members: invite.members,
+  });
   // Deliver to the recipient's NIP-17 DM relays (kind 10050), where their inbox is read.
   const relayEvents = await nostr.query([{ kinds: [10050], authors: [recipient], limit: 10 }], { signal: AbortSignal.timeout(6000) });
   const relayUrls = [...new Set((relayEvents.sort((a, b) => b.created_at - a.created_at)[0]?.tags ?? [])
     .filter(([name]) => name === "relay")
     .map(([, url]) => url)
     .filter((url): url is string => typeof url === "string" && url.startsWith("wss://")))].slice(0, 5);
-  if (relayUrls.length === 0) throw new Error("This friend has not published DM relays, so the invite cannot be delivered.");
+  if (relayUrls.length === 0) {
+    if (pushed) return;
+    throw new Error("This friend has not published DM relays, so the invite cannot be delivered.");
+  }
   const delivered = await Promise.any(relayUrls.map(url => nostr.relay(url).event(wrap, { signal: AbortSignal.timeout(8000) })))
     .then(() => true, () => false);
-  if (!delivered) throw new Error("Their DM relays did not accept the invite.");
+  if (!delivered && !pushed) throw new Error("Their DM relays did not accept the invite.");
 }

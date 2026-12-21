@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { noteOwnStatus } from "@/lib/friendsLive";
 import { useNostr } from '@nostrify/react';
 import type { NPool, NostrEvent } from '@nostrify/nostrify';
 import { useAppContext } from '@/hooks/useAppContext';
@@ -99,6 +100,8 @@ export function ListeningStatusSync() {
     if (content) setPendingClear(user.pubkey, true);
     const signed = await user.signer.signEvent({ kind: 30315, content, tags, created_at: createdAt });
     if (expectedSequence !== sequence.current || (content && !sharingEnabledRef.current)) return false;
+    // Live friend links carry the signed status to friends right away, before relays are polled.
+    noteOwnStatus(user.pubkey, signed);
     lastPublishedAt.current = createdAt;
     await sendStatus(nostr, statusRelays.current, signed);
     if (!content) setPendingClear(user.pubkey, false);

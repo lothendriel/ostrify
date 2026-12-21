@@ -221,7 +221,7 @@ function listeningStatusTrackPath(tags: string[][] | undefined, listening: Liste
   return audioTag ? audioUrlTrackPath(audioTag, listening) : undefined;
 }
 
-function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, statusPartial, checking, close }: { pubkey: string; status?: string; tags?: string[][]; updatedAt?: number; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; close: () => void }) {
+function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, statusPartial, checking, online, close }: { pubkey: string; status?: string; tags?: string[][]; updatedAt?: number; statusUnavailable: boolean; statusPartial: boolean; checking: boolean; online?: boolean; close: () => void }) {
   const { data } = useAuthor(pubkey);
   const name = data?.metadata?.display_name || data?.metadata?.name || genUserName(pubkey);
   const avatar = sanitizeUrl(data?.metadata?.picture);
@@ -254,7 +254,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   return <article className="flex items-center gap-3 rounded-xl border border-border/70 bg-card p-2.5">
     <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-sm font-semibold">{avatar ? <img src={avatar} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : name.slice(0, 1)}</div>
     <div className="min-w-0 flex-1">
-      <Link to={`/${nip19.npubEncode(pubkey)}`} onClick={close} className="block truncate text-sm font-semibold hover:underline">{name}</Link>
+      <Link to={`/${nip19.npubEncode(pubkey)}`} onClick={close} className="flex min-w-0 items-center gap-1.5 text-sm font-semibold hover:underline">{online && <span className="size-2 shrink-0 rounded-full bg-emerald-500" role="img" aria-label="Online" title="Online now" />}<span className="truncate">{name}</span></Link>
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
         <Headphones className={`size-3 shrink-0 ${listening ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
         {listening ? <div className="min-w-0 flex-1">
@@ -270,7 +270,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
             <span className={`shrink-0 rounded-full border px-1.5 text-[10px] font-medium leading-4 ${ostrifyStatus ? 'border-primary/40 text-primary' : 'border-border'}`} title={ostrifyStatus ? 'Published by Ostrify' : 'Published by another app; the track may have played elsewhere'}>{ostrifyStatus ? 'On Ostrify' : 'Other app'}</span>
           </p>
         </div> : <>
-          <p className="min-w-0 truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found' : 'Not listening right now'}</p>
+          <p className="min-w-0 truncate text-muted-foreground">{statusUnavailable ? 'Status unavailable' : checking ? 'Checking status…' : statusPartial ? 'No status found' : online ? 'Online · not listening right now' : 'Not listening right now'}</p>
           {!checking && (statusUnavailable || statusPartial) && <Popover>
             <PopoverTrigger asChild><button type="button" aria-label={`About ${name}'s listening status`} className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" aria-hidden="true" /></button></PopoverTrigger>
             <PopoverContent align="end" className="w-72 max-w-[calc(100vw-2rem)] space-y-2 text-xs leading-relaxed"><p className="font-semibold text-foreground">Listening status</p><p>{statusUnavailable ? 'Listening statuses are temporarily unavailable. Ostrify will check again automatically.' : 'No status was found for this friend, but some relays did not respond. Their listening status may be unavailable or out of date.'}</p></PopoverContent>
@@ -281,7 +281,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   </article>;
 }
 
-function FriendsActivityContent({ close, user, followedPeople, mutualPeople, statuses }: { close: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
+function FriendsActivityContent({ close, user, followedPeople, mutualPeople, statuses, online }: { close: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses>; online?: ReadonlySet<string> }) {
   const friendKeys = followedPeople.people
     .filter(pubkey => mutualPeople.data?.includes(pubkey))
     .sort((a, b) => (statuses.activityOrder?.[b]?.changedAt ?? 0) - (statuses.activityOrder?.[a]?.changedAt ?? 0));
@@ -326,7 +326,7 @@ function FriendsActivityContent({ close, user, followedPeople, mutualPeople, sta
         {!user ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in to see your friends</p><p className="mt-1 text-sm text-muted-foreground">Mutual Ostrify follows appear here.</p></div> : !followedPeople.hasReadRelays ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Friends unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to continue.</p></div> : loading ? <div className="space-y-2" aria-label="Checking mutual follows"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div> : (followedPeople.isError && !followedPeople.data || mutualPeople.isError && !mutualPeople.data) ? <p role="status" className="py-6 text-center text-sm text-muted-foreground">Friends unavailable. Check the relay status above.</p> : <div className="space-y-2">
           {!friendKeys.length ? <div className="py-10 text-center"><Users className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">No mutual friends found</p><p className="mt-1 text-sm text-muted-foreground">Follow each other on Ostrify to appear here.</p><Button asChild className="mt-4"><Link to="/friends" onClick={close}>Find friends</Link></Button></div> : <>
             <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold">Mutual friends</span><Link to="/friends" onClick={close} className="text-primary hover:underline">Manage friends</Link></div>
-            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)?.content} tags={statusByFriend.get(pubkey)?.tags} updatedAt={statusByFriend.get(pubkey)?.updatedAt} statusUnavailable={statuses.isError || !statuses.hasReadRelays} statusPartial={statuses.isPartial} checking={statuses.isLoading} close={close} />)}
+            {friendKeys.map(pubkey => <FriendActivity key={pubkey} pubkey={pubkey} status={statusByFriend.get(pubkey)?.content} tags={statusByFriend.get(pubkey)?.tags} updatedAt={statusByFriend.get(pubkey)?.updatedAt} statusUnavailable={statuses.isError || !statuses.hasReadRelays} statusPartial={statuses.isPartial} checking={statuses.isLoading} online={online?.has(pubkey)} close={close} />)}
             {(statuses.isError || !statuses.hasReadRelays || statuses.isPartial) && <div className="flex items-center gap-1 text-xs text-muted-foreground" role="status">
               <span>Listening status check</span>
               <Popover><PopoverTrigger asChild><button type="button" aria-label="About listening status availability" className="rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"><Info className="size-3.5" aria-hidden="true" /></button></PopoverTrigger>
@@ -346,7 +346,7 @@ export function FriendsActivitySheet({ open, onToggle, liveFriendCount }: { open
   </Button>;
 }
 
-export function FriendsActivityPanel({ open, onClose, user, followedPeople, mutualPeople, statuses }: { open: boolean; onClose: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses> }) {
+export function FriendsActivityPanel({ open, onClose, user, followedPeople, mutualPeople, statuses, online }: { open: boolean; onClose: () => void; user: ReturnType<typeof useCurrentUser>["user"]; followedPeople: ReturnType<typeof useFollowedPeople>; mutualPeople: ReturnType<typeof useMutualPeople>; statuses: ReturnType<typeof useFriendStatuses>; online?: ReadonlySet<string> }) {
   return <section className="flex h-full min-w-0 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border/70" aria-label="Friends listening activity">
     <SheetHeader className="shrink-0 border-b border-border/70 px-4 py-4">
       <div className="flex items-start justify-between gap-2">
@@ -359,6 +359,6 @@ export function FriendsActivityPanel({ open, onClose, user, followedPeople, mutu
         </div>
       </div>
     </SheetHeader>
-    {open && <FriendsActivityContent close={onClose} user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} />}
+    {open && <FriendsActivityContent close={onClose} user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} online={online} />}
   </section>;
 };
