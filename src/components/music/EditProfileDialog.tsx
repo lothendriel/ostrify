@@ -44,7 +44,7 @@ export function EditProfileDialog({ open, onOpenChange }: EditProfileDialogProps
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && (
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[92vh] grid-cols-1 overflow-y-auto sm:max-w-2xl">
           <EditProfileDialogContent onClose={() => onOpenChange(false)} />
         </DialogContent>
       )}
@@ -59,7 +59,7 @@ function EditProfileDialogContent({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="min-w-0">
         <DialogTitle>Edit Profile (kind 0)</DialogTitle>
         <DialogDescription>
           {snapshot
@@ -177,31 +177,32 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
 
   return (
     <form
-      className="space-y-5"
+      className="min-w-0 space-y-5"
       onSubmit={event => {
         event.preventDefault();
         void handleSave();
       }}
     >
-      <div>
+      <div className="min-w-0">
         <div className="relative h-32 w-full overflow-hidden rounded-lg border border-border bg-secondary sm:h-40">
           {bannerPreview ? (
-            <img src={bannerPreview} alt="" className="size-full object-cover" />
+            <img src={bannerPreview} alt="" className="block size-full max-w-full object-cover" />
           ) : (
             <div className="flex size-full items-center justify-center text-xs text-muted-foreground">No banner image</div>
           )}
         </div>
-        <div className="flex flex-wrap items-end justify-between gap-3 px-3">
-          <div className="-mt-8 size-20 shrink-0 overflow-hidden rounded-full border-4 border-background bg-secondary shadow-lg">
+        <div className="flex flex-wrap items-center gap-3 px-3">
+          <div className="relative z-10 -mt-10 size-20 shrink-0 overflow-hidden rounded-full border-4 border-background bg-secondary shadow-lg">
             {avatarPreview ? (
-              <img src={avatarPreview} alt="" className="size-full object-cover" />
+              <img src={avatarPreview} alt="" className="block size-full max-w-full object-cover" />
             ) : (
               <div className="flex size-full items-center justify-center text-muted-foreground">
                 <UserRound className="size-8" aria-hidden="true" />
               </div>
             )}
           </div>
-          <div className="flex gap-2 pt-2">
+          <p className="min-w-0 flex-1 truncate pt-1 text-xs text-muted-foreground" aria-hidden="true">{previewName}</p>
+          <div className="flex shrink-0 flex-wrap gap-2 pt-1">
             <input
               ref={avatarInput}
               type="file"
@@ -234,11 +235,10 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
             </Button>
           </div>
         </div>
-        <p className="mt-3 truncate px-3 text-xs text-muted-foreground" aria-hidden="true">{previewName}</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="profile-display-name">Display Name</Label>
           <Input
             id="profile-display-name"
@@ -249,7 +249,7 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
             autoComplete="nickname"
           />
         </div>
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="profile-name">Username (@name)</Label>
           <Input
             id="profile-name"
@@ -262,7 +262,7 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
         </div>
       </div>
 
-      <div className="space-y-1.5">
+      <div className="min-w-0 space-y-1.5">
         <Label htmlFor="profile-about">Bio / About</Label>
         <Textarea
           id="profile-about"
@@ -270,12 +270,13 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
           onChange={event => setField('about', event.target.value)}
           placeholder="Tell people about yourself"
           rows={4}
+          className="min-w-0"
           disabled={busy}
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="profile-nip05">NIP-05 Handle</Label>
           <Input
             id="profile-nip05"
@@ -286,7 +287,7 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
             spellCheck={false}
           />
         </div>
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="profile-lud16">Lightning Address (lud16)</Label>
           <Input
             id="profile-lud16"
@@ -299,7 +300,7 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
         </div>
       </div>
 
-      <div className="space-y-1.5">
+      <div className="min-w-0 space-y-1.5">
         <Label htmlFor="profile-website">Website</Label>
         <Input
           id="profile-website"
@@ -311,8 +312,8 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="profile-picture">Avatar URL (https://)</Label>
           <Input
             id="profile-picture"
@@ -323,7 +324,7 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
             spellCheck={false}
           />
         </div>
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor="profile-banner">Banner URL (https://)</Label>
           <Input
             id="profile-banner"
@@ -349,7 +350,7 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
           {customKeys.length ? (
             <p>
               {customKeys.length} extra field{customKeys.length === 1 ? '' : 's'} from your profile JSON will stay intact:{' '}
-              <span className="break-words font-mono text-xs">{customKeys.join(', ')}</span>
+              <span className="break-all font-mono text-xs">{customKeys.join(', ')}</span>
             </p>
           ) : (
             <p>No other custom fields on your profile right now. Nothing extra will be added.</p>
