@@ -11,6 +11,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useGrantHolidayTheme } from '@/hooks/useHolidayThemes';
 import { useToast } from '@/hooks/useToast';
+import { useInvoiceExpired } from '@/hooks/useInvoiceExpired';
 import {
   HOLIDAY_PRICE_USD,
   HOLIDAY_SEASON_THEMES,
@@ -25,6 +26,7 @@ import {
   createHolidayInvoice,
   isInvoiceSettled,
   loadPendingPurchase,
+  pendingPurchaseExpiresAt,
   quoteHolidayThemeSats,
   savePendingPurchase,
   type PendingPurchase,
@@ -61,6 +63,10 @@ export default function HolidayThemesPage() {
   const owned = hasFreeHolidayThemes(user?.pubkey) ? HOLIDAY_THEMES.map((theme) => theme.id) : (config.ownedHolidayThemes ?? []);
 
   const [pending, setPending] = useState<PendingPurchase | null>(() => loadPendingPurchase());
+  const pendingExpiresAt = pending ? pendingPurchaseExpiresAt(pending) : null;
+  const pendingExpired = useInvoiceExpired(pendingExpiresAt);
+  // Keep polling for a minute past expiry, in case a payment sent just before the deadline settles late.
+  const pollStopped = useInvoiceExpired(pendingExpiresAt === null ? null : pendingExpiresAt + 60_000);
   const [quote, setQuote] = useState<{ sats: number; usdPerBtc: number } | null>(null);
   const [quoteError, setQuoteError] = useState<string>();
   const [busy, setBusy] = useState<string | null>(null);
@@ -83,8 +89,11 @@ export default function HolidayThemesPage() {
     return () => window.clearInterval(interval);
   }, [refreshQuote]);
 
+  const checkInFlight = useRef(false);
   const checkPayment = useCallback(async (silent = false) => {
-    if (!pending) return;
+    // A slow verify request must not overlap with the next poll and unlock the theme twice.
+    if (!pending || checkInFlight.current) return;
+    checkInFlight.current = true;
     if (!silent) setBusy('check');
     try {
       const settled = await isInvoiceSettled(pending.verifyUrl);
@@ -106,9 +115,11 @@ export default function HolidayThemesPage() {
       }
       savePendingPurchase(null);
       setPending(null);
+      setError(undefined);
     } catch (checkFailure) {
       if (!silent) setError(checkFailure instanceof Error ? checkFailure.message : 'Could not check the payment. Try again.');
     } finally {
+      checkInFlight.current = false;
       if (!silent) setBusy(null);
     }
   }, [pending, grantTheme, toast]);
@@ -119,10 +130,10 @@ export default function HolidayThemesPage() {
     checkRef.current = checkPayment;
   });
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || pollStopped) return;
     const interval = window.setInterval(() => void checkRef.current(true), 15_000);
     return () => window.clearInterval(interval);
-  }, [pending?.invoice]);
+  }, [pending?.invoice, pollStopped]);
 
   const buy = async (themeId: string) => {
     setError(undefined);
@@ -133,8 +144,8 @@ export default function HolidayThemesPage() {
     try {
       const fresh = await quoteHolidayThemeSats();
       setQuote(fresh);
-      const { invoice, verifyUrl } = await createHolidayInvoice(fresh.sats);
-      const next: PendingPurchase = { themeId, invoice, verifyUrl, sats: fresh.sats, createdAt: Date.now() };
+      const { invoice, verifyUrl, expiresAt } = await createHolidayInvoice(fresh.sats);
+      const next: PendingPurchase = { themeId, invoice, verifyUrl, sats: fresh.sats, createdAt: Date.now(), expiresAt };
       savePendingPurchase(next);
       setPending(next);
     } catch (purchaseFailure) {
@@ -254,19 +265,28 @@ export default function HolidayThemesPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Zap aria-hidden="true" className="size-5 text-primary" /> Pay {pendingTheme?.label ?? 'theme'}</CardTitle>
             <CardDescription>
-              Pay {pending.sats.toLocaleString()} sats to {HOLIDAY_RECIPIENT_ADDRESS}. Ostrify checks for payment automatically; you can also press Check payment again.
+              {pendingExpired
+                ? `This invoice for ${pending.sats.toLocaleString()} sats has expired. If you already paid it, press Check payment again; otherwise cancel and start a new purchase.`
+                : <>Pay {pending.sats.toLocaleString()} sats to {HOLIDAY_RECIPIENT_ADDRESS}. Ostrify checks for payment automatically; you can also press Check payment again.{pendingExpiresAt !== null && <> This invoice expires at {new Date(pendingExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</>}</>}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {pendingExpired && (
+              <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                This invoice has expired, so a wallet will not accept it. Nothing was charged. Cancel and buy again to get a new one.
+              </p>
+            )}
             <div className="rounded-lg border border-border/60 p-3">
               <p className="break-all font-mono text-xs text-muted-foreground" aria-label="Lightning invoice">{pending.invoice}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={() => void copyInvoice()} className="gap-2">
-                {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
-                {copied ? 'Copied' : 'Copy invoice'}
-              </Button>
-              {invoiceIsSafe && (
+              {!pendingExpired && (
+                <Button type="button" variant="outline" onClick={() => void copyInvoice()} className="gap-2">
+                  {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+                  {copied ? 'Copied' : 'Copy invoice'}
+                </Button>
+              )}
+              {invoiceIsSafe && !pendingExpired && (
                 <Button asChild variant="outline">
                   <a href={`lightning:${pending.invoice}`}>Open in wallet</a>
                 </Button>

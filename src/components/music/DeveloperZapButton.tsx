@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { bech32 } from "@scure/base";
 import { Check, Copy, ExternalLink, Zap } from "lucide-react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useToast } from "@/hooks/useToast";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { lnurlVerifyUrl, useInvoiceSettled } from "@/hooks/useInvoiceSettled";
-import { assertInvoiceAmount, invoiceCommitsTo } from "@/lib/bolt11";
-import { resolveLnurlPay } from "@/lib/lnurlPay";
+import { useInvoiceExpired } from "@/hooks/useInvoiceExpired";
+import { useInvoiceSettled } from "@/hooks/useInvoiceSettled";
+import { invoiceExpiresAt } from "@/lib/bolt11";
+import { InvoiceCommitmentMismatch, requestLnurlInvoice } from "@/lib/lnurlInvoice";
+import { lnurlToUrl, resolveLnurlPay } from "@/lib/lnurlPay";
 import { celebratePayment } from "@/lib/zapCelebration";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,12 +21,6 @@ const DEVELOPER_LIGHTNING_ADDRESS = "Gavriellecondor35-026d@blitzwalletapp.com";
 const DEVELOPER_PUBKEY = "0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed";
 const SUGGESTED_AMOUNTS = [21, 100, 500, 1000];
 
-interface LnurlInvoiceResponse {
-  pr?: unknown;
-  reason?: unknown;
-  verify?: unknown;
-}
-
 export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
@@ -32,16 +29,27 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
   const [amount, setAmount] = useState("100");
   const [invoice, setInvoice] = useState<string | null>(null);
   const [verifyUrl, setVerifyUrl] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
   // The amount the invoice was created for, so a confirmed payment is celebrated with it.
   const [invoiceSats, setInvoiceSats] = useState(0);
   const [isCreating, setIsCreating] = useState(false);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const dialogSession = useRef(0);
+  const invoiceAbort = useRef<AbortController | null>(null);
+  const expired = useInvoiceExpired(expiresAt);
 
   useEffect(() => {
     if (!open) {
+      dialogSession.current++;
+      invoiceAbort.current?.abort();
+      invoiceAbort.current = null;
       setInvoice(null);
       setVerifyUrl(null);
+      setExpiresAt(null);
       setCopied(false);
+      setIsCreating(false);
+      setRetryNote(null);
     }
   }, [open]);
 
@@ -64,56 +72,90 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
       return;
     }
 
+    const session = dialogSession.current;
+    // A new invoice supersedes any previous request, including one still in flight.
+    invoiceAbort.current?.abort();
+    const controller = new AbortController();
+    invoiceAbort.current = controller;
     setIsCreating(true);
+    setRetryNote(null);
+    const onRetry = ({ attempt, attempts, reason }: { attempt: number; attempts: number; reason: string }) => {
+      if (session === dialogSession.current) setRetryNote(`Lightning service ${reason}. Retrying (attempt ${attempt + 1} of ${attempts})…`);
+    };
+    const shouldContinue = () => session === dialogSession.current && !controller.signal.aborted;
     try {
-      const params = await resolveLnurlPay({ lud16: DEVELOPER_LIGHTNING_ADDRESS }, AbortSignal.timeout(10000));
+      const params = await resolveLnurlPay({ lud16: DEVELOPER_LIGHTNING_ADDRESS }, controller.signal, { onRetry, shouldContinue });
       const amountMsat = sats * 1000;
       if (amountMsat < params.minSendable || amountMsat > params.maxSendable) {
         throw new Error(`This Lightning address accepts ${Math.ceil(params.minSendable / 1000)}–${Math.floor(params.maxSendable / 1000)} sats.`);
       }
+      const nostrPubkey = params.nostrPubkey;
+      const canAttachZap = !!(user && params.allowsNostr && nostrPubkey && /^[0-9a-f]{64}$/i.test(nostrPubkey));
+      const requestInvoice = async (withZap: boolean) => {
+        const query: Record<string, string> = {};
+        // An invoice may commit to the zap request or, if the service ignored it, to LUD-06 metadata.
+        const commitments = [params.metadata];
+        if (withZap && canAttachZap && user && nostrPubkey) {
+          const lnurlUrl = lnurlToUrl({ lud16: DEVELOPER_LIGHTNING_ADDRESS });
+          const lnurl = lnurlUrl ? bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(lnurlUrl)), false) : undefined;
+          const relays = [...new Set(config.relayMetadata.relays.filter((relay) => relay.read || relay.write).map((relay) => relay.url))];
+          const signedRequest = await user.signer.signEvent({
+            kind: 9734,
+            content: "Supporting Ostrify development",
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [
+              ["relays", ...relays],
+              ["amount", String(amountMsat)],
+              ["p", DEVELOPER_PUBKEY],
+              ...(lnurl ? [["lnurl", lnurl]] : []),
+            ],
+          });
+          const requestJson = JSON.stringify(signedRequest);
+          commitments.unshift(requestJson);
+          query.nostr = requestJson;
+          if (lnurl) query.lnurl = lnurl;
+        }
+        return requestLnurlInvoice({
+          callback: params.callback,
+          amountMsat,
+          params: query,
+          commitments,
+          fetchOptions: { signal: controller.signal, onRetry, shouldContinue },
+        });
+      };
 
-      const callback = new URL(params.callback);
-      callback.searchParams.set("amount", String(amountMsat));
-      let commitmentCandidates = [params.metadata];
-
-      if (params.allowsNostr && params.nostrPubkey && /^[0-9a-f]{64}$/i.test(params.nostrPubkey) && user) {
-        const request = {
-          kind: 9734,
-          content: "Supporting Ostrify development",
-          created_at: Math.floor(Date.now() / 1000),
-          tags: [
-            ["relays", ...config.relayMetadata.relays.filter((relay) => relay.read || relay.write).map((relay) => relay.url)],
-            ["amount", String(amountMsat)],
-            ["p", DEVELOPER_PUBKEY],
-          ],
-        };
-        const signedRequest = await user.signer.signEvent(request);
-        const requestJson = JSON.stringify(signedRequest);
-        callback.searchParams.set("nostr", requestJson);
-        commitmentCandidates = [requestJson];
+      let result: Awaited<ReturnType<typeof requestInvoice>>;
+      let plainFallback = false;
+      try {
+        result = await requestInvoice(true);
+      } catch (error) {
+        // Some services can't attach a zap request and return an invoice for something else. Retry as a
+        // plain Lightning payment, which must still match the developer address's metadata and amount.
+        if (!(error instanceof InvoiceCommitmentMismatch) || !canAttachZap) throw error;
+        result = await requestInvoice(false);
+        plainFallback = true;
       }
-
-      const response = await fetch(callback.toString(), { signal: AbortSignal.timeout(15000) });
-      const responseBody: LnurlInvoiceResponse = await response.json();
-      if (!response.ok || typeof responseBody.pr !== "string") {
-        throw new Error(typeof responseBody.reason === "string" ? responseBody.reason : `Lightning service returned HTTP ${response.status}.`);
+      if (session === dialogSession.current) {
+        setInvoiceSats(sats);
+        setExpiresAt(invoiceExpiresAt(result.decoded));
+        setVerifyUrl(result.verifyUrl ?? null);
+        setInvoice(result.pr);
+        if (plainFallback) toast({ title: "Sent as a plain Lightning payment", description: "This service could not attach your Nostr zap request, so the payment won’t show as a Nostr zap." });
       }
-
-      const decodedInvoice = assertInvoiceAmount(responseBody.pr, amountMsat);
-      if (!invoiceCommitsTo(decodedInvoice, commitmentCandidates)) {
-        throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
-      }
-      setInvoiceSats(sats);
-      setVerifyUrl(lnurlVerifyUrl(responseBody.verify) ?? null);
-      setInvoice(responseBody.pr);
     } catch (error) {
-      toast({
-        title: "Could not create payment invoice",
-        description: error instanceof Error ? error.message : "Please try again or use the Lightning address directly.",
-        variant: "destructive",
-      });
+      if (session === dialogSession.current) {
+        toast({
+          title: "Could not create payment invoice",
+          description: error instanceof Error ? error.message : "Please try again or use the Lightning address directly.",
+          variant: "destructive",
+        });
+      }
     } finally {
-      setIsCreating(false);
+      if (invoiceAbort.current === controller) invoiceAbort.current = null;
+      if (session === dialogSession.current) {
+        setIsCreating(false);
+        setRetryNote(null);
+      }
     }
   };
 
@@ -136,9 +178,20 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
             <DialogDescription>Support Ostrify’s development with a Bitcoin Lightning payment.</DialogDescription>
           </DialogHeader>
 
-          {invoice ? (
+          {invoice && expired ? (
+            <div className="space-y-4">
+              <p role="alert" className="text-center text-sm font-medium text-destructive">This invoice has expired. Create a new one to continue.</p>
+              <p className="text-center text-xs text-muted-foreground">Nothing was charged. Lightning invoices expire so an old QR code can’t be paid later.</p>
+              <Button type="button" className="w-full" onClick={() => void createInvoice()} disabled={isCreating}>
+                <Zap className="size-4" /> {isCreating ? (retryNote ? "Retrying…" : "Creating invoice…") : "Create a new invoice"}
+              </Button>
+              {retryNote && <p role="status" aria-live="polite" className="text-center text-xs text-muted-foreground">{retryNote}</p>}
+              <Button type="button" variant="outline" className="w-full" onClick={() => onOpenChange(false)}>Done</Button>
+            </div>
+          ) : invoice ? (
             <div className="space-y-4">
               <p className="text-center text-lg font-semibold">{invoiceSats} sats</p>
+              {expiresAt !== null && <p className="text-center text-xs text-muted-foreground">Invoice expires at {new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</p>}
               <div className="mx-auto w-fit rounded-lg bg-white p-3"><QRCodeCanvas value={`lightning:${invoice}`} size={220} className="block size-52 max-w-full" /></div>
               <div className="space-y-2">
                 <Label htmlFor="developer-invoice">Lightning invoice</Label>
@@ -166,8 +219,9 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
                 <Input id="developer-zap-amount" type="number" min="1" step="1" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric" />
               </div>
               <Button type="button" className="w-full" onClick={() => void createInvoice()} disabled={isCreating}>
-                <Zap className="size-4" /> {isCreating ? "Creating invoice…" : `Continue with ${amount || "0"} sats`}
+                <Zap className="size-4" /> {isCreating ? (retryNote ? "Retrying…" : "Creating invoice…") : `Continue with ${amount || "0"} sats`}
               </Button>
+              {retryNote && <p role="status" aria-live="polite" className="text-center text-xs text-muted-foreground">{retryNote}</p>}
               <p className="text-center text-xs text-muted-foreground">
                 {user ? "If the recipient supports Nostr zaps, Ostrify will attach your signed zap request." : "No login required. Your wallet will handle the payment."}
               </p>

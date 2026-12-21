@@ -1,18 +1,9 @@
 import { useEffect, useRef } from 'react';
 
+export { lnurlVerifyUrl } from '@/lib/lnurlPay';
+
 const CHECK_INTERVAL_MS = 3000;
 const CHECK_TIMEOUT_MS = 8000;
-
-/** A LUD-21 verify URL from a Lightning service. Only HTTPS URLs without credentials are used. */
-export function lnurlVerifyUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 interface InvoiceSettledOptions {
   /** The invoice being paid. Pass `null` to stop checking. */
@@ -39,7 +30,9 @@ export function useInvoiceSettled({ invoice, verifyUrl, onSettled }: InvoiceSett
     let checking = false;
     let confirmed = false;
     const check = async () => {
-      if (checking || confirmed) return;
+      if (checking || confirmed || controller.signal.aborted) return;
+      // A hidden tab does not need to poll; it checks as soon as it is shown again.
+      if (document.visibilityState === 'hidden') return;
       checking = true;
       try {
         const response = await fetch(verifyUrl, {
@@ -61,10 +54,15 @@ export function useInvoiceSettled({ invoice, verifyUrl, onSettled }: InvoiceSett
         checking = false;
       }
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void check();
+    };
     const interval = window.setInterval(() => void check(), CHECK_INTERVAL_MS);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       controller.abort();
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [invoice, verifyUrl]);
 }

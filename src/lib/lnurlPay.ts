@@ -70,8 +70,14 @@ export function lnurlToUrl({ lud06, lud16 }: LnurlSource): string | null {
   let raw: string;
 
   if (lud06?.trim()) {
-    const { words } = bech32.decode(lud06.trim().toLowerCase() as `${Lowercase<string>}1${string}`, false);
-    raw = new TextDecoder().decode(bech32.fromWords(words));
+    let decoded: { prefix: string; words: number[] };
+    try {
+      decoded = bech32.decode(lud06.trim().toLowerCase() as `${Lowercase<string>}1${string}`, false);
+    } catch {
+      throw new Error('Invalid LNURL');
+    }
+    if (decoded.prefix.toLowerCase() !== 'lnurl') throw new Error('Invalid LNURL');
+    raw = new TextDecoder().decode(bech32.fromWords(decoded.words));
   } else if (lud16?.trim()) {
     const parts = lud16.trim().split('@');
     if (parts.length !== 2) throw new Error('Invalid Lightning address');
@@ -82,11 +88,27 @@ export function lnurlToUrl({ lud06, lud16 }: LnurlSource): string | null {
     return null;
   }
 
-  const url = new URL(raw);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('Invalid LNURL');
+  }
   if (url.protocol !== 'https:') {
     throw new Error('Lightning address must use HTTPS');
   }
   return url.toString();
+}
+
+/** A LUD-21 verify URL from a Lightning service. Only HTTPS URLs without credentials are used. */
+export function lnurlVerifyUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Total attempts for a Lightning service request (first try plus retries). */
@@ -170,7 +192,12 @@ export async function fetchLightningService(url: string, options: LightningFetch
       delayMs = retryDelayMs(attempt, response.headers.get('retry-after'));
       reason = response.status === 429 ? 'rate limited' : `HTTP ${response.status}`;
     } catch (error) {
-      if (!isTransientNetworkError(error) || !canRetry(attempt, attempts, signal, shouldContinue)) throw error;
+      if (!isTransientNetworkError(error) || !canRetry(attempt, attempts, signal, shouldContinue)) {
+        if (error instanceof DOMException && error.name === 'TimeoutError') {
+          throw new Error('The Lightning service took too long to respond. Try again.', { cause: error });
+        }
+        throw error;
+      }
       delayMs = retryDelayMs(attempt, null);
       reason = 'network error';
     }
@@ -231,14 +258,19 @@ export async function resolveLnurlPay(source: LnurlSource, signal?: AbortSignal,
 
   // The callback is a second, separate URL the endpoint gets to choose. Pin it
   // to HTTPS for the same reason as the LNURL itself.
-  const callback = new URL(body.callback);
+  let callback: URL;
+  try {
+    callback = new URL(body.callback);
+  } catch {
+    throw new Error('Lightning service requested an invalid payment callback');
+  }
   if (callback.protocol !== 'https:') {
     throw new Error('Lightning service requested an insecure payment callback');
   }
 
   const minSendable = toCount(body.minSendable);
   const maxSendable = toCount(body.maxSendable);
-  if (minSendable === null || maxSendable === null || minSendable > maxSendable) {
+  if (minSendable === null || maxSendable === null || minSendable <= 0 || minSendable > maxSendable) {
     throw new Error('Lightning service returned invalid payment limits');
   }
 

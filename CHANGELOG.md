@@ -9,6 +9,11 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - Release alerts check the first 8 followed artists on Tuniverse and the first 8 on Wavlake; the notifications panel now says when you follow more artists than that. Newly followed artists are recorded quietly, so following someone does not replay their back catalogue.
 - The bell checks less often while the panel is closed, and pauses while the tab is hidden.
 - Party-room notifications open the room instead of the host's profile.
+- Lightning payments are more reliable. Asking a Lightning address or zap service for an invoice now retries brief network hiccups and rate limits, falls back when a browser blocks the request, and shows a clear reason when the service refuses instead of a raw error or blank message. Every invoice is checked against the amount you approved before it is shown, and an invoice that is for the wrong payment is never displayed.
+- The zap dialogs and holiday theme checkout now tell you when an invoice expires and let you create a new one in place, instead of leaving an old QR code on screen that a wallet would reject. Holiday theme payments also stop polling an expired invoice after a short grace period, and check the address and amount before asking for an invoice.
+- Paying with a browser wallet no longer gets stuck if the wallet extension never answers. If the wallet doesn’t confirm a payment, the dialog says the payment status is unknown and asks you to check your wallet’s history before paying again, so you don’t pay twice.
+- Zapping the developer now uses the same checks and safeguards as zapping an artist, including the “plain Lightning payment” fallback when a service ignores the zap request.
+- Confirming a payment no longer keeps polling the Lightning service while the Ostrify tab is in the background; it checks again as soon as you return to the tab.
 
 ## Updates — 2026-12-20
 

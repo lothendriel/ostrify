@@ -1,5 +1,8 @@
 import { HOLIDAY_PRICE_USD } from '@/lib/colorThemes';
 import { corsProxyUrl } from '@/lib/corsProxy';
+import { decodeBolt11, invoiceExpiresAt } from '@/lib/bolt11';
+import { requestLnurlInvoice } from '@/lib/lnurlInvoice';
+import { resolveLnurlPay } from '@/lib/lnurlPay';
 
 /** Lightning address that receives holiday theme payments. */
 export const HOLIDAY_RECIPIENT_ADDRESS = 'Gavriellecondor35-026d@blitzwalletapp.com';
@@ -14,11 +17,13 @@ export interface PendingPurchase {
   verifyUrl: string;
   sats: number;
   createdAt: number;
+  /** When the invoice stops being payable, in Unix milliseconds. Absent on purchases saved before this field existed. */
+  expiresAt?: number;
 }
 
-/** Fetches a URL directly, falling back to the CORS proxy when the browser blocks the request. */
 const PURCHASE_REQUEST_TIMEOUT_MS = 15_000;
 
+/** Fetches a URL directly, falling back to the CORS proxy when the browser blocks the request. */
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const requestInit: RequestInit = { ...init, signal: AbortSignal.timeout(PURCHASE_REQUEST_TIMEOUT_MS) };
   let response: Response;
@@ -30,7 +35,11 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     response = await fetch(corsProxyUrl(url), requestInit);
   }
   if (!response.ok) throw new Error(`Request failed (${response.status}).`);
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    throw new Error('The payment service returned an unreadable response. Try again.', { cause: error });
+  }
 }
 
 /** Converts the US dollar price into sats at the current Bitcoin rate from mempool.space. */
@@ -41,29 +50,45 @@ export async function quoteHolidayThemeSats(): Promise<{ sats: number; usdPerBtc
   return { sats, usdPerBtc: prices.USD };
 }
 
-/** Creates a Lightning invoice for the given number of sats through the recipient's Lightning address. */
-export async function createHolidayInvoice(sats: number): Promise<{ invoice: string; verifyUrl: string }> {
-  const [name, domain] = HOLIDAY_RECIPIENT_ADDRESS.split('@');
-  const payRequestUrl = `https://${domain}/.well-known/lnurlp/${name}`;
-  const payRequest = await fetchJson<{ callback?: string; minSendable?: number; maxSendable?: number; tag?: string }>(payRequestUrl);
-  if (payRequest.tag !== 'payRequest' || !payRequest.callback) throw new Error('The payment address is unavailable right now.');
-
+/**
+ * Creates a Lightning invoice for the given number of sats through the recipient's Lightning address.
+ *
+ * The invoice is checked against the quoted amount and the payment address's metadata before it is
+ * shown, and must come with an HTTPS verify URL, because the unlock is granted on that confirmation.
+ */
+export async function createHolidayInvoice(sats: number): Promise<{ invoice: string; verifyUrl: string; expiresAt: number }> {
+  const params = await resolveLnurlPay({ lud16: HOLIDAY_RECIPIENT_ADDRESS }, AbortSignal.timeout(PURCHASE_REQUEST_TIMEOUT_MS));
   const msats = sats * 1000;
-  if (payRequest.minSendable && msats < payRequest.minSendable) throw new Error('The payment amount is below this wallet’s minimum.');
-  if (payRequest.maxSendable && msats > payRequest.maxSendable) throw new Error('The payment amount is above this wallet’s maximum.');
+  if (msats < params.minSendable) throw new Error('The payment amount is below this wallet’s minimum.');
+  if (msats > params.maxSendable) throw new Error('The payment amount is above this wallet’s maximum.');
 
-  const callback = new URL(payRequest.callback);
-  callback.searchParams.set('amount', String(msats));
-  const invoiceResponse = await fetchJson<{ pr?: string; verify?: string; status?: string; reason?: string }>(callback.toString());
-  if (invoiceResponse.status === 'ERROR' || !invoiceResponse.pr) throw new Error(invoiceResponse.reason ?? 'Could not create an invoice. Try again.');
-  if (!invoiceResponse.verify) throw new Error('This payment address cannot confirm payments privately, so purchases are unavailable.');
-  return { invoice: invoiceResponse.pr, verifyUrl: invoiceResponse.verify };
+  const result = await requestLnurlInvoice({
+    callback: params.callback,
+    amountMsat: msats,
+    commitments: [params.metadata],
+    fetchOptions: { attemptTimeoutMs: PURCHASE_REQUEST_TIMEOUT_MS },
+  });
+  if (!result.verifyUrl) throw new Error('This payment address cannot confirm payments privately, so purchases are unavailable.');
+  return { invoice: result.pr, verifyUrl: result.verifyUrl, expiresAt: invoiceExpiresAt(result.decoded) };
 }
 
 /** Asks the wallet whether the invoice has been paid. */
 export async function isInvoiceSettled(verifyUrl: string): Promise<boolean> {
   const result = await fetchJson<{ settled?: boolean }>(verifyUrl);
   return result.settled === true;
+}
+
+/**
+ * When a pending purchase's invoice expires, in Unix milliseconds. Older saved
+ * purchases did not store the expiry, so it is decoded from the invoice then.
+ */
+export function pendingPurchaseExpiresAt(purchase: Pick<PendingPurchase, 'invoice' | 'expiresAt'>): number | null {
+  if (typeof purchase.expiresAt === 'number') return purchase.expiresAt;
+  try {
+    return invoiceExpiresAt(decodeBolt11(purchase.invoice));
+  } catch {
+    return null;
+  }
 }
 
 export function loadPendingPurchase(): PendingPurchase | null {
