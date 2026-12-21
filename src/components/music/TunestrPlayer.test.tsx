@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TestApp } from '@/test/TestApp';
 import { classifyStreamPlayback } from '@/lib/sanitize';
 import { TunestrPlayerProvider } from './TunestrPlayer';
@@ -149,5 +149,97 @@ describe('TuneStr playback safety and HLS regression', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
     expect(screen.getByText('This live stream can’t be played here')).toBeInTheDocument();
     expect(screen.queryByTitle('Test stream')).not.toBeInTheDocument();
+  });
+});
+
+describe('TuneStr stream player feedback', () => {
+  const HLS_URL = 'https://api.streamroad.money/show/hls/live.m3u8?vt=token';
+  const CHROME_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const SAFARI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    hls.configs.length = 0;
+    hls.supported = true;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  });
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  function emitFatalHlsError() {
+    const call = hls.on.mock.calls.find(([event]) => event === 'error');
+    const handler = call?.[1] as (event: string, data: Record<string, unknown>) => void;
+    act(() => handler('error', { fatal: true, type: 'networkError', details: 'manifestLoadError', url: HLS_URL }));
+  }
+
+  it('shows a connecting state until the stream starts playing', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+    renderPlayer(HLS_URL);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(HLS_URL));
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to stream…');
+    const video = screen.getByLabelText('Test stream', { selector: 'video' });
+    fireEvent(video, new Event('playing'));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('reports an error when a stream never starts', async () => {
+    renderPlayer('https://media.example/recording.mp4');
+    const open = await screen.findByRole('button', { name: 'Open stream' });
+    vi.useFakeTimers();
+    fireEvent.click(open);
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to stream…');
+    act(() => { vi.advanceTimersByTime(15_000); });
+    expect(screen.getByRole('status')).toHaveTextContent('This stream didn’t start. It may have ended — open the stream source to check.');
+  });
+
+  it('labels an audio-only HLS stream and offers the audio player', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+    renderPlayer('https://radio.refinerylife.org:8444/hls/refinery_life_radio/live.m3u8');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalled());
+    const video = screen.getByLabelText('Test stream', { selector: 'video' });
+    fireEvent.loadedMetadata(video);
+    expect(screen.getByRole('status')).toHaveTextContent('This stream is audio only.');
+    expect(screen.getByRole('button', { name: 'Listen in audio player' })).toBeInTheDocument();
+  });
+
+  it('does not label a video stream as audio only', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+    renderPlayer(HLS_URL);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(HLS_URL));
+    const video = screen.getByLabelText('Test stream', { selector: 'video' });
+    Object.defineProperty(video, 'videoWidth', { value: 1280, configurable: true });
+    Object.defineProperty(video, 'videoHeight', { value: 720, configurable: true });
+    fireEvent.loadedMetadata(video);
+    expect(screen.queryByText('This stream is audio only.')).not.toBeInTheDocument();
+  });
+
+  it('does not hand a failed HLS stream to desktop Chrome native playback', async () => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(CHROME_UA);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+    renderPlayer(HLS_URL);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(HLS_URL));
+    emitFatalHlsError();
+    expect(screen.getByRole('status')).toHaveTextContent('The live stream could not be loaded. Please try opening the stream source directly.');
+    const video = screen.getByLabelText('Test stream', { selector: 'video' });
+    expect(video.getAttribute('src')).toBeNull();
+  });
+
+  it('keeps the error until native Safari playback reports metadata', async () => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(SAFARI_UA);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+    renderPlayer(HLS_URL);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open stream' }));
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalledWith(HLS_URL));
+    emitFatalHlsError();
+    const video = screen.getByLabelText('Test stream', { selector: 'video' });
+    expect(video).toHaveAttribute('src', HLS_URL);
+    expect(screen.getByRole('status')).toHaveTextContent('The live stream could not be loaded. Please try opening the stream source directly.');
+    fireEvent.loadedMetadata(video);
+    expect(screen.queryByText('The live stream could not be loaded. Please try opening the stream source directly.')).not.toBeInTheDocument();
   });
 });
