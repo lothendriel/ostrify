@@ -19,6 +19,7 @@ import {
   readPlaylistOps,
   type CollabOpEvent,
 } from '@/lib/collabPlaylists';
+import { pendingCollabOps } from '@/lib/collabPlaylistLive';
 import { sendCollabPlaylistInvite } from '@/lib/collabInvite';
 import { outboxRelaysForAuthors } from '@/lib/outboxRelays';
 import { useToast } from './useToast';
@@ -87,6 +88,8 @@ export interface Playlist {
   collabAppliedOpIds: string[];
   /** Collaborator operation ids shown on top of this snapshot but not folded into it yet. */
   pendingOpIds: string[];
+  /** Operation events behind pendingOpIds that are not folded into the snapshot yet. */
+  collabPendingOps?: CollabOpEvent[];
 }
 
 function parsePlaylist(event: NostrEvent): Playlist | null {
@@ -243,6 +246,7 @@ export function usePlaylists(enabled = true, sessionScope?: string) {
             ...playlist,
             trackIds: merged.trackIds,
             pendingOpIds: merged.appliedIds.filter(id => !playlist.collabAppliedOpIds.includes(id)),
+            collabPendingOps: pendingCollabOps(ops, coordinate, playlist.collaborators, playlist.collabAppliedOpIds),
           };
         });
       } catch {

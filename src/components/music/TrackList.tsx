@@ -28,13 +28,17 @@ interface TrackListProps {
   pageSize?: number;
   alwaysShowPagination?: boolean;
   renderTrailingAction?: (track: Track) => ReactNode;
+  /** Badges shown next to each row's title, such as collaborators who are on that track. */
+  renderRowMarkers?: (track: Track) => ReactNode;
+  /** Called when a row is clicked or dragged, to share where this user is in the list. */
+  onRowFocus?: (track: Track) => void;
   /** Row numbers start here, so a later page of a longer list keeps counting from where the previous one ended. */
   startIndex?: number;
   /** Hide the built-in pager when the caller renders its own. */
   hidePagination?: boolean;
 }
 
-export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, emptyMessage, onReorder, bulkSelect = true, selectionLabel = 'tracks', hasMore = false, isLoadingMore = false, onLoadMore, page: controlledPage, onPageChange, pageSize = TRACKS_PER_PAGE, alwaysShowPagination = false, renderTrailingAction, startIndex = 0, hidePagination = false }: TrackListProps) {
+export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, emptyMessage, onReorder, bulkSelect = true, selectionLabel = 'tracks', hasMore = false, isLoadingMore = false, onLoadMore, page: controlledPage, onPageChange, pageSize = TRACKS_PER_PAGE, alwaysShowPagination = false, renderTrailingAction, renderRowMarkers, onRowFocus, startIndex = 0, hidePagination = false }: TrackListProps) {
   const player = usePlayer();
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -147,9 +151,11 @@ export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, empty
             onRemove={onRemove ? () => onRemove(track) : undefined}
              draggable={!!onReorder}
              trailingAction={renderTrailingAction?.(track)}
+             markers={renderRowMarkers?.(track)}
+             onActivate={onRowFocus ? () => onRowFocus(track) : undefined}
              onMoveUp={onReorder && index > 0 ? () => reorder(index, index - 1) : undefined}
             onMoveDown={onReorder && index < tracks.length - 1 ? () => reorder(index, index + 1) : undefined}
-            onDragStart={onReorder ? event => { setDraggedIndex(index); event.dataTransfer.effectAllowed = "move"; } : undefined}
+            onDragStart={onReorder ? event => { onRowFocus?.(track); setDraggedIndex(index); event.dataTransfer.effectAllowed = "move"; } : undefined}
             onDragOver={onReorder ? event => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } : undefined}
             onDrop={onReorder ? event => { event.preventDefault(); if (draggedIndex !== null) reorder(draggedIndex, index); setDraggedIndex(null); } : undefined}
             onDragEnd={onReorder ? () => setDraggedIndex(null) : undefined}
