@@ -57,21 +57,32 @@ export function useNostrPublish(): UseMutationResult<
   });
 }
 
+interface LibraryPublishOptions {
+  /** Error shown when nobody is logged in. */
+  loginError?: string;
+  /** Error shown when no write relay is enabled. */
+  noRelayError?: string;
+  /** Toast title when only some write relays accepted the event. */
+  partialTitle?: string;
+  /** Error shown when no write relay accepted the event. */
+  noConfirmError?: string;
+}
+
 /** Publish library updates to each configured write relay and report partial delivery. */
-export function useLibraryPublish() {
+export function useLibraryPublish(options: LibraryPublishOptions = {}) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const { toast } = useToast();
 
   const publish = async (template: EventTemplate): Promise<NostrEvent> => {
-    if (!user) throw new Error('Log in to change your library.');
+    if (!user) throw new Error(options.loginError ?? 'Log in to change your library.');
     const excluded = new Set(config.excludedUserRelays.write.map(normalizeRelayAddress));
     // App write relays, plus the account's own NIP-65 write relays (NIP-65: publish to the author's write relays).
     const appWriteRelays = config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url);
     const userWriteRelays = getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user.pubkey, 'write', config.excludedUserRelays, 'write');
     const relays = [...new Set([...appWriteRelays, ...userWriteRelays])];
-    if (!relays.length) throw new Error('Enable a write relay before changing your library.');
+    if (!relays.length) throw new Error(options.noRelayError ?? 'Enable a write relay before changing your library.');
     const tags = (template.tags ?? []).map(tag => [...tag]);
     const { hostname, protocol } = location;
     const isLocalhost = hostname === 'localhost' || hostname.endsWith('.localhost');
@@ -81,8 +92,8 @@ export function useLibraryPublish() {
     if (event.pubkey !== user.pubkey) throw new Error('The signer returned a different account. No update was published; check your signer and try again.');
     const outcomes = await Promise.allSettled(relays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
     const accepted = outcomes.filter(result => result.status === 'fulfilled').length;
-    if (!accepted) throw new Error('No write relay confirmed the update. A relay may still have received it; refresh your library before retrying.');
-    if (accepted < relays.length) toast({ title: 'Library update partially delivered', description: `${accepted} of ${relays.length} write relays accepted the update. Other relays may still have an older version.` });
+    if (!accepted) throw new Error(options.noConfirmError ?? 'No write relay confirmed the update. A relay may still have received it; refresh your library before retrying.');
+    if (accepted < relays.length) toast({ title: options.partialTitle ?? 'Library update partially delivered', description: `${accepted} of ${relays.length} write relays accepted the update. Other relays may still have an older version.` });
     return event;
   };
 
