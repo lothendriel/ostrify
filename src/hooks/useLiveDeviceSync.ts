@@ -533,7 +533,7 @@ export function LiveDeviceSync(): null {
       // which takes playback back. Active-only changes are programmatic and are ignored here.
       if (!playerChanged) return;
       const pending = pendingApplyRef.current;
-      if (pending && Date.now() < pending.until && isSettlingNoise(pending, player) && !isPlaying) {
+      if (pending && Date.now() < pending.until && isSettlingNoise(pending, playerRef.current) && !isPlaying) {
         lastSentKeyRef.current = signature;
         return;
       }
@@ -541,7 +541,7 @@ export function LiveDeviceSync(): null {
       return;
     }
     const pending = pendingApplyRef.current;
-    if (pending && Date.now() < pending.until && isSettlingNoise(pending, player)) {
+    if (pending && Date.now() < pending.until && isSettlingNoise(pending, playerRef.current)) {
       // Only play/pause (or position) differs from the applied state: slow load, blocked autoplay.
       // This is the apply settling, not a user action, so do not send it back.
       lastSentKeyRef.current = signature;
@@ -550,7 +550,7 @@ export function LiveDeviceSync(): null {
     // Anything else (queue, track, shuffle, repeat, or any change after the window) is a real local action.
     pendingApplyRef.current = null;
     scheduleSend();
-  }, [signature, playerKey, link.liveSync, link.peers.length, scheduleSend, takeBack, player, deviceId, isPlaying]);
+  }, [signature, playerKey, link.liveSync, link.peers.length, scheduleSend, takeBack, deviceId, isPlaying]);
 
   // Send on a seek: a progress jump that playback alone cannot explain.
   const { progress, isPlaying: playing } = player;
