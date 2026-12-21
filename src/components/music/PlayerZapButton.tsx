@@ -10,9 +10,11 @@ import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useToast } from "@/hooks/useToast";
-import { lnurlVerifyUrl, useInvoiceSettled } from "@/hooks/useInvoiceSettled";
-import { assertInvoiceAmount, invoiceCommitsTo } from "@/lib/bolt11";
-import { fetchLightningService, lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
+import { useInvoiceSettled } from "@/hooks/useInvoiceSettled";
+import { useInvoiceExpired } from "@/hooks/useInvoiceExpired";
+import { assertInvoiceAmount, invoiceExpiresAt } from "@/lib/bolt11";
+import { InvoiceCommitmentMismatch, requestLnurlInvoice } from "@/lib/lnurlInvoice";
+import { lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
 import type { Track } from "@/lib/music";
 import { useWavlakeLightningAddress } from "@/hooks/useWavlake";
 import { cn } from "@/lib/utils";
@@ -43,6 +45,20 @@ function getBrowserWallet(): { status: WalletStatus; wallet?: BrowserLightningWa
   if (typeof provider.enable !== "function" || typeof provider.sendPayment !== "function") return { status: "unsupported" };
   return { status: provider.isSidecar === true ? "sidecar" : "available", wallet: provider as BrowserLightningWallet };
 }
+
+/** A wallet extension that never answers must not lock the dialog open forever. */
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => { window.clearTimeout(timer); resolve(value); },
+      (error: unknown) => { window.clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+const WALLET_ENABLE_TIMEOUT_MS = 30_000;
+const WALLET_PAYMENT_TIMEOUT_MS = 180_000;
 
 type Recipient = { pubkey: string; name: string; role: "Artist" | "Publisher" | "Member"; source: LnurlSource; params: LnurlPayParams };
 type ReceiptWatch = { invoice: string; provider: string; recipient: string; requestId: string; relays: string[]; since: number };
@@ -100,6 +116,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("100");
   const [invoice, setInvoice] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [noteSent, setNoteSent] = useState(false);
   const [receiptWatch, setReceiptWatch] = useState<ReceiptWatch | null>(null);
   const [verifyUrl, setVerifyUrl] = useState<string | null>(null);
@@ -111,6 +128,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const [walletStatus, setWalletStatus] = useState<WalletStatus>(() => getBrowserWallet().status);
   const [copied, setCopied] = useState(false);
   const dialogSession = useRef(0);
+  const invoiceAbort = useRef<AbortController | null>(null);
   const paymentPending = useRef(false);
   // The amount each invoice was created for, so a confirmed payment can be celebrated with it.
   const invoiceSats = useRef<{ invoice: string; sats: number } | null>(null);
@@ -178,6 +196,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   } : undefined;
   const recipient = lockedRecipient ?? wavlakeRecipient ?? availableRecipient ?? feedRecipient;
   const hasBrowserWallet = walletStatus === "available" || walletStatus === "sidecar";
+  const expired = useInvoiceExpired(expiresAt);
 
   useEffect(() => {
     if (!open) return;
@@ -210,6 +229,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           dialogSession.current++;
           setOpen(false);
           setInvoice(null);
+          setExpiresAt(null);
           setReceiptWatch(null);
           setCopied(false);
           setPaymentUncertain(false);
@@ -237,6 +257,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       dialogSession.current++;
       setOpen(false);
       setInvoice(null);
+      setExpiresAt(null);
       setReceiptWatch(null);
       setVerifyUrl(null);
       setCopied(false);
@@ -250,7 +271,21 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const close = (nextOpen: boolean) => {
     if (!nextOpen && paymentPending.current) return;
     setOpen(nextOpen);
-    if (!nextOpen) { dialogSession.current++; setInvoice(null); setVerifyUrl(null); setNoteSent(false); setReceiptWatch(null); setCopied(false); setPaymentUncertain(false); setLockedRecipient(null); }
+    if (!nextOpen) {
+      dialogSession.current++;
+      invoiceAbort.current?.abort();
+      invoiceAbort.current = null;
+      setInvoice(null);
+      setExpiresAt(null);
+      setVerifyUrl(null);
+      setNoteSent(false);
+      setReceiptWatch(null);
+      setCopied(false);
+      setPaymentUncertain(false);
+      setLockedRecipient(null);
+      setIsCreating(false);
+      setRetryNote(null);
+    }
   };
 
   const createInvoice = async () => {
@@ -261,29 +296,34 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       return;
     }
     const session = dialogSession.current;
+    // A new invoice supersedes any previous request, including one still in flight.
+    invoiceAbort.current?.abort();
+    const controller = new AbortController();
+    invoiceAbort.current = controller;
     setIsCreating(true);
     setRetryNote(null);
     const onRetry = ({ attempt, attempts, reason }: { attempt: number; attempts: number; reason: string }) => {
       if (session === dialogSession.current) setRetryNote(`Lightning service ${reason}. Retrying (attempt ${attempt + 1} of ${attempts})…`);
     };
-    const shouldContinue = () => session === dialogSession.current;
+    const shouldContinue = () => session === dialogSession.current && !controller.signal.aborted;
     try {
       // Refresh the recipient's payment endpoint before requesting an invoice.
-      const params = await resolveLnurlPay(recipient.source, undefined, { onRetry, shouldContinue });
+      const params = await resolveLnurlPay(recipient.source, controller.signal, { onRetry, shouldContinue });
       const amountMsat = sats * 1000;
       if (amountMsat < params.minSendable || amountMsat > params.maxSendable) {
         throw new Error(`This payment method accepts ${Math.ceil(params.minSendable / 1000)}–${Math.floor(params.maxSendable / 1000)} sats.`);
       }
+      // Nostr zap requests need a recipient identity; feed-only Lightning addresses have none.
+      const nostrPubkey = params.nostrPubkey;
+      const canAttachZap = !!(user && params.allowsNostr && nostrPubkey && HEX_KEY.test(nostrPubkey) && HEX_KEY.test(recipient.pubkey));
       // Builds one invoice request. `withZap` attaches the signed NIP-57 zap request when the recipient supports it.
       const requestInvoice = async (withZap: boolean) => {
-        const callback = new URL(params.callback);
-        callback.searchParams.set("amount", String(amountMsat));
+        const query: Record<string, string> = {};
         // An invoice may commit to the zap request or, if the service ignored it, to LUD-06 metadata.
         const commitments = [params.metadata];
         let watch: Omit<ReceiptWatch, "invoice"> | undefined;
         let attachedNote = false;
-        // Nostr zap requests need a recipient identity; feed-only Lightning addresses have none.
-        if (withZap && params.allowsNostr && params.nostrPubkey && HEX_KEY.test(params.nostrPubkey) && user && HEX_KEY.test(recipient.pubkey)) {
+        if (withZap && canAttachZap && user && nostrPubkey) {
           const lnurlUrl = lnurlToUrl(recipient.source);
           const { bech32 } = await import("@scure/base");
           const lnurl = lnurlUrl ? bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(lnurlUrl)), false) : undefined;
@@ -307,59 +347,61 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           }
           const request = await user.signer.signEvent({ kind: 9734, content: message, created_at: Math.floor(Date.now() / 1000), tags });
           attachedNote = true;
-          commitments.unshift(JSON.stringify(request));
-          watch = { provider: params.nostrPubkey.toLowerCase(), recipient: recipient.pubkey, requestId: request.id, relays, since: Math.max(0, request.created_at - 60) };
-          callback.searchParams.set("nostr", commitments[0]);
-          if (lnurl) callback.searchParams.set("lnurl", lnurl);
+          const requestJson = JSON.stringify(request);
+          commitments.unshift(requestJson);
+          watch = { provider: nostrPubkey.toLowerCase(), recipient: recipient.pubkey, requestId: request.id, relays, since: Math.max(0, request.created_at - 60) };
+          query.nostr = requestJson;
+          if (lnurl) query.lnurl = lnurl;
         } else if (params.commentAllowed >= message.length) {
           // LUD-12 comments are supported only when advertised by the recipient.
-          callback.searchParams.set("comment", message);
+          query.comment = message;
           attachedNote = true;
         }
         // Transient failures (network errors, timeouts, 429, 5xx) are retried with backoff. The signed
         // zap request is reused unchanged so receipt matching still works; nothing is paid until the
         // user pays an invoice, so an extra unused invoice from a retry is harmless.
-        const response = await fetchLightningService(callback.toString(), { onRetry, shouldContinue });
-        // Services often answer errors (e.g. rate limits) with plain text, so parse defensively.
-        const raw = await response.text();
-        let body: { pr?: unknown; reason?: unknown; verify?: unknown } = {};
-        try {
-          const parsed: unknown = JSON.parse(raw);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as { pr?: unknown; reason?: unknown; verify?: unknown };
-        } catch {
-          body = {};
-        }
-        if (!response.ok || typeof body.pr !== "string") {
-          const reason = typeof body.reason === "string" ? body.reason : raw.trim().slice(0, 200);
-          throw new Error(response.status === 429 ? "The Lightning service is rate limiting requests. Wait a moment and try again." : reason || `Lightning service returned HTTP ${response.status}.`);
-        }
-        const decoded = assertInvoiceAmount(body.pr, amountMsat);
-        return { pr: body.pr, decoded, commitments, watch, attachedNote, verifyUrl: lnurlVerifyUrl(body.verify) };
+        const result = await requestLnurlInvoice({
+          callback: params.callback,
+          amountMsat,
+          params: query,
+          commitments,
+          fetchOptions: { signal: controller.signal, onRetry, shouldContinue },
+        });
+        return { ...result, watch, attachedNote };
       };
 
-      let result = await requestInvoice(true);
+      let result: Awaited<ReturnType<typeof requestInvoice>>;
       let plainFallback = false;
-      if (!invoiceCommitsTo(result.decoded, result.commitments)) {
+      try {
+        result = await requestInvoice(true);
+      } catch (error) {
         // Some services can't attach a zap request and return an invoice for something else. Retry as a
         // plain Lightning payment, which must still match the recipient's metadata and the approved amount.
-        if (!result.watch) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
+        if (!(error instanceof InvoiceCommitmentMismatch) || !canAttachZap) throw error;
         result = await requestInvoice(false);
-        if (!invoiceCommitsTo(result.decoded, result.commitments)) throw new Error("The Lightning service returned an invoice for a different payment. No payment was made.");
         plainFallback = true;
       }
       if (session === dialogSession.current) {
         setInvoice(result.pr);
         invoiceSats.current = { invoice: result.pr, sats };
+        setExpiresAt(invoiceExpiresAt(result.decoded));
         setVerifyUrl(result.verifyUrl ?? null);
         setNoteSent(result.attachedNote);
         setReceiptWatch(result.watch ? { ...result.watch, invoice: result.pr } : null);
+        setPaymentUncertain(false);
         if (plainFallback) toast({ title: "Sent as a plain Lightning payment", description: "This service could not attach your Nostr zap request, so the payment won’t show as a Nostr zap." });
       }
     } catch (error) {
-      toast({ title: "Could not create payment invoice", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      // A request cancelled because the dialog closed (or a newer invoice replaced it) needs no toast.
+      if (session === dialogSession.current) {
+        toast({ title: "Could not create payment invoice", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      }
     } finally {
-      setIsCreating(false);
-      setRetryNote(null);
+      if (invoiceAbort.current === controller) invoiceAbort.current = null;
+      if (session === dialogSession.current) {
+        setIsCreating(false);
+        setRetryNote(null);
+      }
     }
   };
 
@@ -372,6 +414,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       return;
     }
     const session = dialogSession.current;
+    let walletRequested = false;
     let paymentRequested = false;
     paymentPending.current = true;
     setIsPaying(true);
@@ -379,10 +422,11 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       // Check again immediately before handing an untrusted invoice to a wallet.
       const decoded = assertInvoiceAmount(invoice, Number(amount) * 1000);
       if (!decoded.paymentHash || !/^[0-9a-f]{64}$/i.test(decoded.paymentHash)) throw new Error("This invoice has no valid payment hash.");
-      await browserWallet.enable();
+      walletRequested = true;
+      await withTimeout(browserWallet.enable(), WALLET_ENABLE_TIMEOUT_MS, "Your Lightning wallet did not respond.");
       if (session !== dialogSession.current) return;
       paymentRequested = true;
-      const result = await browserWallet.sendPayment(invoice);
+      const result = await withTimeout(browserWallet.sendPayment(invoice), WALLET_PAYMENT_TIMEOUT_MS, "Your Lightning wallet did not confirm in time.");
       // The wallet has already paid by now, so report success even if the dialog moved on.
       if (!result || typeof result.preimage !== "string" || !/^[0-9a-f]{64}$/i.test(result.preimage) || bytesToHex(sha256(hexToBytes(result.preimage))) !== decoded.paymentHash) {
         throw new Error("The wallet did not return a valid payment confirmation.");
@@ -396,7 +440,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       if (session !== dialogSession.current && !paymentRequested) return;
       if (paymentRequested && session === dialogSession.current) setPaymentUncertain(true);
       toast({
-        title: paymentRequested ? "Payment not confirmed" : "Could not connect to your Lightning wallet",
+        title: paymentRequested ? "Payment not confirmed" : walletRequested ? "Could not connect to your Lightning wallet" : "This invoice cannot be paid",
         description: paymentRequested ? "Check your wallet’s history before trying again to avoid paying twice." : error instanceof Error ? error.message : "You can still pay the invoice manually.",
         variant: "destructive",
       });
@@ -439,9 +483,16 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           <p className="mt-1">{hasBrowserWallet ? "Ostrify can request a payment; your wallet may ask for approval." : "Unlock your wallet extension and check its site access. You can still pay an invoice manually."}</p>
           {!hasBrowserWallet && <button type="button" className="mt-2 font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => setWalletStatus(getBrowserWallet().status)}>Check again</button>}
         </div>
-        {invoice ? <div className="space-y-4">
+        {invoice && expired ? <div className="space-y-4">
+          <p role="alert" className="text-center text-sm font-medium text-destructive">This invoice has expired. Create a new one to continue.</p>
+          <p className="text-center text-xs text-muted-foreground">{paymentUncertain ? "If your wallet already sent the payment, it will still be confirmed here once the payment arrives. Otherwise create a new invoice." : "Nothing was charged. Lightning invoices expire so an old QR code can’t be paid later."}</p>
+          <Button type="button" className="w-full" onClick={() => void createInvoice()} disabled={isCreating}><Zap className="size-4" /> {isCreating ? (retryNote ? "Retrying…" : "Creating invoice…") : "Create a new invoice"}</Button>
+          {retryNote && <p role="status" aria-live="polite" className="text-center text-xs text-muted-foreground">{retryNote}</p>}
+          <Button type="button" variant="outline" className="w-full" onClick={() => close(false)}>Done</Button>
+        </div> : invoice ? <div className="space-y-4">
           <p className="text-center text-lg font-semibold">{amount} sats</p>
           <p className="text-center text-xs text-muted-foreground">{noteSent ? "The payment request included your message. The recipient’s service controls how it is displayed." : "This payment provider does not support attaching the full message."}</p>
+          {expiresAt !== null && <p className="text-center text-xs text-muted-foreground">Invoice expires at {new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</p>}
           <div className="mx-auto w-fit rounded-lg bg-white p-3"><QRCodeCanvas value={`lightning:${invoice}`} size={220} className="block size-52 max-w-full" /></div>
           <div className="space-y-2"><Label htmlFor="player-zap-invoice">Lightning invoice</Label><div className="flex gap-2"><Input id="player-zap-invoice" value={invoice} readOnly className="min-w-0 font-mono text-xs" onClick={(event) => event.currentTarget.select()} /><Button type="button" variant="outline" size="icon" onClick={() => void copyInvoice()} aria-label="Copy Lightning invoice">{copied ? <Check className="size-4" /> : <Copy className="size-4" />}</Button></div></div>
           {hasBrowserWallet && <Button type="button" className="w-full" onClick={() => void payWithBrowserWallet()} disabled={isPaying || paymentUncertain || isCreating}><Zap className="size-4" /> {isPaying ? "Waiting for wallet…" : walletStatus === "sidecar" ? "Pay with Sidecar" : "Pay with browser wallet"}</Button>}

@@ -81,4 +81,23 @@ describe('useInvoiceSettled', () => {
     await vi.advanceTimersByTimeAsync(9000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('pauses while the tab is hidden and checks as soon as it is visible again', async () => {
+    fetchMock.mockResolvedValue(verifyResponse(true));
+    const onSettled = vi.fn();
+    const visibility = vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      renderHook(() => useInvoiceSettled({ invoice: 'lnbc1invoice', verifyUrl: VERIFY_URL, onSettled }));
+
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onSettled).toHaveBeenCalledExactlyOnceWith('lnbc1invoice');
+    } finally {
+      visibility.mockRestore();
+    }
+  });
 });

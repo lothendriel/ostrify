@@ -196,6 +196,19 @@ export function decodeBolt11(invoice: string): DecodedInvoice {
   return decoded;
 }
 
+/** When an invoice stops being payable, as Unix milliseconds. */
+export function invoiceExpiresAt(decoded: Pick<DecodedInvoice, 'timestamp' | 'expiry'>): number {
+  return (decoded.timestamp + decoded.expiry) * 1000;
+}
+
+/** Whether an invoice is at or past its expiry at `nowMs` (defaults to the current time). */
+export function isInvoiceExpired(
+  decoded: Pick<DecodedInvoice, 'timestamp' | 'expiry'>,
+  nowMs: number = Date.now(),
+): boolean {
+  return invoiceExpiresAt(decoded) <= nowMs;
+}
+
 /**
  * Assert that `invoice` is payable for exactly `expectedMsat`.
  *
