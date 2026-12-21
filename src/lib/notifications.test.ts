@@ -62,6 +62,14 @@ describe('parseOwnFollows', () => {
   it('returns empty lists when nothing is followed', () => {
     expect(parseOwnFollows([], self)).toEqual({ pubkeys: [], artistPubkeys: [], tuniverseFeedIds: [], wavlakeArtistIds: [] });
   });
+
+  it('prefers the lower id when two follow sets share a timestamp', () => {
+    const events = [
+      event({ pubkey: self, kind: 30000, created_at: 200, id: 'b'.repeat(64), tags: [['d', 'ostrify-artists'], ['p', alice]] }),
+      event({ pubkey: self, kind: 30000, created_at: 200, id: 'a'.repeat(64), tags: [['d', 'ostrify-artists'], ['p', bob]] }),
+    ];
+    expect(parseOwnFollows(events, self).artistPubkeys).toEqual([bob]);
+  });
 });
 
 describe('parseLatestRooms', () => {
@@ -132,12 +140,12 @@ describe('parseZapReceipts', () => {
   const senderKey = generateSecretKey();
   const sender = finalizeEvent({ kind: 1, created_at: now, tags: [], content: '' }, senderKey).pubkey;
 
-  function receipt(opts: { to?: string; receiptTags?: string[][]; amountMsat?: number; content?: string; withDescription?: boolean; createdAt?: number } = {}): NostrEvent {
+  function receipt(opts: { to?: string; requestTo?: string; receiptTags?: string[][]; amountMsat?: number; content?: string; withDescription?: boolean; createdAt?: number } = {}): NostrEvent {
     const request = finalizeEvent({
       kind: 9734,
       created_at: now,
       content: opts.content ?? 'great track',
-      tags: [['amount', String(opts.amountMsat ?? 21000)], ['p', opts.to ?? self]],
+      tags: [['amount', String(opts.amountMsat ?? 21000)], ['p', opts.requestTo ?? opts.to ?? self]],
     }, senderKey);
     const tags = [
       ['p', opts.to ?? self],
@@ -166,9 +174,25 @@ describe('parseZapReceipts', () => {
   });
 
   it('keeps a receipt without a description when it has a valid amount elsewhere', () => {
-    // No description means no zap request: sender is unknown, amount can only come from the invoice.
-    const parsed = parseZapReceipts([receipt({ withDescription: false })], { self });
-    expect(parsed).toEqual([]);
+    // No description means no zap request: sender is unknown, amount comes from the receipt tag.
+    const noRequest = receipt({ withDescription: false, receiptTags: [['amount', '21000']] });
+    expect(parseZapReceipts([noRequest], { self })).toEqual([
+      { id: noRequest.id, sats: 21, createdAt: now + 5 },
+    ]);
+  });
+
+  it('drops a receipt whose attached zap request is not signed for you', () => {
+    const addressedElsewhere = receipt({ requestTo: alice });
+    const valid = receipt();
+    const description = valid.tags.find(([name]) => name === 'description')?.[1] ?? '';
+    const tampered = { ...(JSON.parse(description) as Record<string, unknown>), content: 'forged message' };
+    const forgedInner = JSON.parse(JSON.stringify(finalizeEvent({
+      kind: 9735,
+      created_at: now + 5,
+      tags: [['p', self], ['description', JSON.stringify(tampered)]],
+      content: '',
+    }, providerKey))) as NostrEvent;
+    expect(parseZapReceipts([addressedElsewhere, forgedInner], { self })).toEqual([]);
   });
 });
 
@@ -357,10 +381,20 @@ describe('notification store', () => {
     const store = parseNotificationStore(JSON.stringify({
       initialized: true,
       knownFollowers: [alice, 'nope'],
-      notifications: [follow, zap, { type: 'zap', id: 'bad', createdAt: 1, read: false }, { type: 'room-live', id: 'r', host: 'x', roomId: 'r1', createdAt: 1, read: false }, { type: 'unknown', id: 'u', createdAt: 1, read: false }],
+      notifications: [follow, zap, { ...follow, id: 'huge', createdAt: 9_000_000_000_000 }, { type: 'zap', id: 'bad', createdAt: 1, read: false }, { type: 'room-live', id: 'r', host: 'x', roomId: 'r1', createdAt: 1, read: false }, { type: 'unknown', id: 'u', createdAt: 1, read: false }],
     }));
     expect(store.notifications.map(n => n.id)).toEqual(['f1', 'z1']);
     expect(store.knownFollowers).toEqual([alice]);
+  });
+
+  it('caps stored release and room watermarks', () => {
+    const feedNewest = Object.fromEntries(Array.from({ length: 600 }, (_, index) => [`tuniverse:${index + 1}`, index + 1]));
+    const roomLiveSeen = Object.fromEntries(Array.from({ length: 600 }, (_, index) => [`${alice}:r${index}`, index + 1]));
+    const store = parseNotificationStore(JSON.stringify({ feedNewest, roomLiveSeen }));
+    expect(Object.keys(store.feedNewest)).toHaveLength(500);
+    expect(Object.keys(store.roomLiveSeen)).toHaveLength(500);
+    expect(store.feedNewest['tuniverse:600']).toBe(600);
+    expect(store.feedNewest['tuniverse:1']).toBeUndefined();
   });
 
   it('upgrades release data saved before Wavlake and Nostr sources existed', () => {

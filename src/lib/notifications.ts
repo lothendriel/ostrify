@@ -1,6 +1,7 @@
-import { verifyEvent } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { decodeBolt11 } from '@/lib/bolt11';
+import { isNewerReplaceableEvent } from '@/lib/libraryQuery';
+import { verifyEventCached } from '@/lib/verifiedEvents';
 import { MUSIC_TRACK_KINDS, eventToTrack } from '@/lib/music';
 import { BLOCKLIST_ID, parseBlocklistEvent, type BlocklistAction } from '@/lib/artistBlocklist';
 import { TAKEDOWN_LIST_ID, parseTakedownEvent } from '@/lib/audiobookTakedowns';
@@ -23,7 +24,10 @@ const FOLLOW_SET_IDS = OSTRIFY_FOLLOW_SET_IDS;
 const NOTIFICATION_LIMIT = 100;
 const KNOWN_ZAP_LIMIT = 200;
 const MODERATION_SEEN_LIMIT = 1000;
+const WATERMARK_LIMIT = 500;
 const ZAP_MESSAGE_LIMIT = 140;
+/** Largest Unix time in seconds a JS Date can represent, so rendering never throws. */
+const MAX_UNIX_SECONDS = 8_640_000_000_000;
 
 export type NotificationType = 'follow' | 'room-live' | 'zap' | 'release' | 'moderation';
 
@@ -119,8 +123,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isPositiveInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+function isValidTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_UNIX_SECONDS;
+}
+
+function pruneNewestRecord(record: Record<string, number>, limit: number): Record<string, number> {
+  const entries = Object.entries(record);
+  if (entries.length <= limit) return record;
+  return Object.fromEntries(entries.sort((left, right) => right[1] - left[1]).slice(0, limit));
 }
 
 function isHex(value: unknown): value is string {
@@ -139,7 +149,7 @@ function isBlocklistAction(value: unknown): value is BlocklistAction {
 
 function parseNotification(value: unknown): AppNotification | undefined {
   if (!isRecord(value)) return undefined;
-  const base = isPositiveInt(value.createdAt) && typeof value.read === 'boolean';
+  const base = isValidTimestamp(value.createdAt) && typeof value.read === 'boolean';
   if (!base || typeof value.id !== 'string' || !value.id) return undefined;
   const id = value.id.slice(0, 300);
   const createdAt = value.createdAt as number;
@@ -245,7 +255,7 @@ export function parseNotificationStore(raw: string | null): NotificationStore {
     .map(parseNotification)
     .filter((item): item is AppNotification => !!item)
     .slice(0, NOTIFICATION_LIMIT);
-  const roomLiveSeen = parseNumberRecord(value.roomLiveSeen, key => /^[0-9a-f]{64}:.+$/.test(key));
+  const roomLiveSeen = pruneNewestRecord(parseNumberRecord(value.roomLiveSeen, key => /^[0-9a-f]{64}:.+$/.test(key)), WATERMARK_LIMIT);
   const filterStrings = (input: unknown, limit: number): string[] =>
     Array.isArray(input) ? [...new Set(input.filter((item): item is string => typeof item === 'string'))].slice(-limit) : [];
 
@@ -257,7 +267,7 @@ export function parseNotificationStore(raw: string | null): NotificationStore {
     roomsInitialized: value.roomsInitialized === true,
     zapSince: typeof value.zapSince === 'number' && Number.isFinite(value.zapSince) ? value.zapSince : null,
     knownZaps: filterStrings(value.knownZaps, KNOWN_ZAP_LIMIT),
-    feedNewest: parseReleaseNewest(value.feedNewest),
+    feedNewest: pruneNewestRecord(parseReleaseNewest(value.feedNewest), WATERMARK_LIMIT),
     feedsInitialized: value.feedsInitialized === true,
     moderationSeen: filterStrings(value.moderationSeen, MODERATION_SEEN_LIMIT),
     moderationInitialized: value.moderationInitialized === true,
@@ -295,7 +305,7 @@ export function parseOwnFollows(events: NostrEvent[], self: string): OwnFollows 
     const id = event.tags.find(([name]) => name === 'd')?.[1];
     if (!id || !FOLLOW_SET_IDS.includes(id)) continue;
     const existing = latest.get(id);
-    if (!existing || event.created_at > existing.created_at || (event.created_at === existing.created_at && event.id > existing.id)) {
+    if (!existing || isNewerReplaceableEvent(event, existing)) {
       latest.set(id, event);
     }
   }
@@ -338,13 +348,13 @@ export function parseLatestRooms(events: NostrEvent[], opts: { followed: string[
   const followed = new Set(opts.followed);
   const latest = new Map<string, NostrEvent>();
   for (const event of events) {
-    if (event.kind !== 30311 || !followed.has(event.pubkey) || event.pubkey === opts.self) continue;
+    if (event.kind !== 30311 || !isValidTimestamp(event.created_at) || !followed.has(event.pubkey) || event.pubkey === opts.self) continue;
     if (!event.tags.some(([name, value]) => name === 't' && value === ROOM_APP_TAG)) continue;
     const roomId = event.tags.find(([name]) => name === 'd')?.[1];
     if (!roomId) continue;
     const key = `${event.pubkey}:${roomId}`;
     const existing = latest.get(key);
-    if (!existing || event.created_at > existing.created_at || (event.created_at === existing.created_at && event.id > existing.id)) {
+    if (!existing || isNewerReplaceableEvent(event, existing)) {
       latest.set(key, event);
     }
   }
@@ -383,7 +393,7 @@ export function planRoomNotifications(
     }
   }
   notifications.sort((left, right) => right.createdAt - left.createdAt);
-  return { notifications, roomLiveSeen: seen, roomsInitialized: true };
+  return { notifications, roomLiveSeen: pruneNewestRecord(seen, WATERMARK_LIMIT), roomsInitialized: true };
 }
 
 export interface ZapReceipt {
@@ -394,35 +404,70 @@ export interface ZapReceipt {
   createdAt: number;
 }
 
-function zapRequestFromReceipt(event: NostrEvent): { pubkey?: string; sats?: number; message?: string } {
-  const description = event.tags.find(([name]) => name === 'description')?.[1];
-  if (!description) return {};
-  let request: unknown;
+interface VerifiedZapRequest {
+  pubkey: string;
+  sats?: number;
+  message?: string;
+}
+
+/**
+ * Read the zap request attached to a receipt. A present request must be a signed kind 9734 event
+ * addressed to us, so a receipt cannot borrow someone else's name or message. A missing request is
+ * allowed (the amount then comes from the receipt or its invoice), but then the sender is unknown.
+ */
+function parseZapRequest(description: string | undefined, self: string): { ok: boolean; request?: VerifiedZapRequest } {
+  if (!description) return { ok: true };
+  let parsed: unknown;
   try {
-    request = JSON.parse(description);
+    parsed = JSON.parse(description);
   } catch {
-    return {};
+    return { ok: false };
   }
-  if (!isRecord(request) || request.kind !== 9734) return {};
-  const amountTag = Array.isArray(request.tags) ? request.tags.find((tag): tag is string[] => Array.isArray(tag) && tag[0] === 'amount')?.[1] : undefined;
+  if (!isRecord(parsed) || parsed.kind !== 9734) return { ok: false };
+  if (!Array.isArray(parsed.tags) || !parsed.tags.every(tag => Array.isArray(tag) && tag.every(part => typeof part === 'string'))) return { ok: false };
+  if (!isHex(parsed.pubkey) || typeof parsed.id !== 'string' || typeof parsed.sig !== 'string' ||
+    !isValidTimestamp(parsed.created_at) || typeof parsed.content !== 'string') return { ok: false };
+  const requestEvent: NostrEvent = {
+    id: parsed.id,
+    pubkey: parsed.pubkey,
+    sig: parsed.sig,
+    kind: 9734,
+    created_at: parsed.created_at,
+    tags: parsed.tags as string[][],
+    content: parsed.content,
+  };
+  if (!verifyEventCached(requestEvent)) return { ok: false };
+  if (!requestEvent.tags.some(([name, value]) => name === 'p' && value === self)) return { ok: false };
+  const amountTag = requestEvent.tags.find(([name]) => name === 'amount')?.[1];
   const msat = typeof amountTag === 'string' && /^\d+$/.test(amountTag) ? Number(amountTag) : undefined;
-  const content = typeof request.content === 'string' ? request.content.trim() : '';
+  const content = requestEvent.content.trim();
   return {
-    ...(isHex(request.pubkey) ? { pubkey: request.pubkey } : {}),
-    ...(msat && Number.isSafeInteger(msat) && msat > 0 ? { sats: Math.max(1, Math.round(msat / 1000)) } : {}),
-    ...(content ? { message: content.slice(0, ZAP_MESSAGE_LIMIT) } : {}),
+    ok: true,
+    request: {
+      pubkey: requestEvent.pubkey,
+      ...(msat && Number.isSafeInteger(msat) && msat > 0 ? { sats: Math.max(1, Math.round(msat / 1000)) } : {}),
+      ...(content ? { message: content.slice(0, ZAP_MESSAGE_LIMIT) } : {}),
+    },
   };
 }
 
-/** Signed zap receipts (kind 9735) that pay you. Amount and message come from the attached zap request. */
+/** Signed zap receipts (kind 9735) that pay you. Amount, sender and message come from the verified zap request when present. */
 export function parseZapReceipts(events: NostrEvent[], opts: { self: string }): ZapReceipt[] {
   const receipts: ZapReceipt[] = [];
   for (const event of events) {
-    if (event.kind !== 9735 || !isPositiveInt(event.created_at)) continue;
+    if (event.kind !== 9735 || !isValidTimestamp(event.created_at)) continue;
     if (!event.tags.some(([name, value]) => name === 'p' && value === opts.self)) continue;
-    if (!verifyEvent(event)) continue;
-    const request = zapRequestFromReceipt(event);
-    let sats = request.sats;
+    if (!verifyEventCached(event)) continue;
+    const description = event.tags.find(([name]) => name === 'description')?.[1];
+    const parsed = parseZapRequest(description, opts.self);
+    if (!parsed.ok) continue;
+    const request = parsed.request;
+    let sats = request?.sats;
+    if (sats === undefined) {
+      const amountTag = event.tags.find(([name]) => name === 'amount')?.[1];
+      const msat = typeof amountTag === 'string' && /^\d+$/.test(amountTag) ? Number(amountTag) : undefined;
+      if (msat && Number.isSafeInteger(msat) && msat > 0) sats = Math.max(1, Math.round(msat / 1000));
+    }
     if (sats === undefined) {
       const invoice = event.tags.find(([name]) => name === 'bolt11')?.[1];
       if (invoice) {
@@ -435,13 +480,11 @@ export function parseZapReceipts(events: NostrEvent[], opts: { self: string }): 
       }
     }
     if (sats === undefined) continue;
-    const pTag = event.tags.find(([name, value]) => name === 'P' && isHex(value?.toLowerCase()))?.[1]?.toLowerCase();
-    const sender = pTag ?? request.pubkey;
     receipts.push({
       id: event.id,
-      ...(sender ? { sender } : {}),
+      ...(request ? { sender: request.pubkey } : {}),
       sats,
-      ...(request.message ? { message: request.message } : {}),
+      ...(request?.message ? { message: request.message } : {}),
       createdAt: event.created_at,
     });
   }
@@ -523,7 +566,7 @@ export function planReleaseNotifications(
     newest[key] = Math.max(known ?? 0, release.newestItemAt);
   }
   notifications.sort((left, right) => right.createdAt - left.createdAt);
-  return { notifications, feedNewest: newest, feedsInitialized: true };
+  return { notifications, feedNewest: pruneNewestRecord(newest, WATERMARK_LIMIT), feedsInitialized: true };
 }
 
 /** The newest audio track per followed Nostr artist, from track events already fetched by the bell. */
@@ -532,7 +575,7 @@ export function parseNostrArtistReleases(events: NostrEvent[], opts: { artists: 
   const newest = new Map<string, { at: number; artist: string; title: string }>();
   for (const event of [...events].sort((left, right) => right.created_at - left.created_at)) {
     if (!NOSTR_TRACK_KINDS.includes(event.kind) || !artists.has(event.pubkey)) continue;
-    if (!isPositiveInt(event.created_at) || newest.has(event.pubkey)) continue;
+    if (!isValidTimestamp(event.created_at) || newest.has(event.pubkey)) continue;
     const track = eventToTrack(event);
     if (!track) continue;
     newest.set(event.pubkey, { at: event.created_at, artist: track.artist ?? '', title: track.title });
@@ -565,6 +608,7 @@ export function parseModerationEntries(events: NostrEvent[]): ModerationEntry[] 
     const parsed = list === 'artists' ? parseBlocklistEvent(event) : parseTakedownEvent(event);
     if (!parsed) continue;
     for (const [subject, entry] of parsed.entries) {
+      if (!isValidTimestamp(entry.at)) continue;
       entries.push({ list, moderator: parsed.pubkey, action: entry.action, subject, at: entry.at });
     }
   }

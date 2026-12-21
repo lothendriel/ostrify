@@ -68,7 +68,23 @@ function writeStore(pubkey: string, store: NotificationStore): void {
   }
 }
 
-function useNotificationsModel() {
+/** Process each query result once, even though the bell (desktop and mobile) and panel each mount this model. */
+const processedSnapshots = new Map<string, string>();
+
+function alreadyProcessed(scope: string, pubkey: string, snapshot: string): boolean {
+  const key = `${scope}:${pubkey}`;
+  if (processedSnapshots.get(key) === snapshot) return true;
+  if (processedSnapshots.size > 50) processedSnapshots.clear();
+  processedSnapshots.set(key, snapshot);
+  return false;
+}
+
+/** Poll often while the notifications panel is open, less often otherwise. React Query pauses intervals in hidden tabs. */
+function pollInterval(active: boolean, activeMs: number, idleMs: number): number {
+  return active ? activeMs : idleMs;
+}
+
+function useNotificationsModel(active = false) {
   const { user } = useCurrentUser();
   const userPubkey = user?.pubkey;
   const { nostr } = useNostr();
@@ -93,7 +109,7 @@ function useNotificationsModel() {
     enabled: !!user && !!relayKey,
     staleTime: 0,
     refetchOnWindowFocus: true,
-    refetchInterval: 60_000,
+    refetchInterval: () => pollInterval(active, 60_000, 300_000),
     retry: 1,
     queryFn: async ({ signal }) => {
       if (!user) return [];
@@ -159,8 +175,8 @@ function useNotificationsModel() {
     queryKey: ['ostrify-notifications-extras', user?.pubkey ?? '', extraRelayKey, isModerator],
     enabled: !!user && !!extraRelayKey,
     staleTime: 0,
-    refetchOnWindowFocus: true,
-    refetchInterval: 60_000,
+    refetchOnWindowFocus: active,
+    refetchInterval: () => pollInterval(active, 60_000, 300_000),
     retry: 1,
     queryFn: async ({ signal }): Promise<{ followed: OwnFollows; events: NostrEvent[] }> => {
       if (!user) return { followed: parseOwnFollows([], ''), events: [] };
@@ -196,7 +212,7 @@ function useNotificationsModel() {
     queryKey: ['ostrify-notifications-releases', user?.pubkey ?? '', tuniverseKey, wavlakeKey],
     enabled: !!user && !!(tuniverseKey || wavlakeKey),
     staleTime: 10 * 60_000,
-    refetchInterval: 10 * 60_000,
+    refetchInterval: () => pollInterval(active, 10 * 60_000, 30 * 60_000),
     refetchOnWindowFocus: false,
     retry: false,
     queryFn: async ({ signal }): Promise<ReleaseSummary[]> => {
@@ -235,6 +251,7 @@ function useNotificationsModel() {
 
   useEffect(() => {
     if (!userPubkey || !followQuery.data) return;
+    if (alreadyProcessed('follow', userPubkey, String(followQuery.dataUpdatedAt))) return;
     const previous = readStore(userPubkey);
     const currentAuthors = [...new Set(followQuery.data.map(event => event.pubkey))];
     const newNotifications: AppNotification[] = previous.initialized
@@ -249,13 +266,15 @@ function useNotificationsModel() {
       notifications: mergeNotifications(previous.notifications, newNotifications),
     };
     writeStore(userPubkey, next);
-  }, [userPubkey, followQuery.data]);
+  }, [userPubkey, followQuery.data, followQuery.dataUpdatedAt]);
 
   useEffect(() => {
     if (!userPubkey) return;
     const data = extrasQuery.data;
     const feeds = feedsQuery.data;
     if (!data && !feeds) return;
+    const snapshot = `${extrasQuery.dataUpdatedAt}:${feedsQuery.dataUpdatedAt}:${isModerator ? 1 : 0}`;
+    if (alreadyProcessed('extras', userPubkey, snapshot)) return;
     let next = readStore(userPubkey);
     let changed = false;
     const add = (incoming: AppNotification[]) => {
@@ -313,7 +332,7 @@ function useNotificationsModel() {
     }
 
     if (changed) writeStore(userPubkey, next);
-  }, [userPubkey, extrasQuery.data, feedsQuery.data, isModerator]);
+  }, [userPubkey, extrasQuery.data, extrasQuery.dataUpdatedAt, feedsQuery.data, feedsQuery.dataUpdatedAt, isModerator]);
 
   const store = accountStore && accountStore.pubkey === userPubkey
     ? accountStore.store
@@ -330,7 +349,14 @@ function useNotificationsModel() {
     writeStore(userPubkey, next);
   };
 
-  return { user, relayKey, followQuery, store, unreadCount, markAllRead, clearNotifications };
+  const tuniverseTotal = extrasQuery.data?.followed.tuniverseFeedIds.length ?? 0;
+  const wavlakeTotal = extrasQuery.data?.followed.wavlakeArtistIds.length ?? 0;
+  const releaseCoverage = {
+    tuniverse: { covered: Math.min(tuniverseTotal, MAX_REMOTE_ARTISTS), total: tuniverseTotal },
+    wavlake: { covered: Math.min(wavlakeTotal, MAX_REMOTE_ARTISTS), total: wavlakeTotal },
+  };
+
+  return { user, relayKey, followQuery, store, unreadCount, markAllRead, clearNotifications, releaseCoverage };
 }
 
 function useAuthorInfo(pubkey: string | undefined) {
@@ -357,8 +383,10 @@ function AuthorAvatar({ name, avatar }: { name: string; avatar?: string }) {
 }
 
 function NotificationTime({ createdAt }: { createdAt: number }) {
-  return <time className="text-xs text-muted-foreground" dateTime={new Date(createdAt * 1000).toISOString()}>
-    {new Date(createdAt * 1000).toLocaleString()}
+  const date = new Date(createdAt * 1000);
+  if (Number.isNaN(date.getTime())) return null;
+  return <time className="text-xs text-muted-foreground" dateTime={date.toISOString()}>
+    {date.toLocaleString()}
   </time>;
 }
 
@@ -381,15 +409,17 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
           <NotificationTime createdAt={notification.createdAt} />
         </div>
       </RowShell>;
-    case 'room-live':
+    case 'room-live': {
+      const roomLink = `/rooms/${encodeURIComponent(notification.roomId)}?host=${encodeURIComponent(notification.host)}`;
       return <RowShell read={notification.read}>
         <AuthorAvatar name={author.name} avatar={author.avatar} />
         <div className="min-w-0 flex-1">
-          <Link to={`/${nip19.npubEncode(notification.host)}`} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
+          <Link to={roomLink} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
           <p className="flex items-center gap-1 text-sm text-muted-foreground"><Radio className="size-3.5 text-primary" /> started a party room</p>
           <NotificationTime createdAt={notification.createdAt} />
         </div>
       </RowShell>;
+    }
     case 'zap':
       return <RowShell read={notification.read}>
         {notification.sender ? <AuthorAvatar name={author.name} avatar={author.avatar} /> : <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Zap className="size-5 text-primary" /></div>}
@@ -438,7 +468,7 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
 }
 
 export function NotificationsBell({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const { unreadCount } = useNotificationsModel();
+  const { unreadCount } = useNotificationsModel(open);
   return <Button
     type="button"
     variant="ghost"
@@ -455,7 +485,15 @@ export function NotificationsBell({ open, onToggle }: { open: boolean; onToggle:
 }
 
 export function NotificationsPanel({ onClose }: { onClose: () => void }) {
-  const { user, relayKey, followQuery, store, unreadCount, markAllRead, clearNotifications } = useNotificationsModel();
+  const { user, relayKey, followQuery, store, unreadCount, markAllRead, clearNotifications, releaseCoverage } = useNotificationsModel(true);
+  const releaseLimitNotes = [
+    releaseCoverage.tuniverse.total > releaseCoverage.tuniverse.covered
+      ? `${releaseCoverage.tuniverse.total - releaseCoverage.tuniverse.covered} more Tuniverse artist${releaseCoverage.tuniverse.total - releaseCoverage.tuniverse.covered === 1 ? '' : 's'}`
+      : '',
+    releaseCoverage.wavlake.total > releaseCoverage.wavlake.covered
+      ? `${releaseCoverage.wavlake.total - releaseCoverage.wavlake.covered} more Wavlake artist${releaseCoverage.wavlake.total - releaseCoverage.wavlake.covered === 1 ? '' : 's'}`
+      : '',
+  ].filter(Boolean);
   return <section className="flex h-full min-w-0 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border/70" aria-label="Ostrify notifications">
     <SheetHeader className="shrink-0 border-b border-border/70 px-4 py-4">
       <div className="flex items-center justify-between gap-2">
@@ -465,6 +503,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <p className="text-sm text-muted-foreground">Updates from Ostrify, saved only on this device.</p>
+      {releaseLimitNotes.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Release alerts check the first {MAX_REMOTE_ARTISTS} followed artists per source; {releaseLimitNotes.join(' and ')} won’t alert.</p>}
       <div className="flex flex-wrap items-center gap-1">
         {unreadCount > 0 && <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={markAllRead}>Mark all read</Button>}
         {store.notifications.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs text-destructive hover:text-destructive" onClick={clearNotifications}><Trash2 className="mr-1 size-3.5" /> Clear</Button>}
