@@ -35,8 +35,6 @@ export function MyUploadsManager() {
       if (!user) return [];
       const filters = [
         { kinds: [...MUSIC_TRACK_KINDS], "#p": [user.pubkey], limit: 500 },
-        { kinds: [...MUSIC_TRACK_KINDS], "#artist_pubkey": [user.pubkey], limit: 500 },
-        { kinds: [...MUSIC_TRACK_KINDS], "#artist_npub": [user.pubkey], limit: 500 },
       ];
       const events = await nostr.query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]), relays: ownReadRelays });
       captureDiscoveredAudioEvents(nostr, events, user.pubkey);

@@ -71,8 +71,8 @@ export function useProfileEditor() {
     refetchOnWindowFocus: false,
     queryFn: async () => {
       if (!pubkey) throw new Error('Log in to edit your profile.');
-      const result = await fetchProfileEvents(nostr, pubkey, { readRelays });
-      return profileSnapshotFromLookup(pubkey, newestProfile(result.events, pubkey), { failed: result.failed });
+      const result = await fetchProfileEvents(nostr, pubkey, { readRelays, waitForAll: true });
+      return profileSnapshotFromLookup(pubkey, newestProfile(result.events, pubkey), { failed: result.failed, complete: result.complete });
     },
   });
 
@@ -85,11 +85,14 @@ export function useProfileEditor() {
 
     // Re-read right before saving and merge onto whatever is newest now, so a change saved in
     // another client (Firewisp, Primal, ...) while this form was open is not reverted.
-    const result = await fetchProfileEvents(nostr, loaded.pubkey, { readRelays, timeoutMs: SAVE_LOOKUP_TIMEOUT_MS });
-    const fresh = profileSnapshotFromLookup(loaded.pubkey, newestProfile(result.events, loaded.pubkey), { failed: result.failed });
+    const result = await fetchProfileEvents(nostr, loaded.pubkey, { readRelays, timeoutMs: SAVE_LOOKUP_TIMEOUT_MS, waitForAll: true });
+    const fresh = profileSnapshotFromLookup(loaded.pubkey, newestProfile(result.events, loaded.pubkey), { failed: result.failed, complete: result.complete });
 
     const updatedElsewhere = fresh.event?.id !== loaded.event?.id;
-    const content = JSON.stringify(mergeProfileEdits(fresh.record, edits));
+    // If the fresh lookup is complete but no longer sees the profile this form loaded, keep the
+    // loaded record as the base instead of wiping fields the user did not edit.
+    const baseRecord = fresh.event ? fresh.record : loaded.record;
+    const content = JSON.stringify(mergeProfileEdits(baseRecord, edits));
     const event = await publish({ kind: 0, content });
 
     // Refresh this account's profile everywhere in Ostrify.

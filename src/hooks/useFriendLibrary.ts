@@ -43,10 +43,14 @@ export function useFriendLibrary(pubkey: string | undefined) {
         { kinds: [30003], authors: [pubkey], '#d': [SAVED_ALBUMS_ID], limit: 10 },
         { kinds: [30000], authors: [pubkey], '#d': ['ostrify-artists', 'ostrify-people'], limit: 20 },
       ], AbortSignal.any([signal, AbortSignal.timeout(8000)]), libraryReadRetryOptions(client, queryKey));
-      saveLibraryCoverage(client, queryKey, result);
       // The profile's artist and following lists are also read from its own write relays.
       const outbox = await outboxEventsForProfile(nostr, readRelays, pubkey, [{ kinds: [30000], authors: [pubkey], '#d': ['ostrify-artists', 'ostrify-people'], limit: 20 }], signal);
-      const events = [...result.events, ...outbox];
+      saveLibraryCoverage(client, queryKey, {
+        complete: result.complete && outbox.complete,
+        completedRelays: [...new Set([...result.completedRelays, ...outbox.completedRelays])],
+        incompleteRelays: [...new Set([...result.incompleteRelays, ...outbox.incompleteRelays])],
+      });
+      const events = [...result.events, ...outbox.events];
       const byId = new Map<string, typeof events[number]>();
       for (const event of events.filter(e => e.pubkey === pubkey && e.kind === 30003)) {
         const d = event.tags.find(([n]) => n === 'd')?.[1];
@@ -96,7 +100,16 @@ export function useFriendLibrary(pubkey: string | undefined) {
       });
       const peopleEvent = newestEventForCoordinate(events, pubkey, 30000, 'ostrify-people');
       const people = peopleEvent?.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'people') ? [] : [...new Set((peopleEvent?.tags ?? []).filter(([name, value]) => name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '') && value !== pubkey).map(([, value]) => value))];
-      return { playlists, artists, people, albums, otherListsUnverified, incompleteRelays: result.incompleteRelays, failedRelays: result.failedRelays };
+      return {
+        playlists,
+        artists,
+        people,
+        albums,
+        otherListsUnverified,
+        incomplete: !result.complete || !outbox.complete,
+        incompleteRelays: [...new Set([...result.incompleteRelays, ...outbox.incompleteRelays])],
+        failedRelays: [...new Set([...result.failedRelays, ...outbox.failedRelays])],
+      };
     },
   });
   return { ...query, hasReadRelays: readRelays.length > 0, coverage, isPartial: !!coverage && !coverage.complete };

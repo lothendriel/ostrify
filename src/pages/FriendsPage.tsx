@@ -75,6 +75,8 @@ function FollowedPeopleList({ pubkey }: { pubkey: string }) {
   const revision = useLibraryRevision(pubkey, 30000, 'ostrify-people');
   const viewerReadRelays = useViewerReadRelays();
   const isOwner = !!user && user.pubkey === pubkey;
+  // On your own profile, reuse the MyProfile query and its relay set instead of fetching the same list twice.
+  const ownPeople = useFollowedPeople({ enabled: isOwner });
   // On your own profile, also read the write relays your lists were published to.
   const readRelays = isOwner
     ? getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user.pubkey, config.excludedUserRelays)
@@ -82,23 +84,38 @@ function FollowedPeopleList({ pubkey }: { pubkey: string }) {
   const queryKey = ['public-ostrify-followed-people', pubkey, readRelays.join('|')];
   const people = useQuery({
     queryKey,
-    enabled: readRelays.length > 0,
+    enabled: readRelays.length > 0 && !isOwner,
     queryFn: async ({ signal }) => {
       const filters: NostrFilter[] = [{ kinds: [30000], authors: [pubkey], '#d': ['ostrify-people'], limit: 20 }];
       const result = await queryLibraryEvents(nostr, readRelays, filters, AbortSignal.any([signal, AbortSignal.timeout(6000)]), libraryReadRetryOptions(client, queryKey));
-      saveLibraryCoverage(client, queryKey, result);
       // The following list is also read from the profile's own write relays.
       const outbox = await outboxEventsForProfile(nostr, readRelays, pubkey, filters, signal);
-      return { event: reconcileLibraryEvent(client, pubkey, 30000, 'ostrify-people', [...result.events, ...outbox]) ?? null, incompleteRelays: result.incompleteRelays, failedRelays: result.failedRelays };
+      saveLibraryCoverage(client, queryKey, {
+        complete: result.complete && outbox.complete,
+        completedRelays: [...new Set([...result.completedRelays, ...outbox.completedRelays])],
+        incompleteRelays: [...new Set([...result.incompleteRelays, ...outbox.incompleteRelays])],
+      });
+      return {
+        event: reconcileLibraryEvent(client, pubkey, 30000, 'ostrify-people', [...result.events, ...outbox.events]) ?? null,
+        incomplete: !result.complete || !outbox.complete,
+        incompleteRelays: [...new Set([...result.incompleteRelays, ...outbox.incompleteRelays])],
+        failedRelays: [...new Set([...result.failedRelays, ...outbox.failedRelays])],
+      };
     },
   });
-  const followedPubkeys = [...new Set((revision?.tags ?? people.data?.event?.tags ?? []).filter(([name, value]) => name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '') && value !== pubkey).map(([, value]) => value))];
+  const eventTags = revision?.tags ?? (isOwner ? ownPeople.data?.tags : people.data?.event?.tags) ?? [];
+  const followedPubkeys = [...new Set(eventTags.filter(([name, value]) => name === 'p' && /^[0-9a-f]{64}$/.test(value ?? '') && value !== pubkey).map(([, value]) => value))];
   const visiblePeople = showAll ? followedPubkeys : followedPubkeys.slice(0, 6);
   const mutualPeople = useMutualPeople(pubkey, privacy.isLoading || privacy.isError || privacy.privacyUnknown || privacy.isHidden('people') ? [] : visiblePeople);
-  const showList = !privacy.isLoading && !privacy.isError && !privacy.privacyUnknown && !privacy.isHidden('people') && !people.isError;
+  const listLoading = isOwner ? ownPeople.isLoading : people.isLoading;
+  const listError = isOwner ? ownPeople.isError && !ownPeople.data : people.isError;
+  const listFetching = isOwner ? ownPeople.isFetching : people.isFetching;
+  const listIncomplete = isOwner ? ownPeople.isPartial || ownPeople.isError : !!people.data?.failedRelays.length || people.data?.incomplete;
+  const refetchList = isOwner ? ownPeople.refetch : people.refetch;
+  const showList = !privacy.isLoading && !privacy.isError && !privacy.privacyUnknown && !privacy.isHidden('people') && !listError;
   return <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Following</h2>{showList && followedPubkeys.length > 6 && <button type="button" aria-expanded={showAll} aria-controls="public-following-list" onClick={() => setShowAll(value => !value)} className="text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">{showAll ? 'Show less' : 'See all'}</button>}</div>
-    {showList && !!people.data?.failedRelays.length && <RelayCoverageNotice noun="following list" retrying={people.isFetching} onRetry={() => people.refetch()} />}
-    {!readRelays.length ? <p role="status" className="text-sm text-muted-foreground">Enable a read relay in Settings to view this profile’s following list.</p> : privacy.isLoading || people.isLoading ? <Skeleton className="h-20 w-full" /> : privacy.isError || people.isError ? <p role="status" className="text-sm text-muted-foreground">Followed users aren’t available from your relays right now. <button type="button" className={retryButtonClass} disabled={privacy.isFetching || people.isFetching} onClick={() => void Promise.all([privacy.refetch(), people.refetch()])}>{privacy.isFetching || people.isFetching ? 'Checking…' : 'Try again'}</button></p> : privacy.privacyUnknown ? <p role="status" className="text-sm text-muted-foreground">This profile’s privacy settings couldn’t be checked, so the following list stays hidden for now.</p> : privacy.isHidden('people') ? <p className="text-sm text-muted-foreground">This person has hidden their following list.</p> : !followedPubkeys.length ? <p className="text-sm text-muted-foreground">No public followed users found.</p> : <div id="public-following-list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{visiblePeople.map(person => <ProfilePersonCard key={person} pubkey={person} label={mutualPeople.data?.includes(person) ? 'Ostrify friend' : 'Following'} />)}</div>}
+    {showList && listIncomplete && <RelayCoverageNotice noun="following list" retrying={listFetching} onRetry={() => void refetchList()} />}
+    {!readRelays.length ? <p role="status" className="text-sm text-muted-foreground">Enable a read relay in Settings to view this profile’s following list.</p> : privacy.isLoading || listLoading ? <Skeleton className="h-20 w-full" /> : privacy.isError || listError ? <p role="status" className="text-sm text-muted-foreground">Followed users aren’t available from your relays right now. <button type="button" className={retryButtonClass} disabled={privacy.isFetching || listFetching} onClick={() => void Promise.all([privacy.refetch(), refetchList()])}>{privacy.isFetching || listFetching ? 'Checking…' : 'Try again'}</button></p> : privacy.privacyUnknown ? <p role="status" className="text-sm text-muted-foreground">This profile’s privacy settings couldn’t be checked, so the following list stays hidden for now.</p> : privacy.isHidden('people') ? <p className="text-sm text-muted-foreground">This person has hidden their following list.</p> : !followedPubkeys.length ? <p className="text-sm text-muted-foreground">No public followed users found.</p> : <div id="public-following-list" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">{visiblePeople.map(person => <ProfilePersonCard key={person} pubkey={person} label={mutualPeople.data?.includes(person) ? 'Ostrify friend' : 'Following'} />)}</div>}
   </section>;
 }
 
@@ -186,7 +203,7 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
     }
   };
   const profileIssues: PageStatusIssue[] = [
-    ...(author.isError ? [{ label: "Couldn't load this profile from relays; showing a placeholder name" }] : []),
+    ...(author.isError ? [{ label: author.data?.metadata ? "Couldn't refresh this profile from relays; showing saved details" : "Couldn't load this profile from relays; showing a placeholder name" }] : []),
     ...(author.data?.metadataInvalid ? [{ label: "This profile's details aren't valid JSON, so only a placeholder name is shown" }] : []),
     ...(privacy.isError ? [{ label: "Profile privacy settings couldn't be checked, so public sections are hidden for now" }] : []),
     ...(privacy.privacyUnknown && !privacy.isError ? [{ label: privacy.hasReadRelays ? "This profile's privacy settings couldn't be fully checked, so public sections stay hidden until they can be verified" : "Enable a read relay in Settings to load this profile" }] : []),
@@ -241,7 +258,7 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
       ) : <>
         {publisherQuery.isError && <section className="space-y-3 border-t border-border/80 py-5"><p role="alert" className="text-sm text-muted-foreground">Couldn’t load audio published by this account. <button type="button" className={retryButtonClass} disabled={publisherQuery.isFetching} onClick={() => void publisherQuery.refetch()}>{publisherQuery.isFetching ? 'Checking…' : 'Try again'}</button></p></section>}
         {publisherQuery.isLoading && !publisherTracks.length ? <section className="space-y-4 border-t border-border/80 py-5"><Skeleton className="h-7 w-40" /><div className="space-y-2">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-14 w-full" />)}</div></section> : publisherMusic.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Popular</h2><p className="mt-1 text-xs text-muted-foreground">Music published by {name}</p></div><span className="text-xs text-muted-foreground">{publisherMusic.length} tracks</span></div><TrackList tracks={publisherMusic} page={publisherPage} onPageChange={setPublisherPage} /></section>}
-        {!privacy.isHidden('artists') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Followed artists</h2><Link to={`/friends/${nip19.npubEncode(pubkey)}/artists`} className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-foreground">Show all</Link></div>{!!library.data?.failedRelays.length && <RelayCoverageNotice noun="followed artists list" retrying={library.isFetching} onRetry={() => library.refetch()} />}{library.data?.artists.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{library.data.artists.slice(0, 6).map(reference => <Artist key={reference} reference={reference} />)}</div> : <p className="text-sm text-muted-foreground">No public followed artists found.</p>}</section>}
+        {!privacy.isHidden('artists') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Followed artists</h2><Link to={`/friends/${nip19.npubEncode(pubkey)}/artists`} className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-foreground">Show all</Link></div>{(!!library.data?.failedRelays.length || library.data?.incomplete) && <RelayCoverageNotice noun="followed artists list" retrying={library.isFetching} onRetry={() => library.refetch()} />}{library.data?.artists.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{library.data.artists.slice(0, 6).map(reference => <Artist key={reference} reference={reference} />)}</div> : <p className="text-sm text-muted-foreground">No public followed artists found.</p>}</section>}
         {!privacy.isHidden('albums') && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Saved albums</h2><span className="text-xs text-muted-foreground">{library.data?.albums.length ?? 0} albums</span></div>{library.data?.albums.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">{library.data.albums.slice(0, 6).map(album => <Link key={album.id} to={savedAlbumPath(album)} className="group min-w-0 rounded-lg bg-white/[0.04] p-3"><span className="block aspect-square overflow-hidden rounded-md bg-secondary">{sanitizeUrl(album.image) ? <img src={sanitizeUrl(album.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-9 text-white/70" /></span>}</span><span className="mt-3 block truncate text-sm font-semibold group-hover:underline">{album.title}</span><span className="mt-1 block truncate text-xs text-muted-foreground">{album.artist ?? 'Nostr album'}</span></Link>)}</div> : <p className="text-sm text-muted-foreground">No public saved albums found.</p>}</section>}
         {publisherAlbums.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><div className="flex items-center justify-between"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Discography</h2><span className="text-xs text-muted-foreground">{publisherAlbums.length} releases</span></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">{publisherAlbums.slice(0, 6).map(album => <Link key={album.title} to={`/artist/${nip19.npubEncode(pubkey)}/album?title=${encodeURIComponent(album.title ?? '')}`} className="group min-w-0 rounded-lg bg-white/[0.04] p-3 focus-visible:outline-2 focus-visible:outline-primary"><span className="block aspect-square overflow-hidden rounded-md bg-secondary">{sanitizeUrl(album.image) ? <img src={sanitizeUrl(album.image)} alt="" loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center bg-gradient-to-br from-emerald-900 to-slate-800"><Disc3 className="size-9 text-white/70" /></span>}</span><span className="mt-3 block truncate text-sm font-semibold group-hover:underline">{album.title}</span><span className="mt-1 block text-xs text-muted-foreground">Album · {album.tracks.length} tracks</span></Link>)}</div></section>}
         {publisherOtherAudio.length > 0 && <section className="space-y-4 border-t border-border/80 py-5"><h2 className="text-xl font-bold tracking-tight sm:text-2xl">Other published audio</h2><TrackList tracks={publisherOtherAudio.slice(0, 5)} /></section>}
@@ -401,7 +418,7 @@ export function ProfileArtistsPage() {
   if (!pubkey) return <div className="p-4 sm:p-6"><p>Profile not found.</p></div>;
   const profilePath = `/${nip19.npubEncode(pubkey)}`;
   const profileIssues: PageStatusIssue[] = [
-    ...(author.isError ? [{ label: "Couldn't load this profile from relays; showing a placeholder name" }] : []),
+    ...(author.isError ? [{ label: author.data?.metadata ? "Couldn't refresh this profile from relays; showing saved details" : "Couldn't load this profile from relays; showing a placeholder name" }] : []),
     ...(author.data?.metadataInvalid ? [{ label: "This profile's details aren't valid JSON, so only a placeholder name is shown" }] : []),
     ...(privacy.isError ? [{ label: "Profile privacy settings couldn't be checked, so followed artists are hidden for now" }] : []),
     ...(privacy.privacyUnknown && !privacy.isError ? [{ label: privacy.hasReadRelays ? "This profile's privacy settings couldn't be fully checked, so followed artists stay hidden until they can be verified" : "Enable a read relay in Settings to load this profile" }] : []),
@@ -414,7 +431,7 @@ export function ProfileArtistsPage() {
     <Link to={profilePath} className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><ArrowLeft className="size-4" aria-hidden="true" />Back to {name}</Link>
     <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Followed artists</h1>
     {profileIssues.length > 0 && <PageStatusBadge showRelaySettingsLink issues={profileIssues} onRetry={retryProfile} isRetrying={profileRetrying} />}
-    {!privacy.isLoading && !privacy.isError && !privacy.privacyUnknown && !privacy.isHidden('artists') && !!library.data?.failedRelays.length && <RelayCoverageNotice noun="followed artists list" retrying={library.isFetching} onRetry={() => library.refetch()} />}
+    {!privacy.isLoading && !privacy.isError && !privacy.privacyUnknown && !privacy.isHidden('artists') && (!!library.data?.failedRelays.length || library.data?.incomplete) && <RelayCoverageNotice noun="followed artists list" retrying={library.isFetching} onRetry={() => library.refetch()} />}
     {privacy.isLoading ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"><Skeleton className="h-40 w-full" /><Skeleton className="h-40 w-full" /></div>
       : privacy.isError ? (
         <div className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4" role="alert">

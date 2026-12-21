@@ -1,5 +1,7 @@
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { isAudiobookTakenDown } from "@/lib/audiobookTakedowns";
 import { nostrAudiobookCatalogId } from "@/lib/audiobooks";
 import { eventToAudiobookChapter, eventToTrack, type Track } from "@/lib/music";
@@ -27,20 +29,13 @@ function chunkIds(ids: string[], size: number): string[][] {
   return chunks;
 }
 
-/** Stable 64-bit-ish cache key part so large libraries don't create huge query keys. */
-function hashTrackIds(ids: string[]): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (const id of ids) {
-    for (let index = 0; index < id.length; index++) {
-      const code = id.charCodeAt(index);
-      h1 = Math.imul(h1 ^ code, 2654435761);
-      h2 = Math.imul(h2 ^ code, 1597334677);
-    }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  }
-  return `${ids.length}:${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
+/**
+ * Stable cache key part so large libraries don't create huge query keys. SHA-256 over a
+ * length-prefixed encoding keeps distinct lists, orders and duplicates from colliding.
+ */
+export function hashTrackIds(ids: readonly string[]): string {
+  const encoded = ids.map(id => `${id.length}:${id}`).join("");
+  return `${ids.length}:${bytesToHex(sha256(new TextEncoder().encode(encoded)))}`;
 }
 
 export function useTracksByIds(ids: string[] | undefined, enabled = true, additionalRelays: string[] = [], sessionScope?: string) {

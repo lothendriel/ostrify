@@ -37,9 +37,9 @@ export function useAuthor(pubkey: string | undefined) {
       const event = newestProfile(result.events, pubkey);
 
       if (!event) {
-        // Only report "not found" when a relay actually answered; a failed lookup is an error
-        // so the page can say the profile could not be loaded instead of showing a placeholder.
-        if (result.failed) throw new Error('Couldn’t load this profile from relays.');
+        // Only report "not found" when every relay finished checking; partial or failed lookups
+        // are errors so the page can say the profile could not be verified rather than absent.
+        if (!result.complete) throw new Error('Couldn’t verify this profile from relays.');
         return {};
       }
 
