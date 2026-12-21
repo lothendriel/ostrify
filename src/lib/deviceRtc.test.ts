@@ -113,6 +113,31 @@ describe("parseDeviceSignal", () => {
     expect(parseDeviceSignal("hello")).toBeUndefined();
     expect(parseDeviceSignal({ from: "d" })).toBeUndefined();
   });
+
+  it("keeps an optional device name, cleaned and capped", () => {
+    expect(parseDeviceSignal({ from: "d", name: "Chrome on Linux", sig: { kind: "offer", data: "x" } })).toEqual({
+      from: "d",
+      name: "Chrome on Linux",
+      sig: { kind: "offer", data: "x" },
+    });
+    expect(parseDeviceSignal({ from: "d", sig: { kind: "offer", data: "x" } })).toEqual({
+      from: "d",
+      sig: { kind: "offer", data: "x" },
+    });
+    // Control characters are stripped and surrounding whitespace trimmed.
+    expect(parseDeviceSignal({ from: "d", name: "  \u0000Firefox\n on Android  ", sig: { kind: "answer", data: "x" } })?.name)
+      .toBe("Firefox on Android");
+    // Over-long names are truncated to the maximum length.
+    const long = parseDeviceSignal({ from: "d", name: "A".repeat(100), sig: { kind: "offer", data: "x" } });
+    expect(long?.name).toHaveLength(64);
+    // A name that is only control characters or whitespace is omitted.
+    expect(parseDeviceSignal({ from: "d", name: " \n\t ", sig: { kind: "offer", data: "x" } })).toEqual({
+      from: "d",
+      sig: { kind: "offer", data: "x" },
+    });
+    // A non-string name is ignored rather than breaking the signal.
+    expect(parseDeviceSignal({ from: "d", name: 42, sig: { kind: "offer", data: "x" } })?.name).toBeUndefined();
+  });
 });
 
 describe("parseWireMessage and splitForChannel", () => {
@@ -121,6 +146,8 @@ describe("parseWireMessage and splitForChannel", () => {
       .toEqual({ t: "part", id: "p1", i: 0, n: 1, d: "abc" });
     expect(parseWireMessage(JSON.stringify({ t: "done" }))).toEqual({ t: "done" });
     expect(parseWireMessage(JSON.stringify({ t: "request" }))).toEqual({ t: "request" });
+    expect(parseWireMessage(JSON.stringify({ t: "claim", active: "device-bbb" })))
+      .toEqual({ t: "claim", active: "device-bbb" });
   });
 
   it("rejects malformed messages", () => {
@@ -135,6 +162,9 @@ describe("parseWireMessage and splitForChannel", () => {
     expect(parseWireMessage(JSON.stringify({ t: "part", id: "p", i: 0, n: MAX_CHUNKS + 1, d: "x" }))).toBeUndefined();
     expect(parseWireMessage(JSON.stringify({ t: "part", id: "p", i: 0, n: 1, d: "x".repeat(CHUNK_CHARS + 1) }))).toBeUndefined();
     expect(parseWireMessage(JSON.stringify({ t: "part", id: "p", i: 0.5, n: 1, d: "x" }))).toBeUndefined();
+    expect(parseWireMessage(JSON.stringify({ t: "claim" }))).toBeUndefined();
+    expect(parseWireMessage(JSON.stringify({ t: "claim", active: "" }))).toBeUndefined();
+    expect(parseWireMessage(JSON.stringify({ t: "claim", active: "x".repeat(129) }))).toBeUndefined();
   });
 
   it("splits text into pieces of at most CHUNK_CHARS and keeps the text intact", () => {
@@ -209,11 +239,11 @@ describe("DeviceLink", () => {
   it("reports busy while connecting and settled once connected", async () => {
     const { a, states } = pair("device-aaa", "device-bbb");
     const started = a.connect();
-    expect(states.a.at(-1)).toEqual({ peers: [], busy: true });
+    expect(states.a.at(-1)).toEqual({ peers: [], peerNames: {}, busy: true });
     await started;
     await flush();
     await flush();
-    expect(states.a.at(-1)).toEqual({ peers: ["device-bbb"], busy: false });
+    expect(states.a.at(-1)).toEqual({ peers: ["device-bbb"], peerNames: {}, busy: false });
   });
 
   it("sends a message in both directions once connected", async () => {
@@ -317,9 +347,9 @@ describe("DeviceLink", () => {
     const { a, states } = pair("device-aaa", "device-bbb");
     a.onSignal = () => {}; // nobody hears us
     await a.connect();
-    expect(states.a.at(-1)).toEqual({ peers: [], busy: true });
+    expect(states.a.at(-1)).toEqual({ peers: [], peerNames: {}, busy: true });
     await vi.advanceTimersByTimeAsync(OFFER_TIMEOUT_MS + 10);
-    expect(states.a.at(-1)).toEqual({ peers: [], busy: false });
+    expect(states.a.at(-1)).toEqual({ peers: [], peerNames: {}, busy: false });
     // A new attempt is allowed afterwards.
     expect(await a.connect()).toBe(true);
   });
@@ -329,7 +359,7 @@ describe("DeviceLink", () => {
     a.onSignal = () => {};
     await a.connect();
     a.cancel();
-    expect(states.a.at(-1)).toEqual({ peers: [], busy: false });
+    expect(states.a.at(-1)).toEqual({ peers: [], peerNames: {}, busy: false });
   });
 
   it("cancel keeps already connected peers", async () => {
@@ -339,7 +369,7 @@ describe("DeviceLink", () => {
     await flush();
     a.cancel();
     expect(a.connectedPeers).toEqual(["device-bbb"]);
-    expect(states.a.at(-1)).toEqual({ peers: ["device-bbb"], busy: false });
+    expect(states.a.at(-1)).toEqual({ peers: ["device-bbb"], peerNames: {}, busy: false });
   });
 
   it("drops a peer that fails and reports idle", async () => {
@@ -353,7 +383,7 @@ describe("DeviceLink", () => {
     pc.connectionState = "failed";
     pc.onconnectionstatechange?.();
     expect(a.connectedPeers).toEqual([]);
-    expect(states.a.at(-1)).toEqual({ peers: [], busy: false });
+    expect(states.a.at(-1)).toEqual({ peers: [], peerNames: {}, busy: false });
   });
 
   it("keeps a disconnected peer through the grace period and drops it after", async () => {
@@ -402,10 +432,10 @@ describe("DeviceLink", () => {
     if (offerer?.dc) offerer.dc.open = () => {};
     // Pretend the answer arrived but the peer never opened its channel.
     await a.handleSignal("device-bbb", { kind: "answer", data: btoa("answer:999") });
-    expect(states.a.at(-1)).toEqual({ peers: [], busy: true });
+    expect(states.a.at(-1)).toEqual({ peers: [], peerNames: {}, busy: true });
     await vi.advanceTimersByTimeAsync(CONNECT_TIMEOUT_MS + 10);
     expect(a.connectedPeers).toEqual([]);
-    expect(states.a.at(-1)).toEqual({ peers: [], busy: false });
+    expect(states.a.at(-1)).toEqual({ peers: [], peerNames: {}, busy: false });
   });
 
   it("keeps other connected peers when one peer fails", async () => {
@@ -461,6 +491,31 @@ describe("DeviceLink", () => {
     expect(await a.send("device-bbb", { t: "live", body: "x".repeat(MAX_CHANNEL_BODY_CHARS + 1) })).toBe(false);
     await flush();
     expect(bMsgs).toEqual([{ from: "device-aaa", msg: { t: "live-ask" } }]);
+  });
+
+  it("delivers a claim message whole", async () => {
+    const { a, bMsgs } = pair("device-aaa", "device-bbb");
+    await a.connect();
+    await flush();
+    await flush();
+    expect(await a.send("device-bbb", { t: "claim", active: "device-bbb" })).toBe(true);
+    await flush();
+    expect(bMsgs).toEqual([{ from: "device-aaa", msg: { t: "claim", active: "device-bbb" } }]);
+  });
+
+  it("remembers the name each peer sent with its signal", async () => {
+    installFakeRtc();
+    FakePC.all.clear();
+    const states: DeviceLinkState[] = [];
+    const a = new DeviceLink("device-aaa", { onState: state => states.push(state) });
+    const b = new DeviceLink("device-bbb", { onState: () => {} });
+    a.onSignal = sig => { queueMicrotask(() => void b.handleSignal("device-aaa", sig, "Chrome on Linux")); };
+    b.onSignal = sig => { queueMicrotask(() => void a.handleSignal("device-bbb", sig, "Safari on iPhone")); };
+    await a.connect();
+    await flush();
+    await flush();
+    expect(a.connectedPeers).toEqual(["device-bbb"]);
+    expect(states.at(-1)?.peerNames).toEqual({ "device-bbb": "Safari on iPhone" });
   });
 
   it("closes cleanly and fires no callbacks afterwards", async () => {

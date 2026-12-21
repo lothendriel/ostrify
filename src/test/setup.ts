@@ -75,9 +75,10 @@ global.IntersectionObserver = vi.fn().mockImplementation((_callback) => ({
   thresholds: [],
 }));
 
-// Mock ResizeObserver
-global.ResizeObserver = vi.fn().mockImplementation((_callback) => ({
-  observe: vi.fn(),
-  unobserve: vi.fn(),
-  disconnect: vi.fn(),
-}));
+// Mock ResizeObserver. A class, not an arrow mock: Radix/floating-ui calls `new ResizeObserver(...)`.
+global.ResizeObserver = class {
+  constructor(_callback: ResizeObserverCallback) {}
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;

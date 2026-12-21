@@ -4,7 +4,7 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDeviceLink } from "@/hooks/useDeviceLink";
 import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
-import { readLiveSyncFlag, writeLiveSyncFlag } from "@/lib/deviceLive";
+import { readActiveDevice, readLiveSyncFlag, writeActiveDevice, writeLiveSyncFlag } from "@/lib/deviceLive";
 import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 
 /**
@@ -43,6 +43,34 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
     setLiveSyncState({ owner: pubkey, enabled });
   }, [pubkey]);
 
+  // The active playback device is kept per account, defaulting to this browser.
+  const [activeState, setActiveState] = useState<{ owner: string | undefined; id: string }>(() => ({
+    owner: pubkey,
+    id: readActiveDevice(pubkey),
+  }));
+  const activeDeviceId = activeState.owner === pubkey ? activeState.id : readActiveDevice(pubkey);
+  const setActiveDeviceId = useCallback((deviceId: string) => {
+    writeActiveDevice(pubkey, deviceId);
+    setActiveState({ owner: pubkey, id: deviceId });
+  }, [pubkey]);
+
+  const [autoplayBlocked, setAutoplayBlockedState] = useState(false);
+  const setAutoplayBlocked = useCallback((blocked: boolean) => {
+    setAutoplayBlockedState(blocked);
+  }, []);
+
+  // LiveDeviceSync registers the function that carries out a device pick from the chip.
+  const selectHandlersRef = useRef(new Set<(deviceId: string) => void>());
+  const selectDevice = useCallback((deviceId: string) => {
+    for (const handler of [...selectHandlersRef.current]) handler(deviceId);
+  }, []);
+  const registerSelectDevice = useCallback((handler: (deviceId: string) => void) => {
+    selectHandlersRef.current.add(handler);
+    return () => {
+      selectHandlersRef.current.delete(handler);
+    };
+  }, []);
+
   // How many mounted parts of the UI (the Device sync panel) need the link open.
   const [panelUsers, setPanelUsers] = useState(0);
   const acquire = useCallback(() => {
@@ -67,8 +95,23 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
   const link = useDeviceLink({ enabled, relays, onMessage });
 
   const value = useMemo<DeviceLinkContextValue>(
-    () => ({ ...link, relays, canLink, liveSync, setLiveSync, subscribe, acquire }),
-    [link, relays, canLink, liveSync, setLiveSync, subscribe, acquire],
+    () => ({
+      ...link,
+      relays,
+      owner: pubkey,
+      canLink,
+      liveSync,
+      setLiveSync,
+      activeDeviceId,
+      setActiveDeviceId,
+      autoplayBlocked,
+      setAutoplayBlocked,
+      selectDevice,
+      registerSelectDevice,
+      subscribe,
+      acquire,
+    }),
+    [link, relays, pubkey, canLink, liveSync, setLiveSync, activeDeviceId, setActiveDeviceId, autoplayBlocked, setAutoplayBlocked, selectDevice, registerSelectDevice, subscribe, acquire],
   );
 
   return <DeviceLinkContext.Provider value={value}>{children}</DeviceLinkContext.Provider>;

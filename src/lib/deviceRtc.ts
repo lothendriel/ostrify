@@ -25,7 +25,26 @@ export interface DeviceSignal {
 /** Signaling payload, sent to the account's own pubkey. `from` is the sending device's ID. */
 export interface DeviceSignalPayload {
   from: string;
+  /** Human-readable name for the sending browser, for example "Chrome on Linux". Optional for older clients. */
+  name?: string;
   sig: DeviceSignal;
+}
+
+/** Longest device name accepted from a signal or used in a claim. */
+export const MAX_DEVICE_NAME_LENGTH = 64;
+
+/** Clean a device name from the wire: strip control characters, trim, cap its length. */
+export function sanitizeDeviceName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let cleaned = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) continue;
+    cleaned += char;
+  }
+  cleaned = cleaned.trim();
+  if (!cleaned) return undefined;
+  return cleaned.slice(0, MAX_DEVICE_NAME_LENGTH);
 }
 
 /** Parse a decrypted signaling payload. Returns undefined if malformed. */
@@ -37,7 +56,12 @@ export function parseDeviceSignal(value: unknown): DeviceSignalPayload | undefin
   if (!sig || typeof sig !== "object") return undefined;
   if (sig.kind !== "offer" && sig.kind !== "answer") return undefined;
   if (typeof sig.data !== "string" || sig.data.length === 0 || sig.data.length > 16_000) return undefined;
-  return { from: payload.from, sig: { kind: sig.kind, data: sig.data } };
+  const name = sanitizeDeviceName(payload.name);
+  return {
+    from: payload.from,
+    ...(name ? { name } : {}),
+    sig: { kind: sig.kind, data: sig.data },
+  };
 }
 
 /** Largest piece of text sent in one DataChannel message. Kept well under the ~16 KiB safe size. */
@@ -52,6 +76,7 @@ export type DeviceChannelMessage =
   | { t: "snapshot"; body: string }
   | { t: "live"; body: string }
   | { t: "live-ask" }
+  | { t: "claim"; active: string }
   | { t: "done" }
   | { t: "request" };
 
@@ -60,6 +85,7 @@ export type WireMessage =
   | { t: "part"; id: string; i: number; n: number; d: string }
   | { t: "live-part"; id: string; i: number; n: number; d: string }
   | { t: "live-ask" }
+  | { t: "claim"; active: string }
   | { t: "done" }
   | { t: "request" };
 
@@ -87,6 +113,10 @@ export function parseWireMessage(text: string): WireMessage | undefined {
   if (msg.t === "done") return { t: "done" };
   if (msg.t === "request") return { t: "request" };
   if (msg.t === "live-ask") return { t: "live-ask" };
+  if (msg.t === "claim") {
+    if (typeof msg.active !== "string" || msg.active.length === 0 || msg.active.length > 128) return undefined;
+    return { t: "claim", active: msg.active };
+  }
   if (msg.t !== "part" && msg.t !== "live-part") return undefined;
   return parsePartMessage(msg, msg.t);
 }
@@ -115,6 +145,8 @@ const BUFFER_WAIT_MAX_STEPS = 200;
 export interface DeviceLinkState {
   /** Device IDs with an open channel. */
   peers: string[];
+  /** Names the peers sent with their signals, keyed by device ID. */
+  peerNames: Record<string, string>;
   /** True while an offer is out or a connection is still being set up. */
   busy: boolean;
 }
@@ -157,6 +189,8 @@ function newPartId(): string {
 export class DeviceLink {
   private pcs = new Map<string, RTCPeerConnection>();
   private channels = new Map<string, RTCDataChannel>();
+  /** Names remembered from each peer's signaling payload. */
+  private peerNames = new Map<string, string>();
   /** Our own offer, before any device has answered it. */
   private pendingOffer: { pc: RTCPeerConnection; dc: RTCDataChannel } | undefined;
   private reassembly = new Map<string, Reassembly>();
@@ -229,8 +263,13 @@ export class DeviceLink {
     }
   }
 
-  async handleSignal(from: string, sig: DeviceSignal): Promise<void> {
+  async handleSignal(from: string, sig: DeviceSignal, name?: string): Promise<void> {
     if (this.closed || !this.onSignal || from === this.selfId) return;
+    const cleanName = sanitizeDeviceName(name);
+    if (cleanName && this.peerNames.get(from) !== cleanName) {
+      this.peerNames.set(from, cleanName);
+      this.emit();
+    }
 
     if (sig.kind === "offer") {
       // Both sides offered at once: the higher device ID yields and answers.
@@ -293,6 +332,10 @@ export class DeviceLink {
         dc.send(JSON.stringify({ t: "live-ask" }));
         return true;
       }
+      if (msg.t === "claim") {
+        dc.send(JSON.stringify({ t: "claim", active: msg.active }));
+        return true;
+      }
       const parts = splitForChannel(msg.body);
       if (parts.length > MAX_CHUNKS) return false;
       const id = newPartId();
@@ -330,7 +373,9 @@ export class DeviceLink {
   private state(): DeviceLinkState {
     const peers = this.connectedPeers;
     const settling = [...this.pcs.keys()].some(peer => !this.isConnected(peer));
-    return { peers, busy: this.pendingOffer !== undefined || settling };
+    const peerNames: Record<string, string> = {};
+    for (const [peer, name] of this.peerNames) peerNames[peer] = name;
+    return { peers, peerNames, busy: this.pendingOffer !== undefined || settling };
   }
 
   private emit(): void {
@@ -401,6 +446,10 @@ export class DeviceLink {
       this.handlers.onMessage?.(peer, { t: "live-ask" });
       return;
     }
+    if (msg.t === "claim") {
+      this.handlers.onMessage?.(peer, { t: "claim", active: msg.active });
+      return;
+    }
     const key = reassemblyKey(peer, msg.t);
     let entry = this.reassembly.get(key);
     if (!entry || entry.id !== msg.id || entry.n !== msg.n) {
@@ -424,6 +473,7 @@ export class DeviceLink {
   private cleanup(peer: string): void {
     this.clearTimer(`${peer}:connect`);
     this.clearTimer(`${peer}:disconnect`);
+    this.peerNames.delete(peer);
     for (const kind of ["part", "live-part"] as const) {
       const key = reassemblyKey(peer, kind);
       this.clearTimer(`${key}:reassemble`);
