@@ -31,7 +31,7 @@ export default function ArtistAlbumPage() {
       // Invalid identifiers are handled by the not-found state below.
     }
   }
-  const author = useAuthor(pubkey, { persistForPublicArtistPage: true });
+  const author = useAuthor(pubkey);
   const query = useArtistTracks(pubkey);
   const player = usePlayer();
   const album = useMemo(() => groupIntoAlbums(query.data ?? []).albums.find(item => albumId ? item.id === `id:${albumId}` : item.title?.toLocaleLowerCase() === title.toLocaleLowerCase()), [query.data, albumId, title]);

@@ -52,5 +52,9 @@ export function useCurrentUser() {
     user,
     users,
     ...author.data,
+    authorLoading: author.isLoading,
+    authorError: author.isError,
+    authorFetching: author.isFetching,
+    authorRefetch: author.refetch,
   };
 }

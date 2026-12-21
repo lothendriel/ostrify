@@ -1,4 +1,3 @@
-import { nip19 } from "nostr-tools";
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
 import type { NostrFilter } from "@nostrify/nostrify";
@@ -140,12 +139,10 @@ export function useCreditedTracks(pubkey: string | undefined) {
     queryFn: async ({ signal }) => {
       if (!pubkey) return [] as Track[];
       const kinds = [...MUSIC_TRACK_KINDS, 1063, 54, 1];
-      const npub = nip19.npubEncode(pubkey);
+      // Relays only index single-letter tags (NIP-01); #artist, #artist_pubkey and #artist_npub
+      // queries could never match, so only the #p lookup is sent.
       const events = await nostr.query([
         { kinds, "#p": [pubkey], limit: ARTIST_TRACK_LIMIT },
-        { kinds, "#artist": [npub], limit: ARTIST_TRACK_LIMIT },
-        { kinds, "#artist_pubkey": [pubkey], limit: ARTIST_TRACK_LIMIT },
-        { kinds, "#artist_npub": [npub], limit: ARTIST_TRACK_LIMIT },
       ], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
       captureDiscoveredAudioEvents(nostr, events, user?.pubkey);
       const tracks = events

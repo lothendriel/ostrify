@@ -93,9 +93,21 @@ function EditProfileDialogContent({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
+      {snapshot && !snapshot.event && (
+        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm" role="status">
+          <p className="font-medium">No existing profile was found on your relays.</p>
+          <p className="text-muted-foreground">
+            Saving will create a new profile from the fields below. If you expected an existing profile, check your relay connection and try again first.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void latest.refetch()} disabled={latest.isFetching}>
+            {latest.isFetching ? 'Checking…' : 'Check again'}
+          </Button>
+        </div>
+      )}
+
       {snapshot && (
         <ProfileEditorForm
-          key={`${snapshot.pubkey}:${snapshot.event?.id ?? 'new'}`}
+          key={`${snapshot.pubkey}:${snapshot.event ? 'existing' : 'new'}`}
           snapshot={snapshot}
           save={save}
           onClose={onClose}
@@ -112,7 +124,10 @@ interface ProfileEditorFormProps {
 }
 
 function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) {
-  const initial = editableProfileValues(snapshot.record);
+  // Freeze the baseline this form started from so a background refetch of the same profile
+  // cannot reinterpret unsaved edits against a different record.
+  const [loaded] = useState(snapshot);
+  const [initial] = useState<EditableProfileValues>(() => editableProfileValues(snapshot.record));
   const [values, setValues] = useState<EditableProfileValues>(initial);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<'picture' | 'banner' | null>(null);
@@ -152,7 +167,7 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
     if (busy || !dirty || validationError) return;
     setSaving(true);
     try {
-      const outcome = await save({ loaded: snapshot, initial, current: values });
+      const outcome = await save({ loaded, initial, current: values });
       if (!outcome.changed) {
         onClose();
         return;
@@ -173,6 +188,8 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
 
   const avatarPreview = sanitizeUrl(values.picture);
   const bannerPreview = sanitizeUrl(values.banner);
+  const rejectedAvatar = !!values.picture.trim() && !avatarPreview;
+  const rejectedBanner = !!values.banner.trim() && !bannerPreview;
   const previewName = values.display_name.trim() || values.name.trim() || 'Your name';
 
   return (
@@ -235,6 +252,15 @@ function ProfileEditorForm({ snapshot, save, onClose }: ProfileEditorFormProps) 
             </Button>
           </div>
         </div>
+        {(rejectedAvatar || rejectedBanner) && (
+          <p role="status" className="px-3 pt-2 text-xs text-muted-foreground">
+            {rejectedAvatar && rejectedBanner
+              ? 'Your avatar and banner URLs can’t be displayed because Ostrify only shows images from https:// links.'
+              : rejectedAvatar
+                ? 'Your avatar URL can’t be displayed because Ostrify only shows images from https:// links.'
+                : 'Your banner URL can’t be displayed because Ostrify only shows images from https:// links.'}
+          </p>
+        )}
       </div>
 
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">

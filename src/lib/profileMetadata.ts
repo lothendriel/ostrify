@@ -1,3 +1,4 @@
+import type { NostrEvent } from '@nostrify/nostrify';
 import { sanitizeUrl } from './sanitize';
 
 /**
@@ -46,6 +47,37 @@ export function parseProfileContent(content: string | undefined | null): Profile
   } catch {
     return null;
   }
+}
+
+/** The profile as it was when the edit form loaded; tied to the exact event and account. */
+export interface ProfileSnapshot {
+  pubkey: string;
+  event?: NostrEvent;
+  record: ProfileRecord;
+}
+
+/**
+ * Turn a kind 0 lookup into an editable snapshot.
+ *
+ * A lookup that never got an answer from any relay must not be treated as "no profile yet":
+ * that would let saving replace an existing profile with only the edited fields.
+ */
+export function profileSnapshotFromLookup(
+  pubkey: string,
+  event: NostrEvent | undefined,
+  lookup: { failed: boolean },
+): ProfileSnapshot {
+  if (!event) {
+    if (lookup.failed) {
+      throw new Error('Could not check your current profile from relays. Check your connection and try again. Nothing was published.');
+    }
+    return { pubkey, record: {} };
+  }
+  const record = parseProfileContent(event.content);
+  if (!record) {
+    throw new Error("Your current profile could not be read, so nothing was published. It may be damaged; fix it with another Nostr app before editing it here.");
+  }
+  return { pubkey, event, record };
 }
 
 /** Current string values of the editable fields, for pre-filling the form. */

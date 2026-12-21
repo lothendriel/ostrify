@@ -8,10 +8,10 @@ import { parsePublicMusicPlaylist } from '@/lib/publicMusicPlaylists';
 import { useViewerReadRelays } from '@/hooks/useViewerReadRelays';
 import { wavlakeTrackUrl, wavlakeArtistId } from '@/hooks/useWavlake';
 import { tuniverseArtistId } from '@/hooks/useFollowedArtists';
-import { isOstrifyMusicPlaylist, playlistTrackRefs } from '@/lib/musicPlaylists';
+import { isOstrifyMusicPlaylist, PLAYLIST_VISIBILITY_TAG, playlistTrackRefs } from '@/lib/musicPlaylists';
 import { eventToTrack } from '@/lib/music';
 import { parseSavedAlbums, SAVED_ALBUMS_ID } from '@/lib/savedAlbums';
-import { isNewerReplaceableEvent, newestEventForCoordinate, queryLibraryEvents, saveLibraryCoverage, useLibraryCoverage } from '@/lib/libraryQuery';
+import { isNewerReplaceableEvent, newestEventForCoordinate, queryLibraryEvents, saveLibraryCoverage, useLibraryCoverage, libraryReadRetryOptions } from '@/lib/libraryQuery';
 import { recordFriendActivity, type FriendActivityOrder } from '@/lib/friendStatusCache';
 import { isLiveStatus } from '@/lib/friendsLive';
 import { outboxEventsForProfile, relayListsForAuthors, relaysForStatusCheck, selectWriteRelays } from '@/lib/outboxRelays';
@@ -19,10 +19,22 @@ import { outboxEventsForProfile, relayListsForAuthors, relaysForStatusCheck, sel
 /** Public library content is always queried for the specific profile owner. */
 export function useFriendLibrary(pubkey: string | undefined) {
   const { nostr } = useNostr();
-  const readRelays = useViewerReadRelays();
+  const client = useQueryClient();
+  const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const viewerReadRelays = useViewerReadRelays();
+  const isOwner = !!pubkey && !!user && user.pubkey === pubkey;
+  // On your own profile page, read the same relays as MyProfile (including your NIP-65 write relays)
+  // so lists published outside Ostrify's app relays are visible there too.
+  const readRelays = isOwner
+    ? getUserDataReadRelays(config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', config.excludedUserRelays)
+    : viewerReadRelays;
   const relayKey = readRelays.join('|');
-  return useQuery({
-    queryKey: ['friend-library', pubkey, relayKey], enabled: !!pubkey && /^[0-9a-f]{64}$/.test(pubkey) && readRelays.length > 0,
+  const queryKey = ['friend-library', pubkey, relayKey];
+  const coverage = useLibraryCoverage(queryKey);
+  const query = useQuery({
+    queryKey,
+    enabled: !!pubkey && /^[0-9a-f]{64}$/.test(pubkey) && readRelays.length > 0,
     queryFn: async ({ signal }) => {
       if (!pubkey) throw new Error('Missing profile');
       // Read the profile's lists from the relays we read, and report which of them did not respond.
@@ -30,7 +42,8 @@ export function useFriendLibrary(pubkey: string | undefined) {
         { kinds: [30003], authors: [pubkey], limit: 100 },
         { kinds: [30003], authors: [pubkey], '#d': [SAVED_ALBUMS_ID], limit: 10 },
         { kinds: [30000], authors: [pubkey], '#d': ['ostrify-artists', 'ostrify-people'], limit: 20 },
-      ], AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
+      ], AbortSignal.any([signal, AbortSignal.timeout(8000)]), libraryReadRetryOptions(client, queryKey));
+      saveLibraryCoverage(client, queryKey, result);
       // The profile's artist and following lists are also read from its own write relays.
       const outbox = await outboxEventsForProfile(nostr, readRelays, pubkey, [{ kinds: [30000], authors: [pubkey], '#d': ['ostrify-artists', 'ostrify-people'], limit: 20 }], signal);
       const events = [...result.events, ...outbox];
@@ -50,9 +63,12 @@ export function useFriendLibrary(pubkey: string | undefined) {
       let otherListsUnverified = false;
       if (unknownIds.length) {
         try {
-          const referenced = await nostr.query([{ ids: unknownIds }], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+          // Relays commonly cap one filter; split referenced ids into batches.
+          const filters = Array.from({ length: Math.ceil(unknownIds.length / 100) }, (_, index) => ({ ids: unknownIds.slice(index * 100, index * 100 + 100) }));
+          const referenced = await nostr.query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+          const referencedIds = new Set(referenced.map(event => event.id));
           audioIds = new Set(referenced.filter(event => !!eventToTrack(event)).map(event => event.id));
-          otherListsUnverified = unknownIds.some(id => !referenced.some(event => event.id === id));
+          otherListsUnverified = unknownIds.some(id => !referencedIds.has(id));
         } catch {
           if (signal.aborted) throw signal.reason;
           otherListsUnverified = true;
@@ -61,6 +77,7 @@ export function useFriendLibrary(pubkey: string | undefined) {
       const privacyHideLiked = candidates.some(([, event]) => event.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'liked'));
       const playlists = candidates.flatMap(([id, event]) => {
         if (event.tags.some(([name, value]) => name === 'ostrify-hide' && value === 'playlists')) return [];
+        if (event.tags.some(([name, value]) => name === PLAYLIST_VISIBILITY_TAG && value === 'private')) return [];
         if (id === 'nostr-tunes-liked' && privacyHideLiked) return [];
         const known = isOstrifyMusicPlaylist(event);
         // Use the same reference parsing as the public playlist page, so track counts match it.
@@ -82,6 +99,7 @@ export function useFriendLibrary(pubkey: string | undefined) {
       return { playlists, artists, people, albums, otherListsUnverified, incompleteRelays: result.incompleteRelays, failedRelays: result.failedRelays };
     },
   });
+  return { ...query, hasReadRelays: readRelays.length > 0, coverage, isPartial: !!coverage && !coverage.complete };
 }
 
 /**

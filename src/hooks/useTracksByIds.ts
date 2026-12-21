@@ -18,10 +18,35 @@ function isTakenDownChapter(track: Track): boolean {
   return track.kind === "audiobook" && !!track.event && !!track.albumId && isAudiobookTakenDown(nostrAudiobookCatalogId(track.pubkey, track.albumId));
 }
 
+/** Most ids in one relay filter. Relays commonly cap filters, so larger lists are split. */
+const EVENT_ID_BATCH_SIZE = 100;
+
+function chunkIds(ids: string[], size: number): string[][] {
+  const chunks: string[][] = [];
+  for (let index = 0; index < ids.length; index += size) chunks.push(ids.slice(index, index + size));
+  return chunks;
+}
+
+/** Stable 64-bit-ish cache key part so large libraries don't create huge query keys. */
+function hashTrackIds(ids: string[]): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (const id of ids) {
+    for (let index = 0; index < id.length; index++) {
+      const code = id.charCodeAt(index);
+      h1 = Math.imul(h1 ^ code, 2654435761);
+      h2 = Math.imul(h2 ^ code, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  }
+  return `${ids.length}:${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
+}
+
 export function useTracksByIds(ids: string[] | undefined, enabled = true, additionalRelays: string[] = [], sessionScope?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const key = (ids ?? []).join(",");
+  const key = hashTrackIds(ids ?? []);
   const relayKey = [...new Set(additionalRelays)].sort().join("|");
 
   return useQuery({
@@ -63,7 +88,7 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
         return results.flatMap(result => result.status === "fulfilled" ? result.value : []);
       };
       const eventsPromise = uniqueEventIds.length
-        ? queryRelays([{ ids: uniqueEventIds }])
+        ? queryRelays(chunkIds(uniqueEventIds, EVENT_ID_BATCH_SIZE).map(ids => ({ ids })))
         : Promise.resolve([]);
       const addressGroups = new Map<string, { kind: number; pubkey: string; identifiers: Set<string> }>();
       for (const reference of addressRefs) {

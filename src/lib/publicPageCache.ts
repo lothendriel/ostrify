@@ -76,7 +76,7 @@ function removeHiddenMusic(value: unknown): unknown {
 function isPublicPageQueryKey(queryKey: QueryKey): boolean {
   const [scope, subtype, id, extra] = queryKey;
   if (scope === "nostr" && subtype === "author") {
-    return typeof id === "string" && /^[0-9a-f]{64}$/i.test(id) && ((extra === "public-artist-page" && queryKey.length === 4) || (extra === undefined && queryKey.length === 3));
+    return typeof id === "string" && /^[0-9a-f]{64}$/i.test(id) && extra === undefined && queryKey.length === 3;
   }
   if (scope === "nostr" && subtype === "music-calendar-relay") {
     return typeof id === "string" && !id.includes("|") && hasSafeRelayKey(id) && extra === undefined && queryKey.length === 3;
