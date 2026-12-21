@@ -117,6 +117,10 @@ describe("PlayerZapButton", () => {
   });
 
   it("replaces expired invoices with a chance to create a new one", async () => {
+    // Freeze the date (but not timers) so the invoice's 1-second expiry is measured
+    // from a known moment instead of racing the wall clock's next second boundary.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T12:00:00Z"));
     const expiring = invoiceFor(100, sha256Hex(METADATA), 1);
     const fresh = invoiceFor(100, sha256Hex(METADATA), 3600);
     let callbacks = 0;
@@ -134,6 +138,8 @@ describe("PlayerZapButton", () => {
     fireEvent.click(continueButton);
     expect(await screen.findByLabelText("Lightning invoice")).toHaveValue(expiring);
 
+    // Advance past the expiry: the pending expiry timer (still real) fires and marks it expired.
+    vi.setSystemTime(new Date("2026-12-21T12:00:02Z"));
     expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(/This invoice has expired/);
     expect(screen.queryByRole("button", { name: /Open Lightning wallet/ })).toBeNull();
 
