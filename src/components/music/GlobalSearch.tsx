@@ -16,7 +16,7 @@ import { queryTerms, scoreSearchItem } from '@/lib/searchMatch';
 import { radioStationTrack } from '@/lib/radio';
 import { useQueryCacheVersion } from '@/hooks/useQueryCacheVersion';
 
-type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Artist' | 'User' | 'Publisher' | 'Live radio';
+type SuggestionKind = 'Song' | 'Podcast episode' | 'Audiobook' | 'Music' | 'Artist' | 'User' | 'Publisher' | 'Live radio';
 interface Suggestion {
   id: string;
   title: string;
@@ -59,6 +59,7 @@ const ICONS = {
   Song: Music2,
   'Podcast episode': Mic,
   Audiobook: BookOpen,
+  Music: Music2,
   Artist: Disc3,
   User: UserRound,
   Publisher: UserRound,
@@ -104,6 +105,16 @@ export function GlobalSearch() {
     for (const item of results.wavlakeItems) {
       if (item.type !== 'artist') continue;
       candidates.push({ id: `wavlake-artist:${item.id}`, title: item.title, subtitle: 'Wavlake artist', kind: 'Artist', image: item.image, href: `/wavlake/artist/${encodeURIComponent(item.id)}` });
+    }
+
+    for (const show of results.podcastMusic) {
+      candidates.push({
+        id: `podcast-music:${show.id}`, title: show.title,
+        subtitle: show.publisher ? `${show.publisher} · Music` : 'Music',
+        kind: 'Music', image: show.image,
+        searchText: show.description ?? '',
+        href: `/tuniverse/artist/${show.feedId}`,
+      });
     }
 
     for (const show of results.podcastShows) {
@@ -187,12 +198,12 @@ export function GlobalSearch() {
       const score = scoreSearchItem({ title: item.title, subtitle: item.subtitle, detail: item.searchText }, terms);
       if (score !== null) unique.set(item.id, { item, score });
     }
-    const order: SuggestionKind[] = ['Song', 'Podcast episode', 'Audiobook', 'Live radio', 'Artist', 'User', 'Publisher'];
+    const order: SuggestionKind[] = ['Song', 'Music', 'Podcast episode', 'Audiobook', 'Live radio', 'Artist', 'User', 'Publisher'];
     const ordered = [...unique.values()].sort((a, b) =>
       b.score - a.score || order.indexOf(a.item.kind) - order.indexOf(b.item.kind) || a.item.title.localeCompare(b.item.title)).map(entry => entry.item);
     const selected = new Map<string, Suggestion>();
     for (const item of ordered) {
-      if ((item.kind === 'Song' || item.kind === 'Podcast episode' || item.kind === 'Audiobook' || item.kind === 'Live radio') && [...selected.values()].filter(value => value.kind === item.kind).length >= 3) continue;
+      if ((item.kind === 'Song' || item.kind === 'Music' || item.kind === 'Podcast episode' || item.kind === 'Audiobook' || item.kind === 'Live radio') && [...selected.values()].filter(value => value.kind === item.kind).length >= 3) continue;
       if (selected.size >= 8) break;
       selected.set(item.id, item);
     }

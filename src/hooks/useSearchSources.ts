@@ -4,7 +4,7 @@ import type { RadioStation } from '@/hooks/useRadioFavorites';
 import { useNostrAudioSearch } from '@/hooks/useNostrAudioSearch';
 import { useRadioSearch } from '@/hooks/useRadioSearch';
 import { useTracks } from '@/hooks/useTracks';
-import { usePodcastEpisodes, usePodcastIndexEpisodeSearch, usePodcastIndexSearch, type PodcastShow } from '@/hooks/usePodcasts';
+import { splitPodcastIndexShows, usePodcastEpisodes, usePodcastIndexEpisodeSearch, usePodcastIndexSearch, type PodcastIndexMusicShow, type PodcastShow } from '@/hooks/usePodcasts';
 import { useWavlakeSearch, type CatalogItem } from '@/hooks/useWavlake';
 import { useLibriVoxCatalog, type LibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobookCatalog, type GutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
@@ -31,6 +31,8 @@ export interface SearchResults {
   wavlakeTracks: Track[];
   wavlakeItems: CatalogItem[];
   podcastShows: PodcastShow[];
+  /** Portion of podcastShows that are actually Podcast Index music-category feeds. */
+  podcastMusic: PodcastIndexMusicShow[];
   podcastEpisodes: Track[];
   books: SearchBook[];
   people: DirectoryPerson[];
@@ -109,9 +111,13 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
     rankSearchItems(podcastEpisodesQuery.data ?? [], terms, trackFields),
     [podcastEpisodesQuery.data, terms]);
 
+  const podcastIndexFeeds = useMemo(() => splitPodcastIndexShows(podcastIndexQuery.data ?? []), [podcastIndexQuery.data]);
   const podcastShows = useMemo(() =>
-    rankSearchItems(podcastIndexQuery.data ?? [], terms, show => ({ title: show.title, subtitle: show.publisher, detail: show.description })),
-    [podcastIndexQuery.data, terms]);
+    rankSearchItems(podcastIndexFeeds.shows, terms, showFields),
+    [podcastIndexFeeds, terms]);
+  const podcastMusic = useMemo(() =>
+    rankSearchItems(podcastIndexFeeds.music, terms, showFields),
+    [podcastIndexFeeds, terms]);
 
   const books = useMemo(() => {
     const librivox = [...(librivoxTitleQuery.data?.pages.flatMap(page => page.books) ?? []), ...(librivoxAuthorQuery.data?.pages.flatMap(page => page.books) ?? [])];
@@ -138,7 +144,7 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
     sourceStatus('radio', 'Live radio', [radioQuery]),
   ];
 
-  const isSearching = enabled && sources.some(source => source.isLoading && !hasData(source.id, { audio, wavlakeItems, podcastShows, podcastEpisodes, books, people, radio }));
+  const isSearching = enabled && sources.some(source => source.isLoading && !hasData(source.id, { audio, wavlakeItems, podcastShows, podcastMusic, podcastEpisodes, books, people, radio }));
 
   return {
     term,
@@ -147,6 +153,7 @@ export function useSearchSources(raw: string, options: { includeLoadedPool?: boo
     wavlakeTracks,
     wavlakeItems,
     podcastShows,
+    podcastMusic,
     podcastEpisodes,
     books,
     people,
@@ -174,13 +181,13 @@ function sourceStatus(id: string, label: string, queries: (Loadable | undefined)
 }
 
 function hasData(id: string, data: {
-  audio: Track[]; wavlakeItems: CatalogItem[]; podcastShows: PodcastShow[]; podcastEpisodes: Track[];
+  audio: Track[]; wavlakeItems: CatalogItem[]; podcastShows: PodcastShow[]; podcastMusic: PodcastShow[]; podcastEpisodes: Track[];
   books: SearchBook[]; people: DirectoryPerson[]; radio: RadioStation[];
 }): boolean {
   switch (id) {
     case 'nostr-audio': return data.audio.length > 0;
     case 'wavlake': return data.wavlakeItems.length > 0;
-    case 'podcast-index-shows': return data.podcastShows.length > 0;
+    case 'podcast-index-shows': return data.podcastShows.length + data.podcastMusic.length > 0;
     case 'podcast-index-episodes': return data.podcastEpisodes.length > 0;
     case 'librivox':
     case 'gutenberg': return data.books.length > 0;
@@ -188,6 +195,10 @@ function hasData(id: string, data: {
     case 'radio': return data.radio.length > 0;
     default: return false;
   }
+}
+
+function showFields(show: PodcastShow): SearchableFields {
+  return { title: show.title, subtitle: show.publisher, detail: show.description };
 }
 
 function trackFields(track: Track): SearchableFields {

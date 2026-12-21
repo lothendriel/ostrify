@@ -18,6 +18,8 @@ import { outboxEventsForProfile } from '@/lib/outboxRelays';
 import { categoriesForTrack, CATEGORIES } from '@/lib/categories';
 import { matchesQueryTerms, queryTerms } from '@/lib/searchMatch';
 
+export type PodcastIndexMedium = "podcast" | "music" | "audiobook" | "video";
+
 export interface PodcastShow {
   id: string;
   title: string;
@@ -32,7 +34,51 @@ export interface PodcastShow {
   feedId?: number;
   /** Public RSS feed URL resolved from a Fountain show lookup. */
   feedUrl?: string;
+  /** Podcast Index feed medium. Music feeds are releases, not podcast shows. */
+  medium?: PodcastIndexMedium;
   event?: NostrEvent;
+}
+
+/** A Podcast Index feed from the music category, with its numeric feed id. */
+export type PodcastIndexMusicShow = PodcastShow & { medium: "music"; feedId: number };
+
+function feedMedium(value: Record<string, unknown>): PodcastIndexMedium | undefined {
+  const medium = text(value.medium)?.toLowerCase();
+  return medium === "podcast" || medium === "music" || medium === "audiobook" || medium === "video" ? medium : undefined;
+}
+
+export function parsePodcastIndexShow(value: unknown): PodcastShow | null {
+  if (!isRecord(value) || typeof value.id !== "number" || !Number.isInteger(value.id)) return null;
+  const title = text(value.title);
+  if (!title) return null;
+  return {
+    id: `podcast-index:${value.id}`,
+    feedId: value.id,
+    title,
+    image: sanitizeUrl(text(value.artwork) ?? text(value.image)),
+    description: text(value.description),
+    publisher: text(value.author) ?? text(value.ownerName),
+    feedUrl: sanitizeUrl(text(value.url)),
+    episodeCount: typeof value.episodeCount === "number" ? value.episodeCount : undefined,
+    medium: feedMedium(value),
+    source: "podcast-index",
+  };
+}
+
+/** Music-category Podcast Index feeds are labeled Music rather than Podcast shows. */
+export function isPodcastIndexMusicShow(show: PodcastShow): show is PodcastIndexMusicShow {
+  return show.source === "podcast-index" && show.medium === "music" && typeof show.feedId === "number";
+}
+
+/** Splits Podcast Index directory results into podcast shows and music feeds, keeping order. */
+export function splitPodcastIndexShows(shows: PodcastShow[]): { shows: PodcastShow[]; music: PodcastIndexMusicShow[] } {
+  const podcasts: PodcastShow[] = [];
+  const music: PodcastIndexMusicShow[] = [];
+  for (const show of shows) {
+    if (isPodcastIndexMusicShow(show)) music.push(show);
+    else podcasts.push(show);
+  }
+  return { shows: podcasts, music };
 }
 
 /** Hide the exact placeholder title used by test feeds, without suppressing real shows. */
@@ -2348,22 +2394,7 @@ export function usePodcastIndexSearch(term: string, enabled = true) {
       if (!response.ok) throw podcastIndexError(response, "Searching Podcast Index");
       const data: unknown = await response.json();
       if (!isRecord(data) || !Array.isArray(data.feeds)) throw new Error("Invalid Podcast Index search response");
-      return data.feeds.map((value): PodcastShow | null => {
-        if (!isRecord(value) || typeof value.id !== "number" || !Number.isInteger(value.id)) return null;
-        const title = text(value.title);
-        if (!title) return null;
-        return {
-          id: `podcast-index:${value.id}`,
-          feedId: value.id,
-          title,
-          image: sanitizeUrl(text(value.artwork) ?? text(value.image)),
-          description: text(value.description),
-          publisher: text(value.author) ?? text(value.ownerName),
-          feedUrl: sanitizeUrl(text(value.url)),
-          episodeCount: typeof value.episodeCount === "number" ? value.episodeCount : undefined,
-          source: "podcast-index",
-        };
-      }).filter((show): show is PodcastShow => !!show);
+      return data.feeds.map(parsePodcastIndexShow).filter((show): show is PodcastShow => !!show);
     },
   });
 }
@@ -2382,6 +2413,8 @@ export function usePodcastIndexEpisodeSearch(term: string) {
       const terms = queryTerms(normalized);
       const feeds = data.feeds.filter((value): value is Record<string, unknown> => {
         if (!isRecord(value) || typeof value.id !== 'number' || !Number.isInteger(value.id)) return false;
+        // Music feeds are releases; their tracks belong to the music search, not podcast episodes.
+        if (feedMedium(value) === 'music') return false;
         const title = text(value.title) ?? '';
         const publisher = text(value.author) ?? text(value.ownerName) ?? '';
         return matchesQueryTerms(`${title} ${publisher}`, terms);

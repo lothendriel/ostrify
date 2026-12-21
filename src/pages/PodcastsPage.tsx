@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSeoMeta } from "@unhead/react";
-import { Mic, Radio, Globe2, ChevronLeft, ChevronRight, Play, Search, Heart, ListPlus, Upload } from "lucide-react";
-import { usePodcastEpisodes, useNostrPodcastEpisodeFeed, useNostrPodcastShows, useNostrPodcastShow, useNostrPodcastEpisodesForShow, useFountainPodcastShows, usePodcastIndexSearch, usePodcastIndexEpisodes, usePodcastFavorites, usePodcastFavoriteActions, findPodcastShowFavorite, fountainShowFavorite, podcastEpisodeFavorite, isMockPodcastTitle, type PodcastShow, type PodcastFavorite } from "@/hooks/usePodcasts";
+import { Mic, Music2, Radio, Globe2, ChevronLeft, ChevronRight, Play, Search, Heart, ListPlus, Upload } from "lucide-react";
+import { usePodcastEpisodes, useNostrPodcastEpisodeFeed, useNostrPodcastShows, useNostrPodcastShow, useNostrPodcastEpisodesForShow, useFountainPodcastShows, usePodcastIndexSearch, usePodcastIndexEpisodes, usePodcastFavorites, usePodcastFavoriteActions, findPodcastShowFavorite, fountainShowFavorite, podcastEpisodeFavorite, isMockPodcastTitle, splitPodcastIndexShows, type PodcastShow, type PodcastIndexMusicShow, type PodcastFavorite } from "@/hooks/usePodcasts";
 import { TrackCard } from "@/components/music/TrackCard";
 import { TrackArtwork } from "@/components/music/TrackArtwork";
 import { TrackList } from "@/components/music/TrackList";
@@ -488,7 +488,7 @@ const PodcastsPage = () => {
           {activeShow ? <PodcastIndexShow show={activeShow} tracks={directoryEpisodes.data ?? []} isLoading={directoryEpisodes.isLoading} isError={directoryEpisodes.isError} onRetry={() => directoryEpisodes.refetch()} onPlay={() => { if (directoryEpisodes.data?.length) player.playQueue(directoryEpisodes.data); }} onPlayTrack={track => player.playTrack(track)} favorites={podcastFavorites.data} onToggleFavorite={(favorite, saved) => podcastFavoriteActions.toggleFavorite.mutate({ favorite, saved })} saving={podcastFavoriteActions.toggleFavorite.isPending} userLoggedIn={podcastFavorites.isEnabled} /> : <section className="space-y-4">
             <div><h2 className="text-2xl font-bold">Search podcasts</h2><p className="text-sm text-muted-foreground">Find shows in the Podcast Index directory and browse their latest episodes.</p></div>
             <div className="relative max-w-xl"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search shows, hosts, and topics" aria-label="Search podcasts" maxLength={120} className="pl-10" /></div>
-            {search.trim().length < 2 ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">Enter at least two characters to search the podcast directory.</div> : ((podcastSearch.isLoading || debouncedSearch !== search.trim()) && !podcastSearch.data?.length) ? <ShowSkeletonGrid /> : podcastSearch.isError && !podcastSearch.data?.length ? <p role="alert" className="text-sm text-destructive">Couldn’t search Podcast Index: {podcastSearch.error.message}. <button type="button" className="underline" onClick={() => void podcastSearch.refetch()}>Try again</button></p> : podcastSearch.data?.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">{podcastSearch.data.map(show => <article key={show.id} className="rounded-xl bg-secondary/40 p-3"><button type="button" onClick={() => setSelectedShow(show)} className="group block w-full text-left focus-visible:outline-2 focus-visible:outline-primary"><div className="mb-3 aspect-square overflow-hidden rounded-lg bg-gradient-to-br from-fuchsia-800 to-purple-950">{sanitizeUrl(show.image) ? <img src={sanitizeUrl(show.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center"><Mic className="size-12 text-white/70" /></div>}</div><p className="truncate font-semibold">{show.title}</p><p className="mt-1 truncate text-sm text-muted-foreground">{show.publisher || "Podcast show"}</p></button></article>)}</div> : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No shows found. Try another search.</div>}
+            {search.trim().length < 2 ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">Enter at least two characters to search the podcast directory.</div> : ((podcastSearch.isLoading || debouncedSearch !== search.trim()) && !podcastSearch.data?.length) ? <ShowSkeletonGrid /> : podcastSearch.isError && !podcastSearch.data?.length ? <p role="alert" className="text-sm text-destructive">Couldn’t search Podcast Index: {podcastSearch.error.message}. <button type="button" className="underline" onClick={() => void podcastSearch.refetch()}>Try again</button></p> : podcastSearch.data?.length ? <PodcastIndexDirectoryResults shows={podcastSearch.data} onSelectShow={setSelectedShow} /> : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No shows found. Try another search.</div>}
           </section>}
         </TabsContent>
 
@@ -595,6 +595,46 @@ function PodcastFavoriteButton({ favorite, saved, onToggle, pending = false, use
   return <Button type="button" variant="ghost" size="sm" className="pointer-events-auto mt-2 gap-2" disabled={pending} aria-pressed={saved} aria-label={saved ? `Remove ${favorite.title} from saved podcasts` : `Save ${favorite.title}`} onClick={event => { event.stopPropagation(); if (userLoggedIn) onToggle(!saved); }}><Heart className="size-4" fill={saved ? "currentColor" : "none"} /><span className={favorite.episode ? "hidden sm:inline" : undefined}>{saved ? "Saved" : userLoggedIn ? `Save ${label}` : showLoginHint ? "Log in to save" : `Save ${label}`}</span></Button>;
 }
 
+function PodcastIndexMusicCard({ show }: { show: PodcastIndexMusicShow }) {
+  const image = sanitizeUrl(show.image);
+  const artist = show.publisher || "Music release";
+  return (
+    <Link to={`/tuniverse/artist/${show.feedId}`} className="group block rounded-xl bg-secondary/40 p-3 focus-visible:outline-2 focus-visible:outline-primary">
+      <div className="relative mb-3 aspect-square overflow-hidden rounded-lg bg-gradient-to-br from-fuchsia-800 to-purple-950">
+        {image ? <img src={image} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center"><Music2 className="size-12 text-white/70" /></div>}
+        <span className="ostrify-card-label">Music</span>
+      </div>
+      <p className="truncate font-semibold" title={show.title}>{show.title}</p>
+      <p className="mt-1 truncate text-sm text-muted-foreground">{artist}</p>
+    </Link>
+  );
+}
+
+/** Podcast Index directory results, with music-category feeds labeled and listed apart from podcast shows. */
+export function PodcastIndexDirectoryResults({ shows, onSelectShow }: { shows: PodcastShow[]; onSelectShow: (show: PodcastShow) => void }) {
+  const { shows: podcastShows, music } = splitPodcastIndexShows(shows);
+  return (
+    <div className="space-y-8">
+      {podcastShows.length > 0 && (
+        <section aria-labelledby="directory-podcast-shows" className="space-y-4">
+          <div><h3 id="directory-podcast-shows" className="text-xl font-bold">Podcast shows <span className="text-sm font-normal text-muted-foreground">{podcastShows.length}</span></h3><p className="text-sm text-muted-foreground">Shows from the Podcast Index directory.</p></div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+            {podcastShows.map(show => <article key={show.id} className="rounded-xl bg-secondary/40 p-3"><button type="button" onClick={() => onSelectShow(show)} className="group block w-full text-left focus-visible:outline-2 focus-visible:outline-primary"><div className="mb-3 aspect-square overflow-hidden rounded-lg bg-gradient-to-br from-fuchsia-800 to-purple-950">{sanitizeUrl(show.image) ? <img src={sanitizeUrl(show.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center"><Mic className="size-12 text-white/70" /></div>}</div><p className="truncate font-semibold">{show.title}</p><p className="mt-1 truncate text-sm text-muted-foreground">{show.publisher || "Podcast show"}</p></button></article>)}
+          </div>
+        </section>
+      )}
+      {music.length > 0 && (
+        <section aria-labelledby="directory-music" className="space-y-4">
+          <div><h3 id="directory-music" className="text-xl font-bold">Music <span className="text-sm font-normal text-muted-foreground">{music.length}</span></h3><p className="text-sm text-muted-foreground">Music releases from Podcast Index music feeds. Open one to play it in Tuniverse.</p></div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+            {music.map(show => <PodcastIndexMusicCard key={show.id} show={show} />)}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
 function PodcastIndexShow({ show, tracks, isLoading, isError, onRetry, onPlay, onPlayTrack, favorites, onToggleFavorite, saving, userLoggedIn }: { show: PodcastShow; tracks: Track[]; isLoading: boolean; isError: boolean; onRetry: () => void; onPlay: () => void; onPlayTrack: (track: Track) => void; favorites: PodcastFavorite[]; onToggleFavorite: (favorite: PodcastFavorite, saved: boolean) => void; saving: boolean; userLoggedIn: boolean }) {
   const favorite = podcastFavoriteFromShow(show);
   const existingFavorite = findPodcastShowFavorite(show, favorites);
@@ -604,7 +644,7 @@ function PodcastIndexShow({ show, tracks, isLoading, isError, onRetry, onPlay, o
 
     <header className="flex flex-col gap-5 ostrify-detail-hero rounded-2xl p-6 sm:flex-row sm:items-center">
       <div className="size-32 shrink-0 overflow-hidden rounded-xl bg-secondary">{sanitizeUrl(show.image) ? <img src={sanitizeUrl(show.image)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center"><Mic className="size-12 text-muted-foreground" /></div>}</div>
-      <div className="min-w-0"><p className="text-sm font-semibold uppercase tracking-wider text-brand-violet">{show.source === "nostr" ? "Nostr podcast" : "Podcast Index show"}</p><h2 className="mt-2 break-words text-3xl font-bold">{show.title}</h2>{show.publisher && <p className="mt-1 text-muted-foreground">{show.publisher}</p>}{show.description && <p className="mt-3 line-clamp-3 text-sm text-muted-foreground">{show.description}</p>}<div className="mt-3 flex flex-wrap items-center gap-2"><SharePageButton title={show.title} pagePath={show.source === "nostr" && show.pubkey && /^[0-9a-f]{64}$/i.test(show.pubkey) ? `/podcasts/show/${show.pubkey.toLowerCase()}` : `/podcasts?source=directory&show=${encodeURIComponent(show.id)}`} pageType="podcast show" referenceTags={show.event ? [["q", show.event.id, "", show.event.pubkey]] : show.pubkey ? [["p", show.pubkey]] : show.feedUrl && sanitizeUrl(show.feedUrl) ? [["r", sanitizeUrl(show.feedUrl)!]] : []} /><PodcastFavoriteButton favorite={savedFavorite} saved={isSaved} onToggle={saved => onToggleFavorite(savedFavorite, saved)} pending={saving} userLoggedIn={userLoggedIn} /></div></div>
+      <div className="min-w-0"><p className="text-sm font-semibold uppercase tracking-wider text-brand-violet">{show.source === "nostr" ? "Nostr podcast" : show.medium === "music" ? "Music" : "Podcast Index show"}</p><h2 className="mt-2 break-words text-3xl font-bold">{show.title}</h2>{show.publisher && <p className="mt-1 text-muted-foreground">{show.publisher}</p>}{show.description && <p className="mt-3 line-clamp-3 text-sm text-muted-foreground">{show.description}</p>}<div className="mt-3 flex flex-wrap items-center gap-2"><SharePageButton title={show.title} pagePath={show.source === "nostr" && show.pubkey && /^[0-9a-f]{64}$/i.test(show.pubkey) ? `/podcasts/show/${show.pubkey.toLowerCase()}` : `/podcasts?source=directory&show=${encodeURIComponent(show.id)}`} pageType="podcast show" referenceTags={show.event ? [["q", show.event.id, "", show.event.pubkey]] : show.pubkey ? [["p", show.pubkey]] : show.feedUrl && sanitizeUrl(show.feedUrl) ? [["r", sanitizeUrl(show.feedUrl)!]] : []} /><PodcastFavoriteButton favorite={savedFavorite} saved={isSaved} onToggle={saved => onToggleFavorite(savedFavorite, saved)} pending={saving} userLoggedIn={userLoggedIn} /></div></div>
     </header>
     <div className="flex items-center justify-between gap-3"><div><h3 className="text-2xl font-bold">Episodes</h3><p className="text-sm text-muted-foreground">Latest episodes from this show’s RSS feed.</p></div>{show.source !== "nostr" && <Button type="button" onClick={onPlay} disabled={!tracks.length || isLoading}><Play className="size-4 fill-current" /> Play latest</Button>}</div>
     {isLoading && !tracks.length ? <TrackSkeletonGrid /> : isError && !tracks.length ? <p role="alert" className="text-sm text-destructive">Couldn’t load episodes. <button type="button" className="underline" onClick={onRetry}>Try again</button></p> : tracks.length ? <PodcastEpisodeList tracks={tracks} show={show} favorites={favorites} onToggleFavorite={onToggleFavorite} onPlayTrack={onPlayTrack} saving={saving} userLoggedIn={userLoggedIn} /> : <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No playable episodes were found for this show.</div>}
