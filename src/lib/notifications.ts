@@ -1,6 +1,7 @@
 import { verifyEvent } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { decodeBolt11 } from '@/lib/bolt11';
+import { MUSIC_TRACK_KINDS, eventToTrack } from '@/lib/music';
 import { BLOCKLIST_ID, parseBlocklistEvent, type BlocklistAction } from '@/lib/artistBlocklist';
 import { TAKEDOWN_LIST_ID, parseTakedownEvent } from '@/lib/audiobookTakedowns';
 import { ROOM_APP_TAG } from '@/lib/listeningRoom';
@@ -9,9 +10,15 @@ export const NOTIFICATION_STORE_PREFIX = 'ostrify-device-notifications-v2:';
 export const LEGACY_NOTIFICATION_STORE_PREFIX = 'ostrify-device-notifications-v1:';
 
 const HEX = /^[0-9a-f]{64}$/;
+const TUNIVERSE_FEED_ID = /^[1-9]\d{0,11}$/;
 const TUNIVERSE_FEED_URL = /^https:\/\/podcastindex\.org\/podcast\/([1-9]\d{0,11})$/;
+// Same artist URL shape as wavlakeArtistId in hooks/useWavlake.ts.
+const WAVLAKE_ARTIST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WAVLAKE_ARTIST_URL = /^https:\/\/wavlake\.com\/artist\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const ARTISTS_FOLLOW_SET_ID = 'ostrify-artists';
 /** Follow-set ids Ostrify counts as follows; also read by the notification bell. */
-export const OSTRIFY_FOLLOW_SET_IDS = ['ostrify-artists', 'ostrify-people'];
+export const OSTRIFY_FOLLOW_SET_IDS = [ARTISTS_FOLLOW_SET_ID, 'ostrify-people'];
+export const NOSTR_TRACK_KINDS: readonly number[] = MUSIC_TRACK_KINDS;
 const FOLLOW_SET_IDS = OSTRIFY_FOLLOW_SET_IDS;
 const NOTIFICATION_LIMIT = 100;
 const KNOWN_ZAP_LIMIT = 200;
@@ -44,10 +51,15 @@ export interface ZapNotification extends BaseNotification {
   message?: string;
 }
 
+export type ReleaseSource = 'tuniverse' | 'wavlake' | 'nostr';
+
 export interface ReleaseNotification extends BaseNotification {
   type: 'release';
-  feedId: string;
-  feedTitle: string;
+  source: ReleaseSource;
+  /** Tuniverse feed id, Wavlake artist UUID, or the artist's Nostr pubkey. */
+  artistId: string;
+  artist: string;
+  itemTitle?: string;
 }
 
 export type ModerationList = 'artists' | 'audiobooks';
@@ -79,7 +91,7 @@ export interface NotificationStore {
   /** Zap receipts created after this time notify; null until the first check. */
   zapSince: number | null;
   knownZaps: string[];
-  /** Tuniverse feed id -> newest item publish time already seen. */
+  /** `<source>:<artistId>` -> newest release time already seen (Tuniverse, Wavlake, Nostr). */
   feedNewest: Record<string, number>;
   feedsInitialized: boolean;
   /** `list|moderator|action|subject|at` keys of moderator list entries already seen. */
@@ -113,6 +125,12 @@ function isPositiveInt(value: unknown): value is number {
 
 function isHex(value: unknown): value is string {
   return typeof value === 'string' && HEX.test(value);
+}
+
+function isReleaseArtistId(source: ReleaseSource, value: string): boolean {
+  if (source === 'tuniverse') return TUNIVERSE_FEED_ID.test(value);
+  if (source === 'wavlake') return WAVLAKE_ARTIST_ID.test(value);
+  return isHex(value);
 }
 
 function isBlocklistAction(value: unknown): value is BlocklistAction {
@@ -150,10 +168,28 @@ function parseNotification(value: unknown): AppNotification | undefined {
           read,
         }
         : undefined;
-    case 'release':
-      return typeof value.feedId === 'string' && value.feedId && typeof value.feedTitle === 'string'
-        ? { type, id, feedId: value.feedId.slice(0, 20), feedTitle: value.feedTitle.slice(0, 200), createdAt, read }
-        : undefined;
+    case 'release': {
+      // Releases stored before Wavlake and Nostr sources existed carried only Tuniverse fields.
+      if (value.source === undefined && typeof value.feedId === 'string' && value.feedId && typeof value.feedTitle === 'string') {
+        return isReleaseArtistId('tuniverse', value.feedId)
+          ? { type, id, source: 'tuniverse', artistId: value.feedId, artist: value.feedTitle.slice(0, 200), createdAt, read }
+          : undefined;
+      }
+      if ((value.source !== 'tuniverse' && value.source !== 'wavlake' && value.source !== 'nostr') ||
+        typeof value.artistId !== 'string' || !isReleaseArtistId(value.source, value.artistId) ||
+        typeof value.artist !== 'string') return undefined;
+      const itemTitle = typeof value.itemTitle === 'string' && value.itemTitle ? value.itemTitle.slice(0, 200) : undefined;
+      return {
+        type,
+        id,
+        source: value.source,
+        artistId: value.artistId,
+        artist: value.artist.slice(0, 200),
+        ...(itemTitle ? { itemTitle } : {}),
+        createdAt,
+        read,
+      };
+    }
     case 'moderation':
       return (value.list === 'artists' || value.list === 'audiobooks') && isBlocklistAction(value.action) &&
         typeof value.subject === 'string' && value.subject && isHex(value.moderator) &&
@@ -169,6 +205,27 @@ function parseNumberRecord(value: unknown, keyCheck: (key: string) => boolean): 
   if (!isRecord(value)) return {};
   const entries = Object.entries(value).filter((entry): entry is [string, number] => keyCheck(entry[0]) && typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] >= 0);
   return Object.fromEntries(entries);
+}
+
+function parseReleaseNewest(value: unknown): Record<string, number> {
+  if (!isRecord(value)) return {};
+  const newest: Record<string, number> = {};
+  for (const [key, stamp] of Object.entries(value)) {
+    if (typeof stamp !== 'number' || !Number.isFinite(stamp) || stamp < 0) continue;
+    // Earlier versions keyed Tuniverse watermarks by bare feed id.
+    if (TUNIVERSE_FEED_ID.test(key)) {
+      newest[`tuniverse:${key}`] = stamp;
+      continue;
+    }
+    const separator = key.indexOf(':');
+    if (separator < 0) continue;
+    const source = key.slice(0, separator);
+    const artistId = key.slice(separator + 1);
+    if ((source === 'tuniverse' || source === 'wavlake' || source === 'nostr') && isReleaseArtistId(source, artistId)) {
+      newest[key] = stamp;
+    }
+  }
+  return newest;
 }
 
 /** Read a stored device notification store, including a legacy v1 store that only held follows. */
@@ -200,7 +257,7 @@ export function parseNotificationStore(raw: string | null): NotificationStore {
     roomsInitialized: value.roomsInitialized === true,
     zapSince: typeof value.zapSince === 'number' && Number.isFinite(value.zapSince) ? value.zapSince : null,
     knownZaps: filterStrings(value.knownZaps, KNOWN_ZAP_LIMIT),
-    feedNewest: parseNumberRecord(value.feedNewest, key => /^[1-9]\d{0,11}$/.test(key)),
+    feedNewest: parseReleaseNewest(value.feedNewest),
     feedsInitialized: value.feedsInitialized === true,
     moderationSeen: filterStrings(value.moderationSeen, MODERATION_SEEN_LIMIT),
     moderationInitialized: value.moderationInitialized === true,
@@ -221,8 +278,17 @@ export function mergeNotifications(existing: AppNotification[], incoming: AppNot
     .slice(0, NOTIFICATION_LIMIT);
 }
 
-/** Pubkeys and Tuniverse feed ids from the user's own Ostrify follow sets. */
-export function parseOwnFollows(events: NostrEvent[], self: string): { pubkeys: string[]; feedIds: string[] } {
+export interface OwnFollows {
+  /** Followed people for room notifications: both Ostrify follow sets. */
+  pubkeys: string[];
+  /** Followed artist pubkeys (Nostr artists) from the artists set only. */
+  artistPubkeys: string[];
+  tuniverseFeedIds: string[];
+  wavlakeArtistIds: string[];
+}
+
+/** Pubkeys and artist ids from the user's own Ostrify follow sets. */
+export function parseOwnFollows(events: NostrEvent[], self: string): OwnFollows {
   const latest = new Map<string, NostrEvent>();
   for (const event of events) {
     if (event.kind !== 30000 || event.pubkey !== self) continue;
@@ -234,18 +300,30 @@ export function parseOwnFollows(events: NostrEvent[], self: string): { pubkeys: 
     }
   }
   const pubkeys = new Set<string>();
-  const feedIds = new Set<string>();
-  for (const event of latest.values()) {
+  const artistPubkeys = new Set<string>();
+  const tuniverseFeedIds = new Set<string>();
+  const wavlakeArtistIds = new Set<string>();
+  for (const [setId, event] of latest) {
     for (const [name, value] of event.tags) {
       if (!value) continue;
-      if (name === 'p' && isHex(value) && value !== self) pubkeys.add(value);
+      if (name === 'p' && isHex(value) && value !== self) {
+        pubkeys.add(value);
+        if (setId === ARTISTS_FOLLOW_SET_ID) artistPubkeys.add(value);
+      }
       if (name === 'i') {
         const feedId = TUNIVERSE_FEED_URL.exec(value)?.[1];
-        if (feedId) feedIds.add(feedId);
+        if (feedId) tuniverseFeedIds.add(feedId);
+        const wavlakeId = WAVLAKE_ARTIST_URL.exec(value)?.[1];
+        if (wavlakeId) wavlakeArtistIds.add(wavlakeId.toLowerCase());
       }
     }
   }
-  return { pubkeys: [...pubkeys].sort(), feedIds: [...feedIds].sort() };
+  return {
+    pubkeys: [...pubkeys].sort(),
+    artistPubkeys: [...artistPubkeys].sort(),
+    tuniverseFeedIds: [...tuniverseFeedIds].sort(),
+    wavlakeArtistIds: [...wavlakeArtistIds].sort(),
+  };
 }
 
 export interface LatestRoom {
@@ -403,29 +481,69 @@ export function planZapNotifications(
   };
 }
 
-export interface FeedSummary {
-  feedId: string;
-  title: string;
+export interface ReleaseSummary {
+  source: ReleaseSource;
+  artistId: string;
+  artist: string;
   newestItemAt?: number;
+  itemTitle?: string;
 }
 
-/** Notify when a followed Tuniverse feed has a newer item than the last check saw. */
+/** Store key for one followed artist's release watermark. */
+export function releaseKey(release: Pick<ReleaseSummary, 'source' | 'artistId'>): string {
+  return `${release.source}:${release.artistId}`;
+}
+
+/**
+ * Notify when a followed artist (Tuniverse, Wavlake or Nostr) publishes something newer than the last check saw.
+ * An artist seen for the first time is only recorded: following them does not announce their back catalogue.
+ */
 export function planReleaseNotifications(
-  feeds: FeedSummary[],
+  releases: ReleaseSummary[],
   prev: { feedNewest: Record<string, number>; feedsInitialized: boolean },
 ): { notifications: ReleaseNotification[]; feedNewest: Record<string, number>; feedsInitialized: true } {
   const newest = { ...prev.feedNewest };
   const notifications: ReleaseNotification[] = [];
-  for (const feed of feeds) {
-    if (!feed.newestItemAt || !Number.isFinite(feed.newestItemAt) || feed.newestItemAt <= 0) continue;
-    const known = newest[feed.feedId] ?? 0;
-    if (prev.feedsInitialized && feed.newestItemAt > known) {
-      notifications.push({ type: 'release', id: `release:${feed.feedId}:${feed.newestItemAt}`, feedId: feed.feedId, feedTitle: feed.title.slice(0, 200), createdAt: feed.newestItemAt, read: false });
+  for (const release of releases) {
+    if (!release.newestItemAt || !Number.isFinite(release.newestItemAt) || release.newestItemAt <= 0) continue;
+    const key = releaseKey(release);
+    const known = newest[key];
+    if (prev.feedsInitialized && known !== undefined && release.newestItemAt > known) {
+      notifications.push({
+        type: 'release',
+        id: `release:${key}:${release.newestItemAt}`,
+        source: release.source,
+        artistId: release.artistId,
+        artist: release.artist.slice(0, 200),
+        ...(release.itemTitle ? { itemTitle: release.itemTitle.slice(0, 200) } : {}),
+        createdAt: release.newestItemAt,
+        read: false,
+      });
     }
-    newest[feed.feedId] = Math.max(known, feed.newestItemAt);
+    newest[key] = Math.max(known ?? 0, release.newestItemAt);
   }
   notifications.sort((left, right) => right.createdAt - left.createdAt);
   return { notifications, feedNewest: newest, feedsInitialized: true };
+}
+
+/** The newest audio track per followed Nostr artist, from track events already fetched by the bell. */
+export function parseNostrArtistReleases(events: NostrEvent[], opts: { artists: string[]; self: string }): ReleaseSummary[] {
+  const artists = new Set(opts.artists.filter(artist => artist !== opts.self));
+  const newest = new Map<string, { at: number; artist: string; title: string }>();
+  for (const event of [...events].sort((left, right) => right.created_at - left.created_at)) {
+    if (!NOSTR_TRACK_KINDS.includes(event.kind) || !artists.has(event.pubkey)) continue;
+    if (!isPositiveInt(event.created_at) || newest.has(event.pubkey)) continue;
+    const track = eventToTrack(event);
+    if (!track) continue;
+    newest.set(event.pubkey, { at: event.created_at, artist: track.artist ?? '', title: track.title });
+  }
+  return [...newest].map(([artistId, item]) => ({
+    source: 'nostr' as const,
+    artistId,
+    artist: item.artist.slice(0, 200),
+    newestItemAt: item.at,
+    ...(item.title ? { itemTitle: item.title.slice(0, 200) } : {}),
+  })).sort((left, right) => (right.newestItemAt ?? 0) - (left.newestItemAt ?? 0));
 }
 
 export interface ModerationEntry {

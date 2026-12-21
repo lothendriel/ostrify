@@ -17,14 +17,17 @@ import { TAKEDOWN_LIST_ID } from '@/lib/audiobookTakedowns';
 import { isModeratorHubUser } from '@/lib/moderatorHub';
 import { ROOM_APP_TAG } from '@/lib/listeningRoom';
 import { fetchPodcastIndexFeedSummary } from '@/lib/podcastIndexFeed';
+import { fetchWavlakeArtistRelease } from '@/lib/wavlakeReleases';
 import {
   LEGACY_NOTIFICATION_STORE_PREFIX,
   NOTIFICATION_STORE_PREFIX,
+  NOSTR_TRACK_KINDS,
   OSTRIFY_FOLLOW_SET_IDS,
   emptyNotificationStore,
   mergeNotifications,
   parseLatestRooms,
   parseModerationEntries,
+  parseNostrArtistReleases,
   parseNotificationStore,
   parseOwnFollows,
   parseZapReceipts,
@@ -33,8 +36,9 @@ import {
   planRoomNotifications,
   planZapNotifications,
   type AppNotification,
-  type FeedSummary,
   type NotificationStore,
+  type OwnFollows,
+  type ReleaseSummary,
 } from '@/lib/notifications';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -43,7 +47,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 const HEX_PUBKEY = /^[0-9a-f]{64}$/;
 const NOTIFICATIONS_UPDATED_EVENT = 'ostrify-notifications-updated';
-const MAX_FOLLOWED_FEEDS = 8;
+const MAX_REMOTE_ARTISTS = 8;
 
 function readStore(pubkey: string): NotificationStore {
   try {
@@ -158,8 +162,8 @@ function useNotificationsModel() {
     refetchOnWindowFocus: true,
     refetchInterval: 60_000,
     retry: 1,
-    queryFn: async ({ signal }): Promise<{ followed: { pubkeys: string[]; feedIds: string[] }; events: NostrEvent[] }> => {
-      if (!user) return { followed: { pubkeys: [], feedIds: [] }, events: [] };
+    queryFn: async ({ signal }): Promise<{ followed: OwnFollows; events: NostrEvent[] }> => {
+      if (!user) return { followed: parseOwnFollows([], ''), events: [] };
       const querySignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
       const relayUrls = extraRelayKey.split('|');
       const ownSets = await queryLibraryEvents(
@@ -174,6 +178,9 @@ function useNotificationsModel() {
       if (followed.pubkeys.length) {
         filters.push({ kinds: [30311], authors: followed.pubkeys, '#t': [ROOM_APP_TAG], limit: 300 });
       }
+      if (followed.artistPubkeys.length) {
+        filters.push({ kinds: [...NOSTR_TRACK_KINDS], authors: followed.artistPubkeys, limit: 200 });
+      }
       if (isModerator) {
         filters.push({ kinds: [30078], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], '#d': [BLOCKLIST_ID, TAKEDOWN_LIST_ID], limit: 20 });
       }
@@ -182,21 +189,34 @@ function useNotificationsModel() {
     },
   });
 
-  // Releases: one Podcast Index Worker request per followed Tuniverse feed, at most every 10 minutes.
-  const feedKey = (extrasQuery.data?.followed.feedIds ?? []).slice(0, MAX_FOLLOWED_FEEDS).join(',');
+  // Tuniverse feeds (Podcast Index Worker) and Wavlake artists: one request per followed artist, at most every 10 minutes.
+  const tuniverseKey = (extrasQuery.data?.followed.tuniverseFeedIds ?? []).slice(0, MAX_REMOTE_ARTISTS).join(',');
+  const wavlakeKey = (extrasQuery.data?.followed.wavlakeArtistIds ?? []).slice(0, MAX_REMOTE_ARTISTS).join(',');
   const feedsQuery = useQuery({
-    queryKey: ['ostrify-notifications-feeds', user?.pubkey ?? '', feedKey],
-    enabled: !!user && !!feedKey,
+    queryKey: ['ostrify-notifications-releases', user?.pubkey ?? '', tuniverseKey, wavlakeKey],
+    enabled: !!user && !!(tuniverseKey || wavlakeKey),
     staleTime: 10 * 60_000,
     refetchInterval: 10 * 60_000,
     refetchOnWindowFocus: false,
     retry: false,
-    queryFn: async ({ signal }): Promise<FeedSummary[]> => {
-      const ids = feedKey.split(',').filter(Boolean);
-      const results = await Promise.allSettled(ids.map(id => fetchPodcastIndexFeedSummary(id, signal)));
+    queryFn: async ({ signal }): Promise<ReleaseSummary[]> => {
+      const feedIds = tuniverseKey.split(',').filter(Boolean);
+      const wavlakeIds = wavlakeKey.split(',').filter(Boolean);
+      const results = await Promise.allSettled([
+        ...feedIds.map(async (feedId): Promise<ReleaseSummary> => {
+          const feed = await fetchPodcastIndexFeedSummary(feedId, signal);
+          return {
+            source: 'tuniverse',
+            artistId: feed.feedId,
+            artist: feed.title,
+            ...(feed.newestItemAt ? { newestItemAt: feed.newestItemAt } : {}),
+          };
+        }),
+        ...wavlakeIds.map(feedId => fetchWavlakeArtistRelease(feedId, signal)),
+      ]);
       if (signal.aborted) throw signal.reason;
       const feeds = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-      if (!feeds.length) throw new Error('Followed feeds are unavailable.');
+      if (!feeds.length) throw new Error('Followed artists are unavailable.');
       return feeds;
     },
   });
@@ -283,11 +303,13 @@ function useNotificationsModel() {
       }
     }
 
-    if (feeds) {
-      const releases = planReleaseNotifications(feeds, { feedNewest: next.feedNewest, feedsInitialized: next.feedsInitialized });
-      add(releases.notifications);
-      setIfChanged('feedNewest', releases.feedNewest);
-      setIfChanged('feedsInitialized', releases.feedsInitialized);
+    const nostrReleases = data ? parseNostrArtistReleases(data.events, { artists: data.followed.artistPubkeys, self: userPubkey }) : [];
+    const releases = [...nostrReleases, ...(feeds ?? [])];
+    if (releases.length) {
+      const planned = planReleaseNotifications(releases, { feedNewest: next.feedNewest, feedsInitialized: next.feedsInitialized });
+      add(planned.notifications);
+      setIfChanged('feedNewest', planned.feedNewest);
+      setIfChanged('feedsInitialized', planned.feedsInitialized);
     }
 
     if (changed) writeStore(userPubkey, next);
@@ -345,7 +367,8 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
     : notification.type === 'room-live' ? notification.host
       : notification.type === 'zap' ? notification.sender
         : notification.type === 'moderation' ? notification.moderator
-          : undefined;
+          : notification.source === 'nostr' ? notification.artistId
+            : undefined;
   const author = useAuthorInfo(authorPubkey);
 
   switch (notification.type) {
@@ -379,15 +402,25 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
           <NotificationTime createdAt={notification.createdAt} />
         </div>
       </RowShell>;
-    case 'release':
+    case 'release': {
+      const link = notification.source === 'tuniverse' ? `/tuniverse/artist/${notification.artistId}`
+        : notification.source === 'wavlake' ? `/wavlake/artist/${notification.artistId}`
+          : `/${nip19.npubEncode(notification.artistId)}`;
+      const sourceText = notification.source === 'tuniverse' ? 'has something new on Tuniverse'
+        : notification.source === 'wavlake' ? 'released something new on Wavlake'
+          : 'released a new track on Nostr';
       return <RowShell read={notification.read}>
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Disc3 className="size-5 text-primary" /></div>
+        {notification.source === 'nostr'
+          ? <AuthorAvatar name={author.name} avatar={author.avatar} />
+          : <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Disc3 className="size-5 text-primary" /></div>}
         <div className="min-w-0 flex-1">
-          <Link to={`/tuniverse/artist/${notification.feedId}`} onClick={close} className="font-semibold hover:underline">{notification.feedTitle}</Link>
-          <p className="text-sm text-muted-foreground">has something new on Tuniverse</p>
+          <Link to={link} onClick={close} className="font-semibold hover:underline">{notification.source === 'nostr' ? author.name : notification.artist}</Link>
+          <p className="text-sm text-muted-foreground">{sourceText}</p>
+          {notification.itemTitle && <p className="truncate text-sm">“{notification.itemTitle}”</p>}
           <NotificationTime createdAt={notification.createdAt} />
         </div>
       </RowShell>;
+    }
     case 'moderation': {
       const detail = notification.list === 'artists'
         ? (notification.action === 'block' ? 'blocked an artist on the Ostrify blocklist' : 'unblocked an artist on the Ostrify blocklist')

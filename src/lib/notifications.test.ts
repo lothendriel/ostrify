@@ -6,6 +6,7 @@ import {
   mergeNotifications,
   parseLatestRooms,
   parseModerationEntries,
+  parseNostrArtistReleases,
   parseNotificationStore,
   parseOwnFollows,
   parseZapReceipts,
@@ -37,11 +38,12 @@ function event(partial: Partial<NostrEvent> & { pubkey: string }): NostrEvent {
 }
 
 describe('parseOwnFollows', () => {
-  it('reads pubkeys and Tuniverse feed ids from the newest set of each kind', () => {
+  const wavlake = '12345678-1234-1234-1234-123456789abc';
+  it('reads pubkeys, Tuniverse feeds and Wavlake artists from the newest set of each kind', () => {
     const events = [
       event({ pubkey: self, kind: 30000, created_at: 100, tags: [['d', 'ostrify-artists'], ['p', alice], ['i', 'https://podcastindex.org/podcast/42']] }),
-      event({ pubkey: self, kind: 30000, created_at: 200, tags: [['d', 'ostrify-artists'], ['p', bob], ['i', 'https://podcastindex.org/podcast/77'], ['i', 'https://wavlake.com/artist/123']] }),
-      event({ pubkey: self, kind: 30000, created_at: 150, tags: [['d', 'ostrify-people'], ['p', carol], ['p', self], ['p', 'not-hex']] }),
+      event({ pubkey: self, kind: 30000, created_at: 200, tags: [['d', 'ostrify-artists'], ['p', bob], ['i', 'https://podcastindex.org/podcast/77'], ['i', `https://wavlake.com/artist/${wavlake.toUpperCase()}`], ['i', 'https://wavlake.com/artist/123'], ['i', 'https://example.com/artist/456']] }),
+      event({ pubkey: self, kind: 30000, created_at: 150, tags: [['d', 'ostrify-people'], ['p', carol], ['p', self], ['p', 'not-hex'], ['i', 'https://podcastindex.org/podcast/99']] }),
       // Older set for the same d is ignored.
       event({ pubkey: self, kind: 30000, created_at: 50, tags: [['d', 'ostrify-people'], ['p', alice]] }),
       // Another app's follow set is ignored.
@@ -51,12 +53,14 @@ describe('parseOwnFollows', () => {
     ];
     expect(parseOwnFollows(events, self)).toEqual({
       pubkeys: [bob, carol],
-      feedIds: ['77'],
+      artistPubkeys: [bob],
+      tuniverseFeedIds: ['77', '99'],
+      wavlakeArtistIds: [wavlake],
     });
   });
 
   it('returns empty lists when nothing is followed', () => {
-    expect(parseOwnFollows([], self)).toEqual({ pubkeys: [], feedIds: [] });
+    expect(parseOwnFollows([], self)).toEqual({ pubkeys: [], artistPubkeys: [], tuniverseFeedIds: [], wavlakeArtistIds: [] });
   });
 });
 
@@ -195,31 +199,94 @@ describe('planZapNotifications', () => {
 });
 
 describe('planReleaseNotifications', () => {
-  const feeds = [{ feedId: '42', title: 'New Album', newestItemAt: 500 }];
+  const tuniverse = { source: 'tuniverse', artistId: '42', artist: 'New Album', newestItemAt: 500 } as const;
 
   it('records first-run baselines without notifying', () => {
-    const plan = planReleaseNotifications(feeds, { feedNewest: {}, feedsInitialized: false });
+    const plan = planReleaseNotifications([tuniverse], { feedNewest: {}, feedsInitialized: false });
     expect(plan.notifications).toEqual([]);
-    expect(plan.feedNewest).toEqual({ '42': 500 });
+    expect(plan.feedNewest).toEqual({ 'tuniverse:42': 500 });
     expect(plan.feedsInitialized).toBe(true);
   });
 
-  it('notifies when a followed feed publishes something newer', () => {
-    const plan = planReleaseNotifications([{ feedId: '42', title: 'New Album', newestItemAt: 900 }], { feedNewest: { '42': 500 }, feedsInitialized: true });
+  it('notifies when a followed artist publishes something newer', () => {
+    const plan = planReleaseNotifications([{ ...tuniverse, newestItemAt: 900 }], { feedNewest: { 'tuniverse:42': 500 }, feedsInitialized: true });
     expect(plan.notifications).toEqual([
-      { type: 'release', id: 'release:42:900', feedId: '42', feedTitle: 'New Album', createdAt: 900, read: false },
+      { type: 'release', id: 'release:tuniverse:42:900', source: 'tuniverse', artistId: '42', artist: 'New Album', createdAt: 900, read: false },
     ]);
-    const same = planReleaseNotifications(feeds, { feedNewest: plan.feedNewest, feedsInitialized: true });
+    const same = planReleaseNotifications([tuniverse], { feedNewest: plan.feedNewest, feedsInitialized: true });
     expect(same.notifications).toEqual([]);
-    const older = planReleaseNotifications([{ feedId: '42', title: 'New Album', newestItemAt: 100 }], { feedNewest: plan.feedNewest, feedsInitialized: true });
+    const older = planReleaseNotifications([{ ...tuniverse, newestItemAt: 100 }], { feedNewest: plan.feedNewest, feedsInitialized: true });
     expect(older.notifications).toEqual([]);
-    expect(older.feedNewest).toEqual({ '42': 900 });
+    expect(older.feedNewest).toEqual({ 'tuniverse:42': 900 });
+  });
+
+  it('covers Tuniverse, Wavlake and Nostr artists separately and seeds newly followed artists silently', () => {
+    const wavlakeId = '12345678-1234-1234-1234-123456789abc';
+    const seeded = planReleaseNotifications([
+      { source: 'tuniverse', artistId: '42', artist: 'Feed', newestItemAt: 500 },
+      { source: 'wavlake', artistId: wavlakeId, artist: 'Lake Artist', newestItemAt: 600 },
+      { source: 'nostr', artistId: alice, artist: 'Nostr Artist', newestItemAt: 700, itemTitle: 'First' },
+    ], { feedNewest: {}, feedsInitialized: false });
+    expect(seeded.feedNewest).toEqual({ 'tuniverse:42': 500, [`wavlake:${wavlakeId}`]: 600, [`nostr:${alice}`]: 700 });
+
+    const plan = planReleaseNotifications([
+      { source: 'wavlake', artistId: wavlakeId, artist: 'Lake Artist', newestItemAt: 800, itemTitle: 'New Song' },
+      { source: 'nostr', artistId: alice, artist: 'Nostr Artist', newestItemAt: 850, itemTitle: 'Second' },
+      { source: 'nostr', artistId: bob, artist: 'Newly Followed', newestItemAt: 999 },
+      { source: 'tuniverse', artistId: '42', artist: 'Feed', newestItemAt: 500 },
+    ], { feedNewest: seeded.feedNewest, feedsInitialized: true });
+    expect(plan.notifications).toEqual([
+      { type: 'release', id: `release:nostr:${alice}:850`, source: 'nostr', artistId: alice, artist: 'Nostr Artist', itemTitle: 'Second', createdAt: 850, read: false },
+      { type: 'release', id: `release:wavlake:${wavlakeId}:800`, source: 'wavlake', artistId: wavlakeId, artist: 'Lake Artist', itemTitle: 'New Song', createdAt: 800, read: false },
+    ]);
+    expect(plan.feedNewest).toEqual({
+      ...seeded.feedNewest,
+      [`wavlake:${wavlakeId}`]: 800,
+      [`nostr:${alice}`]: 850,
+      [`nostr:${bob}`]: 999,
+    });
   });
 
   it('ignores feeds without a publish date', () => {
-    const plan = planReleaseNotifications([{ feedId: '42', title: 'New Album' }], { feedNewest: { '42': 500 }, feedsInitialized: true });
+    const plan = planReleaseNotifications([{ ...tuniverse, newestItemAt: undefined }], { feedNewest: { 'tuniverse:42': 500 }, feedsInitialized: true });
     expect(plan.notifications).toEqual([]);
-    expect(plan.feedNewest).toEqual({ '42': 500 });
+    expect(plan.feedNewest).toEqual({ 'tuniverse:42': 500 });
+  });
+});
+
+describe('parseNostrArtistReleases', () => {
+  const track = (overrides: Partial<{ pubkey: string; created_at: number; title: string; artist: string; url: string; kind: number }> = {}) => event({
+    kind: overrides.kind ?? 32123,
+    pubkey: overrides.pubkey ?? alice,
+    created_at: overrides.created_at ?? 100,
+    tags: [
+      ['d', `track-${overrides.created_at ?? 100}`],
+      ['title', overrides.title ?? 'Song'],
+      ['artist', overrides.artist ?? 'Alice'],
+      ['url', overrides.url ?? 'https://cdn.example.com/song.mp3'],
+    ],
+  });
+
+  it('takes the newest audio track per followed Nostr artist', () => {
+    const releases = parseNostrArtistReleases([
+      track({ created_at: 100, title: 'Old Song' }),
+      track({ created_at: 300, title: 'New Song', artist: 'Alice' }),
+      track({ pubkey: bob, created_at: 400, title: 'Bob Track' }),
+      // Not followed (people set only is not passed here) and self are ignored.
+      track({ pubkey: carol, created_at: 500, title: 'Carol Track' }),
+      track({ pubkey: self, created_at: 600, title: 'Own Track' }),
+      // A kind 31337 event without audio data is not a track.
+      event({ kind: 31337, pubkey: alice, created_at: 700, tags: [['d', 'score'], ['title', 'Game score: 99']], content: 'score' }),
+    ], { artists: [alice, bob, self], self });
+    expect(releases).toEqual([
+      { source: 'nostr', artistId: bob, artist: 'Alice', newestItemAt: 400, itemTitle: 'Bob Track' },
+      { source: 'nostr', artistId: alice, artist: 'Alice', newestItemAt: 300, itemTitle: 'New Song' },
+    ]);
+  });
+
+  it('returns nothing when no followed artist has an audio track', () => {
+    expect(parseNostrArtistReleases([], { artists: [alice], self })).toEqual([]);
+    expect(parseNostrArtistReleases([track({ pubkey: carol })], { artists: [alice], self })).toEqual([]);
   });
 });
 
@@ -294,6 +361,31 @@ describe('notification store', () => {
     }));
     expect(store.notifications.map(n => n.id)).toEqual(['f1', 'z1']);
     expect(store.knownFollowers).toEqual([alice]);
+  });
+
+  it('upgrades release data saved before Wavlake and Nostr sources existed', () => {
+    const wavlakeId = '12345678-1234-1234-1234-123456789abc';
+    const store = parseNotificationStore(JSON.stringify({
+      feedNewest: { '42': 500, 'tuniverse:77': 600, nonsense: 1, [`nostr:${alice}`]: 700, [`wavlake:${wavlakeId}`]: 800 },
+      notifications: [{ type: 'release', id: 'release:42:500', feedId: '42', feedTitle: 'Old Feed', createdAt: 500, read: true }],
+    }));
+    expect(store.feedNewest).toEqual({ 'tuniverse:42': 500, 'tuniverse:77': 600, [`nostr:${alice}`]: 700, [`wavlake:${wavlakeId}`]: 800 });
+    expect(store.notifications).toEqual([
+      { type: 'release', id: 'release:42:500', source: 'tuniverse', artistId: '42', artist: 'Old Feed', createdAt: 500, read: true },
+    ]);
+  });
+
+  it('keeps release notifications for known sources and drops unknown ones', () => {
+    const store = parseNotificationStore(JSON.stringify({
+      notifications: [
+        { type: 'release', id: 'r1', source: 'spotify', artistId: 'x', artist: 'y', createdAt: 1, read: false },
+        { type: 'release', id: 'r2', source: 'nostr', artistId: alice, artist: 'Alice', itemTitle: 'Song', createdAt: 2, read: false },
+        { type: 'release', id: 'r3', source: 'wavlake', artistId: 'not-a-uuid', artist: 'Lake', createdAt: 3, read: false },
+      ],
+    }));
+    expect(store.notifications).toEqual([
+      { type: 'release', id: 'r2', source: 'nostr', artistId: alice, artist: 'Alice', itemTitle: 'Song', createdAt: 2, read: false },
+    ]);
   });
 
   it('merges, dedupes and sorts by newest first, capped at 100', () => {

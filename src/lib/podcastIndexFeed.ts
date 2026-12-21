@@ -1,4 +1,8 @@
-import type { FeedSummary } from '@/lib/notifications';
+export interface FeedSummary {
+  feedId: string;
+  title: string;
+  newestItemAt?: number;
+}
 
 const PODCAST_INDEX_WORKER = (import.meta.env.VITE_PODCAST_INDEX_WORKER_URL ?? 'https://ostrify.lothendriel.workers.dev').replace(/\/$/, '');
 const FEED_ID = /^[1-9]\d{0,11}$/;
