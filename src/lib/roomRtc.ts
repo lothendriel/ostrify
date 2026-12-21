@@ -46,14 +46,16 @@ export type RoomMeshMessage =
   | { t: "presence"; pubkey: string; at: number; leaving?: boolean }
   | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number }
   | { t: "chat"; event: RoomMeshChatEvent }
+  | { t: "collab-op"; event: RoomMeshChatEvent }
+  | { t: "collab-presence"; pubkey: string; at: number; trackId: string | null; leaving?: boolean }
   | { t: "ping"; id: number; sentAt: number }
   | { t: "pong"; id: number; sentAt: number; at: number };
 
 /**
- * Shape check for a chat event received over the mesh. This does NOT prove authorship: the caller must
- * also run `verifyEvent` (signature and id) and check the room tag before trusting it.
+ * Shape check for a signed Nostr event received over the mesh. This does NOT prove authorship: the
+ * caller must also run `verifyEvent` (signature and id) and check its kind and tags before trusting it.
  */
-export function parseRoomChatEvent(value: unknown): RoomMeshChatEvent | undefined {
+export function parseMeshEvent(value: unknown): NostrEventLike | undefined {
   if (!value || typeof value !== "object") return undefined;
   const e = value as Record<string, unknown>;
   if (typeof e.id !== "string" || !/^[0-9a-f]{64}$/.test(e.id)) return undefined;
@@ -64,6 +66,11 @@ export function parseRoomChatEvent(value: unknown): RoomMeshChatEvent | undefine
   if (typeof e.content !== "string" || e.content.length > 16_384) return undefined;
   if (!Array.isArray(e.tags) || e.tags.length > 50 || !e.tags.every(t => Array.isArray(t) && t.every(x => typeof x === "string"))) return undefined;
   return { id: e.id, pubkey: e.pubkey, created_at: e.created_at, kind: e.kind, tags: e.tags as string[][], content: e.content, sig: e.sig };
+}
+
+/** Shape check for a chat event received over the mesh. Same rules as any other signed event. */
+export function parseRoomChatEvent(value: unknown): RoomMeshChatEvent | undefined {
+  return parseMeshEvent(value);
 }
 
 /**

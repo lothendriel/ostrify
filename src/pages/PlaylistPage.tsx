@@ -27,6 +27,8 @@ import { TrackList } from "@/components/music/TrackList";
 import { CreatePlaylistDialog } from "@/components/music/CreatePlaylistDialog";
 import { SharePlaylistButton } from "@/components/music/SharePlaylistButton";
 import { PlaylistCollaboratorsSection } from "@/components/music/PlaylistCollaborators";
+import { PlaylistCursorMarker } from "@/components/music/PlaylistLivePresence";
+import { useCollabPlaylistLive } from "@/hooks/useCollabPlaylistLive";
 import type { Track } from "@/lib/music";
 
 type PlaylistSort = "original" | "title" | "artist";
@@ -75,6 +77,13 @@ const PlaylistPage = () => {
   const isOtherStreamsFavorites = ownerPlaylist?.isOtherStreamsFavorites ?? false;
   const isRegularOwnerPlaylist = !!ownerPlaylist && !isLiked && !isTunestrFavorites && !isOtherStreamsFavorites;
 
+  // Live edits and presence over the WebRTC mesh while a collaborative playlist is open.
+  const live = useCollabPlaylistLive(
+    available && id && collaborators.length > 0 && ownerPubkey
+      ? { ownerPubkey, id, collaborators }
+      : undefined,
+  );
+
   const playlistLoading = isOwn ? own.isLoading : collab.isLoading;
   const isFetchingLibrary = isOwn ? own.isFetching : collab.isFetching;
   const isLibraryError = isOwn ? own.isError : collab.isError;
@@ -84,6 +93,14 @@ const PlaylistPage = () => {
 
   const { data, isLoading, isFetching, refetch } = useTracksByIds(trackIds);
   const tracks = useMemo(() => data?.tracks ?? [], [data]);
+  const trackTitles = useMemo(() => new Map(tracks.map(track => [track.id, track.title])), [tracks]);
+  const cursorMarkers = useMemo(() => {
+    const markers: Record<string, string[]> = {};
+    for (const person of live.presence.values()) {
+      if (person.trackId) (markers[person.trackId] ??= []).push(person.pubkey);
+    }
+    return markers;
+  }, [live.presence]);
   const { removeFromPlaylist, reorderPlaylist, deletePlaylist } = usePlaylistActions();
   const { removeTrack: removeCollabTrack, reorder: reorderCollab } = useCollabPlaylistActions();
   const [editOpen, setEditOpen] = useState(false);
@@ -236,6 +253,7 @@ const PlaylistPage = () => {
           <PlaylistCollaboratorsSection
             playlist={{ id, title, ownerPubkey, collaborators }}
             canInvite={isRegularOwnerPlaylist}
+            live={{ presence: live.presence, trackTitle: trackId => trackTitles.get(trackId) }}
           />
         )}
         <div className="mb-4"><LibrarySyncStatus name="This playlist" hasReadRelays={hasReadRelays} isFetching={isFetchingLibrary} isError={isLibraryError} isPartial={isPartial} onRetry={() => Promise.all([refetchLibrary(), refetch()])} isRetrying={isFetchingLibrary || isFetching} extraIssues={data?.unavailable ? [{ label: `${data.unavailable} saved track${data.unavailable === 1 ? '' : 's'} couldn't be loaded; they remain in your playlist` }] : []} /></div>
@@ -273,6 +291,10 @@ const PlaylistPage = () => {
               isLoading={isLoading}
               onRemove={handleRemove}
               onReorder={sort === "original" && !filter.trim() && available && !isLiked && !isTunestrFavorites ? handleReorder : undefined}
+              onRowFocus={collaborators.length > 0 ? track => live.cursor(track.id) : undefined}
+              renderRowMarkers={track => cursorMarkers[track.id]?.length
+                ? <span className="flex shrink-0 items-center gap-1">{cursorMarkers[track.id].map(pubkey => <PlaylistCursorMarker key={pubkey} pubkey={pubkey} />)}</span>
+                : null}
               emptyMessage={data?.unavailable ? "Your saved songs couldn't be loaded." : sharedPlaylist ? "This playlist is empty. Collaborators can add songs from anywhere using the + menu." : "This playlist is empty. Add songs from anywhere using the + menu."}
             />}
       </div>

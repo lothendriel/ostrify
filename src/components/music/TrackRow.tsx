@@ -32,14 +32,19 @@ interface TrackRowProps {
   onDragEnd?: () => void;
   draggable?: boolean;
   trailingAction?: ReactNode;
+  /** Extra badges shown next to the title, such as collaborators who are on this track. */
+  markers?: ReactNode;
+  /** Called when the row is clicked or starts being dragged. */
+  onActivate?: () => void;
 }
 
-export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction }: TrackRowProps) {
+export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction, markers, onActivate }: TrackRowProps) {
   const player = usePlayer();
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
 
   const handlePlay = () => {
+    onActivate?.();
     if (isCurrent) {
       player.togglePlay();
     } else {
@@ -88,7 +93,10 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
       <div className="flex items-center gap-3 min-w-0">
         <button type="button" onClick={handlePlay} aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`} className="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-primary"><TrackArtwork track={track} className="w-10 h-10" /></button>
         <div className="min-w-0">
-          <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("block truncate font-medium hover:underline focus-visible:underline", isCurrent && "text-primary")} title={`View details for ${track.title}`}>{track.title}</Link>
+          <div className="flex min-w-0 items-center gap-2">
+            <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("block min-w-0 truncate font-medium hover:underline focus-visible:underline", isCurrent && "text-primary")} title={`View details for ${track.title}`}>{track.title}</Link>
+            {markers}
+          </div>
           <div className="truncate text-sm text-muted-foreground">
             <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />
           </div>

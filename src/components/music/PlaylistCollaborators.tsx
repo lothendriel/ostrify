@@ -9,8 +9,17 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useFollowedPeople, useMutualPeople } from '@/hooks/useFollowedPeople';
 import { usePlaylistActions } from '@/hooks/usePlaylists';
 import { useToast } from '@/hooks/useToast';
+import type { CollabPresence } from '@/lib/collabPlaylistLive';
 
 const HEX64 = /^[0-9a-f]{64}$/i;
+
+/** Live presence shared over the collaborator mesh while this playlist page is open. */
+export interface PlaylistLiveInfo {
+  /** Other collaborators who have the playlist open right now. */
+  presence: ReadonlyMap<string, CollabPresence>;
+  /** Title for a track id, when it is still in the playlist. */
+  trackTitle: (trackId: string) => string | undefined;
+}
 
 export interface CollaborativePlaylistInfo {
   id: string;
@@ -34,7 +43,7 @@ function shortKey(pubkey: string): string {
  * The collaborators strip on a playlist page. The owner can invite people to edit the playlist
  * together and remove their access; collaborators see who else is building it.
  */
-export function PlaylistCollaboratorsSection({ playlist, canInvite }: { playlist: CollaborativePlaylistInfo; canInvite: boolean }) {
+export function PlaylistCollaboratorsSection({ playlist, canInvite, live }: { playlist: CollaborativePlaylistInfo; canInvite: boolean; live?: PlaylistLiveInfo }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="mb-4 flex flex-col gap-3 rounded-xl border border-border/60 bg-secondary/20 p-4 sm:flex-row sm:items-start sm:justify-between" aria-label="Playlist collaborators">
@@ -53,6 +62,23 @@ export function PlaylistCollaboratorsSection({ playlist, canInvite }: { playlist
             </span>
           ))}
         </div>
+        {live && live.presence.size > 0 && (
+          <p role="status" aria-live="polite" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              Editing now:
+            </span>
+            {[...live.presence.values()].map(person => {
+              const track = person.trackId ? live.trackTitle(person.trackId) : undefined;
+              return (
+                <span key={person.pubkey} className="inline-flex items-center gap-1 rounded-full bg-background/70 px-2 py-0.5 text-foreground">
+                  <PersonName pubkey={person.pubkey} />
+                  <span className="text-muted-foreground">{track ? `on “${track}”` : 'viewing'}</span>
+                </span>
+              );
+            })}
+          </p>
+        )}
         <p className="max-w-xl text-xs text-muted-foreground">
           {canInvite
             ? 'Invite people to add, remove, and reorder tracks together. The playlist is public: anyone can listen, and only the collaborators you list can change it.'

@@ -29,6 +29,7 @@ import {
   hasCollabPlaylistInvite,
   isPlaylistId,
   mergeCollaborativeTracks,
+  parseCollabOpEvent,
   parsePlaylistSnapshot,
   readCollabPlaylistInvites,
   readPlaylistOps,
@@ -37,6 +38,8 @@ import {
   type CollabPlaylistInvite,
   type PlaylistOperation,
 } from '@/lib/collabPlaylists';
+import { broadcastCollabPlaylistOp, pendingCollabOps } from '@/lib/collabPlaylistLive';
+import { applyLiveCollabOp } from '@/lib/collabLiveCache';
 
 const HEX = /^[0-9a-f]{64}$/;
 /** Most gift wraps opened for one invite scan. */
@@ -53,6 +56,8 @@ export interface CollaborativePlaylist {
   /** The owner's snapshot plus collaborator changes that are not folded into it yet. */
   trackIds: string[];
   collaborators: string[];
+  /** Operation events behind trackIds that are not folded into the snapshot yet. */
+  pendingOps: CollabOpEvent[];
   createdAt: number;
 }
 
@@ -274,6 +279,7 @@ export function useCollaborativePlaylists(enabled = true, options: { refetchInte
           event,
           trackIds: merged.trackIds,
           collaborators: snapshot.collaborators,
+          pendingOps: pendingCollabOps(ops, coordinate, snapshot.collaborators, snapshot.appliedOpIds),
           createdAt: event.created_at,
         };
       }).sort((left, right) => right.createdAt - left.createdAt);
@@ -343,6 +349,7 @@ export function useCollaborativePlaylist(ownerPubkey: string | undefined, id: st
         event,
         trackIds: merged.trackIds,
         collaborators: snapshot.collaborators,
+        pendingOps: pendingCollabOps(ops, coordinate, snapshot.collaborators, snapshot.appliedOpIds),
         createdAt: event.created_at,
       };
     },
@@ -406,7 +413,7 @@ export function useCollabPlaylistActions() {
     if (ops.length === 0) return;
     const owner = playlist.ownerPubkey.toLowerCase();
     if (!HEX.test(owner) || !isPlaylistId(playlist.id)) throw new Error('This collaborative playlist is not valid.');
-    await publish({
+    const event = await publish({
       kind: COLLAB_PLAYLIST_OP_KIND,
       content: JSON.stringify({ ops }),
       created_at: Math.floor(Date.now() / 1000),
@@ -417,6 +424,12 @@ export function useCollabPlaylistActions() {
         ['alt', 'Ostrify collaborative playlist change'],
       ],
     });
+    // Show the change here right away and hand it to any open collaborator mesh.
+    const parsed = parseCollabOpEvent(event);
+    if (parsed) {
+      applyLiveCollabOp(queryClient, parsed);
+      broadcastCollabPlaylistOp(event);
+    }
   };
 
   const errorToast = (title: string) => (error: Error) => toast({ title, description: error.message, variant: 'destructive' });
