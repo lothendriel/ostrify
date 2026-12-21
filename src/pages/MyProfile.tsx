@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSeoMeta } from '@unhead/react';
-import { Library, Music2, UserRound, Mic, Play, Shuffle, Disc3 } from 'lucide-react';
+import { Library, Music2, UserRound, Mic, Play, Shuffle, Disc3, Pencil } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { EditProfileDialog } from '@/components/music/EditProfileDialog';
 import { LoginArea } from '@/components/auth/LoginArea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TrackList } from '@/components/music/TrackList';
@@ -42,6 +44,7 @@ function ArtistTile({ reference }: { reference: string }) {
 
 export default function MyProfile() {
   const [showAllPeople, setShowAllPeople] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   useSeoMeta({ title: 'My Profile — Ostrify' });
   const { user, metadata } = useCurrentUser();
   const playlists = usePlaylists();
@@ -83,6 +86,17 @@ export default function MyProfile() {
   const profileRetrying = privacy.isLoading || artists.isFetching || followedPeople.isFetching || savedAlbums.isFetching || podcastFavorites.isFetching || playlists.isFetching || savedTracks.isFetching;
   return <div className="min-h-full w-full pb-10">
     <header className="relative isolate flex min-h-[320px] flex-col justify-start gap-5 overflow-hidden ostrify-profile-hero px-5 pb-7 pt-16 sm:min-h-[340px] sm:flex-row sm:items-end sm:gap-6 sm:px-6 sm:pb-7">
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="absolute right-4 top-4 z-30 gap-1.5 shadow-lg"
+        onClick={() => setEditProfileOpen(true)}
+      >
+        <Pencil className="size-4" aria-hidden="true" />
+        Edit profile
+      </Button>
+      <EditProfileDialog open={editProfileOpen} onOpenChange={setEditProfileOpen} />
       {banner && <img src={banner} alt="" fetchPriority="high" decoding="async" className="absolute inset-0 z-0 size-full object-cover opacity-40" />}
       <div className="absolute inset-0 z-10 bg-gradient-to-t from-[#15141f]/90 via-[#1c1930]/40 to-black/10" aria-hidden="true" />
       <div className="relative z-20 flex min-w-0 flex-col items-start gap-4 sm:flex-row sm:items-end sm:gap-6">
