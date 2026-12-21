@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-21
+
+- The notification bell now shows more than new followers: zaps sent to you, party rooms started by people you follow, new releases from artists you follow on Tuniverse, Wavlake and Nostr, and (for moderators) changes to the shared artist blocklist and audiobook takedown list. Notifications stay on this device.
+- Zap alerts only count receipts whose attached zap request is signed by the sender and addressed to you, so a forged receipt cannot put words in someone else's mouth.
+- Release alerts check the first 8 followed artists on Tuniverse and the first 8 on Wavlake; the notifications panel now says when you follow more artists than that. Newly followed artists are recorded quietly, so following someone does not replay their back catalogue.
+- The bell checks less often while the panel is closed, and pauses while the tab is hidden.
+- Party-room notifications open the room instead of the host's profile.
+
 ## Updates — 2026-12-20
 
 - Feeds and pages stay responsive while Ostrify checks relay data. Event signatures are verified in background workers instead of on the page, so the Home feed loading or scrolling no longer freezes while events arrive.
