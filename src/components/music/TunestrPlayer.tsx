@@ -39,6 +39,14 @@ function supportsAudioOnly(stream: VideoStream): stream is TunestrStream {
   return type === 'video' || type === 'hls';
 }
 
+const STREAM_START_TIMEOUT_MS = 15_000;
+
+/** Desktop Chromium reports "maybe" for HLS but cannot demux an .m3u8 without hls.js. */
+function hasNativeHls(video: HTMLVideoElement): boolean {
+  if (!video.canPlayType('application/vnd.apple.mpegurl')) return false;
+  return /Android/.test(navigator.userAgent) || !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+}
+
 const VIDEO_SESSION_KEY = 'ostrify:tunestr-player:v1';
 
 type SavedVideoPlayer = {
@@ -268,10 +276,13 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
   </TunestrPlayerContext.Provider>;
 }
 
-function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState }: { stream: TunestrStream; initialPosition: number; initialPlaying: boolean; onPlaybackChange: (position: number, playing: boolean) => void; onAnalyticsState: (playing: boolean) => void }) {
+function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onAudioOnly }: { stream: TunestrStream; initialPosition: number; initialPlaying: boolean; onPlaybackChange: (position: number, playing: boolean) => void; onAnalyticsState: (playing: boolean) => void; onAudioOnly?: (stream: TunestrStream) => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [audioOnly, setAudioOnly] = useState(false);
+  const nativeFallback = useRef(false);
   const positionRestored = useRef(false);
   const autoplayAttempted = useRef(false);
   const source = classifyStreamPlayback(stream.url);
@@ -279,6 +290,23 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
   const { onVolumeChange } = useVideoVolume(videoRef, `${stream.id}:${sourceType}`);
   const sourceUrl = source.type === 'unsupported' ? undefined : source.url;
   const externalUrl = sanitizeUrl(stream.externalUrl);
+
+  useEffect(() => {
+    setError(null);
+    setAutoplayBlocked(false);
+    setLoading(true);
+    setAudioOnly(false);
+    nativeFallback.current = false;
+  }, [sourceType, sourceUrl, stream.id]);
+
+  useEffect(() => {
+    if (!loading || sourceType === 'embed' || sourceType === 'unsupported') return;
+    const timer = window.setTimeout(() => {
+      setLoading(false);
+      setError(current => current ?? 'This stream didn’t start. It may have ended — open the stream source to check.');
+    }, STREAM_START_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading, sourceType, sourceUrl, stream.id]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -326,14 +354,19 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
         console.warn(`[TuneStr] fatal HLS error: ${JSON.stringify({ type: data.type, details: data.details, status: data.response?.code, url: data.url, reason: data.err?.message })}`);
         player?.destroy();
         player = undefined;
+        const message = 'The live stream could not be loaded. Please try opening the stream source directly.';
         // hls.js can fail on a manifest that the browser's own HLS support still plays, as on mobile
-        // Safari. Hand the stream to the native player before giving up.
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        // Safari. Hand the stream to the native player before giving up, but keep the error visible
+        // until native playback proves it can load the stream.
+        if (hasNativeHls(video)) {
+          nativeFallback.current = true;
+          setError(message);
           video.src = sourceUrl;
-          setError(null);
+          video.load();
           return;
         }
-        setError('The live stream could not be loaded. Please try opening the stream source directly.');
+        setLoading(false);
+        setError(message);
       });
     }).catch(() => { if (!disposed) setError('The HLS player could not be loaded. Open the stream source in a new tab.'); });
     return () => { disposed = true; player?.destroy(); video.pause(); video.removeAttribute('src'); video.load(); };
@@ -360,12 +393,22 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
   return <div className="relative aspect-video w-full bg-black">
     <video ref={videoRef} src={source.type === 'video' ? source.url : undefined} controls playsInline className="size-full" aria-label={stream.title} onVolumeChange={onVolumeChange}
       onCanPlay={event => {
+        setLoading(false);
         if (!initialPlaying || autoplayAttempted.current) return;
         autoplayAttempted.current = true;
         void event.currentTarget.play().catch(() => setAutoplayBlocked(true));
       }}
       onLoadedMetadata={event => {
         const video = event.currentTarget;
+        if (nativeFallback.current) {
+          nativeFallback.current = false;
+          setError(null);
+          setLoading(false);
+        }
+        if (video.videoWidth === 0 && video.videoHeight === 0) {
+          setAudioOnly(true);
+          setLoading(false);
+        }
         if (!positionRestored.current && !stream.isLive && initialPosition > 0 && Number.isFinite(video.duration)) {
           video.currentTime = Math.min(initialPosition, Math.max(0, video.duration - 0.1));
           positionRestored.current = true;
@@ -373,14 +416,23 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
       }}
       onTimeUpdate={event => onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, !event.currentTarget.paused)}
       onPlay={event => { setAutoplayBlocked(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, true); }}
-      onPlaying={() => onAnalyticsState(true)}
+      onPlaying={event => { if (event.currentTarget.videoWidth > 0) setAudioOnly(false); setLoading(false); onAnalyticsState(true); }}
       onWaiting={() => onAnalyticsState(false)}
       onSeeking={() => onAnalyticsState(false)}
       onSeeked={event => { if (!event.currentTarget.paused && event.currentTarget.readyState >= 3) onAnalyticsState(true); }}
       onPause={event => { onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); }}
       onEnded={event => { onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); }}
-      onError={event => { onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); setError('This video could not be loaded. Check the source or try again.'); }} />
-    {(error || autoplayBlocked) && <div role="status" className="absolute inset-x-3 bottom-14 rounded-lg bg-black/80 p-3 text-sm text-white">{error || 'Press play to resume this video.'}</div>}
+      onError={event => { setLoading(false); onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); setError('This video could not be loaded. Check the source or try again.'); }} />
+    {error || autoplayBlocked
+      ? <div role="status" className="absolute inset-x-3 bottom-14 rounded-lg bg-black/80 p-3 text-sm text-white">{error || 'Press play to resume this video.'}</div>
+      : loading
+        ? <div role="status" className="absolute inset-x-3 bottom-14 rounded-lg bg-black/80 p-3 text-sm text-white">Connecting to stream…</div>
+        : audioOnly
+          ? <div role="status" className="absolute inset-x-3 bottom-14 flex items-center justify-between gap-3 rounded-lg bg-black/80 p-3 text-sm text-white">
+            <span>This stream is audio only.</span>
+            {onAudioOnly && <Button type="button" variant="secondary" size="sm" onClick={() => onAudioOnly(stream)}>Listen in audio player</Button>}
+          </div>
+          : null}
   </div>;
 }
 
@@ -466,7 +518,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
             ? <iframe src={odysee.embed} title={`${stream.title} — Odysee player`} sandbox="allow-scripts allow-same-origin allow-presentation" referrerPolicy="no-referrer" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen className="aspect-video w-full border-0 bg-black" />
             : stream.format === 'n94' && stream.event && stream.variant
               ? <Suspense fallback={<div role="status" className="aspect-video w-full bg-black" aria-label="Loading TuneStr player" />}><N94StreamPlayer key={stream.id} event={stream.event} variant={stream.variant} initialPlaying={initialPlaying} onPlaybackChange={onPlaybackChange} onAnalyticsState={onAnalyticsState} /></Suspense>
-              : stream.format !== 'odysee' ? <TunestrVideoSurface stream={stream} initialPosition={initialPosition} initialPlaying={initialPlaying} onPlaybackChange={onPlaybackChange} onAnalyticsState={onAnalyticsState} /> : null}
+              : stream.format !== 'odysee' ? <TunestrVideoSurface stream={stream} initialPosition={initialPosition} initialPlaying={initialPlaying} onPlaybackChange={onPlaybackChange} onAnalyticsState={onAnalyticsState} onAudioOnly={supportsAudioOnly(stream) ? onAudioOnly : undefined} /> : null}
         </div>
         {!minimized && usesExternalEmbed && <p className="shrink-0 px-4 py-2 text-xs text-muted-foreground">This embedded video has its own volume controls. Ostrify’s global volume cannot adjust or mute it.</p>}
         {!minimized && hasEmbeddedPlayer && sourceUrl && (!docked || stream.format === 'odysee') && <div className="shrink-0 px-4 py-2"><a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline">{stream.format === 'odysee' ? 'Open on Odysee' : 'Open stream source'}</a></div>}
