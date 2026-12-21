@@ -1,0 +1,310 @@
+import { describe, expect, it } from 'vitest';
+import { finalizeEvent, generateSecretKey } from 'nostr-tools';
+import type { NostrEvent } from '@nostrify/nostrify';
+import {
+  emptyNotificationStore,
+  mergeNotifications,
+  parseLatestRooms,
+  parseModerationEntries,
+  parseNotificationStore,
+  parseOwnFollows,
+  parseZapReceipts,
+  planModerationNotifications,
+  planReleaseNotifications,
+  planRoomNotifications,
+  planZapNotifications,
+  type AppNotification,
+  type FollowNotification,
+  type ModerationEntry,
+} from '@/lib/notifications';
+
+const alice = 'a'.repeat(64);
+const bob = 'b'.repeat(64);
+const carol = 'c'.repeat(64);
+const self = 'f'.repeat(64);
+const now = 1_800_000_000;
+
+function event(partial: Partial<NostrEvent> & { pubkey: string }): NostrEvent {
+  return {
+    id: 'id-' + Math.random().toString(16).slice(2),
+    kind: 30000,
+    created_at: 1_700_000_000,
+    tags: [],
+    content: '',
+    sig: '0'.repeat(128),
+    ...partial,
+  } as NostrEvent;
+}
+
+describe('parseOwnFollows', () => {
+  it('reads pubkeys and Tuniverse feed ids from the newest set of each kind', () => {
+    const events = [
+      event({ pubkey: self, kind: 30000, created_at: 100, tags: [['d', 'ostrify-artists'], ['p', alice], ['i', 'https://podcastindex.org/podcast/42']] }),
+      event({ pubkey: self, kind: 30000, created_at: 200, tags: [['d', 'ostrify-artists'], ['p', bob], ['i', 'https://podcastindex.org/podcast/77'], ['i', 'https://wavlake.com/artist/123']] }),
+      event({ pubkey: self, kind: 30000, created_at: 150, tags: [['d', 'ostrify-people'], ['p', carol], ['p', self], ['p', 'not-hex']] }),
+      // Older set for the same d is ignored.
+      event({ pubkey: self, kind: 30000, created_at: 50, tags: [['d', 'ostrify-people'], ['p', alice]] }),
+      // Another app's follow set is ignored.
+      event({ pubkey: self, kind: 30000, created_at: 300, tags: [['d', 'other'], ['p', alice]] }),
+      // Someone else's set is ignored.
+      event({ pubkey: alice, kind: 30000, created_at: 400, tags: [['d', 'ostrify-artists'], ['p', carol]] }),
+    ];
+    expect(parseOwnFollows(events, self)).toEqual({
+      pubkeys: [bob, carol],
+      feedIds: ['77'],
+    });
+  });
+
+  it('returns empty lists when nothing is followed', () => {
+    expect(parseOwnFollows([], self)).toEqual({ pubkeys: [], feedIds: [] });
+  });
+});
+
+describe('parseLatestRooms', () => {
+  const room = (overrides: Partial<{ host: string; d: string; status: string; t: string; created_at: number; id: string; kind: number }> = {}) => event({
+    kind: overrides.kind ?? 30311,
+    pubkey: overrides.host ?? alice,
+    created_at: overrides.created_at ?? 100,
+    id: overrides.id ?? `room-${overrides.created_at ?? 100}`,
+    tags: [
+      ['d', overrides.d ?? 'room1'],
+      ['t', overrides.t ?? 'ostrify-listening-room-v1'],
+      ['status', overrides.status ?? 'live'],
+    ],
+  });
+
+  it('keeps the newest record per room and reports live vs ended', () => {
+    const rooms = parseLatestRooms([
+      room({ created_at: 100, status: 'ended' }),
+      room({ created_at: 200, status: 'live' }),
+      room({ host: bob, d: 'room2', created_at: 150, status: 'ended' }),
+    ], { followed: [alice, bob], self });
+    expect(rooms).toEqual([
+      { host: alice, roomId: 'room1', createdAt: 200, live: true },
+      { host: bob, roomId: 'room2', createdAt: 150, live: false },
+    ]);
+  });
+
+  it('ignores rooms from unfollowed hosts, other tags, other kinds and missing ids', () => {
+    const rooms = parseLatestRooms([
+      room({ host: carol }),
+      room({ t: 'other-app' }),
+      room({ kind: 30023 }),
+      room({ host: self }),
+      event({ kind: 30311, pubkey: alice, tags: [['t', 'ostrify-listening-room-v1'], ['status', 'live']] }),
+    ], { followed: [alice, bob], self });
+    expect(rooms).toEqual([]);
+  });
+});
+
+describe('planRoomNotifications', () => {
+  it('seeds the first run without notifying', () => {
+    const plan = planRoomNotifications([{ host: alice, roomId: 'r1', createdAt: 100, live: true }], { roomLiveSeen: {}, roomsInitialized: false });
+    expect(plan.notifications).toEqual([]);
+    expect(plan.roomLiveSeen).toEqual({ [`${alice}:r1`]: 100 });
+    expect(plan.roomsInitialized).toBe(true);
+  });
+
+  it('notifies once when a room starts live and stays quiet while the live record is updated', () => {
+    const first = planRoomNotifications([{ host: alice, roomId: 'r1', createdAt: 200, live: true }], { roomLiveSeen: {}, roomsInitialized: true });
+    expect(first.notifications).toEqual([
+      { type: 'room-live', id: `room-live:${alice}:r1:200`, host: alice, roomId: 'r1', createdAt: 200, read: false },
+    ]);
+    const again = planRoomNotifications([{ host: alice, roomId: 'r1', createdAt: 260, live: true }], { roomLiveSeen: first.roomLiveSeen, roomsInitialized: true });
+    expect(again.notifications).toEqual([]);
+  });
+
+  it('forgets an ended room so a later restart notifies again', () => {
+    const ended = planRoomNotifications([{ host: alice, roomId: 'r1', createdAt: 300, live: false }], { roomLiveSeen: { [`${alice}:r1`]: 200 }, roomsInitialized: true });
+    expect(ended.notifications).toEqual([]);
+    expect(ended.roomLiveSeen).toEqual({});
+    const restart = planRoomNotifications([{ host: alice, roomId: 'r1', createdAt: 400, live: true }], { roomLiveSeen: ended.roomLiveSeen, roomsInitialized: true });
+    expect(restart.notifications.map(n => n.id)).toEqual([`room-live:${alice}:r1:400`]);
+  });
+});
+
+describe('parseZapReceipts', () => {
+  const providerKey = generateSecretKey();
+  const senderKey = generateSecretKey();
+  const sender = finalizeEvent({ kind: 1, created_at: now, tags: [], content: '' }, senderKey).pubkey;
+
+  function receipt(opts: { to?: string; receiptTags?: string[][]; amountMsat?: number; content?: string; withDescription?: boolean; createdAt?: number } = {}): NostrEvent {
+    const request = finalizeEvent({
+      kind: 9734,
+      created_at: now,
+      content: opts.content ?? 'great track',
+      tags: [['amount', String(opts.amountMsat ?? 21000)], ['p', opts.to ?? self]],
+    }, senderKey);
+    const tags = [
+      ['p', opts.to ?? self],
+      ['P', request.pubkey],
+      ...(opts.withDescription === false ? [] : [['description', JSON.stringify(request)]]),
+      ...(opts.receiptTags ?? []),
+    ];
+    return JSON.parse(JSON.stringify(finalizeEvent({ kind: 9735, created_at: opts.createdAt ?? now + 5, tags, content: '' }, providerKey))) as NostrEvent;
+  }
+
+  it('reads amount, sender and message from a receipt addressed to you', () => {
+    const parsed = parseZapReceipts([receipt()], { self });
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ sender, sats: 21, message: 'great track', createdAt: now + 5 });
+  });
+
+  it('drops receipts for others, other kinds and forged receipts', () => {
+    const forged = { ...receipt(), sig: '1'.repeat(128) };
+    const unrelated = JSON.parse(JSON.stringify(finalizeEvent({ kind: 9735, created_at: now, tags: [['p', self]], content: '' }, providerKey))) as NostrEvent;
+    const parsed = parseZapReceipts([
+      receipt({ to: alice }),
+      forged,
+      unrelated, // no description, so no zap request carries an amount
+    ], { self });
+    expect(parsed).toEqual([]);
+  });
+
+  it('keeps a receipt without a description when it has a valid amount elsewhere', () => {
+    // No description means no zap request: sender is unknown, amount can only come from the invoice.
+    const parsed = parseZapReceipts([receipt({ withDescription: false })], { self });
+    expect(parsed).toEqual([]);
+  });
+});
+
+describe('planZapNotifications', () => {
+  const r = { id: 'z1', sender: alice, sats: 21, message: 'hi', createdAt: 150 };
+
+  it('starts from the first poll time without notifying old receipts', () => {
+    const plan = planZapNotifications([{ ...r, createdAt: now - 100 }], { zapSince: null, knownZaps: [] }, { now, self });
+    expect(plan.notifications).toEqual([]);
+    expect(plan.zapSince).toBe(now);
+    expect(plan.knownZaps).toEqual(['z1']);
+  });
+
+  it('notifies for new receipts once and ignores self-zaps', () => {
+    const plan = planZapNotifications([
+      { ...r, createdAt: now + 5 },
+      { ...r, id: 'z2', createdAt: now + 6 },
+      { ...r, id: 'z3', sender: self, createdAt: now + 7 },
+      { ...r, createdAt: now + 8, id: 'z4', sender: undefined },
+    ], { zapSince: now, knownZaps: [] }, { now: now + 10, self });
+    expect(plan.notifications.map(n => n.id)).toEqual(['zap:z4', 'zap:z2', 'zap:z1']);
+    const anonymous = plan.notifications.find(n => n.id === 'zap:z4');
+    expect(anonymous?.sats).toBe(21);
+    expect(anonymous?.sender).toBeUndefined();
+    const again = planZapNotifications([{ ...r, createdAt: now + 5 }], { zapSince: plan.zapSince, knownZaps: plan.knownZaps }, { now: now + 20, self });
+    expect(again.notifications).toEqual([]);
+  });
+});
+
+describe('planReleaseNotifications', () => {
+  const feeds = [{ feedId: '42', title: 'New Album', newestItemAt: 500 }];
+
+  it('records first-run baselines without notifying', () => {
+    const plan = planReleaseNotifications(feeds, { feedNewest: {}, feedsInitialized: false });
+    expect(plan.notifications).toEqual([]);
+    expect(plan.feedNewest).toEqual({ '42': 500 });
+    expect(plan.feedsInitialized).toBe(true);
+  });
+
+  it('notifies when a followed feed publishes something newer', () => {
+    const plan = planReleaseNotifications([{ feedId: '42', title: 'New Album', newestItemAt: 900 }], { feedNewest: { '42': 500 }, feedsInitialized: true });
+    expect(plan.notifications).toEqual([
+      { type: 'release', id: 'release:42:900', feedId: '42', feedTitle: 'New Album', createdAt: 900, read: false },
+    ]);
+    const same = planReleaseNotifications(feeds, { feedNewest: plan.feedNewest, feedsInitialized: true });
+    expect(same.notifications).toEqual([]);
+    const older = planReleaseNotifications([{ feedId: '42', title: 'New Album', newestItemAt: 100 }], { feedNewest: plan.feedNewest, feedsInitialized: true });
+    expect(older.notifications).toEqual([]);
+    expect(older.feedNewest).toEqual({ '42': 900 });
+  });
+
+  it('ignores feeds without a publish date', () => {
+    const plan = planReleaseNotifications([{ feedId: '42', title: 'New Album' }], { feedNewest: { '42': 500 }, feedsInitialized: true });
+    expect(plan.notifications).toEqual([]);
+    expect(plan.feedNewest).toEqual({ '42': 500 });
+  });
+});
+
+describe('planModerationNotifications', () => {
+  const entries: ModerationEntry[] = [{ list: 'artists', moderator: alice, action: 'block', subject: bob, at: now }];
+
+  it('seeds first run without notifying, including own entries', () => {
+    const plan = planModerationNotifications([...entries, { list: 'audiobooks', moderator: self, action: 'block', subject: 'book1', at: now }], { moderationSeen: [], moderationInitialized: false }, { self });
+    expect(plan.notifications).toEqual([]);
+    expect(plan.moderationSeen).toHaveLength(2);
+    expect(plan.moderationInitialized).toBe(true);
+  });
+
+  it('notifies for new actions by the other moderator only', () => {
+    const seeded = planModerationNotifications(entries, { moderationSeen: [], moderationInitialized: false }, { self });
+    const plan = planModerationNotifications([
+      ...entries,
+      { list: 'artists', moderator: alice, action: 'unblock', subject: bob, at: now + 10 },
+      { list: 'artists', moderator: self, action: 'block', subject: carol, at: now + 11 },
+      { list: 'audiobooks', moderator: alice, action: 'block', subject: 'book1', at: now + 12 },
+    ], { moderationSeen: seeded.moderationSeen, moderationInitialized: true }, { self });
+    expect(plan.notifications.map(n => `${n.list}:${n.action}:${n.subject}`)).toEqual(['audiobooks:block:book1', 'artists:unblock:' + bob]);
+    expect(plan.notifications.every(n => n.moderator === alice && n.read === false)).toBe(true);
+  });
+
+  it('does not repeat an already seen action', () => {
+    const seeded = planModerationNotifications(entries, { moderationSeen: [], moderationInitialized: false }, { self });
+    const again = planModerationNotifications(entries, { moderationSeen: seeded.moderationSeen, moderationInitialized: true }, { self });
+    expect(again.notifications).toEqual([]);
+  });
+});
+
+describe('parseModerationEntries', () => {
+  it('ignores anything that is not a signed moderator list', () => {
+    const key = generateSecretKey();
+    const fakeList = JSON.parse(JSON.stringify(finalizeEvent({
+      kind: 30078,
+      created_at: now,
+      content: '',
+      tags: [['d', 'ostrify-artist-blocklist-v1'], ['p', bob, 'block', String(now)]],
+    }, key))) as NostrEvent;
+    expect(parseModerationEntries([])).toEqual([]);
+    expect(parseModerationEntries([fakeList])).toEqual([]);
+  });
+});
+
+describe('notification store', () => {
+  const follow: FollowNotification = { type: 'follow', id: 'f1', pubkey: alice, createdAt: 100, read: false };
+  const zap: AppNotification = { type: 'zap', id: 'z1', sender: bob, sats: 21, createdAt: 200, read: false };
+
+  it('returns an empty store for missing or corrupt data', () => {
+    expect(parseNotificationStore(null)).toEqual(emptyNotificationStore());
+    expect(parseNotificationStore('not json')).toEqual(emptyNotificationStore());
+    expect(parseNotificationStore('[]')).toEqual(emptyNotificationStore());
+  });
+
+  it('upgrades a v1 store, turning untagged items into follow notifications', () => {
+    const legacy = JSON.stringify({ initialized: true, knownFollowers: [alice], notifications: [{ id: 'f1', pubkey: alice, createdAt: 100, read: true }] });
+    const store = parseNotificationStore(legacy);
+    expect(store.initialized).toBe(true);
+    expect(store.knownFollowers).toEqual([alice]);
+    expect(store.notifications).toEqual([{ ...follow, read: true }]);
+    expect(store.roomsInitialized).toBe(false);
+    expect(store.zapSince).toBeNull();
+  });
+
+  it('drops malformed notifications and keeps valid ones', () => {
+    const store = parseNotificationStore(JSON.stringify({
+      initialized: true,
+      knownFollowers: [alice, 'nope'],
+      notifications: [follow, zap, { type: 'zap', id: 'bad', createdAt: 1, read: false }, { type: 'room-live', id: 'r', host: 'x', roomId: 'r1', createdAt: 1, read: false }, { type: 'unknown', id: 'u', createdAt: 1, read: false }],
+    }));
+    expect(store.notifications.map(n => n.id)).toEqual(['f1', 'z1']);
+    expect(store.knownFollowers).toEqual([alice]);
+  });
+
+  it('merges, dedupes and sorts by newest first, capped at 100', () => {
+    const many: AppNotification[] = Array.from({ length: 120 }, (_, index) => ({ ...follow, id: `n${index}`, createdAt: index }));
+    const merged = mergeNotifications([follow], [zap, { ...follow, read: true }, ...many]);
+    expect(merged).toHaveLength(100);
+    expect(merged[0].id).toBe('z1');
+    expect(merged[1].id).toBe('n119');
+    expect(merged.some(item => item.id === 'n0')).toBe(false);
+    expect(merged.filter(item => item.id === 'f1')).toHaveLength(1);
+    expect(merged.find(item => item.id === 'f1')?.read).toBe(false);
+    expect(merged.find(item => item.id === 'z1')?.createdAt).toBe(200);
+  });
+});

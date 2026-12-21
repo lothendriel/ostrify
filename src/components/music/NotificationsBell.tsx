@@ -1,70 +1,63 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
-import { Bell, Trash2, UserRoundPlus, X } from 'lucide-react';
+import { Bell, Disc3, Radio, ShieldAlert, Trash2, UserRoundPlus, X, Zap } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
+import { useAuthor } from '@/hooks/useAuthor';
 import { getUserRelayUrls } from '@/lib/appRelays';
 import { isNewerReplaceableEvent, queryLibraryEvents } from '@/lib/libraryQuery';
 import { relayListsForAuthors, outboxRelaysForCheck } from '@/lib/outboxRelays';
-import { useAuthor } from '@/hooks/useAuthor';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
+import { BLOCKLIST_ID, BLOCKLIST_MODERATOR_PUBKEYS } from '@/lib/artistBlocklist';
+import { TAKEDOWN_LIST_ID } from '@/lib/audiobookTakedowns';
+import { isModeratorHubUser } from '@/lib/moderatorHub';
+import { ROOM_APP_TAG } from '@/lib/listeningRoom';
+import { fetchPodcastIndexFeedSummary } from '@/lib/podcastIndexFeed';
+import {
+  LEGACY_NOTIFICATION_STORE_PREFIX,
+  NOTIFICATION_STORE_PREFIX,
+  OSTRIFY_FOLLOW_SET_IDS,
+  emptyNotificationStore,
+  mergeNotifications,
+  parseLatestRooms,
+  parseModerationEntries,
+  parseNotificationStore,
+  parseOwnFollows,
+  parseZapReceipts,
+  planModerationNotifications,
+  planReleaseNotifications,
+  planRoomNotifications,
+  planZapNotifications,
+  type AppNotification,
+  type FeedSummary,
+  type NotificationStore,
+} from '@/lib/notifications';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SheetHeader } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 
-type FollowNotification = {
-  id: string;
-  pubkey: string;
-  createdAt: number;
-  read: boolean;
-};
-
-type NotificationStore = {
-  initialized: boolean;
-  knownFollowers: string[];
-  notifications: FollowNotification[];
-};
-
-const STORAGE_KEY_PREFIX = 'ostrify-device-notifications-v1:';
-const EMPTY_STORE: NotificationStore = { initialized: false, knownFollowers: [], notifications: [] };
 const HEX_PUBKEY = /^[0-9a-f]{64}$/;
-const OSTRIFY_FOLLOW_SET_IDS = ['ostrify-artists', 'ostrify-people'];
 const NOTIFICATIONS_UPDATED_EVENT = 'ostrify-notifications-updated';
+const MAX_FOLLOWED_FEEDS = 8;
 
 function readStore(pubkey: string): NotificationStore {
   try {
-    const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${pubkey}`);
-    if (!raw) return EMPTY_STORE;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return EMPTY_STORE;
-    const value = parsed as Record<string, unknown>;
-    const knownFollowers = Array.isArray(value.knownFollowers)
-      ? value.knownFollowers.filter((key): key is string => typeof key === 'string' && HEX_PUBKEY.test(key))
-      : [];
-    const notifications = Array.isArray(value.notifications)
-      ? value.notifications.filter((item): item is FollowNotification => {
-          if (typeof item !== 'object' || item === null || Array.isArray(item)) return false;
-          const notification = item as Record<string, unknown>;
-          return typeof notification.id === 'string' &&
-            typeof notification.pubkey === 'string' && HEX_PUBKEY.test(notification.pubkey) &&
-            typeof notification.createdAt === 'number' && Number.isSafeInteger(notification.createdAt) && notification.createdAt > 0 &&
-            typeof notification.read === 'boolean';
-        }).slice(0, 100)
-      : [];
-    return { initialized: value.initialized === true, knownFollowers, notifications };
+    const raw = window.localStorage.getItem(`${NOTIFICATION_STORE_PREFIX}${pubkey}`)
+      ?? window.localStorage.getItem(`${LEGACY_NOTIFICATION_STORE_PREFIX}${pubkey}`);
+    return parseNotificationStore(raw);
   } catch {
-    return EMPTY_STORE;
+    return emptyNotificationStore();
   }
 }
 
 function writeStore(pubkey: string, store: NotificationStore): void {
   try {
-    window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${pubkey}`, JSON.stringify(store));
+    window.localStorage.setItem(`${NOTIFICATION_STORE_PREFIX}${pubkey}`, JSON.stringify(store));
     window.dispatchEvent(new Event(NOTIFICATIONS_UPDATED_EVENT));
   } catch {
     // Notifications still work for this session when storage is unavailable.
@@ -73,6 +66,7 @@ function writeStore(pubkey: string, store: NotificationStore): void {
 
 function useNotificationsModel() {
   const { user } = useCurrentUser();
+  const userPubkey = user?.pubkey;
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const queryClient = useQueryClient();
@@ -83,7 +77,13 @@ function useNotificationsModel() {
     ...config.relayMetadata.relays.filter(relay => relay.read).map(relay => relay.url),
     ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'read', config.excludedUserRelays),
   ])].sort();
+  const writeRelays = [...new Set([
+    ...config.relayMetadata.relays.filter(relay => relay.write).map(relay => relay.url),
+    ...getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, user?.pubkey ?? '', 'write', config.excludedUserRelays),
+  ])].sort();
   const relayKey = readRelays.join('|');
+  const extraRelayKey = [...new Set([...readRelays, ...writeRelays])].sort().join('|');
+  const isModerator = isModeratorHubUser(user?.pubkey);
   const followQuery = useQuery({
     queryKey: ['ostrify-notifications-follow-events', user?.pubkey ?? '', relayKey],
     enabled: !!user && !!relayKey,
@@ -150,38 +150,60 @@ function useNotificationsModel() {
     },
   });
 
-  useEffect(() => {
-    if (!user) {
-      setAccountStore(null);
-      return;
-    }
-    setAccountStore({ pubkey: user.pubkey, store: readStore(user.pubkey) });
-  }, [user?.pubkey]);
+  // Cheap sources: zaps, followed hosts' rooms and (for moderators) shared moderation lists. One relay query round.
+  const extrasQuery = useQuery({
+    queryKey: ['ostrify-notifications-extras', user?.pubkey ?? '', extraRelayKey, isModerator],
+    enabled: !!user && !!extraRelayKey,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<{ followed: { pubkeys: string[]; feedIds: string[] }; events: NostrEvent[] }> => {
+      if (!user) return { followed: { pubkeys: [], feedIds: [] }, events: [] };
+      const querySignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      const relayUrls = extraRelayKey.split('|');
+      const ownSets = await queryLibraryEvents(
+        nostr,
+        relayUrls,
+        [{ kinds: [30000], authors: [user.pubkey], '#d': OSTRIFY_FOLLOW_SET_IDS, limit: 20 }],
+        querySignal,
+        { waitForAll: true },
+      );
+      const followed = parseOwnFollows(ownSets.events, user.pubkey);
+      const filters: NostrFilter[] = [{ kinds: [9735], '#p': [user.pubkey], limit: 100 }];
+      if (followed.pubkeys.length) {
+        filters.push({ kinds: [30311], authors: followed.pubkeys, '#t': [ROOM_APP_TAG], limit: 300 });
+      }
+      if (isModerator) {
+        filters.push({ kinds: [30078], authors: [...BLOCKLIST_MODERATOR_PUBKEYS], '#d': [BLOCKLIST_ID, TAKEDOWN_LIST_ID], limit: 20 });
+      }
+      const result = await queryLibraryEvents(nostr, relayUrls, filters, querySignal, { waitForAll: true });
+      return { followed, events: result.events };
+    },
+  });
 
-  useEffect(() => {
-    if (!user || !followQuery.data) return;
-    const previous = readStore(user.pubkey);
-    const currentAuthors = [...new Set(followQuery.data.map(event => event.pubkey))];
-    const newNotifications = previous.initialized
-      ? followQuery.data
-          .filter(event => !previous.knownFollowers.includes(event.pubkey))
-          .map(event => ({ id: event.id, pubkey: event.pubkey, createdAt: event.created_at, read: false }))
-      : [];
-    const notifications = [...newNotifications, ...previous.notifications]
-      .filter((notification, index, all) => all.findIndex(item => item.id === notification.id) === index)
-      .slice(0, 100);
-    const next: NotificationStore = {
-      initialized: true,
-      knownFollowers: [...new Set([...previous.knownFollowers, ...currentAuthors])],
-      notifications,
-    };
-    writeStore(user.pubkey, next);
-    setAccountStore({ pubkey: user.pubkey, store: next });
-  }, [user?.pubkey, followQuery.data]);
+  // Releases: one Podcast Index Worker request per followed Tuniverse feed, at most every 10 minutes.
+  const feedKey = (extrasQuery.data?.followed.feedIds ?? []).slice(0, MAX_FOLLOWED_FEEDS).join(',');
+  const feedsQuery = useQuery({
+    queryKey: ['ostrify-notifications-feeds', user?.pubkey ?? '', feedKey],
+    enabled: !!user && !!feedKey,
+    staleTime: 10 * 60_000,
+    refetchInterval: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    queryFn: async ({ signal }): Promise<FeedSummary[]> => {
+      const ids = feedKey.split(',').filter(Boolean);
+      const results = await Promise.allSettled(ids.map(id => fetchPodcastIndexFeedSummary(id, signal)));
+      if (signal.aborted) throw signal.reason;
+      const feeds = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      if (!feeds.length) throw new Error('Followed feeds are unavailable.');
+      return feeds;
+    },
+  });
 
   useEffect(() => {
     const refresh = () => {
-      if (user) setAccountStore({ pubkey: user.pubkey, store: readStore(user.pubkey) });
+      if (userPubkey) setAccountStore({ pubkey: userPubkey, store: readStore(userPubkey) });
     };
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
     window.addEventListener('storage', refresh);
@@ -189,45 +211,197 @@ function useNotificationsModel() {
       window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
       window.removeEventListener('storage', refresh);
     };
-  }, [user?.pubkey]);
+  }, [userPubkey]);
 
-  const store = accountStore && accountStore.pubkey === user?.pubkey ? accountStore.store : EMPTY_STORE;
+  useEffect(() => {
+    if (!userPubkey || !followQuery.data) return;
+    const previous = readStore(userPubkey);
+    const currentAuthors = [...new Set(followQuery.data.map(event => event.pubkey))];
+    const newNotifications: AppNotification[] = previous.initialized
+      ? followQuery.data
+          .filter(event => !previous.knownFollowers.includes(event.pubkey))
+          .map(event => ({ type: 'follow', id: event.id, pubkey: event.pubkey, createdAt: event.created_at, read: false }))
+      : [];
+    const next: NotificationStore = {
+      ...previous,
+      initialized: true,
+      knownFollowers: [...new Set([...previous.knownFollowers, ...currentAuthors])],
+      notifications: mergeNotifications(previous.notifications, newNotifications),
+    };
+    writeStore(userPubkey, next);
+  }, [userPubkey, followQuery.data]);
+
+  useEffect(() => {
+    if (!userPubkey) return;
+    const data = extrasQuery.data;
+    const feeds = feedsQuery.data;
+    if (!data && !feeds) return;
+    let next = readStore(userPubkey);
+    let changed = false;
+    const add = (incoming: AppNotification[]) => {
+      if (!incoming.length) return;
+      const existing = new Set(next.notifications.map(item => item.id));
+      const fresh = incoming.filter(item => !existing.has(item.id));
+      if (!fresh.length) return;
+      next = { ...next, notifications: mergeNotifications(next.notifications, fresh) };
+      changed = true;
+    };
+    const setIfChanged = <K extends keyof NotificationStore>(key: K, value: NotificationStore[K]) => {
+      if (JSON.stringify(next[key]) === JSON.stringify(value)) return;
+      next = { ...next, [key]: value };
+      changed = true;
+    };
+
+    if (data) {
+      const self = userPubkey;
+      const zaps = planZapNotifications(
+        parseZapReceipts(data.events.filter(event => event.kind === 9735), { self }),
+        { zapSince: next.zapSince, knownZaps: next.knownZaps },
+        { now: Math.floor(Date.now() / 1000), self },
+      );
+      add(zaps.notifications);
+      setIfChanged('zapSince', zaps.zapSince);
+      setIfChanged('knownZaps', zaps.knownZaps);
+
+      const rooms = planRoomNotifications(
+        parseLatestRooms(data.events.filter(event => event.kind === 30311), { followed: data.followed.pubkeys, self }),
+        { roomLiveSeen: next.roomLiveSeen, roomsInitialized: next.roomsInitialized },
+      );
+      add(rooms.notifications);
+      setIfChanged('roomLiveSeen', rooms.roomLiveSeen);
+      setIfChanged('roomsInitialized', rooms.roomsInitialized);
+
+      if (isModerator) {
+        const moderation = planModerationNotifications(
+          parseModerationEntries(data.events.filter(event => event.kind === 30078)),
+          { moderationSeen: next.moderationSeen, moderationInitialized: next.moderationInitialized },
+          { self },
+        );
+        add(moderation.notifications);
+        setIfChanged('moderationSeen', moderation.moderationSeen);
+        setIfChanged('moderationInitialized', moderation.moderationInitialized);
+      }
+    }
+
+    if (feeds) {
+      const releases = planReleaseNotifications(feeds, { feedNewest: next.feedNewest, feedsInitialized: next.feedsInitialized });
+      add(releases.notifications);
+      setIfChanged('feedNewest', releases.feedNewest);
+      setIfChanged('feedsInitialized', releases.feedsInitialized);
+    }
+
+    if (changed) writeStore(userPubkey, next);
+  }, [userPubkey, extrasQuery.data, feedsQuery.data, isModerator]);
+
+  const store = accountStore && accountStore.pubkey === userPubkey
+    ? accountStore.store
+    : userPubkey ? readStore(userPubkey) : emptyNotificationStore();
   const unreadCount = store.notifications.filter(notification => !notification.read).length;
   const markAllRead = () => {
-    if (!user) return;
+    if (!userPubkey) return;
     const next = { ...store, notifications: store.notifications.map(notification => ({ ...notification, read: true })) };
-    writeStore(user.pubkey, next);
-    setAccountStore({ pubkey: user.pubkey, store: next });
+    writeStore(userPubkey, next);
   };
   const clearNotifications = () => {
-    if (!user || store.notifications.length === 0) return;
+    if (!userPubkey || store.notifications.length === 0) return;
     const next = { ...store, notifications: [] };
-    writeStore(user.pubkey, next);
-    setAccountStore({ pubkey: user.pubkey, store: next });
+    writeStore(userPubkey, next);
   };
 
   return { user, relayKey, followQuery, store, unreadCount, markAllRead, clearNotifications };
 }
 
-function FollowNotificationRow({ notification, close }: { notification: FollowNotification; close: () => void }) {
-  const author = useAuthor(notification.pubkey);
+function useAuthorInfo(pubkey: string | undefined) {
+  const author = useAuthor(pubkey);
   const metadata = author.data?.metadata;
-  const name = metadata?.display_name || metadata?.name || genUserName(notification.pubkey);
-  const avatar = sanitizeUrl(metadata?.picture);
+  const hex = pubkey && HEX_PUBKEY.test(pubkey) ? pubkey : '';
+  return {
+    name: metadata?.display_name || metadata?.name || (hex ? genUserName(hex) : 'Someone'),
+    avatar: sanitizeUrl(metadata?.picture),
+  };
+}
 
+function RowShell({ read, children }: { read: boolean; children: ReactNode }) {
   return <article className="flex items-center gap-3 rounded-xl border border-border/70 bg-card p-3">
-    <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-sm font-semibold">
-      {avatar ? <img src={avatar} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : name.slice(0, 1)}
-    </div>
-    <div className="min-w-0 flex-1">
-      <Link to={`/${nip19.npubEncode(notification.pubkey)}`} onClick={close} className="font-semibold hover:underline">{name}</Link>
-      <p className="text-sm text-muted-foreground">followed you on Ostrify</p>
-      <time className="text-xs text-muted-foreground" dateTime={new Date(notification.createdAt * 1000).toISOString()}>
-        {new Date(notification.createdAt * 1000).toLocaleString()}
-      </time>
-    </div>
-    {!notification.read && <span aria-label="Unread" className="size-2 shrink-0 rounded-full bg-primary" />}
+    {children}
+    {!read && <span aria-label="Unread" className="size-2 shrink-0 rounded-full bg-primary" />}
   </article>;
+}
+
+function AuthorAvatar({ name, avatar }: { name: string; avatar?: string }) {
+  return <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary text-sm font-semibold">
+    {avatar ? <img src={avatar} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : name.slice(0, 1)}
+  </div>;
+}
+
+function NotificationTime({ createdAt }: { createdAt: number }) {
+  return <time className="text-xs text-muted-foreground" dateTime={new Date(createdAt * 1000).toISOString()}>
+    {new Date(createdAt * 1000).toLocaleString()}
+  </time>;
+}
+
+function NotificationRow({ notification, close }: { notification: AppNotification; close: () => void }) {
+  const authorPubkey = notification.type === 'follow' ? notification.pubkey
+    : notification.type === 'room-live' ? notification.host
+      : notification.type === 'zap' ? notification.sender
+        : notification.type === 'moderation' ? notification.moderator
+          : undefined;
+  const author = useAuthorInfo(authorPubkey);
+
+  switch (notification.type) {
+    case 'follow':
+      return <RowShell read={notification.read}>
+        <AuthorAvatar name={author.name} avatar={author.avatar} />
+        <div className="min-w-0 flex-1">
+          <Link to={`/${nip19.npubEncode(notification.pubkey)}`} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
+          <p className="text-sm text-muted-foreground">followed you on Ostrify</p>
+          <NotificationTime createdAt={notification.createdAt} />
+        </div>
+      </RowShell>;
+    case 'room-live':
+      return <RowShell read={notification.read}>
+        <AuthorAvatar name={author.name} avatar={author.avatar} />
+        <div className="min-w-0 flex-1">
+          <Link to={`/${nip19.npubEncode(notification.host)}`} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
+          <p className="flex items-center gap-1 text-sm text-muted-foreground"><Radio className="size-3.5 text-primary" /> started a party room</p>
+          <NotificationTime createdAt={notification.createdAt} />
+        </div>
+      </RowShell>;
+    case 'zap':
+      return <RowShell read={notification.read}>
+        {notification.sender ? <AuthorAvatar name={author.name} avatar={author.avatar} /> : <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Zap className="size-5 text-primary" /></div>}
+        <div className="min-w-0 flex-1">
+          {notification.sender
+            ? <Link to={`/${nip19.npubEncode(notification.sender)}`} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
+            : <span className="font-semibold">Someone</span>}
+          <p className="text-sm text-muted-foreground">zapped you <span className="font-medium text-foreground">⚡ {notification.sats.toLocaleString()} sats</span></p>
+          {notification.message && <p className="truncate text-sm text-muted-foreground">“{notification.message}”</p>}
+          <NotificationTime createdAt={notification.createdAt} />
+        </div>
+      </RowShell>;
+    case 'release':
+      return <RowShell read={notification.read}>
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Disc3 className="size-5 text-primary" /></div>
+        <div className="min-w-0 flex-1">
+          <Link to={`/tuniverse/artist/${notification.feedId}`} onClick={close} className="font-semibold hover:underline">{notification.feedTitle}</Link>
+          <p className="text-sm text-muted-foreground">has something new on Tuniverse</p>
+          <NotificationTime createdAt={notification.createdAt} />
+        </div>
+      </RowShell>;
+    case 'moderation': {
+      const detail = notification.list === 'artists'
+        ? (notification.action === 'block' ? 'blocked an artist on the Ostrify blocklist' : 'unblocked an artist on the Ostrify blocklist')
+        : (notification.action === 'block' ? 'took down an audiobook' : 'restored an audiobook');
+      return <RowShell read={notification.read}>
+        <AuthorAvatar name={author.name} avatar={author.avatar} />
+        <div className="min-w-0 flex-1">
+          <Link to="/moderator" onClick={close} className="font-semibold hover:underline">{author.name}</Link>
+          <p className="flex items-center gap-1 text-sm text-muted-foreground"><ShieldAlert className="size-3.5 text-primary" /> {detail}</p>
+          <NotificationTime createdAt={notification.createdAt} />
+        </div>
+      </RowShell>;
+    }
+  }
 }
 
 export function NotificationsBell({ open, onToggle }: { open: boolean; onToggle: () => void }) {
@@ -264,12 +438,12 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
       </div>
     </SheetHeader>
     <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4">
-      {!user ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in for notifications</p><p className="mt-1 text-sm text-muted-foreground">Ostrify follow notifications will appear here.</p></div>
-        : !relayKey ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Notifications unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to check for Ostrify follows.</p></div>
+      {!user ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in for notifications</p><p className="mt-1 text-sm text-muted-foreground">Ostrify notifications will appear here.</p></div>
+        : !relayKey ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Notifications unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to check for Ostrify updates.</p></div>
           : followQuery.isLoading ? <div className="space-y-3" aria-label="Loading notifications"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div>
-            : followQuery.isError ? <div role="alert" className="py-8 text-center"><p className="font-semibold">Could not check for new follows</p><p className="mt-1 text-sm text-muted-foreground">Your saved notifications are still available below.</p><Button type="button" variant="link" onClick={() => void followQuery.refetch()}>Try again</Button>{store.notifications.length > 0 && <div className="mt-4 space-y-3">{store.notifications.map(notification => <FollowNotificationRow key={notification.id} notification={notification} close={onClose} />)}</div>}</div>
-              : store.notifications.length > 0 ? <div className="space-y-3">{store.notifications.map(notification => <FollowNotificationRow key={notification.id} notification={notification} close={onClose} />)}</div>
-                : <div className="py-10 text-center"><UserRoundPlus className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">You’re all caught up</p><p className="mt-1 text-sm text-muted-foreground">When someone follows you on Ostrify, it’ll show up here.</p></div>}
+            : followQuery.isError ? <div role="alert" className="py-8 text-center"><p className="font-semibold">Could not check for new follows</p><p className="mt-1 text-sm text-muted-foreground">Your saved notifications are still available below.</p><Button type="button" variant="link" onClick={() => void followQuery.refetch()}>Try again</Button>{store.notifications.length > 0 && <div className="mt-4 space-y-3">{store.notifications.map(notification => <NotificationRow key={notification.id} notification={notification} close={onClose} />)}</div>}</div>
+              : store.notifications.length > 0 ? <div className="space-y-3">{store.notifications.map(notification => <NotificationRow key={notification.id} notification={notification} close={onClose} />)}</div>
+                : <div className="py-10 text-center"><UserRoundPlus className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">You’re all caught up</p><p className="mt-1 text-sm text-muted-foreground">New follows, zaps, live rooms and releases from artists you follow will show up here.</p></div>}
     </ScrollArea>
   </section>;
 }
