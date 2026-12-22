@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { encryptForRoom } from "@/lib/listeningRoom";
 import {
   PARTY_SIGNAL_HEALTH_PATH,
   PARTY_SIGNAL_PATH,
@@ -16,6 +17,8 @@ const KEY = "c".repeat(64);
 const PUBKEY = "d".repeat(64);
 const OTHER = "e".repeat(64);
 const BODY = "A".concat("abcd+/=".repeat(4));
+/** The shape encryptForRoom() produces: NIP-44 v2 ciphertext followed by its nonce. */
+const NIP44_BODY = `${BODY}?iv=${"B".concat("wxyz+/=".repeat(3))}`;
 
 describe("party signal constants and identifiers", () => {
   it("uses dedicated Worker paths", () => {
@@ -32,9 +35,18 @@ describe("party signal constants and identifiers", () => {
     expect(isValidPartySignalRoomId("a".repeat(15))).toBe(false);
     expect(isValidPartySignalRoomId("room/with/slash")).toBe(false);
     expect(isValidPartySignalBody(BODY)).toBe(true);
+    expect(isValidPartySignalBody(NIP44_BODY)).toBe(true);
+    expect(isValidPartySignalBody(`${BODY}?iv=`)).toBe(false);
+    expect(isValidPartySignalBody(`${BODY}?iv=not base64`)).toBe(false);
     expect(isValidPartySignalBody("")).toBe(false);
     expect(isValidPartySignalBody("has spaces")).toBe(false);
     expect(isValidPartySignalBody("x".repeat(60_001))).toBe(false);
+  });
+
+  it("accepts a real NIP-44 v2 room ciphertext", () => {
+    const body = encryptForRoom(KEY, { t: "live", payload: "ok" });
+    expect(body).toContain("?iv=");
+    expect(isValidPartySignalBody(body)).toBe(true);
   });
 
   it("derives a stable opaque signaling room ID from the room key", () => {
@@ -55,6 +67,7 @@ describe("client party signal messages", () => {
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "hello", pubkey: PUBKEY }))).toEqual({ t: "hello", pubkey: PUBKEY });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "signal", to: OTHER, body: BODY }))).toEqual({ t: "signal", to: OTHER, body: BODY });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: BODY }))).toEqual({ t: "live", body: BODY });
+    expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: NIP44_BODY }))).toEqual({ t: "live", body: NIP44_BODY });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "ping" }))).toEqual({ t: "ping" });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "bye" }))).toEqual({ t: "bye" });
   });

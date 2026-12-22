@@ -149,6 +149,9 @@ describe("PartySignalClient", () => {
     expect(client.sendSignal(PEER, "A".repeat(60_001))).toBe(false);
     expect(client.sendLive(BODY)).toBe(true);
     expect(parse(sockets[0])).toEqual({ t: "live", body: BODY });
+    const nip44Body = `${BODY}?iv=${"B".concat("wxyz+/=".repeat(3))}`;
+    expect(client.sendLive(nip44Body)).toBe(true);
+    expect(parse(sockets[0])).toEqual({ t: "live", body: nip44Body });
     expect(client.sendLive("")).toBe(false);
     expect(client.sendLive("has space")).toBe(false);
     expect(PARTY_SIGNAL_MAX_MESSAGE_BYTES).toBeGreaterThan(60_000);

@@ -11,6 +11,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - Pairing is automatic after the link opens: the browser showing the QR code or pairing link sends its settings, queue, and listening history to the new browser, which keeps a local backup of its previous state. Live sync stays on without a switch, so paired browsers keep state and playback in step whenever both are online.
 - Settings, relay and player preferences, and listening history now sync continuously in both directions while paired browsers are online. Changes apply immediately without a reload, simultaneous changes resolve deterministically, listening history merges entries from both browsers, and reconnecting exchanges state so offline changes are not lost.
 - Party Room WebRTC signaling now prefers the Worker WebSocket room `/api/party-signal/ws` with encrypted SDP/ICE envelopes, avoiding Nostr signing for mesh setup. Live playback, queue, presence, reactions and votes also travel over the same encrypted Worker room when connected, with the WebRTC mesh used as a direct path and ephemeral Nostr kinds retained as fallback when the Worker room is unavailable. The durable room record, invites, chat history and suggestions stay on Nostr.
+- Party Room live updates and signaling now pass through the encrypted Worker room instead of being rejected by its envelope check and falling back to repeated ephemeral Nostr signatures from the host. NIP-44 v2 ciphertexts include the `?iv=` nonce separator, which the Worker now accepts.
 
 ## Updates — 2026-12-21
 

@@ -19,7 +19,11 @@ export const PARTY_SIGNAL_RECONNECT_MAX_MS = 30_000;
 
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
 const ROOM_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
-const SIGNAL_BODY_RE = /^[A-Za-z0-9+/=_-]{1,60000}$/;
+/**
+ * Opaque NIP-44 v2 ciphertext, or a plain base64/base64url body. NIP-44 v2 appends `?iv=` and a
+ * base64 nonce, so `?` is part of a valid encrypted envelope and must pass the Worker's checks.
+ */
+const SIGNAL_BODY_RE = /^[A-Za-z0-9+/=_-]{1,60000}(?:\?iv=[A-Za-z0-9+/=_-]{1,100})?$/;
 
 export interface PartySignal {
   kind: "offer" | "answer" | "ice";
