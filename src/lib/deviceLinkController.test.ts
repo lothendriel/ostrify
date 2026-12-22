@@ -177,7 +177,7 @@ const mocks = vi.hoisted(() => {
 vi.mock("@/lib/deviceSignalClient", () => ({ DeviceSignalClient: mocks.FakeSignalClient }));
 vi.mock("@/lib/deviceRtc", () => ({ DeviceLink: mocks.FakeDeviceLink }));
 
-import { DeviceLinkController, type LinkSnapshot } from "@/lib/deviceLinkController";
+import { DeviceLinkController, type DevicePairingEvent, type LinkSnapshot } from "@/lib/deviceLinkController";
 import { readPairings, savePairing, type DevicePairing } from "@/lib/devicePairings";
 import {
   PAIRING_TOKEN_TTL_MS,
@@ -209,18 +209,21 @@ function pairing(secret: string, peerDeviceId: string, peerName = "Safari on iPh
 function setup(overrides: { deviceId?: string; deviceName?: string } = {}) {
   const states: LinkSnapshot[] = [];
   const pairingUpdates: Array<{ owner: string; pairings: DevicePairing[] }> = [];
+  const pairedEvents: DevicePairingEvent[] = [];
   const messages: Array<{ from: string; msg: DeviceChannelMessage }> = [];
   const controller = new DeviceLinkController({
     deviceId: overrides.deviceId ?? THIS,
     deviceName: overrides.deviceName ?? "Chrome on Linux",
     onState: state => states.push(state),
     onPairings: (owner, pairings) => pairingUpdates.push({ owner, pairings }),
+    onPaired: event => pairedEvents.push(event),
     onMessage: (from, msg) => messages.push({ from, msg }),
   });
   return {
     controller,
     states,
     pairingUpdates,
+    pairedEvents,
     messages,
     latestState: () => states.at(-1),
   };
@@ -490,7 +493,7 @@ describe("DeviceLinkController pairing rooms", () => {
   });
 
   it("saves an invite pairing only after its data channel opens, then ignores other browsers", () => {
-    const { controller, pairingUpdates, states } = setup();
+    const { controller, pairingUpdates, pairedEvents, states } = setup();
     controller.setEnabled(true, OWNER);
     const invite = controller.createInvite(OWNER)!;
     const signaling = latestSignaling();
@@ -513,6 +516,11 @@ describe("DeviceLinkController pairing rooms", () => {
       roomId: invite.roomId,
     }]);
     expect(pairingUpdates).toEqual([{ owner: OWNER, pairings: stored }]);
+    expect(pairedEvents).toEqual([{
+      owner: OWNER,
+      pairing: stored[0],
+      role: "initiator",
+    }]);
     expect(states.at(-1)).toEqual({
       peers: [PEER],
       peerNames: { [PEER]: "Safari on iPhone" },
@@ -528,6 +536,36 @@ describe("DeviceLinkController pairing rooms", () => {
     signaling.peerJoined({ deviceId: OTHER_PEER, name: "Other browser" });
     expect(mocks.links).toHaveLength(1);
     expect(states.at(-1)?.peers).toEqual([PEER]);
+    controller.dispose();
+  });
+
+  it("reports a joining browser as the joiner once its channel opens, and does not report stored reconnects", () => {
+    const storedSecret = createPairingSecret();
+    savePairing(OWNER, pairing(storedSecret, PEER));
+    const { controller, pairedEvents } = setup();
+    controller.setEnabled(true, OWNER);
+    const storedClient = latestSignaling();
+    storedClient.welcome([{ deviceId: PEER, name: "Safari on iPhone" }]);
+    latestLink().emitState([PEER], { [PEER]: "Safari on iPhone" }, false);
+    expect(pairedEvents).toEqual([]);
+
+    const invite = createPairingInvite({
+      owner: OWNER,
+      deviceId: OTHER_PEER,
+      deviceName: "Firefox on Android",
+      now: Date.now(),
+    });
+    expect(controller.joinPairing(invite.token, OWNER).ok).toBe(true);
+    const joinClient = latestSignaling();
+    joinClient.welcome([{ deviceId: OTHER_PEER, name: "Firefox on Android" }]);
+    latestLink().emitState([OTHER_PEER], { [OTHER_PEER]: "Firefox on Android" }, false);
+
+    expect(pairedEvents).toHaveLength(1);
+    expect(pairedEvents[0]).toMatchObject({
+      owner: OWNER,
+      role: "joiner",
+      pairing: { secret: invite.secret, peerDeviceId: OTHER_PEER, peerName: "Firefox on Android" },
+    });
     controller.dispose();
   });
 

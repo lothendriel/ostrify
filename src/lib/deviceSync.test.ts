@@ -1,6 +1,15 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountStorageKey } from "@/lib/utils";
-import { parseSnapshot, readLocalSnapshot, serializePlainSnapshot, writeLocalSnapshot } from "@/lib/deviceSync";
+import {
+  applyPairingSnapshot,
+  encodePairingSnapshot,
+  parseSnapshot,
+  readBackup,
+  readLocalSnapshot,
+  serializePlainSnapshot,
+  setApplyingRevision,
+  writeLocalSnapshot,
+} from "@/lib/deviceSync";
 import { getRelayAuthSettings, replaceRelayAuthSettings } from "@/lib/relayAuth";
 
 const RELAY = "wss://relay.example.com";
@@ -80,5 +89,58 @@ describe("device snapshot: relay tab settings", () => {
     }));
     expect(parsed?.app.theme).toBe("dark");
     expect(parsed?.relayAuth).toBeUndefined();
+  });
+});
+
+describe("automatic pairing state transfer", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    setApplyingRevision(null);
+    sessionStorage.clear();
+  });
+
+  it("encodes this browser's state and applies it paused with a backup of the previous state", async () => {
+    const source = owner("e");
+    const target = owner("f");
+    localStorage.setItem(appKey(source), JSON.stringify({ theme: "dark" }));
+    localStorage.setItem(`ostrify-player-state:${source}`, JSON.stringify({
+      queue: [{ id: "track-1", url: "https://example.com/track-1.mp3", title: "Track 1" }],
+      index: 0,
+      progress: 42,
+      isPlaying: true,
+    }));
+    localStorage.setItem(`ostrify-player-history:${source}`, JSON.stringify([{ id: "track-1" }]));
+
+    const text = await encodePairingSnapshot(source);
+    expect(text).not.toBeNull();
+
+    localStorage.setItem(appKey(target), JSON.stringify({ theme: "light" }));
+    localStorage.setItem(`ostrify-player-state:${target}`, JSON.stringify({
+      queue: [],
+      index: -1,
+      progress: 0,
+      isPlaying: false,
+    }));
+
+    expect(await applyPairingSnapshot(target, text!)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(appKey(target)) ?? "{}").theme).toBe("dark");
+    expect(JSON.parse(localStorage.getItem(`ostrify-player-state:${target}`) ?? "{}")).toMatchObject({
+      progress: 42,
+      isPlaying: false,
+    });
+    expect(JSON.parse(localStorage.getItem(`ostrify-player-history:${target}`) ?? "[]")).toEqual([{ id: "track-1" }]);
+    expect(readBackup(target)?.snapshot.app.theme).toBe("light");
+  });
+
+  it("rejects an unreadable state without changing storage or saving a backup", async () => {
+    const target = owner("9");
+    localStorage.setItem(appKey(target), JSON.stringify({ theme: "light" }));
+    expect(await applyPairingSnapshot(target, "not a snapshot")).toBe("The state sent over the connection could not be read.");
+    expect(JSON.parse(localStorage.getItem(appKey(target)) ?? "{}").theme).toBe("light");
+    expect(readBackup(target)).toBeNull();
   });
 });

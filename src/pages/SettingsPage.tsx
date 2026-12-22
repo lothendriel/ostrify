@@ -149,12 +149,12 @@ const SettingsPage = () => {
         )}
         <CardHeader inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
           <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link another device</CardTitle>
-          <CardDescription>Pair another browser on the same account with a QR code or pairing link. Paired browsers reconnect automatically without signing anything, send snapshots directly over an encrypted WebRTC channel, and can keep playback in step while Live sync is on. Snapshots are manual: nothing changes until you choose. Ostrify never sends your key.</CardDescription>
+          <CardDescription>Pair another browser on the same account with a QR code or pairing link. Pairing automatically copies this browser’s settings and playback to the new browser and keeps playback in sync over an encrypted WebRTC channel. Paired browsers reconnect without signing anything, and Ostrify never sends your key.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6" inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
           <div className="space-y-3">
             <h3 className="text-sm font-medium">Your browsers</h3>
-            <p className="text-xs text-muted-foreground">Each paired browser saves its own settings and playback. Confirm a copy here before it replaces this browser’s state.</p>
+            <p className="text-xs text-muted-foreground">State and playback sync automatically while paired browsers are online. A local backup of this browser’s previous state is kept before an automatic copy.</p>
             <DeviceListPanel />
           </div>
         </CardContent>

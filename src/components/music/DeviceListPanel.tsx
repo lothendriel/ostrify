@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Copy,
@@ -12,7 +12,6 @@ import { useDeviceLinkContext } from "@/contexts/deviceLinkContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card";
 import { QRCodeCanvas } from "@/components/ui/qrcode";
 import {
@@ -34,11 +33,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { pairingTokenFromInput, type DevicePairing, type PairingInvite } from "@/lib/devicePairings";
-import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 import {
   type DeviceSnapshot,
-  decodeSyncedSnapshot,
-  encodeSnapshotForChannel,
   flushPlayerState,
   readBackup,
   readLocalSnapshot,
@@ -47,44 +43,22 @@ import {
   writeLocalSnapshot,
 } from "@/lib/deviceSync";
 
-/** A decrypted copy waiting for the user to confirm before it replaces this browser's state. */
-interface PendingCopy {
-  snapshot: DeviceSnapshot;
-  sentAt: number;
-  from: string;
-}
-
 const LINK_RETRY_MS = 10_000;
 
 function formatWhen(milliseconds: number): string {
   return new Date(milliseconds).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-function describeSnapshot(snapshot: DeviceSnapshot) {
-  return {
-    queue: Array.isArray(snapshot.player?.queue) ? snapshot.player.queue.length : 0,
-    history: Array.isArray(snapshot.history) ? snapshot.history.length : 0,
-    settings: Object.keys(snapshot.prefs).length + Object.keys(snapshot.app).length,
-    theme: snapshot.app.theme ?? "not set",
-  };
-}
-
 /**
- * Paired browsers on this account, pairing QR/codes, and the explicit snapshot and live-sync
- * controls. Each paired browser gets a pairwise Worker signaling room; snapshots and live
- * playback sync travel only over the encrypted WebRTC DataChannel between the two browsers.
- *
- * Snapshots are manual: nothing replaces this browser's state until its user confirms, and the
- * current state is saved as a local backup first. The account signer is never needed for pairing
- * or reconnecting.
+ * Paired browsers on this account, pairing QR/codes, and the local backup left by an automatic
+ * state copy. Each paired browser gets a pairwise Worker signaling room; the browser that creates
+ * the pairing sends its saved state once the link opens, and live sync stays on automatically.
  */
 export function DeviceListPanel() {
   const { user } = useCurrentUser();
   const link = useDeviceLinkContext();
   const pubkey = user?.pubkey;
-  const [busy, setBusy] = useState<"send" | "request" | "reply" | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const [pending, setPending] = useState<PendingCopy | null>(null);
   const [unlinking, setUnlinking] = useState<DevicePairing | null>(null);
   const [invite, setInvite] = useState<PairingInvite | null>(null);
   const [inviteNow, setInviteNow] = useState(() => Date.now());
@@ -93,18 +67,8 @@ export function DeviceListPanel() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState<{ secret: string; expiresAt: number } | null>(null);
 
-  const pendingRef = useRef<PendingCopy | null>(null);
   const linkRef = useRef(link);
   useEffect(() => { linkRef.current = link; });
-  const replyRef = useRef(false);
-
-  const updatePending = useCallback((copy: PendingCopy | null) => {
-    pendingRef.current = copy;
-    setPending(copy);
-  }, []);
-
-  // Keep the link open while this panel is mounted.
-  useEffect(() => (link.canLink ? link.acquire() : undefined), [link.canLink, link.acquire]);
 
   // Retry a failed WebRTC setup while paired browsers are present. Signaling reconnects by itself.
   useEffect(() => {
@@ -129,7 +93,7 @@ export function DeviceListPanel() {
     if (link.pairings.some(pairing => pairing.secret === invite.secret)) {
       setInvite(null);
       setCopyNotice(null);
-      setNotice({ tone: "ok", text: "Browser paired. It will reconnect automatically when both browsers are online." });
+      setNotice({ tone: "ok", text: "Browser paired. Its settings and playback are being sent automatically." });
     }
   }, [invite, link.pairings]);
 
@@ -138,7 +102,7 @@ export function DeviceListPanel() {
     if (!joining || !link.pairings.some(pairing => pairing.secret === joining.secret)) return;
     setJoining(null);
     setJoinError(null);
-    setNotice({ tone: "ok", text: "This browser is paired. Keep the other browser online to finish connecting." });
+    setNotice({ tone: "ok", text: "This browser is paired. Its state will update automatically from the other browser." });
   }, [joining, link.pairings]);
 
   // Stop a join attempt when it is cancelled, expires, or the panel unmounts. A saved pairing stays.
@@ -157,106 +121,12 @@ export function DeviceListPanel() {
     return () => clearTimeout(timer);
   }, [joining]);
 
-  const handleMessage = useCallback((from: string, msg: DeviceChannelMessage) => {
-    if (msg.t === "done") {
-      setNotice({ tone: "ok", text: "The other browser received this browser’s state. Confirm the copy there to finish." });
-      return;
-    }
-    if (msg.t === "request") {
-      if (replyRef.current) return;
-      replyRef.current = true;
-      setBusy("reply");
-      setNotice(null);
-      void (async () => {
-        try {
-          flushPlayerState();
-          const text = await encodeSnapshotForChannel(readLocalSnapshot(linkRef.current.owner ?? ""));
-          if (text === null) {
-            setNotice({ tone: "error", text: "Your saved state is too large to send over the connection, even compressed. Remove some queued tracks and try again." });
-            return;
-          }
-          const sent = await linkRef.current.sendTo(from, { t: "snapshot", body: text });
-          if (!sent) {
-            setNotice({ tone: "error", text: "Could not send this browser’s state to the other browser." });
-            return;
-          }
-          setNotice({ tone: "ok", text: "Sent this browser’s state to the other browser. Confirm the copy there to finish." });
-        } catch (error) {
-          setNotice({ tone: "error", text: error instanceof Error ? error.message : "Sending failed." });
-        } finally {
-          replyRef.current = false;
-          setBusy(null);
-        }
-      })();
-      return;
-    }
-    if (msg.t !== "snapshot") return;
-    void (async () => {
-      const snapshot = await decodeSyncedSnapshot(msg.body);
-      if (!snapshot) {
-        setNotice({ tone: "error", text: "The state sent over the connection could not be read." });
-        return;
-      }
-      if (pendingRef.current) {
-        setNotice({ tone: "error", text: "A copy is already waiting for you to confirm. Confirm or dismiss it first, then ask the other browser to send again." });
-        return;
-      }
-      updatePending({ snapshot, sentAt: Date.now(), from });
-      void linkRef.current.sendTo(from, { t: "done" });
-    })();
-  }, [updatePending]);
-
-  useEffect(() => {
-    if (!link.canLink) return;
-    return link.subscribe((from, msg) => handleMessage(from, msg));
-  }, [handleMessage, link.canLink, link.subscribe]);
-
   if (!user || !pubkey) return <p className="text-sm text-muted-foreground">Log in to pair browsers.</p>;
 
   const connectedCount = link.peers.length;
 
-  const sendSnapshot = async () => {
-    setBusy("send");
-    setNotice(null);
-    try {
-      flushPlayerState();
-      const text = await encodeSnapshotForChannel(readLocalSnapshot(pubkey));
-      if (text === null) {
-        setNotice({ tone: "error", text: "Your saved state is too large to send over the connection, even compressed. Remove some queued tracks and try again." });
-        return;
-      }
-      const sent = await link.send({ t: "snapshot", body: text });
-      if (sent === 0) {
-        setNotice({ tone: "error", text: "No paired browser is connected right now. Keep both browsers online, then try again." });
-        return;
-      }
-      setNotice({ tone: "ok", text: `Sent this browser’s state to ${sent} connected browser${sent === 1 ? "" : "s"}. Confirm the copy there to finish.` });
-    } catch (error) {
-      setNotice({ tone: "error", text: error instanceof Error ? error.message : "Sending failed." });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const requestSnapshot = async () => {
-    setBusy("request");
-    setNotice(null);
-    try {
-      const sent = await link.send({ t: "request" });
-      if (sent === 0) {
-        setNotice({ tone: "error", text: "No paired browser is connected right now. Keep both browsers online, then try again." });
-        return;
-      }
-      setNotice({ tone: "ok", text: `Asked ${sent} connected browser${sent === 1 ? "" : "s"} for a copy. Confirm the copy here when it arrives.` });
-    } catch (error) {
-      setNotice({ tone: "error", text: error instanceof Error ? error.message : "Request failed." });
-    } finally {
-      setBusy(null);
-    }
-  };
-
   /**
-   * Replace this browser's state with a copy. The current state is saved as the backup first, and
+   * Replace this browser's state with a backup. The current state is saved as the backup first, and
    * nothing is replaced if that backup cannot be saved. Returns an error message, or null once the
    * page is reloading.
    */
@@ -283,13 +153,6 @@ export function DeviceListPanel() {
       return;
     }
     const error = applyCopy(backup.snapshot);
-    if (error) setNotice({ tone: "error", text: error });
-  };
-
-  const confirmCopy = () => {
-    if (!pending) return;
-    const error = applyCopy(pending.snapshot);
-    updatePending(null);
     if (error) setNotice({ tone: "error", text: error });
   };
 
@@ -350,7 +213,6 @@ export function DeviceListPanel() {
 
   const inviteExpired = invite ? invite.expiresAt <= inviteNow : false;
   const backup = readBackup(pubkey);
-  const pendingSummary = pending ? describeSnapshot(pending.snapshot) : null;
 
   return (
     <div className="space-y-4">
@@ -358,7 +220,7 @@ export function DeviceListPanel() {
         <div className="min-w-0">
           <p className="font-medium">Pair a browser</p>
           <p className="text-xs text-muted-foreground">
-            Show a QR code or copy a pairing link to another browser on this account. The code expires after 10 minutes and stays on your devices.
+            Show a QR code or copy a pairing link to another browser on this account. The code expires after 10 minutes and stays on your devices. After pairing, this browser’s settings and playback copy over automatically and stay in sync.
           </p>
         </div>
         <Button size="sm" onClick={startPairing} disabled={!link.ready}>
@@ -414,7 +276,7 @@ export function DeviceListPanel() {
           <Card className="border-dashed">
             <CardContent className="px-6 py-8 text-center">
               <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-                No paired browsers yet. Pair another browser on this account to send snapshots or keep playback in step.
+                No paired browsers yet. Pair another browser on this account to copy this browser’s state and keep playback in step.
               </p>
             </CardContent>
           </Card>
@@ -445,47 +307,13 @@ export function DeviceListPanel() {
             })}
           </ul>
         )}
-      </div>
-
-      <div className="space-y-2 rounded-lg border border-border/60 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-medium">Direct connection</p>
-            <p className="text-xs text-muted-foreground">
-              {link.status === "connected"
-                ? `Connected to ${connectedCount} paired browser${connectedCount === 1 ? "" : "s"}. Snapshots and live playback travel directly between browsers.`
-                : link.status === "connecting"
-                  ? "Connecting to a paired browser…"
-                  : link.pairings.length > 0
-                    ? "Waiting for a paired browser to come online. Connections re-open by themselves when both browsers are online."
-                    : "Pair a browser first, then keep both online to connect."}
-            </p>
-          </div>
-          {link.status === "connecting" && (
-            <Button variant="outline" size="sm" onClick={link.cancel}>Cancel</Button>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2">
-          <Button size="sm" variant="outline" onClick={() => void requestSnapshot()} disabled={link.status !== "connected" || busy !== null || pending !== null}>
-            {busy === "request" ? "Asking…" : "Request other browser’s state"}
-          </Button>
-          <Button size="sm" onClick={() => void sendSnapshot()} disabled={link.status !== "connected" || busy !== null || pending !== null}>
-            {busy === "send" ? "Sending…" : "Send this browser’s state"}
-          </Button>
-        </div>
         <p className="text-xs text-muted-foreground">
-          Sends the queue, history and settings saved in this browser, once. Nothing is sent until you press the button, and the other browser must confirm before replacing its state.
+          {link.status === "connected"
+            ? `Connected to ${connectedCount} paired browser${connectedCount === 1 ? "" : "s"}. Settings, queue and live playback stay in step automatically; switch the playing device from the chip above the player bar.`
+            : link.pairings.length > 0
+              ? "Connections reopen by themselves when both browsers are online. Live playback and state changes apply automatically."
+              : "Pairing sends this browser’s settings and playback and keeps live sync on automatically."}
         </p>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-2">
-          <div className="min-w-0">
-            <label htmlFor="device-live-sync" className="font-medium">Live sync</label>
-            <p className="text-xs text-muted-foreground">
-              One device plays and the others stay in step: play, pause, seek, track changes and queue edits apply as they happen. Pick the playing device from the chip above the player bar. Turn it on in both browsers; while it is on, this browser keeps paired connections open and listens for requests from your other browsers.
-            </p>
-          </div>
-          <Switch id="device-live-sync" checked={link.liveSync} onCheckedChange={link.setLiveSync} aria-label="Live sync" />
-        </div>
         {notice && (
           <p role={notice.tone === "error" ? "alert" : "status"} className={notice.tone === "error" ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
             {notice.text}
@@ -498,10 +326,10 @@ export function DeviceListPanel() {
           <div className="min-w-0">
             <p className="font-medium">Backup</p>
             <p className="text-xs text-muted-foreground">
-              This browser’s state from {formatWhen(backup.savedAt * 1000)}, saved before the last copy. Restoring swaps it with the current state.
+              This browser’s state from {formatWhen(backup.savedAt * 1000)}, saved before the last automatic state copy. Restoring swaps it with the current state.
             </p>
           </div>
-          <Button variant="outline" size="sm" disabled={busy !== null || pending !== null} onClick={restoreBackup}>
+          <Button variant="outline" size="sm" onClick={restoreBackup}>
             Restore backup
           </Button>
         </div>
@@ -512,7 +340,7 @@ export function DeviceListPanel() {
           <DialogHeader>
             <DialogTitle>Pair another browser</DialogTitle>
             <DialogDescription>
-              Scan this QR code on the other device, or open the link there. Sign in with the same account. The code expires in 10 minutes.
+              Scan this QR code on the other device, or open the link there. Sign in with the same account. The code expires in 10 minutes. After pairing, this browser’s state is sent automatically.
             </DialogDescription>
           </DialogHeader>
           {invite && (
@@ -576,30 +404,6 @@ export function DeviceListPanel() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={confirmUnlink}>Unlink browser</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={pending !== null} onOpenChange={open => { if (!open) updatePending(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Copy another browser’s state?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This replaces this browser’s queue, history and settings with the copy sent {pending ? formatWhen(pending.sentAt) : ""}.
-              This browser’s current state is saved as a backup first.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {pendingSummary && (
-            <ul className="space-y-1 text-sm">
-              <li>Queue: {pendingSummary.queue} track{pendingSummary.queue === 1 ? "" : "s"}</li>
-              <li>History: {pendingSummary.history} item{pendingSummary.history === 1 ? "" : "s"}</li>
-              <li>Settings: {pendingSummary.settings}</li>
-              <li>Theme: {pendingSummary.theme}</li>
-            </ul>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmCopy}>Replace this browser’s state</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

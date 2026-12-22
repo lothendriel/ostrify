@@ -150,6 +150,16 @@ export function writeActiveDevice(owner: string | undefined, deviceId: string): 
   }
 }
 
+/** Forget the stored active device so the next live state can set it after a pairing copy. */
+export function clearActiveDevice(owner: string | undefined): void {
+  if (!owner) return;
+  try {
+    window.localStorage.removeItem(activeDeviceStorageKey(owner));
+  } catch {
+    // Storage is unavailable, so there is nothing stored to clear.
+  }
+}
+
 /** Whether the user turned on live sync for this account, stored per account so two accounts on one browser do not share it. */
 const LIVE_SYNC_STORAGE_PREFIX = "ostrify-device-live-sync:";
 

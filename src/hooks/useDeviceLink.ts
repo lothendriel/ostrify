@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { DeviceLinkController, type JoinPairingResult, type LinkSnapshot } from "@/lib/deviceLinkController";
+import { DeviceLinkController, type DevicePairingEvent, type JoinPairingResult, type LinkSnapshot } from "@/lib/deviceLinkController";
 import { readPairings, type DevicePairing, type PairingInvite } from "@/lib/devicePairings";
 import { readDeviceId } from "@/lib/deviceSync";
 import { deviceDisplayName } from "@/lib/deviceName";
@@ -48,8 +48,9 @@ const EMPTY_SNAPSHOT: LinkSnapshot = { peers: [], peerNames: {}, busy: false };
 export function useDeviceLink(options: {
   enabled: boolean;
   onMessage: (from: string, msg: DeviceChannelMessage) => void;
+  onPaired?: (event: DevicePairingEvent) => void;
 }): DeviceLinkState {
-  const { enabled, onMessage } = options;
+  const { enabled, onMessage, onPaired } = options;
   const { user } = useCurrentUser();
   const pubkey = user?.pubkey;
   const deviceId = useMemo(() => readDeviceId(), []);
@@ -59,6 +60,10 @@ export function useDeviceLink(options: {
   useEffect(() => {
     messageRef.current = onMessage;
   }, [onMessage]);
+  const pairedRef = useRef(onPaired);
+  useEffect(() => {
+    pairedRef.current = onPaired;
+  }, [onPaired]);
 
   const [linkState, setLinkState] = useState<LinkSnapshot>(EMPTY_SNAPSHOT);
   const [ready, setReady] = useState(false);
@@ -74,6 +79,7 @@ export function useDeviceLink(options: {
       deviceName,
       onState: state => setLinkState(state),
       onPairings: (owner, items) => setPairingsState({ owner, items }),
+      onPaired: event => pairedRef.current?.(event),
       onMessage: (from, msg) => messageRef.current(from, msg),
     });
   }

@@ -22,6 +22,13 @@ export interface LinkSnapshot {
   busy: boolean;
 }
 
+export interface DevicePairingEvent {
+  owner: string;
+  pairing: DevicePairing;
+  /** The browser that displayed the pairing code sends its state on a new pairing. */
+  role: "initiator" | "joiner";
+}
+
 export type JoinPairingResult =
   | { ok: true; payload: PairingTokenPayload }
   | { ok: false; reason: string };
@@ -50,6 +57,7 @@ export interface DeviceLinkControllerOptions {
   deviceName: string;
   onState: (state: LinkSnapshot) => void;
   onPairings: (owner: string, pairings: DevicePairing[]) => void;
+  onPaired?: (event: DevicePairingEvent) => void;
   onMessage: (from: string, msg: DeviceChannelMessage) => void;
 }
 
@@ -362,6 +370,9 @@ export class DeviceLinkController {
       }
     }
     this.options.onPairings(owner, pairings);
+    const role = session.kind === "invite" ? "initiator" : session.kind === "join" ? "joiner" : undefined;
+    const pairing = pairings.find(item => item.secret === session.secret);
+    if (role && pairing) this.options.onPaired?.({ owner, pairing, role });
   }
 
   private findSessionBySecret(secret: string): RoomSession | undefined {

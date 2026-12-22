@@ -36,7 +36,7 @@ Run this before deploying. Unit tests do not cover the real connection.
 | 8 Chat over mesh | | Send in browser A while connected; B sees it at once, and it appears once after refresh |
 | 9 Late join catch-up | | Open B after A has a queue and playing track; B gets playback and queue without waiting for the heartbeat |
 
-# Device sync: pairing, snapshots and live playback (two browsers, same account)
+# Device sync: pairing, automatic state copy and live playback (two browsers, same account)
 
 Device Sync v2 pairs two browsers directly. Signaling (SDP only) goes through the Worker's ephemeral
 Durable Object room at `/api/device-signal/ws`; snapshots and live playback go over the encrypted
@@ -49,33 +49,34 @@ browser-to-browser WebRTC DataChannel. The account signer is not used for pairin
 - Open Settings → Privacy → **Link another device** in browser A. Press **Pair another device** to show a
   QR code and link. Open the link (or enter the code) in browser B while signed in to the same account.
   Keep both browsers online for a moment. No signer prompt should appear.
+- After pairing, browser B automatically reloads with A's settings, queue and history copied over (paused),
+  and live sync is already on in both browsers; there are no snapshot buttons or Live sync switch to use.
 - Both browsers should show each other under **Paired browsers** and **Connected directly**. Open DevTools
   console in both.
 
 ## Pairing and snapshots
-1. **Pair:** B opens the `/pair#…` link, logs in if needed, and shows "This browser is linked". A shows the
-   paired browser. The pairing token stays in the URL fragment and never appears in Nostr or signaling logs.
+1. **Pair:** B opens the `/pair#…` link, logs in if needed, and after pairing reloads with A's state. A shows
+   the paired browser. The pairing token stays in the URL fragment and never appears in Nostr or signaling logs.
 2. **Reconnect:** reload or close and reopen B with A open. The direct connection returns on its own, with
-   no QR code and no signer prompt. The same happens after a temporary network drop.
+   no QR code and no signer prompt. A reconnect does not resend the state copy.
 3. **Wrong account:** open a pairing link on a browser signed in to a different account. It says the link
    belongs to a different account and does not connect.
 4. **Expired or bad code:** after ten minutes the QR dialog shows expired and the code is rejected on the
    other browser. A malformed link shows invalid or expired.
-5. **Send state:** on A, change a setting or queue, then press **Send this browser's state**. B shows a
-   confirmation with queue/history/settings counts; cancelling leaves B unchanged. Confirming replaces B's
-   state, saves B's previous state as a backup, and reloads B. **Restore backup** brings the previous state
-   back.
-6. **Request state:** on B, press **Request other browser's state**. A sends its state; B confirms before
-   replacing anything. With a browser offline, both buttons report that no paired browser is connected.
+5. **Automatic state copy:** on A, change a setting or queue, then pair a fresh browser B. B reloads with A's
+   queue, history, settings and track position, paused. The **Backup** card on B offers **Restore backup**
+   to bring its previous state back.
+6. **Continuous live sync:** after pairing, leave Settings on both browsers and play on A. B stays in step
+   without pressing any button or turning on any switch; closing and reopening either browser reconnects
+   and resumes syncing automatically.
 7. **Unlink:** press **Unlink** on one browser and confirm. That browser stops connecting; the other side
    drops the connection too. Unlink it there as well to remove its pairing entry.
 
 ## Live playback
-Turn on **Live sync** in Settings → Privacy in both browsers while paired. Each browser keeps its paired
-connections open while the switch is on; turning it on in only one browser still lets it connect and listen,
-but the other must also turn it on to apply live changes.
+Live sync is on automatically for allowed accounts. Paired browsers keep their connections open and apply
+live changes while both are online.
 
-1. **Connect:** with Live sync on in both, the connection comes up within ~15 s without pressing Reconnect.
+1. **Connect:** the connection comes up within ~15 s without pressing Reconnect or a Live sync switch.
 2. **Same track:** A plays a track. B shows the same track at the same position, paused, and its chip shows
    "Playing on …". A pauses and resumes; B stays paused and keeps the same position.
 3. **Seek:** A drags the progress bar to another point. B moves to the same point, paused. Normal playback
@@ -90,11 +91,11 @@ but the other must also turn it on to apply live changes.
    forth and the players do not flicker.
 9. **Video unaffected:** with a video playing in a party room in A, a live state from B does not interrupt
    the video.
-10. **Off:** turn Live sync off in one browser. Changes there no longer reach the other, and the other's
-    changes no longer apply there. Signaling rooms close when neither Live sync nor the panel needs them.
+10. **Continuous:** close Settings on both browsers. Changes still reach the other, and both browsers stay
+    connected while the app is open; there is no Live sync switch to turn off.
 
 ## Handoff
-Two browsers signed in to the same account, paired, with Live sync on and both connected.
+Two browsers signed in to the same account, paired and connected.
 - **Pick the other device while playing:** open the device chip above the player bar on A and pick B. B
   auto-plays at the same track and position, A goes silent, A's chip shows "Playing on …" with B's name,
   and B's chip shows "Playing on this device". Pick A from B's chip and it returns to A the same way.
@@ -108,26 +109,27 @@ Two browsers signed in to the same account, paired, with Live sync on and both c
 ## Known limits
 - STUN only for now; no TURN server is configured. Strict NAT or a firewall can block the connection. Add
   TURN only if real-device testing shows failures.
-- Both browsers must be online for pairing, snapshots, and live sync. Nothing is queued on a server.
+- Both browsers must be online for pairing, the automatic state copy, and live sync. Nothing is queued on
+  a server.
 - Signaling rooms are ephemeral and keep no history; the Worker only relays SDP.
 - Position is predicted from when a state arrives, not from either device's clock, so clock skew does not
   matter. Drift is corrected on changes, seeks, and a heartbeat every 30 s while playing.
 - Browsers that block autoplay without a user click may stay paused when the other browser presses play.
-- A snapshot too large to send even compressed is skipped and the panel says so.
-- Live sync needs the paired connection; the snapshot controls in the same panel are separate and reload
-  the page after confirmation.
+- A snapshot too large to send even compressed is skipped.
+- Live sync needs the paired connection; the automatic state copy happens only on a new pairing and leaves
+  the receiving browser paused until playback is handed over.
 
 ## Record results
 | Check | Pass/Fail | Notes |
 |---|---|---|
 | Pairing 1 Pair | | No signer prompt; token only in URL fragment |
-| Pairing 2 Reconnect | | Reload/drop recovers without QR or signer prompt |
+| Pairing 2 Reconnect | | Reload/drop recovers without QR or signer prompt; no state recopy |
 | Pairing 3 Wrong account | | Clear mismatch; no connection |
 | Pairing 4 Expired/bad code | | Rejected on both sides after expiry |
-| Pairing 5 Send state | | Confirm, backup, reload, restore |
-| Pairing 6 Request state | | Confirm before replacing; offline message |
+| Pairing 5 Automatic state copy | | B reloads with A's state paused; backup restore works |
+| Pairing 6 Continuous live sync | | No switch/button needed; stays synced after leaving Settings |
 | Pairing 7 Unlink | | Closes connection and removes pairing |
-| Live 1 Connect | | Connection opens with Live sync on in both |
+| Live 1 Connect | | Connection opens automatically |
 | Live 2 Same track | | Follower paused and aligned; chip names active device |
 | Live 3 Seek | | Follower seeks; normal playback does not trigger seek |
 | Live 4 Track change | | Follower switches |
@@ -136,7 +138,7 @@ Two browsers signed in to the same account, paired, with Live sync on and both c
 | Live 7 Initial state | | Refresh reconstructs same track and position |
 | Live 8 No echo | | No flicker or repeated sends |
 | Live 9 Video unaffected | | Party-room video keeps playing |
-| Live 10 Off | | Stops sending and applying |
+| Live 10 Continuous after closing Settings | | Changes still apply on both browsers |
 | Handoff 1 Pick other device | | Audio moves; first goes silent; chip updates |
 | Handoff 2 Take back with Play | | Playback returns to the first browser |
 | Handoff 3 Active device disconnects | | Remaining browser stays paused; chip falls back |

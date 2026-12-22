@@ -1,17 +1,21 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DeviceLinkContext, type DeviceLinkContextValue, type DeviceLinkMessageHandler } from "@/contexts/deviceLinkContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDeviceLink } from "@/hooks/useDeviceLink";
-import { readActiveDevice, readLiveSyncFlag, writeActiveDevice, writeLiveSyncFlag } from "@/lib/deviceLive";
+import { clearActiveDevice, readActiveDevice, writeActiveDevice } from "@/lib/deviceLive";
+import { readPairings } from "@/lib/devicePairings";
+import { applyPairingSnapshot, encodePairingSnapshot } from "@/lib/deviceSync";
+import type { DevicePairingEvent } from "@/lib/deviceLinkController";
 import { isModeratorHubUser } from "@/lib/moderatorHub";
 import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 
 /**
- * One device-link manager per account for the whole app, shared by the pairing pages, device panel
- * and live sync. Each paired browser has its own signaling room and WebRTC channel.
+ * One device-link manager per account for the whole app, shared by the pairing pages, device panel,
+ * live sync and automatic pairing state transfer. Each paired browser has its own signaling room
+ * and WebRTC channel.
  *
- * The rooms are only open while Live sync is on or a screen acquires the link, so no connection sits
- * in the background otherwise.
+ * For allowed accounts the link and live sync stay on, so paired browsers stay connected and their
+ * state and playback stay in step without any switches or buttons.
  */
 export function DeviceLinkHost({ children }: { children: ReactNode }) {
   const { user } = useCurrentUser();
@@ -20,18 +24,11 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
   const allowed = isModeratorHubUser(pubkey);
   const canLink = allowed && Boolean(pubkey);
 
-  const [liveSyncState, setLiveSyncState] = useState<{ owner: string | undefined; enabled: boolean }>(() => ({
-    owner: pubkey,
-    enabled: allowed && pubkey ? readLiveSyncFlag(pubkey) : false,
-  }));
-  // Read straight from storage when the account changed, so switching accounts never shows the previous one's setting.
-  const liveSync = allowed && (liveSyncState.owner === pubkey ? liveSyncState.enabled : pubkey ? readLiveSyncFlag(pubkey) : false);
-
+  // Live sync is always on for allowed accounts; it is not a user setting.
+  const liveSync = canLink;
   const setLiveSync = useCallback((enabled: boolean) => {
-    if (!pubkey || !isModeratorHubUser(pubkey)) return;
-    writeLiveSyncFlag(pubkey, enabled);
-    setLiveSyncState({ owner: pubkey, enabled });
-  }, [pubkey]);
+    void enabled;
+  }, []);
 
   // The active playback device is kept per account, defaulting to this browser.
   const [activeState, setActiveState] = useState<{ owner: string | undefined; id: string }>(() => ({
@@ -77,12 +74,55 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const pubkeyRef = useRef(pubkey);
+  useEffect(() => {
+    pubkeyRef.current = pubkey;
+  }, [pubkey]);
+  const applyingSnapshotRef = useRef(false);
+
   const onMessage = useCallback((from: string, msg: DeviceChannelMessage) => {
+    if (msg.t === "snapshot") {
+      const owner = pubkeyRef.current;
+      if (!owner || applyingSnapshotRef.current) return;
+      if (!readPairings(owner).some(pairing => pairing.peerDeviceId === from)) return;
+      applyingSnapshotRef.current = true;
+      void applyPairingSnapshot(owner, msg.body).then(error => {
+        if (error) {
+          applyingSnapshotRef.current = false;
+          return;
+        }
+        clearActiveDevice(owner);
+        window.location.reload();
+      }, () => {
+        applyingSnapshotRef.current = false;
+      });
+      return;
+    }
     for (const handler of [...handlersRef.current]) handler(from, msg);
   }, []);
 
+  const [pairedEvent, setPairedEvent] = useState<DevicePairingEvent | null>(null);
+  const onPaired = useCallback((event: DevicePairingEvent) => {
+    setPairedEvent(event);
+  }, []);
+
   const enabled = canLink && (liveSync || panelUsers > 0);
-  const link = useDeviceLink({ enabled, onMessage });
+  const link = useDeviceLink({ enabled, onMessage, onPaired });
+  const { sendTo } = link;
+
+  // A new pairing sends the initiating browser's saved state to the browser that just joined.
+  useEffect(() => {
+    if (!pubkey || !pairedEvent || pairedEvent.owner !== pubkey || pairedEvent.role !== "initiator") return;
+    let cancelled = false;
+    void (async () => {
+      const text = await encodePairingSnapshot(pubkey);
+      if (cancelled || !text) return;
+      await sendTo(pairedEvent.pairing.peerDeviceId, { t: "snapshot", body: text });
+    })().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [pairedEvent, pubkey, sendTo]);
 
   const value = useMemo<DeviceLinkContextValue>(
     () => ({

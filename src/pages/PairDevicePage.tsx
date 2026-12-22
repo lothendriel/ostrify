@@ -68,7 +68,7 @@ export default function PairDevicePage() {
             <Smartphone className="size-5 text-primary" aria-hidden="true" /> Link your device
           </CardTitle>
           <CardDescription>
-            This page connects this browser to the account on your other device. The pairing code stays on your devices and no key is sent between them.
+            This page connects this browser to the account on your other device. The pairing code stays on your devices and no key is sent between them; your other browser’s settings and playback transfer here automatically and stay in sync.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4" inert={!canUse} aria-hidden={!canUse}>
@@ -112,7 +112,7 @@ export default function PairDevicePage() {
               {linked ? (
                 <p role="status" className="flex items-start gap-2 text-sm">
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                  This browser is linked. It will reconnect to the other browser automatically whenever both are online.
+                  This browser is linked. Its settings and playback transfer automatically, and it reconnects whenever both browsers are online.
                 </p>
               ) : joinError ? (
                 <p role="alert" className="flex items-start gap-2 text-sm text-destructive">

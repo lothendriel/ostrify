@@ -335,6 +335,37 @@ export async function decodeSyncedSnapshot(text: string): Promise<DeviceSnapshot
   return parseSnapshot(text);
 }
 
+/** Capture this browser's saved state for the automatic state transfer on a new pairing. */
+export async function encodePairingSnapshot(owner: string): Promise<string | null> {
+  flushPlayerState();
+  return encodeSnapshotForChannel(readLocalSnapshot(owner));
+}
+
+/**
+ * Apply a state sent automatically after pairing. The previous state is backed up first, and the
+ * newly paired browser starts paused so live sync can decide which browser should play. Returns an
+ * error message, or null once the copy is written and the page should reload.
+ */
+export async function applyPairingSnapshot(owner: string, text: string): Promise<string | null> {
+  const snapshot = await decodeSyncedSnapshot(text);
+  if (!snapshot) return "The state sent over the connection could not be read.";
+  flushPlayerState();
+  if (!saveBackup(owner, readLocalSnapshot(owner))) {
+    return "Could not save a backup of this browser’s current state, so nothing was changed.";
+  }
+  try {
+    setApplyingRevision(Date.now());
+    writeLocalSnapshot(owner, {
+      ...snapshot,
+      player: snapshot.player ? { ...snapshot.player, isPlaying: false } : null,
+    });
+  } catch {
+    setApplyingRevision(null);
+    return "Could not finish copying the browser state.";
+  }
+  return null;
+}
+
 /**
  * Set while a copied state is being written and the page is about to reload. The unloading player would
  * otherwise save its old queue over the copy. Cleared when the page starts again.

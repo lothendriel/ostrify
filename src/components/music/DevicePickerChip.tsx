@@ -126,7 +126,7 @@ export function DevicePickerChip() {
           <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
             {link.peers.length > 0
               ? "Only one device plays audio. The others stay in step and show what's playing."
-              : "Open the device menu on the other browser too, or pair browsers in Settings → Privacy and turn on Live sync on both."}
+              : "Open the device menu on the other browser too, or pair browsers in Settings → Privacy to keep them in sync automatically."}
           </p>
         </PopoverContent>
       </Popover>
