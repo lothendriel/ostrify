@@ -24,9 +24,7 @@ import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COLOR_THEMES, DEFAULT_COLOR_THEME, hasFreeHolidayThemes, isHolidayTheme, type ColorTheme } from "@/lib/colorThemes";
-import { isModeratorHubUser } from "@/lib/moderatorHub";
 import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
-import { UnderConstructionOverlay } from "@/components/UnderConstructionOverlay";
 
 /** Collapsible sections on the Relays tab, used by Expand all and Collapse all. */
 const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'relay-auth', 'blossom-servers'];
@@ -49,7 +47,6 @@ const SettingsPage = () => {
   const privacy = useProfilePrivacy();
   const { toast } = useToast();
   const { loudnessNormalization, setLoudnessNormalization, trackFades, setTrackFades } = usePlayer();
-  const canUseDeviceLink = isModeratorHubUser(user?.pubkey);
   const directoryIssues: PageStatusIssue[] = user && directory.hasReadRelays && directory.isError ? [{ label: "Could not check your current directory listing" }] : [];
   const privacyIssues: PageStatusIssue[] = [
     ...(user && privacy.isError ? [{ label: "Could not load your Ostrify privacy preferences" }] : []),
@@ -144,14 +141,11 @@ const SettingsPage = () => {
         </TabsContent>
         <TabsContent value="privacy" className="mt-0 space-y-6">
       <Card className="relative overflow-hidden">
-        {!canUseDeviceLink && (
-          <UnderConstructionOverlay description="Linking another device is temporarily disabled while we finish building it. Nothing connects or syncs from this panel for now." />
-        )}
-        <CardHeader inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
+        <CardHeader>
           <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link another device</CardTitle>
           <CardDescription>Pair another browser on the same account with a QR code or pairing link. Pairing automatically copies this browser’s settings and playback to the new browser with a local backup, then settings, history, queue and playback stay in sync in both directions over an encrypted WebRTC channel. Paired browsers reconnect without signing anything, and Ostrify never sends your key.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-6" inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
+        <CardContent className="space-y-6">
           <div className="space-y-3">
             <h3 className="text-sm font-medium">Your browsers</h3>
             <p className="text-xs text-muted-foreground">Settings, history and playback sync automatically in both directions while paired browsers are online. A local backup of this browser’s previous state is kept before an automatic copy.</p>

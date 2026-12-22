@@ -4,11 +4,9 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Link2, Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { UnderConstructionOverlay } from '@/components/UnderConstructionOverlay';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useDeviceLinkContext } from '@/contexts/deviceLinkContext';
 import { pairingTokenFromInput, parsePairingToken } from '@/lib/devicePairings';
-import { isModeratorHubUser } from '@/lib/moderatorHub';
 
 const AuthDialog = lazy(() => import('@/components/auth/AuthDialog'));
 
@@ -33,7 +31,6 @@ export default function PairDevicePage() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joinSecret, setJoinSecret] = useState<string | null>(null);
 
-  const canUse = isModeratorHubUser(user?.pubkey);
   const mismatch = !!user && !!payload && user.pubkey !== payload.p;
   const linked = !!payload && pairings.some(pairing => pairing.secret === payload.s);
 
@@ -41,7 +38,7 @@ export default function PairDevicePage() {
   useEffect(() => acquire(), [acquire]);
 
   useEffect(() => {
-    if (!payload || !user || !canUse || mismatch || !ready || joinSecret === payload.s) return;
+    if (!payload || !user || mismatch || !ready || joinSecret === payload.s) return;
     const result = joinPairing(token);
     if (!result.ok) {
       setJoinError(result.reason);
@@ -49,7 +46,7 @@ export default function PairDevicePage() {
     }
     setJoinError(null);
     setJoinSecret(payload.s);
-  }, [payload, user, canUse, mismatch, ready, joinPairing, token, joinSecret]);
+  }, [payload, user, mismatch, ready, joinPairing, token, joinSecret]);
 
   // Closing this page before the channel opens leaves the room; a linked pairing stays saved.
   useEffect(() => {
@@ -60,10 +57,7 @@ export default function PairDevicePage() {
   return (
     <div className="p-4 sm:p-6 max-w-md mx-auto">
       <Card className="relative overflow-hidden">
-        {!canUse && (
-          <UnderConstructionOverlay description="Linking another device is temporarily disabled while we finish building it." />
-        )}
-        <CardHeader inert={!canUse} aria-hidden={!canUse}>
+        <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Smartphone className="size-5 text-primary" aria-hidden="true" /> Link your device
           </CardTitle>
@@ -71,7 +65,7 @@ export default function PairDevicePage() {
             This page connects this browser to the account on your other device. The pairing code stays on your devices and no key is sent between them; your other browser’s settings and playback transfer here automatically and stay in sync.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4" inert={!canUse} aria-hidden={!canUse}>
+        <CardContent className="space-y-4">
           {!token && (
             <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

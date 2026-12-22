@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 
 describe("DeviceLinkHost automatic sync", () => {
-  it("keeps the link and live sync on without a panel or user switch, but not for other accounts", () => {
+  it("keeps the link and live sync on for any signed-in account without a panel or user switch, and off when logged out", () => {
     const { rerender } = render(
       <DeviceLinkHost><Probe /></DeviceLinkHost>,
     );
@@ -93,6 +93,11 @@ describe("DeviceLinkHost automatic sync", () => {
     expect(screen.getByTestId("capabilities").textContent).toContain("true:true");
 
     mocks.state.pubkey = "b".repeat(64);
+    rerender(<DeviceLinkHost><Probe /></DeviceLinkHost>);
+    expect(mocks.state.options?.enabled).toBe(true);
+    expect(screen.getByTestId("capabilities").textContent).toContain("true:true");
+
+    mocks.state.pubkey = undefined;
     rerender(<DeviceLinkHost><Probe /></DeviceLinkHost>);
     expect(mocks.state.options?.enabled).toBe(false);
     expect(screen.getByTestId("capabilities").textContent).toContain("false:false");

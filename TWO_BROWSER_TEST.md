@@ -81,7 +81,7 @@ browser-to-browser WebRTC DataChannel. The account signer is not used for pairin
     drops the connection too. Unlink it there as well to remove its pairing entry.
 
 ## Live playback
-Live sync is on automatically for allowed accounts. Paired browsers keep their connections open and apply
+Live sync is on automatically for signed-in accounts. Paired browsers keep their connections open and apply
 live changes while both are online.
 
 1. **Connect:** the connection comes up within ~15 s without pressing Reconnect or a Live sync switch.

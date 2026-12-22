@@ -7,7 +7,6 @@ import { readPairings } from "@/lib/devicePairings";
 import { applyPairingSnapshot, encodePairingSnapshot } from "@/lib/deviceSync";
 import { seedPairingStateVersions } from "@/lib/deviceStateSync";
 import type { DevicePairingEvent } from "@/lib/deviceLinkController";
-import { isModeratorHubUser } from "@/lib/moderatorHub";
 import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 
 /**
@@ -15,17 +14,16 @@ import type { DeviceChannelMessage } from "@/lib/deviceRtc";
  * live sync and automatic pairing state transfer. Each paired browser has its own signaling room
  * and WebRTC channel.
  *
- * For allowed accounts the link and live sync stay on, so paired browsers stay connected and their
+ * For signed-in accounts the link and live sync stay on, so paired browsers stay connected and their
  * state and playback stay in step without any switches or buttons.
  */
 export function DeviceLinkHost({ children }: { children: ReactNode }) {
   const { user } = useCurrentUser();
   const pubkey = user?.pubkey;
 
-  const allowed = isModeratorHubUser(pubkey);
-  const canLink = allowed && Boolean(pubkey);
+  const canLink = Boolean(pubkey);
 
-  // Live sync is always on for allowed accounts; it is not a user setting.
+  // Live sync is always on for signed-in accounts; it is not a user setting.
   const liveSync = canLink;
   const setLiveSync = useCallback((enabled: boolean) => {
     void enabled;
