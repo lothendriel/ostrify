@@ -1169,7 +1169,7 @@ export function useNostrPodcastShow(pubkey: string | undefined) {
         outboxEventsForProfile(nostr, relays, pubkey, filters, signal),
       ]);
       if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking show details.');
-      const event = newestEventForCoordinate([...result.events, ...outbox], pubkey, NOSTR_PODCAST_SHOW_KIND);
+      const event = newestEventForCoordinate([...result.events, ...outbox.events], pubkey, NOSTR_PODCAST_SHOW_KIND);
       if (!event) return null;
       return { id: `nostr:${pubkey}`, pubkey, title: text(event.tags.find(([name]) => name === 'title')?.[1]) ?? 'Podcast', image: sanitizeUrl(event.tags.find(([name]) => name === 'image')?.[1]), description: text(event.tags.find(([name]) => name === 'description')?.[1]), source: 'nostr', event };
     },
@@ -1204,7 +1204,7 @@ export function useNostrPodcastEpisodesForShow(pubkey: string | undefined) {
         outboxEventsForProfile(nostr, relays, pubkey, filters, querySignal),
       ]);
       if (!result.completedRelays.length && !result.events.length) throw new Error('No relay finished checking this show.');
-      const discoveredEvents = [...result.events, ...outbox].filter(event => event.pubkey === pubkey);
+      const discoveredEvents = [...result.events, ...outbox.events].filter(event => event.pubkey === pubkey);
       captureDiscoveredAudioEvents(nostr, discoveredEvents, user?.pubkey);
       const seen = new Set<string>();
       const fresh = discoveredEvents.sort((a, b) => b.created_at - a.created_at).flatMap(event => {

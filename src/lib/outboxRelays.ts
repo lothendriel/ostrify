@@ -151,19 +151,31 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+export interface RelayListsResult {
+  /** Write relays for each requested author. */
+  lists: Record<string, string[]>;
+  /**
+   * Authors whose write relay list could not be checked and had no usable cached list, so an empty
+   * list does not prove they publish nowhere. Callers that need to know whether a lookup was
+   * complete must treat these authors as unknown.
+   */
+  incompleteAuthors: string[];
+}
+
 /**
- * Write relays for several authors. Fresh cached lists are used as they are. Stale lists are used
- * at once and refreshed in the background. Authors with nothing cached wait for a lookup on
- * `readRelays`. Authors without a usable list get an empty list. Failed lookups degrade to empty lists.
+ * Write relays for several authors with explicit lookup coverage. Fresh cached lists are used as
+ * they are. Stale lists are used at once and refreshed in the background. Authors with nothing
+ * cached wait for a lookup on `readRelays`. Authors without a usable list are reported in
+ * `incompleteAuthors` instead of being reported as confirmed empty.
  * Saved lists are loaded first when available; if that storage read has not finished after a short
  * wait, lookups continue without it and a late restore merges in.
  */
-export async function relayListsForAuthors(
+export async function relayListsForAuthorsWithStatus(
   nostr: NPool,
   readRelays: string[],
   authors: string[],
   signal: AbortSignal,
-): Promise<Record<string, string[]>> {
+): Promise<RelayListsResult> {
   await waitForRestore(signal);
   const unique = [...new Set(authors)];
   const now = Date.now();
@@ -180,7 +192,30 @@ export async function relayListsForAuthors(
   }
   if (waitFor.size) await abortable(Promise.all(waitFor), signal);
   const done = Date.now();
-  return Object.fromEntries(unique.map(author => [author, usableList(author, done)?.urls ?? []]));
+  const lists: Record<string, string[]> = {};
+  const incompleteAuthors: string[] = [];
+  for (const author of unique) {
+    const entry = usableList(author, done);
+    if (entry) lists[author] = entry.urls;
+    else {
+      lists[author] = [];
+      incompleteAuthors.push(author);
+    }
+  }
+  return { lists, incompleteAuthors };
+}
+
+/**
+ * Write relays for several authors. Failed lookups degrade to empty lists; callers that need to
+ * distinguish a failed lookup from a confirmed empty list should use `relayListsForAuthorsWithStatus`.
+ */
+export async function relayListsForAuthors(
+  nostr: NPool,
+  readRelays: string[],
+  authors: string[],
+  signal: AbortSignal,
+): Promise<Record<string, string[]>> {
+  return (await relayListsForAuthorsWithStatus(nostr, readRelays, authors, signal)).lists;
 }
 
 /** Usage per relay for this session, shown in settings. Counts only, never authors. */
@@ -320,9 +355,21 @@ export async function outboxRelaysForProfile(nostr: NPool, readRelays: string[],
   return outboxRelaysForCheck(lists, readRelays);
 }
 
+export interface OutboxEventsResult {
+  events: NostrEvent[];
+  /** True when the profile's write relay list was resolved and every selected outbox relay finished. */
+  complete: boolean;
+  completedRelays: string[];
+  incompleteRelays: string[];
+  failedRelays: string[];
+  /** True when the profile's kind 10002 write relay list could not be checked. */
+  relayListIncomplete: boolean;
+}
+
 /**
  * Events for one profile's lists, read from the profile's own write relays as well as ours.
- * Best-effort: a failed outbox lookup adds nothing rather than failing the list.
+ * The result reports whether the outbox stage completed, so callers can tell a confirmed absence
+ * from a failed write-relay lookup instead of treating both as "nothing published".
  */
 export async function outboxEventsForProfile(
   nostr: NPool,
@@ -330,20 +377,46 @@ export async function outboxEventsForProfile(
   pubkey: string,
   filters: NostrFilter[],
   signal: AbortSignal,
-): Promise<NostrEvent[]> {
+): Promise<OutboxEventsResult> {
   try {
-    const relays = await outboxRelaysForProfile(nostr, readRelays, pubkey);
-    if (!relays.length) return [];
+    const listSignal = AbortSignal.any([signal, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]);
+    const { lists, incompleteAuthors } = await relayListsForAuthorsWithStatus(nostr, readRelays, [pubkey], listSignal);
+    const relayListIncomplete = incompleteAuthors.includes(pubkey);
+    const relays = outboxRelaysForCheck(lists, readRelays);
+    if (!relays.length) {
+      return {
+        events: [],
+        complete: !relayListIncomplete,
+        completedRelays: [],
+        incompleteRelays: [],
+        failedRelays: [],
+        relayListIncomplete,
+      };
+    }
     const result = await queryLibraryEvents(nostr, relays, filters, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { waitForAll: true });
     for (const url of relays) {
       const entry = usageEntry(url);
       entry.events += result.eventsByRelay[url]?.length ?? 0;
     }
     notifyOutboxChange();
-    return result.events;
+    return {
+      events: result.events,
+      complete: result.complete && !relayListIncomplete,
+      completedRelays: result.completedRelays,
+      incompleteRelays: result.incompleteRelays,
+      failedRelays: result.failedRelays,
+      relayListIncomplete,
+    };
   } catch {
     if (signal.aborted) throw signal.reason;
-    return [];
+    return {
+      events: [],
+      complete: false,
+      completedRelays: [],
+      incompleteRelays: [],
+      failedRelays: [],
+      relayListIncomplete: true,
+    };
   }
 }
 

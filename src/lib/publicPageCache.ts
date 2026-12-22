@@ -76,7 +76,7 @@ function removeHiddenMusic(value: unknown): unknown {
 function isPublicPageQueryKey(queryKey: QueryKey): boolean {
   const [scope, subtype, id, extra] = queryKey;
   if (scope === "nostr" && subtype === "author") {
-    return typeof id === "string" && /^[0-9a-f]{64}$/i.test(id) && ((extra === "public-artist-page" && queryKey.length === 4) || (extra === undefined && queryKey.length === 3));
+    return typeof id === "string" && /^[0-9a-f]{64}$/i.test(id) && extra === undefined && queryKey.length === 3;
   }
   if (scope === "nostr" && subtype === "music-calendar-relay") {
     return typeof id === "string" && !id.includes("|") && hasSafeRelayKey(id) && extra === undefined && queryKey.length === 3;
@@ -260,11 +260,28 @@ function isValidInfiniteQueryData(queryKey: QueryKey, value: unknown): boolean {
   return value.pages.every(isValidPage);
 }
 
+function isValidPublicQueryData(queryKey: QueryKey, value: unknown): boolean {
+  if (queryKey[0] !== "nostr" || queryKey[1] !== "author") return true;
+  const pubkey = queryKey[2];
+  if (typeof pubkey !== "string" || isBlockedArtist(pubkey) || !isRecord(value)) return false;
+  if (value.event !== undefined) {
+    const event = value.event;
+    if (!isRecord(event) || typeof event.pubkey !== "string" || event.pubkey.toLowerCase() !== pubkey.toLowerCase()) return false;
+    if (typeof event.id !== "string" || event.kind !== 0 || typeof event.created_at !== "number") return false;
+    if (typeof event.content !== "string" || !Array.isArray(event.tags)) return false;
+  }
+  if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
+  if (value.metadataInvalid !== undefined && typeof value.metadataInvalid !== "boolean") return false;
+  return Object.keys(value).every(key => key === "event" || key === "metadata" || key === "metadataInvalid");
+}
+
 function boundedEntries(entries: PersistedQuery[], now: number): PersistedQuery[] {
   const valid = entries.flatMap((entry) => {
     if (now - entry.updatedAt > MAX_AGE_MS || !isPublicPageQueryKey(entry.queryKey)) return [];
+    if (!isValidPublicQueryData(entry.queryKey, entry.data)) return [];
     if (!isValidInfiniteQueryData(entry.queryKey, entry.data)) return [];
     const data = removeHiddenMusic(entry.data);
+    if (!isValidPublicQueryData(entry.queryKey, data)) return [];
     if (!isValidInfiniteQueryData(entry.queryKey, data)) return [];
     return data === undefined ? [] : [{ ...entry, data }];
   }).sort((left, right) => right.updatedAt - left.updatedAt);

@@ -1,5 +1,7 @@
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { isAudiobookTakenDown } from "@/lib/audiobookTakedowns";
 import { nostrAudiobookCatalogId } from "@/lib/audiobooks";
 import { eventToAudiobookChapter, eventToTrack, type Track } from "@/lib/music";
@@ -18,10 +20,28 @@ function isTakenDownChapter(track: Track): boolean {
   return track.kind === "audiobook" && !!track.event && !!track.albumId && isAudiobookTakenDown(nostrAudiobookCatalogId(track.pubkey, track.albumId));
 }
 
+/** Most ids in one relay filter. Relays commonly cap filters, so larger lists are split. */
+const EVENT_ID_BATCH_SIZE = 100;
+
+function chunkIds(ids: string[], size: number): string[][] {
+  const chunks: string[][] = [];
+  for (let index = 0; index < ids.length; index += size) chunks.push(ids.slice(index, index + size));
+  return chunks;
+}
+
+/**
+ * Stable cache key part so large libraries don't create huge query keys. SHA-256 over a
+ * length-prefixed encoding keeps distinct lists, orders and duplicates from colliding.
+ */
+export function hashTrackIds(ids: readonly string[]): string {
+  const encoded = ids.map(id => `${id.length}:${id}`).join("");
+  return `${ids.length}:${bytesToHex(sha256(new TextEncoder().encode(encoded)))}`;
+}
+
 export function useTracksByIds(ids: string[] | undefined, enabled = true, additionalRelays: string[] = [], sessionScope?: string) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const key = (ids ?? []).join(",");
+  const key = hashTrackIds(ids ?? []);
   const relayKey = [...new Set(additionalRelays)].sort().join("|");
 
   return useQuery({
@@ -63,7 +83,7 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
         return results.flatMap(result => result.status === "fulfilled" ? result.value : []);
       };
       const eventsPromise = uniqueEventIds.length
-        ? queryRelays([{ ids: uniqueEventIds }])
+        ? queryRelays(chunkIds(uniqueEventIds, EVENT_ID_BATCH_SIZE).map(ids => ({ ids })))
         : Promise.resolve([]);
       const addressGroups = new Map<string, { kind: number; pubkey: string; identifiers: Set<string> }>();
       for (const reference of addressRefs) {

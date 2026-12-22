@@ -66,7 +66,8 @@ export function useMutualPeople(owner: string | undefined, people: string[], ref
 }
 
 /** A public NIP-51 follow set separate from the user's NIP-02 follows and friends. */
-export function useFollowedPeople() {
+export function useFollowedPeople(options: { enabled?: boolean } = {}) {
+  const enabled = options.enabled ?? true;
   const { user } = useCurrentUser();
   const { nostr } = useNostr();
   const { config } = useAppContext();
@@ -79,7 +80,7 @@ export function useFollowedPeople() {
   const coverage = useLibraryCoverage(key);
   const query = useQuery({
     queryKey: key,
-    enabled: !!user && !!relayKey,
+    enabled: enabled && !!user && !!relayKey,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,

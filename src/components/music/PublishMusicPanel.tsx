@@ -189,7 +189,7 @@ function MusicPublishing({ artist, artistPubkey }: { artist: string; artistPubke
         imageUrl = sanitizeUrl(uploadUrl(imageTags));
         if (!imageUrl) throw new Error("The image upload did not return a usable URL.");
       }
-      const tags: string[][] = [["d", newId()], ["title", trackTitle.trim()], ["url", url], ["artist", artist], ["artist_pubkey", artistPubkey], ["alt", "Music track"], ...mediaTags.filter(([name]) => name !== "url")];
+      const tags: string[][] = [["d", newId()], ["title", trackTitle.trim()], ["url", url], ["artist", artist], ["artist_pubkey", artistPubkey], ["p", artistPubkey], ["alt", "Music track"], ...mediaTags.filter(([name]) => name !== "url")];
       if (trackImage && imageUrl) tags.push(["image", imageUrl]);
       addGenreTags(tags, trackGenre);
       const lyricsValue = trackLyrics.trim();
@@ -250,7 +250,8 @@ function MusicPublishing({ artist, artistPubkey }: { artist: string; artistPubke
           if (track.existing && !track.existing.event) throw new Error("The existing track event is unavailable for an update. Reload your tracks and try again.");
           const tags: string[][] = track.existing?.event
             ? track.existing.event.tags.filter(([name]) => !["title", "album", "album_id", "track_number", "image", "client", "ostrify_visibility"].includes(name)).map(tag => [...tag])
-            : [["d", track.id], ["url", url], ["artist", artist], ["artist_pubkey", artistPubkey], ["alt", "Music track"], ...mediaTags.filter(([name]) => name !== "url")];
+            : [["d", track.id], ["url", url], ["artist", artist], ["artist_pubkey", artistPubkey], ["p", artistPubkey], ["alt", "Music track"], ...mediaTags.filter(([name]) => name !== "url")];
+          if (track.existing?.event && !tags.some(([name, value]) => name === "p" && value === artistPubkey)) tags.push(["p", artistPubkey]);
           if (!tags.some(([name]) => name === "d")) throw new Error("This track has no stable addressable ID and can’t be safely updated.");
           if (coverUrl) tags.push(["image", coverUrl]);
           else if (track.existing?.image) tags.push(["image", track.existing.image]);
