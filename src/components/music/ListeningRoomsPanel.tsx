@@ -11,6 +11,7 @@ import { clearDeletedRoom, readDeletedRooms, useCreateListeningRoom, useListenin
 import { useRoomListStatus, type RoomListStatus } from "@/hooks/useRoomListStatus";
 import { useAuthor } from "@/hooks/useAuthor";
 import { cn } from "@/lib/utils";
+import { isLocalTrack } from "@/lib/music";
 
 /** Create listening rooms for the current track and see rooms you host or were invited to. */
 export function ListeningRoomsPanel() {
@@ -62,13 +63,16 @@ export function ListeningRoomsPanel() {
   // The button is disabled for a reason the form fields cannot satisfy. Say which one next to it.
   const disabledReason = !track
     ? "Play a track first. A party room is built around the track loaded in the player."
-    : !user.signer.nip44
-      ? "Your signer does not support NIP-44 encryption, which party rooms need. Switch to a signer that supports NIP-44."
-      : undefined;
+    : isLocalTrack(track)
+      ? "Local files stay on this device. Play a streaming or Nostr track to start a party room."
+      : !user.signer.nip44
+        ? "Your signer does not support NIP-44 encryption, which party rooms need. Switch to a signer that supports NIP-44."
+        : undefined;
 
   const createRoom = () => {
-    if (!track) return;
-    create.mutate({ track, title, inviteePubkeys: selected, queue: player.queue }, {
+    if (!track || isLocalTrack(track)) return;
+    const shareableQueue = player.queue.filter(item => !isLocalTrack(item));
+    create.mutate({ track, title, inviteePubkeys: selected, queue: shareableQueue }, {
       onSuccess: ({ failures }) => {
         setTitle("");
         setSelected([]);

@@ -118,6 +118,34 @@ function readFlag(key: string): boolean | undefined {
   return raw === 'true' ? true : raw === 'false' ? false : undefined;
 }
 
+function isLocalStoredTrack(value: unknown): boolean {
+  return isRecord(value) && value.source === 'local';
+}
+
+/** Local files exist only in one browser, so another device's snapshot must not carry them. */
+function shareablePlayerState(player: Record<string, unknown>): Record<string, unknown> {
+  const queue = Array.isArray(player.queue) ? player.queue : [];
+  const rawIndex = typeof player.index === 'number' && Number.isInteger(player.index) ? player.index : -1;
+  const index = rawIndex >= 0 && rawIndex < queue.length ? rawIndex : -1;
+  const currentLocal = index >= 0 && isLocalStoredTrack(queue[index]);
+  if (currentLocal) {
+    // Continue from the next shared track, paused, rather than pointing at a file this device does not have.
+    const upcoming = queue.slice(index + 1).filter(entry => !isLocalStoredTrack(entry));
+    return { ...player, queue: upcoming, index: upcoming.length ? 0 : -1, progress: 0, isPlaying: false };
+  }
+  let nextIndex = index;
+  const filtered: unknown[] = [];
+  for (let position = 0; position < queue.length; position++) {
+    if (isLocalStoredTrack(queue[position])) {
+      if (position < index) nextIndex--;
+      continue;
+    }
+    filtered.push(queue[position]);
+  }
+  const sharedIndex = index < 0 || filtered.length === 0 ? -1 : Math.max(0, Math.min(nextIndex, filtered.length - 1));
+  return { ...player, queue: filtered, index: sharedIndex };
+}
+
 /** Collect this account's synced settings and playback from this browser's storage. */
 export function readLocalSnapshot(owner: string): DeviceSnapshot {
   const config = readJson(accountStorageKey(localStorage, APP_CONFIG_KEY, owner));
@@ -146,8 +174,8 @@ export function readLocalSnapshot(owner: string): DeviceSnapshot {
     v: 1,
     app,
     prefs,
-    player: isRecord(player) ? player : null,
-    history: Array.isArray(history) ? history : null,
+    player: isRecord(player) ? shareablePlayerState(player) : null,
+    history: Array.isArray(history) ? history.filter(entry => !isLocalStoredTrack(entry)) : null,
     relayAuth: getRelayAuthSettings(owner),
   };
 }

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Music, Mic, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { Track } from "@/lib/music";
+import { isLocalTrack, localTrackId, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
+import { useLocalArtworkUrl } from "@/hooks/useLocalMusic";
 
 const FALLBACK_POSITIONS = ["15% 30%", "70% 40%", "35% 80%", "90% 65%"] as const;
 
@@ -14,7 +15,7 @@ function fallbackPosition(seed: string): string {
 }
 
 interface TrackArtworkProps {
-  track: Pick<Track, "image" | "id" | "title" | "kind">;
+  track: Pick<Track, "image" | "id" | "title" | "kind"> & Partial<Pick<Track, "source" | "localId" | "url">>;
   className?: string;
   rounded?: string;
   priority?: boolean;
@@ -22,7 +23,8 @@ interface TrackArtworkProps {
 
 export function TrackArtwork({ track, className, rounded = "rounded-md", priority = false }: TrackArtworkProps) {
   const [failedImage, setFailedImage] = useState<string>();
-  const image = sanitizeUrl(track.image);
+  const localArtwork = useLocalArtworkUrl(isLocalTrack(track) ? localTrackId({ id: track.id, source: track.source, localId: track.localId, url: track.url ?? "" }) : undefined);
+  const image = localArtwork ?? sanitizeUrl(track.image);
   const showImage = image && image !== failedImage;
   const Icon = track.kind === "audiobook" ? BookOpen : track.kind === "podcast" ? Mic : Music;
 

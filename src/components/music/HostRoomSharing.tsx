@@ -12,6 +12,7 @@ import { isPresenceFresh, usePresenceHeartbeat, useRoomPresenceFeed } from "@/ho
 import { useNow } from "@/hooks/useNow";
 import { HOST_SESSION_LIMIT_MS, setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
+import { isLocalTrack } from "@/lib/music";
 
 /** While someone is listening, the host re-sends the queue this often, for anyone who reconnects. */
 const QUEUE_RESEND_MS = 10 * 60_000;
@@ -66,7 +67,7 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
   const listening = Object.entries(seen).some(([pubkey, entry]) =>
     pubkey !== room.host && room.details.members.includes(pubkey) && isPresenceFresh(entry, now));
 
-  usePublishRoomPlayback(room, player.current?.kind === "music", {
+  usePublishRoomPlayback(room, player.current?.kind === "music" && !isLocalTrack(player.current), {
     trackKey: roomTrackKey(player.current),
     playing: player.isPlaying,
     progress: player.progress,

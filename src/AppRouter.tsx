@@ -40,6 +40,7 @@ const SavedPodcastsPage = lazy(() => import("./pages/SavedPodcastsPage"));
 const WavlakePage = lazy(() => import("./pages/WavlakePage"));
 const RankedReleasesPage = lazy(() => import("./pages/WavlakePage").then(module => ({ default: module.RankedReleasesPage })));
 const MusicDiscovery = lazy(() => import("./pages/MusicDiscovery"));
+const LocalMusicPage = lazy(() => import("./pages/LocalMusicPage"));
 const StreamPage = lazy(() => import("./pages/StreamPage"));
 const TuniverseArtistPage = lazy(() => import("./pages/MusicDiscovery").then(module => ({ default: module.TuniverseArtistPage })));
 const TuniverseSearchPage = lazy(() => import("./pages/MusicDiscovery").then(module => ({ default: module.TuniverseSearchPage })));
@@ -152,6 +153,7 @@ export function AppRouter() {
                     <Route path="/audiobooks/nostr/:id" element={<AudiobooksPage />} />
                     <Route path="/audiobooks/:id" element={<AudiobooksPage />} />
                     <Route path="/music" element={<MusicDiscovery />} />
+                    <Route path="/local" element={<LocalMusicPage />} />
                     <Route path="/stream" element={<StreamPage />} />
                     <Route path="/tuniverse/artist/:feedId" element={<TuniverseArtistPage />} />
                     <Route path="/tuniverse/search" element={<TuniverseSearchPage />} />

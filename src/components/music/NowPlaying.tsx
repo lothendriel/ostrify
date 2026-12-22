@@ -9,7 +9,8 @@ import { useAudiobookLibrary, type AudiobookSource, type SavedAudiobook } from '
 import { useAudiobookLibrarySync } from '@/hooks/useAudiobookLibrarySync';
 import { useLibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
-import { fountainShowGuid, formatDuration, type Track } from '@/lib/music';
+import { fountainShowGuid, formatDuration, isLocalTrack, localTrackId, type Track } from '@/lib/music';
+import { useLocalArtworkUrl } from '@/hooks/useLocalMusic';
 import { audioDetailPath } from '@/lib/audioDetail';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
@@ -737,7 +738,8 @@ function Spectrum({ enabled, mode, onStatus, ambientRef }: { enabled: boolean; m
       const sync = () => {
         stop();
         if (disposed || primary.paused || document.hidden || reducedMotion.matches) return;
-        const nextUrl = sanitizeUrl(primary.currentSrc || primary.src || current.url);
+        const localSource = isLocalTrack(current) ? primary.currentSrc || primary.src : '';
+        const nextUrl = localSource.startsWith('blob:') ? localSource : sanitizeUrl(primary.currentSrc || primary.src || current.url);
         if (!nextUrl) { onStatus('unavailable'); return; }
         if (sourceUrl !== nextUrl) {
           sourceUrl = nextUrl;
@@ -833,6 +835,7 @@ function AudiobookFavoriteButton({ track, source, catalogId }: { track: Track; s
 }
 
 function ListeningRoomLike({ track }: { track: Track }) {
+  if (isLocalTrack(track)) return null;
   if (track.source === 'radio-browser') return <RadioFavoriteButton track={track} className={cn(actionClass, 'aria-pressed:text-green-300')} iconClassName="size-5" />;
   if (track.kind === 'podcast') return <PodcastEpisodeSaveButton track={track} size={20} className={`${actionClass} aria-pressed:text-green-300`} />;
   const chapter = /^(librivox|gutenberg):([a-z0-9][a-z0-9_-]{0,159})(?::|$)/i.exec(track.id);
@@ -865,6 +868,8 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
     return () => preference.removeEventListener('change', update);
   }, []);
   const isRadio = current?.source === 'radio-browser';
+  const isLocal = isLocalTrack(current);
+  const localArtwork = useLocalArtworkUrl(isLocal && current ? localTrackId(current) : undefined);
   const activeSeason = useActiveSeason();
   // Holiday visualizers are listed only while their seasonal look is applied to the page.
   const availableModes = visualiserModes.filter(option => !option.season || option.season === activeSeason);
@@ -874,8 +879,8 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   const backgroundVisualiser = effectiveMode === 'lightning' || effectiveMode === 'christmas' || effectiveMode === 'halloween' || effectiveMode === 'thanksgiving' || effectiveMode === 'valentines';
   const bottomVisualiser = !artworkVisualiser && !backgroundVisualiser;
   const vinylActive = mode === 'vinyl' && status === 'active' && player.isPlaying && !reducedMotion;
-  const artwork = sanitizeUrl(current?.image);
-  const lyricsSource = current && current.kind !== 'audiobook' && current.source !== 'radio-browser' ? current : undefined;
+  const artwork = localArtwork ?? sanitizeUrl(current?.image);
+  const lyricsSource = current && current.kind !== 'audiobook' && current.source !== 'radio-browser' && !isLocalTrack(current) ? current : undefined;
   const lyrics = useLyrics(lyricsSource);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const changeMode = (value: string) => {
@@ -953,10 +958,10 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
         </div>
         <div className="mx-auto flex w-full min-w-0 max-w-xl flex-col lg:mx-0">
           <div className="min-w-0 text-center lg:text-left" onClick={closeOnNavigation}>
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-green-300">{isRadio ? 'Live radio' : current.kind === 'podcast' ? 'Podcast' : current.kind === 'audiobook' ? 'Audiobook' : 'In your ears'}</p>
-            <h2 className="min-w-0 text-2xl font-bold tracking-tight sm:text-4xl"><Link to={isRadio ? '/radio' : audioDetailPath(current)} title={current.title} className="block truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300">{current.title}</Link></h2>
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-green-300">{isLocal ? 'Local file' : isRadio ? 'Live radio' : current.kind === 'podcast' ? 'Podcast' : current.kind === 'audiobook' ? 'Audiobook' : 'In your ears'}</p>
+            <h2 className="min-w-0 text-2xl font-bold tracking-tight sm:text-4xl">{isLocal ? <span title={current.title} className="block truncate">{current.title}</span> : <Link to={isRadio ? '/radio' : audioDetailPath(current)} title={current.title} className="block truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300">{current.title}</Link>}</h2>
             <div className="mt-2 truncate text-base text-white/65 sm:text-lg" title={current.artist || undefined}>
-              {isRadio ? <Link to="/radio" className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Live radio'}</Link> : current.kind === 'podcast' ? <Link to={podcastShowPath} className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Podcast show'}</Link> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} podcastIndexFeedId={current.source === 'podcast-index' && current.kind === 'music' ? current.podcastIndexFeedId : undefined} podcastIndexEpisodeId={current.source === 'podcast-index' && current.kind === 'music' && !current.podcastIndexFeedId ? current.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(current.id)?.[1]) : undefined} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} stopPropagation={false} className="hover:!text-white focus-visible:outline-2 focus-visible:outline-green-300" />}
+              {isLocal ? <span>{current.artist || 'Local file'}</span> : isRadio ? <Link to="/radio" className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Live radio'}</Link> : current.kind === 'podcast' ? <Link to={podcastShowPath} className="hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-green-300">{current.artist || 'Podcast show'}</Link> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} podcastIndexFeedId={current.source === 'podcast-index' && current.kind === 'music' ? current.podcastIndexFeedId : undefined} podcastIndexEpisodeId={current.source === 'podcast-index' && current.kind === 'music' && !current.podcastIndexFeedId ? current.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(current.id)?.[1]) : undefined} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} stopPropagation={false} className="hover:!text-white focus-visible:outline-2 focus-visible:outline-green-300" />}
             </div>
           </div>
           {/* Phone-only transport. Desktop keeps the player bar as the single set of controls. */}
@@ -995,7 +1000,9 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
                     <button type="button" onClick={() => player.playQueue(player.queue, player.index + 1 + offset)} aria-label={`Play ${track.title}`} className="flex size-10 shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-green-300"><TrackArtwork track={track} className="size-10 shrink-0" rounded="rounded-md" /></button>
                     <div className="min-w-0 flex-1">
                       <button type="button" onClick={() => player.playQueue(player.queue, player.index + 1 + offset)} className="block w-full truncate text-left text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-green-300">{track.title}</button>
-                      {track.source === 'radio-browser'
+                      {isLocalTrack(track)
+                        ? <span className="block truncate text-xs text-white/60">{track.artist || 'Local file'}</span>
+                        : track.source === 'radio-browser'
                         ? <span className="block truncate text-xs text-white/60">{track.artist || 'Live radio'}</span>
                         : <span className="block truncate text-xs text-white/60"><ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist ?? track.album ?? (track.kind === 'audiobook' ? 'Audiobook' : track.kind === 'podcast' ? 'Podcast episode' : 'Unknown artist')} isUnverifiedArtist={!!track.event && !!track.artist} className="hover:text-white" /></span>}
                     </div>
@@ -1033,10 +1040,10 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
           </Collapsible>}
           <div className="mt-3 flex items-center justify-center gap-2" aria-label="Listening actions">
             <ListeningRoomLike track={current} />
-            {player.recommendedQueueIndexes.has(player.index) && <ListeningRoomRecommendationActions track={current} onNotForMe={() => player.dismissRecommendation(player.index)} />}
-            <ShareTrackButton track={current} className={actionClass} iconClassName="size-5" />
+            {!isLocal && player.recommendedQueueIndexes.has(player.index) && <ListeningRoomRecommendationActions track={current} onNotForMe={() => player.dismissRecommendation(player.index)} />}
+            {!isLocal && <ShareTrackButton track={current} className={actionClass} iconClassName="size-5" />}
             {/* Isolate the keyed zap dialog so its payment state resets without replacing sibling actions. */}
-            <div className="contents"><PlayerZapButton key={current.id} track={current} className={actionClass} iconClassName="size-5" /></div>
+            {!isLocal && <div className="contents"><PlayerZapButton key={current.id} track={current} className={actionClass} iconClassName="size-5" /></div>}
           </div>
           {player.playbackError && <p role="status" className="mt-3 text-sm text-red-300">{player.playbackError}</p>}
         </div>

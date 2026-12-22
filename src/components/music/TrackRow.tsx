@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, GripVertical, Play, Pause, X } from "lucide-rea
 import type { ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
-import { formatDuration, type Track } from "@/lib/music";
+import { formatDuration, isLocalTrack, type Track } from "@/lib/music";
 import { usePlayer } from "@/hooks/usePlayer";
 import { TrackArtwork } from "./TrackArtwork";
 import { LikeButton, PodcastEpisodeSaveButton } from "./LikeButton";
@@ -24,6 +24,7 @@ interface TrackRowProps {
   onSelectedChange?: (selected: boolean) => void;
   onCreatePlaylist?: () => void;
   onRemove?: () => void;
+  removeLabel?: string;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onDragStart?: (event: React.DragEvent<HTMLDivElement>) => void;
@@ -38,10 +39,11 @@ interface TrackRowProps {
   onActivate?: () => void;
 }
 
-export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction, markers, onActivate }: TrackRowProps) {
+export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, removeLabel = "Remove from playlist", onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction, markers, onActivate }: TrackRowProps) {
   const player = usePlayer();
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
+  const isLocal = isLocalTrack(track);
 
   const handlePlay = () => {
     onActivate?.();
@@ -94,18 +96,22 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
         <button type="button" onClick={handlePlay} aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`} className="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-primary"><TrackArtwork track={track} className="w-10 h-10" /></button>
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
-            <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("block min-w-0 truncate font-medium hover:underline focus-visible:underline", isCurrent && "text-primary")} title={`View details for ${track.title}`}>{track.title}</Link>
+            {isLocal
+              ? <span className={cn("block min-w-0 truncate font-medium", isCurrent && "text-primary")} title={track.title}>{track.title}</span>
+              : <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("block min-w-0 truncate font-medium hover:underline focus-visible:underline", isCurrent && "text-primary")} title={`View details for ${track.title}`}>{track.title}</Link>}
             {markers}
           </div>
           <div className="truncate text-sm text-muted-foreground">
-            <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />
+            {isLocal
+              ? <span>{track.artist || 'Local file'}</span>
+              : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />}
           </div>
         </div>
       </div>
 
       {/* Topic (desktop only) */}
       <div className="hidden md:block truncate text-sm text-muted-foreground">
-        {track.source === 'librivox' ? 'LibriVox' : track.source === 'gutenberg' ? 'Project Gutenberg' : track.source === 'wavlake' ? 'Wavlake' : track.source === 'tunestr' ? 'TuneStr' : track.source === 'fountain' ? 'Fountain' : track.source === 'podcast-index' ? 'Podcast Index' : track.topics[0] ? `#${track.topics[0]}` : track.kind === "podcast" ? "Podcast" : ""}
+        {isLocal ? (track.album || 'On this device') : track.source === 'librivox' ? 'LibriVox' : track.source === 'gutenberg' ? 'Project Gutenberg' : track.source === 'wavlake' ? 'Wavlake' : track.source === 'tunestr' ? 'TuneStr' : track.source === 'fountain' ? 'Fountain' : track.source === 'podcast-index' ? 'Podcast Index' : track.topics[0] ? `#${track.topics[0]}` : track.kind === "podcast" ? "Podcast" : ""}
       </div>
 
       {/* Actions + duration */}
@@ -115,9 +121,9 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
           <button type="button" onClick={event => { event.stopPropagation(); onMoveDown?.(); }} disabled={!onMoveDown} className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30" aria-label={`Move ${track.title} down`}><ChevronDown className="size-4" /></button>
         </div>}
         <div className="flex items-center">
-          {track.source !== 'librivox' && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} /> : <LikeButton trackId={track.id} collection={streamCollectionFor(track)} />)}
+          {!isLocal && track.source !== 'librivox' && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} /> : <LikeButton trackId={track.id} collection={streamCollectionFor(track)} />)}
           <div className="flex items-center">
-            {track.source !== 'librivox' && track.source !== 'tunestr' && <AddToPlaylistMenu trackId={track.id} />}
+            {!isLocal && track.source !== 'librivox' && track.source !== 'tunestr' && <AddToPlaylistMenu trackId={track.id} />}
             {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}
           </div>
         </div>
@@ -133,8 +139,8 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
               onRemove();
             }}
             className="ml-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-red-500 bg-red-500/15 text-red-500 transition-colors hover:bg-red-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
-            aria-label="Remove from playlist"
-            title="Remove from playlist"
+            aria-label={removeLabel}
+            title={removeLabel}
           >
             <X className="size-4" aria-hidden="true" />
           </button>

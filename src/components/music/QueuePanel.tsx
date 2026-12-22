@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Clock3, GripVertical, ListMusic, ListPlus, Play, Plus, Sparkles, ThumbsDown, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { formatDuration, type Track } from '@/lib/music';
+import { formatDuration, isLocalTrack, type Track } from '@/lib/music';
 import { Link } from 'react-router-dom';
 import { audioDetailPath } from '@/lib/audioDetail';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -281,6 +281,7 @@ function QueueTrack({ track, active = false, recommended = false, reason, onPlay
   isDragging?: boolean;
 }) {
   const { user: rowUser } = useCurrentUser();
+  const isLocal = isLocalTrack(track);
   return <div
     draggable={draggable}
     onDragStart={onDragStart}
@@ -304,15 +305,15 @@ function QueueTrack({ track, active = false, recommended = false, reason, onPlay
     {draggable && <span className="grid size-6 cursor-grab touch-none place-items-center text-muted-foreground active:cursor-grabbing" aria-label={`Drag ${track.title} to reorder`} title="Drag to reorder"><GripVertical className="size-4" /></span>}
       {onPlay ? <button type="button" onClick={event => { event.stopPropagation(); onPlay(); }} aria-label={`Play ${track.title}`} className="relative size-11 rounded focus-visible:outline-2 focus-visible:outline-primary"><TrackArtwork track={track} className="size-11" /><span className="absolute inset-0 hidden items-center justify-center rounded bg-black/55 text-white group-hover:flex group-focus-within:flex"><Play className="size-4 fill-current" /></span></button> : <TrackArtwork track={track} className="size-11" />}
     <div className="min-w-0 overflow-hidden">
-      {onPlay ? <Link to={track.source === 'radio-browser' ? '/radio' : audioDetailPath(track)} onClick={event => event.stopPropagation()} className={`block truncate text-sm font-medium hover:underline ${active ? 'text-primary' : ''}`} title={`View details for ${track.title}`}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</Link> : <p className={`truncate text-sm font-medium ${active ? 'text-primary' : ''}`} title={track.title}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</p>}
-      <p className="truncate text-xs text-muted-foreground">{track.source === 'radio-browser' ? (track.artist || 'Live radio') : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} podcastIndexEpisodeId={track.source === 'podcast-index' && track.kind === 'music' && !track.podcastIndexFeedId ? track.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(track.id)?.[1]) : undefined} fallbackName={track.artist ?? track.album ?? (track.kind === 'audiobook' ? 'Audiobook' : track.kind === 'podcast' ? 'Podcast episode' : 'Unknown artist')} isUnverifiedArtist={!!track.event && !!track.artist} />}{track.duration ? ` · ${formatDuration(track.duration)}` : ''}</p>
+      {onPlay ? <Link to={isLocal ? '/local' : track.source === 'radio-browser' ? '/radio' : audioDetailPath(track)} onClick={event => event.stopPropagation()} className={`block truncate text-sm font-medium hover:underline ${active ? 'text-primary' : ''}`} title={isLocal ? 'Open Local Files' : `View details for ${track.title}`}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</Link> : <p className={`truncate text-sm font-medium ${active ? 'text-primary' : ''}`} title={track.title}>{recommended && <span aria-label="Smart Shuffle recommendation" className="mr-1" title="Recommended by Smart Shuffle">✨</span>}{track.title}</p>}
+      <p className="truncate text-xs text-muted-foreground">{isLocal ? <span>{track.artist || 'Local file'}</span> : track.source === 'radio-browser' ? (track.artist || 'Live radio') : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} podcastIndexEpisodeId={track.source === 'podcast-index' && track.kind === 'music' && !track.podcastIndexFeedId ? track.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(track.id)?.[1]) : undefined} fallbackName={track.artist ?? track.album ?? (track.kind === 'audiobook' ? 'Audiobook' : track.kind === 'podcast' ? 'Podcast episode' : 'Unknown artist')} isUnverifiedArtist={!!track.event && !!track.artist} />}{track.duration ? ` · ${formatDuration(track.duration)}` : ''}</p>
       {reason && <p className="truncate text-[11px] italic text-muted-foreground" title={reason}>{reason}</p>}
     </div>
     <div className="flex w-max shrink-0 items-center justify-self-end">
       {active && <span className="mr-1 text-xs font-medium text-primary">Playing</span>}
       {onMoveUp && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} earlier`} onClick={onMoveUp} className="size-8 shrink-0"><ChevronUp className="size-4" /></Button>}
       {onMoveDown && <Button type="button" variant="ghost" size="icon" aria-label={`Move ${track.title} later`} onClick={onMoveDown} className="size-8 shrink-0"><ChevronDown className="size-4" /></Button>}
-      {recommended && <span onClickCapture={() => markSmartSaved(track, rowUser?.pubkey ?? 'anonymous')} className="contents"><LikeButton trackId={track.id} size={16} className="size-8 shrink-0" /></span>}
+      {recommended && !isLocal && <span onClickCapture={() => markSmartSaved(track, rowUser?.pubkey ?? 'anonymous')} className="contents"><LikeButton trackId={track.id} size={16} className="size-8 shrink-0" /></span>}
       {onRemove && (recommended
         ? <Button type="button" variant="ghost" size="icon" aria-label={`Not for me: skip ${track.title}`} title="Not for me — skip this recommendation" onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><ThumbsDown className="size-4" /></Button>
         : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${track.title} from queue`} title="Remove from queue" onClick={onRemove} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><X className="size-4" /></Button>)}

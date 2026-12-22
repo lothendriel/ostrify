@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useMatch } from "react-router-dom";
-import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones } from "lucide-react";
+import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones, HardDrive } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { useSavedPlaylists, useSavedPlaylistActions, type SavedPlaylist } from "@/hooks/useSavedPlaylists";
 import { useAudiobookLibrary, type SavedAudiobook } from "@/hooks/useAudiobookLibrary";
@@ -35,6 +35,7 @@ const navItems = [
   { to: "/", label: "Home", icon: Home, end: true },
   { to: "/search", label: "Search", icon: Search },
   { to: "/music", label: "Music", icon: Music },
+  { to: "/local", label: "Local Files", icon: HardDrive },
   { to: "/radio", label: "Radio", icon: Radio },
   { to: "/podcasts", label: "Podcasts", icon: Mic },
   { to: "/audiobooks", label: "Audiobooks", icon: BookOpen },

@@ -1,7 +1,7 @@
 import { AudioLines, Play, Pause } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { fountainShowGuid, type Track } from "@/lib/music";
+import { fountainShowGuid, isLocalTrack, type Track } from "@/lib/music";
 import { usePlayer } from "@/hooks/usePlayer";
 import { TrackArtwork } from "./TrackArtwork";
 import { ArtistLink } from "./ArtistLink";
@@ -21,6 +21,7 @@ export function TrackCard({ track, showPlaylistAction = false, showLikeAction = 
   const player = usePlayer();
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
+  const isLocal = isLocalTrack(track);
   const fountainGuid = track.source === "fountain" ? fountainShowGuid(track.showId) : undefined;
   const formatLabel = track.source === "radio-browser" ? "Radio" : track.kind === "podcast" ? "Podcast" : track.kind === "audiobook" ? "Audiobook" : "Music";
 
@@ -55,15 +56,17 @@ export function TrackCard({ track, showPlaylistAction = false, showLikeAction = 
           </span>
         </div>
       </button>
-      <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("mb-0.5 block truncate font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", compact && "text-sm")} title={`View details for ${track.title}`}>
-        {track.title}
-      </Link>
+      {isLocal
+        ? <span className={cn("mb-0.5 block truncate font-semibold", compact && "text-sm")} title={track.title}>{track.title}</span>
+        : <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("mb-0.5 block truncate font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", compact && "text-sm")} title={`View details for ${track.title}`}>
+          {track.title}
+        </Link>}
       <div className={cn("flex items-center justify-between gap-2", compact && "text-xs")}>
         <div className={cn("min-w-0 truncate text-sm text-muted-foreground", compact && "text-xs")}>
-          {fountainGuid ? <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} onClick={event => event.stopPropagation()} className="hover:text-foreground hover:underline focus-visible:underline">{track.artist || "Fountain show"}</Link> : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />}
+          {isLocal ? <span>{track.artist || "Local file"}</span> : fountainGuid ? <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} onClick={event => event.stopPropagation()} className="hover:text-foreground hover:underline focus-visible:underline">{track.artist || "Fountain show"}</Link> : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />}
         </div>
-        {showLikeAction && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} size={18} /> : <LikeButton trackId={track.id} size={18} />)}
-        {showPlaylistAction && <AddToPlaylistMenu trackId={track.id} />}
+        {!isLocal && showLikeAction && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} size={18} /> : <LikeButton trackId={track.id} size={18} />)}
+        {!isLocal && showPlaylistAction && <AddToPlaylistMenu trackId={track.id} />}
         {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}
       </div>
     </div>

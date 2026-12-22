@@ -27,6 +27,7 @@ import { setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 import { readMemberRoomSession, setMemberRoomSession } from "@/lib/memberRoomSession";
 import { useRoomSync } from "@/lib/roomSyncStatus";
 import { inviteCandidatesFor, roomAddress, trackFromRoom } from "@/lib/partyRoomView";
+import { isLocalTrack } from "@/lib/music";
 import { RoomHeader } from "@/components/music/party-room/RoomHeader";
 import { HostSharingControls } from "@/components/music/party-room/HostSharingControls";
 import { MemberSyncStatus } from "@/components/music/party-room/MemberSyncStatus";
@@ -172,7 +173,7 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
   // Recommended (Smart Shuffle) tracks are left out, so top-ups do not republish the room.
   const hostQueue = isHost && !room.closed
     ? normalizeRoomQueue(player.queue
-      .filter((_, index) => index === player.index || !player.recommendedQueueIndexes.has(index))
+      .filter((item, index) => !isLocalTrack(item) && (index === player.index || !player.recommendedQueueIndexes.has(index)))
       .map(roomTrackFrom))
     : [];
   const hostSignature = roomQueueSignature(hostQueue);

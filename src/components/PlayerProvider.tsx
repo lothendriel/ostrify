@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
-import { sanitizeAudioFallbacks, type Track } from "@/lib/music";
+import { isLocalTrack, localTrackId, sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { PlayerContext, type RepeatMode, type SleepTimer } from "@/contexts/PlayerContext";
 import { recordListeningSeconds, recordListeningStart } from "@/lib/listeningAnalytics";
 import { sanitizeUrl } from "@/lib/sanitize";
+import { getCachedLocalAudioUrl, resolveLocalAudioUrl } from "@/lib/localMusic";
 import { useTracks } from "@/hooks/useTracks";
 import { useWavlakeCatalog } from "@/hooks/useWavlake";
 import { useFollowedArtists } from "@/hooks/useFollowedArtists";
@@ -139,6 +140,13 @@ async function analyzeTrackLoudness(url: string, signal: AbortSignal): Promise<n
 const DEFAULT_PLAYER_VOLUME = 0.8;
 const PLAYER_HISTORY_LIMIT = 50;
 
+/** Stable key for optional browser-local leveling and fades. Local files use their marker so analysis persists. */
+function musicIdentity(track: Track | undefined): string | undefined {
+  if (!track || track.kind !== "music" || track.source === "radio-browser") return undefined;
+  if (isLocalTrack(track)) return track.url;
+  return sanitizeUrl(track.url);
+}
+
 function isHlsRadio(track: Track): boolean {
   if (track.source !== "radio-browser") return false;
   if (track.mimeType === "application/vnd.apple.mpegurl") return true;
@@ -190,7 +198,20 @@ function optionalString(value: unknown): string | undefined {
 function restoreTrack(value: unknown): Track | undefined {
   if (!isRecord(value)) return undefined;
   const { id, url, title, pubkey, kind, topics, createdAt } = value;
-  const safeUrl = typeof url === "string" ? sanitizeUrl(url) : undefined;
+  const source = ["wavlake", "librivox", "gutenberg", "tunestr", "fountain", "podcast-index", "radio-browser", "local"].includes(String(value.source))
+    ? value.source as Track["source"]
+    : undefined;
+  const rawLocalId = source === "local"
+    ? typeof value.localId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value.localId)
+      ? value.localId
+      : typeof id === "string" && id.startsWith("local:") && /^[A-Za-z0-9_-]{1,128}$/.test(id.slice("local:".length))
+        ? id.slice("local:".length)
+        : undefined
+    : undefined;
+  const localId = rawLocalId;
+  const safeUrl = localId
+    ? `local:${localId}`
+    : typeof url === "string" ? sanitizeUrl(url) : undefined;
   if (
     typeof id !== "string" || !id || !safeUrl ||
     typeof title !== "string" || !title.trim() ||
@@ -200,9 +221,6 @@ function restoreTrack(value: unknown): Track | undefined {
     typeof createdAt !== "number" || !Number.isFinite(createdAt)
   ) return undefined;
 
-  const source = ["wavlake", "librivox", "gutenberg", "tunestr", "fountain", "podcast-index", "radio-browser"].includes(String(value.source))
-    ? value.source as Track["source"]
-    : undefined;
   const duration = typeof value.duration === "number" && Number.isFinite(value.duration) && value.duration > 0
     ? value.duration
     : undefined;
@@ -211,6 +229,7 @@ function restoreTrack(value: unknown): Track | undefined {
   return {
     id,
     source,
+    localId,
     eventKind: typeof value.eventKind === "number" && Number.isInteger(value.eventKind) && value.eventKind >= 0 && value.eventKind <= 65535 ? value.eventKind : undefined,
     addressableId: optionalString(value.addressableId),
     trackNumber: typeof value.trackNumber === "number" && Number.isFinite(value.trackNumber) && value.trackNumber > 0 ? value.trackNumber : undefined,
@@ -257,6 +276,7 @@ function serializeStoredTrack(track: Track): Record<string, unknown> {
   return {
     id: track.id,
     source: track.source,
+    localId: track.localId,
     eventKind: track.eventKind ?? track.event?.kind,
     addressableId: track.addressableId,
     trackNumber: track.trackNumber,
@@ -369,6 +389,7 @@ function writeSavedPlayerState(owner: string, state: SavedPlayerState | undefine
     const serializeTrack = (track: Track): Track => ({
         id: track.id,
         source: track.source,
+        localId: track.localId,
         eventKind: track.eventKind ?? track.event?.kind,
         addressableId: track.addressableId,
         trackNumber: track.trackNumber,
@@ -439,7 +460,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const [videoActive, setVideoActiveState] = useState(false);
   const autoplayEpochRef = useRef(0);
   const wantsPlaybackRef = useRef(false);
-  const sourceRef = useRef<{ urls: string[]; index: number }>({ urls: [], index: 0 });
+  const sourceRef = useRef<{ urls: string[]; index: number; trackId?: string }>({ urls: [], index: 0 });
   const hlsRef = useRef<{ url: string; player?: Hls; ready: boolean; failed: boolean } | null>(null);
   const [hlsRetry, setHlsRetry] = useState(0);
   const fallbackSeekRef = useRef(0);
@@ -475,11 +496,12 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     });
   }, [owner]);
   const getDeviceHistory = useCallback(
-    () => history.slice(0, PLAYER_HISTORY_LIMIT).map(serializeStoredTrack),
+    // Local files exist only in this browser, so they are never sent to another device.
+    () => history.filter(track => !isLocalTrack(track)).slice(0, PLAYER_HISTORY_LIMIT).map(serializeStoredTrack),
     [history],
   );
   const mergeDeviceHistory = useCallback((entries: unknown[]) => {
-    const incoming = entries.slice(0, PLAYER_HISTORY_LIMIT).map(restoreTrack).filter((track): track is Track => track !== undefined);
+    const incoming = entries.slice(0, PLAYER_HISTORY_LIMIT).map(restoreTrack).filter((track): track is Track => track !== undefined && !isLocalTrack(track));
     if (incoming.length === 0) return;
     setHistoryState(previous => {
       const current = previous.owner === owner ? previous.tracks : readSavedHistory(owner);
@@ -643,7 +665,9 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const activeSource = sources.urls[sources.index];
     const track = queueRef.current[indexRef.current];
     const hls = hlsRef.current;
-    if (audioRef.current !== audio || !track || sanitizeUrl(track.url) !== sources.urls[0] || !activeSource || (hls?.url !== activeSource && sanitizeUrl(audio.src) !== activeSource)) return;
+    const local = isLocalTrack(track);
+    const sourceMatches = hls?.url === activeSource || (local ? audio.src === activeSource : sanitizeUrl(audio.src) === activeSource);
+    if (audioRef.current !== audio || !track || sources.trackId !== track.id || !activeSource || (local ? !sourceMatches : sanitizeUrl(track.url) !== sources.urls[0] || !sourceMatches)) return;
     playAttemptRef.current++;
     if (!blocked && !hls && sources.index + 1 < sources.urls.length) {
       const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
@@ -658,7 +682,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     wantsPlaybackRef.current = false;
     pendingAutoplayRef.current = false;
     setIsPlaying(false);
-    setPlaybackError(blocked ? "Playback was blocked. Press Play to try again." : message ?? (track.source === "radio-browser" ? "Station unavailable or unsupported. Press Play to retry." : sources.urls.length > 1 ? "Audio unavailable from its source and backups." : "Audio source unavailable. Press Play to retry."));
+    setPlaybackError(blocked ? "Playback was blocked. Press Play to try again." : message ?? (track.source === "radio-browser" ? "Station unavailable or unsupported. Press Play to retry." : local ? "Could not play this local file. The format may not be supported by this browser." : sources.urls.length > 1 ? "Audio unavailable from its source and backups." : "Audio source unavailable. Press Play to retry."));
     const currentQueue = queueRef.current;
     const currentIndex = indexRef.current;
     if (currentQueue[currentIndex]) {
@@ -673,10 +697,13 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const attempt = ++playAttemptRef.current;
     const intendedUrl = sourceRef.current.urls[sourceRef.current.index];
     const hls = hlsRef.current;
-    if (!intendedUrl || (hls?.url !== intendedUrl && sanitizeUrl(audio.src) !== intendedUrl)) {
+    const track = queueRef.current[indexRef.current];
+    const local = isLocalTrack(track);
+    const sourceMatches = local ? audio.src === intendedUrl : sanitizeUrl(audio.src) === intendedUrl;
+    if (!intendedUrl || (hls?.url !== intendedUrl && !sourceMatches)) {
       wantsPlaybackRef.current = false;
       setIsPlaying(false);
-      setPlaybackError("This audio source is not a safe HTTPS URL.");
+      setPlaybackError(local ? "Local file unavailable. It may have been moved out of this browser or removed from the list." : "This audio source is not a safe HTTPS URL.");
       return;
     }
     wantsPlaybackRef.current = true;
@@ -810,21 +837,31 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   // Analyze a separate bounded CORS fetch, never route the audible element through Web Audio.
   // Unsupported or inaccessible files play normally; radio and spoken audio are untouched.
   useEffect(() => {
-    const url = current?.kind === "music" && current.source !== "radio-browser" ? sanitizeUrl(current.url) : undefined;
-    if (!loudnessNormalization || !url) return;
-    const cached = loudnessCacheRef.current.get(url);
-    if (cached !== undefined) { setLoudnessResult({ url, gain: cached }); return; }
+    const identity = musicIdentity(current);
+    if (!loudnessNormalization || !identity || !current) return;
+    const cached = loudnessCacheRef.current.get(identity);
+    if (cached !== undefined) { setLoudnessResult({ url: identity, gain: cached }); return; }
+    const track = current;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 20_000);
-    void analyzeTrackLoudness(url, controller.signal).then(gain => {
+    void (async () => {
+      let sourceUrl: string | undefined;
+      if (isLocalTrack(track)) {
+        const id = localTrackId(track);
+        sourceUrl = id ? await resolveLocalAudioUrl(id) : undefined;
+      } else {
+        sourceUrl = identity;
+      }
+      if (controller.signal.aborted || !sourceUrl) return;
+      const gain = await analyzeTrackLoudness(sourceUrl, controller.signal);
       if (controller.signal.aborted || gain === undefined) return;
       const cache = loudnessCacheRef.current;
-      cache.delete(url);
-      cache.set(url, gain);
+      cache.delete(identity);
+      cache.set(identity, gain);
       if (cache.size > LOUDNESS_CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
       writeLoudnessCache(cache);
-      setLoudnessResult({ url, gain });
-    }).catch(() => { /* CORS, unsupported codecs and network failures leave playback unchanged. */ })
+      setLoudnessResult({ url: identity, gain });
+    })().catch(() => { /* CORS, unsupported codecs and network failures leave playback unchanged. */ })
       .finally(() => window.clearTimeout(timeout));
     return () => { controller.abort(); window.clearTimeout(timeout); };
   }, [current?.url, current?.kind, current?.source, loudnessNormalization]);
@@ -837,7 +874,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const audio = audioRef.current;
     if (!audio) return;
     const track = queueRef.current[indexRef.current];
-    const url = track?.kind === "music" && track.source !== "radio-browser" ? sanitizeUrl(track.url) : undefined;
+    const url = musicIdentity(track);
     const resultGain = loudnessResult && loudnessResult.url === url ? loudnessResult.gain : 1;
     const gain = loudnessNormalization && url ? (loudnessCacheRef.current.get(url) ?? resultGain) : 1;
     let fade = 1;
@@ -931,10 +968,102 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setIsPlaying(!audio.paused);
     }
     setDuration(0);
-    const safeUrl = sanitizeUrl(current.url);
     fallbackSeekRef.current = 0;
-    sourceRef.current = { urls: safeUrl ? [safeUrl, ...sanitizeAudioFallbacks(current.fallbackUrls, safeUrl)] : [], index: 0 };
     if (!alreadyStartedHls) wantsPlaybackRef.current = restoredStateRef.current ? pendingAutoplayRef.current : true;
+
+    const beginSource = (url: string): (() => void) => {
+      sourceRef.current = { urls: [url], index: 0, trackId: current.id };
+      if (audio.src !== url) {
+        audio.src = url;
+        audio.load();
+        fadeAudioRef.current();
+      } else if (!restoredStateRef.current) {
+        if (current.source !== "radio-browser") {
+          try { audio.currentTime = 0; } catch { /* The source may not be seekable. */ }
+        }
+      }
+      if (restoredStateRef.current) {
+        const restorePosition = () => {
+          if (!restoredStateRef.current) return;
+          const requestedPosition = pendingSeekRef.current;
+          if (current.source !== "radio-browser" && requestedPosition > 0 && Number.isFinite(audio.duration)) {
+            try { audio.currentTime = Math.min(requestedPosition, Math.max(0, audio.duration - 0.25)); } catch { /* Not seekable yet. */ }
+          }
+          const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+          setDuration(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0);
+          pendingSeekRef.current = 0;
+          restoredStateRef.current = false;
+          const shouldResume = pendingAutoplayRef.current;
+          pendingAutoplayRef.current = false;
+          const preferences = playerPreferencesRef.current;
+          const savedQueue = queueRef.current;
+          const savedIndex = indexRef.current;
+          lastSavedStateRef.current = { queue: savedQueue, index: savedIndex, progressBucket: Math.floor(position), isPlaying: shouldResume, ...preferences };
+          writeSavedPlayerState(owner, { queue: savedQueue, index: savedIndex, progress: position, isPlaying: shouldResume, ...preferences, ...smartShuffleStateRef.current() });
+          setProgress(position);
+          if (shouldResume && audio.paused) playAudio(audio);
+        };
+        if (audio.readyState >= 1) restorePosition();
+        else audio.addEventListener("loadedmetadata", restorePosition, { once: true });
+        return () => {
+          playAttemptRef.current++;
+          audio.removeEventListener("loadedmetadata", restorePosition);
+        };
+      }
+      setProgress(0);
+      if (audio.readyState >= 1 && Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
+      playAudio(audio);
+      return () => {
+        // A new HLS session may already have started synchronously from a click.
+        if (!hlsRef.current) playAttemptRef.current++;
+      };
+    };
+
+    if (isLocalTrack(current)) {
+      const localId = localTrackId(current);
+      sourceRef.current = { urls: [], index: 0, trackId: current.id };
+      let cancelled = false;
+      let cleanupSource: (() => void) | undefined;
+      const handleMissing = () => {
+        if (cancelled) return;
+        playAttemptRef.current++;
+        wantsPlaybackRef.current = false;
+        restoredStateRef.current = false;
+        pendingAutoplayRef.current = false;
+        pendingSeekRef.current = 0;
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        setProgress(0);
+        setDuration(0);
+        setPlaybackError("Local file unavailable. It may have been moved out of this browser or removed from the list.");
+      };
+      if (!localId) {
+        handleMissing();
+        return;
+      }
+      const startLocalUrl = (url: string) => {
+        if (cancelled) return;
+        cleanupSource = beginSource(url);
+      };
+      const cachedUrl = getCachedLocalAudioUrl(localId);
+      if (cachedUrl) startLocalUrl(cachedUrl);
+      else {
+        void resolveLocalAudioUrl(localId).then(url => {
+          if (cancelled) return;
+          if (url) startLocalUrl(url);
+          else handleMissing();
+        }).catch(handleMissing);
+      }
+      return () => {
+        cancelled = true;
+        cleanupSource?.();
+        if (!hlsRef.current) playAttemptRef.current++;
+      };
+    }
+
+    const safeUrl = sanitizeUrl(current.url);
+    sourceRef.current = { urls: safeUrl ? [safeUrl, ...sanitizeAudioFallbacks(current.fallbackUrls, safeUrl)] : [], index: 0, trackId: current.id };
     if (!safeUrl) {
       audio.pause();
       audio.removeAttribute("src");
@@ -959,50 +1088,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         if (hlsRef.current === session) stopHls(audio);
       };
     }
-    if (audio.src !== safeUrl) {
-      audio.src = safeUrl;
-      audio.load();
-      fadeAudioRef.current();
-    } else if (!restoredStateRef.current) {
-      if (current.source !== "radio-browser") {
-        try { audio.currentTime = 0; } catch { /* The source may not be seekable. */ }
-      }
-    }
-    if (restoredStateRef.current) {
-      const restorePosition = () => {
-        if (!restoredStateRef.current) return;
-        const requestedPosition = pendingSeekRef.current;
-        if (current.source !== "radio-browser" && requestedPosition > 0 && Number.isFinite(audio.duration)) {
-          try { audio.currentTime = Math.min(requestedPosition, Math.max(0, audio.duration - 0.25)); } catch { /* Not seekable yet. */ }
-        }
-        const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-        setDuration(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0);
-        pendingSeekRef.current = 0;
-        restoredStateRef.current = false;
-        const shouldResume = pendingAutoplayRef.current;
-        pendingAutoplayRef.current = false;
-        const preferences = playerPreferencesRef.current;
-        const savedQueue = queueRef.current;
-        const savedIndex = indexRef.current;
-        lastSavedStateRef.current = { queue: savedQueue, index: savedIndex, progressBucket: Math.floor(position), isPlaying: shouldResume, ...preferences };
-        writeSavedPlayerState(owner, { queue: savedQueue, index: savedIndex, progress: position, isPlaying: shouldResume, ...preferences, ...smartShuffleStateRef.current() });
-        setProgress(position);
-        if (shouldResume && audio.paused) playAudio(audio);
-      };
-      if (audio.readyState >= 1) restorePosition();
-      else audio.addEventListener("loadedmetadata", restorePosition, { once: true });
-      return () => {
-        playAttemptRef.current++;
-        audio.removeEventListener("loadedmetadata", restorePosition);
-      };
-    }
-    setProgress(0);
-    if (audio.readyState >= 1 && Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
-    playAudio(audio);
-    return () => {
-      // A new HLS session may already have started synchronously from a click.
-      if (!hlsRef.current) playAttemptRef.current++;
-    };
+    return beginSource(safeUrl);
     // Track identity and URL determine when the audio source changes; queue edits alone must not reload it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, current?.url, current?.mimeType, owner, playAudio, startHls, stopHls, hlsRetry]);
@@ -1424,7 +1510,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const audio = audioRef.current;
     const url = sanitizeUrl(station.url);
     if (audio && url) {
-      sourceRef.current = { urls: [url], index: 0 };
+      sourceRef.current = { urls: [url], index: 0, trackId: station.id };
       if (isHlsRadio(station)) {
         wantsPlaybackRef.current = true;
         startHls(audio, url, true);
@@ -1539,6 +1625,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     autoplayEpochRef.current++;
     if (audio.paused) {
       const track = queueRef.current[indexRef.current];
+      if (isLocalTrack(track) && sourceRef.current.urls.length === 0) {
+        // A missing local blob is retried through the normal load effect, which resolves it again.
+        setHlsRetry(value => value + 1);
+        return;
+      }
       if (isHlsRadio(track)) {
         const session = hlsRef.current;
         wantsPlaybackRef.current = true;

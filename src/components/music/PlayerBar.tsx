@@ -24,7 +24,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { usePlayer } from "@/hooks/usePlayer";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useDndTheme } from "@/hooks/useDndTheme";
-import { formatDuration, fountainShowGuid, type Track } from "@/lib/music";
+import { formatDuration, fountainShowGuid, isLocalTrack, type Track } from "@/lib/music";
 import { TrackArtwork } from "./TrackArtwork";
 import { AudiobookControls } from "./AudiobookControls";
 import { LikeButton, PodcastEpisodeSaveButton } from "./LikeButton";
@@ -70,6 +70,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
   const isDnd = useDndTheme();
   const { current } = player;
   const isRadio = current?.source === 'radio-browser';
+  const isLocal = isLocalTrack(current);
   const canGoNext = !isRadio && !!current && (player.index < player.queue.length - 1 || player.repeat === "all" || (player.shuffle && player.queue.length > 1));
 
   const VolumeIcon = player.muted || player.volume === 0 ? VolumeX : player.volume < 0.5 ? Volume1 : Volume2;
@@ -84,15 +85,17 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
               <TrackArtwork track={current} className="size-10 shrink-0 sm:size-14" />
               <div className="min-w-0 flex-1 overflow-hidden">
                 <span className="mb-1 hidden text-[10px] font-bold uppercase tracking-[0.16em] text-brand-violet sm:block">{player.videoActive ? "Audio paused · video open" : player.isPlaying ? "Now playing" : "Ready to play"}</span>
-                <Link to={isRadio ? '/radio' : audioDetailPath(current)} className="block min-w-0 truncate text-ellipsis text-xs font-medium hover:underline sm:text-sm" aria-label={isRadio ? `Radio: ${current.title}` : `View details for ${current.title}`} title={current.title}>{current.title}</Link>
+                {isLocal
+                  ? <span className="block min-w-0 truncate text-ellipsis text-xs font-medium sm:text-sm" title={current.title}>{current.title}</span>
+                  : <Link to={isRadio ? '/radio' : audioDetailPath(current)} className="block min-w-0 truncate text-ellipsis text-xs font-medium hover:underline sm:text-sm" aria-label={isRadio ? `Radio: ${current.title}` : `View details for ${current.title}`} title={current.title}>{current.title}</Link>}
                 <div className="truncate text-[11px] text-muted-foreground sm:text-xs">
-                  {isRadio ? <span>{current.artist || 'Live radio'}</span> : current.kind === "podcast" ? <PodcastShowLink track={current} /> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} podcastIndexFeedId={current.source === 'podcast-index' && current.kind === 'music' ? current.podcastIndexFeedId : undefined} podcastIndexEpisodeId={current.source === 'podcast-index' && current.kind === 'music' && !current.podcastIndexFeedId ? current.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(current.id)?.[1]) : undefined} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} />}
+                  {isLocal ? <span>{current.artist || 'Local file'}</span> : isRadio ? <span>{current.artist || 'Live radio'}</span> : current.kind === "podcast" ? <PodcastShowLink track={current} /> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} podcastIndexFeedId={current.source === 'podcast-index' && current.kind === 'music' ? current.podcastIndexFeedId : undefined} podcastIndexEpisodeId={current.source === 'podcast-index' && current.kind === 'music' && !current.podcastIndexFeedId ? current.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(current.id)?.[1]) : undefined} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} />}
                   {player.playbackError && <span role="status" className="ml-2 text-destructive" title={player.playbackError}>{player.playbackError}</span>}
                 </div>
               </div>
               {isRadio && <RadioFavoriteButton track={current} className="shrink-0" />}
               {current.kind === 'audiobook' && <AudiobookControls />}
-               {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && <div className="hidden sm:flex items-center">
+               {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && !isLocal && <div className="hidden sm:flex items-center">
                  <LikeButton trackId={current.id} size={16} />
                  {player.recommendedQueueIndexes.has(player.index) && <Button type="button" variant="ghost" size="icon" aria-label={`Not for me: skip ${current.title}`} title="Not for me — skip this recommendation" onClick={() => player.dismissRecommendation(player.index)} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><ThumbsDown className="size-4" /></Button>}
                </div>}
@@ -105,7 +108,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             <div className="text-xs text-muted-foreground sm:text-sm">Nothing playing</div>
           )}
         </div>
-        {current && <PlayerZapButton key={current.id} track={current} />}
+        {current && !isLocal && <PlayerZapButton key={current.id} track={current} />}
         {tunestrPlayer.audioOnly && <Button type="button" variant="outline" size="sm" onClick={tunestrPlayer.returnToVideo} aria-label="Back to video" title="Return to the live video player" className="h-8 shrink-0 gap-1 px-2"><Video className="size-4" /><span>Back to video</span></Button>}
         <div className="flex shrink-0 items-center gap-1 sm:hidden">
           <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
@@ -141,7 +144,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             {player.repeat === "one" ? <Repeat1 className="size-4" /> : <Repeat className="size-4" />}
           </Button>
           </>}
-          <ShareTrackButton track={current} />
+          {!isLocal && <ShareTrackButton track={current} />}
           <QueuePanelButton queueLength={player.index >= 0 ? player.queue.length - player.index - 1 : player.queue.length} open={queueOpen} onClick={onQueueToggle} />
         </div>
       </div>
@@ -236,7 +239,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
       {/* Queue and volume */}
       <div className="hidden shrink-0 items-center gap-1 sm:flex sm:gap-2 md:w-[20%] md:max-w-[12rem] md:justify-end">
         <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
-        <ShareTrackButton track={current} />
+        {!isLocal && <ShareTrackButton track={current} />}
         <QueuePanelButton queueLength={player.index >= 0 ? player.queue.length - player.index - 1 : player.queue.length} open={queueOpen} onClick={onQueueToggle} />
         <div className="hidden md:flex items-center gap-2">
           <Button

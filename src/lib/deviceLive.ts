@@ -189,6 +189,10 @@ export function expectedLivePosition(state: Pick<LiveDeviceState, "position" | "
   return state.position + (state.playing ? Math.max(0, now - receivedAt) / 1000 : 0);
 }
 
+function isLocalQueueItem(item: unknown): boolean {
+  return isRecord(item) && item.source === "local";
+}
+
 /** Build the live state from the running player. Uses the audio element for the real position and play state. */
 export function liveStateFromPlayer(
   player: Pick<PlayerState, "queue" | "index" | "progress" | "isPlaying" | "shuffle" | "repeat" | "getPlaybackElement">,
@@ -196,13 +200,30 @@ export function liveStateFromPlayer(
   active?: string,
 ): LiveDeviceState {
   const audio = player.getPlaybackElement();
-  const playing = audio ? !audio.paused : player.isPlaying;
+  const rawIndex = Math.max(0, player.index);
+  const currentLocal = rawIndex < player.queue.length && isLocalQueueItem(player.queue[rawIndex]);
+  let queue: unknown[] = [];
+  let index: number;
+  if (currentLocal) {
+    // Local files only exist on this device. Followers get the next shared track, paused.
+    queue = player.queue.slice(rawIndex + 1).filter(track => !isLocalQueueItem(track));
+    index = 0;
+  } else {
+    let filteredIndex = 0;
+    for (let position = 0; position < player.queue.length; position++) {
+      if (isLocalQueueItem(player.queue[position])) continue;
+      queue.push(player.queue[position]);
+      if (position < rawIndex) filteredIndex++;
+    }
+    index = queue.length ? Math.max(0, Math.min(filteredIndex, queue.length - 1)) : 0;
+  }
+  const playing = currentLocal ? false : audio ? !audio.paused : player.isPlaying;
   const position = audio && Number.isFinite(audio.currentTime) ? audio.currentTime : player.progress;
   return {
     v: 1,
-    queue: player.queue,
-    index: Math.max(0, player.index),
-    position: Number.isFinite(position) ? Math.max(0, position) : 0,
+    queue,
+    index,
+    position: currentLocal ? 0 : Number.isFinite(position) ? Math.max(0, position) : 0,
     playing,
     shuffle: player.shuffle,
     repeat: player.repeat,

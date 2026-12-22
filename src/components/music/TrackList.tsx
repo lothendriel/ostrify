@@ -16,6 +16,7 @@ interface TrackListProps {
   isLoading?: boolean;
   onCreatePlaylist?: () => void;
   onRemove?: (track: Track) => void;
+  removeLabel?: string;
   emptyMessage?: string;
   onReorder?: (tracks: Track[]) => void;
   bulkSelect?: boolean;
@@ -38,7 +39,7 @@ interface TrackListProps {
   hidePagination?: boolean;
 }
 
-export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, emptyMessage, onReorder, bulkSelect = true, selectionLabel = 'tracks', hasMore = false, isLoadingMore = false, onLoadMore, page: controlledPage, onPageChange, pageSize = TRACKS_PER_PAGE, alwaysShowPagination = false, renderTrailingAction, renderRowMarkers, onRowFocus, startIndex = 0, hidePagination = false }: TrackListProps) {
+export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, removeLabel, emptyMessage, onReorder, bulkSelect = true, selectionLabel = 'tracks', hasMore = false, isLoadingMore = false, onLoadMore, page: controlledPage, onPageChange, pageSize = TRACKS_PER_PAGE, alwaysShowPagination = false, renderTrailingAction, renderRowMarkers, onRowFocus, startIndex = 0, hidePagination = false }: TrackListProps) {
   const player = usePlayer();
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -149,6 +150,7 @@ export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, empty
             onSelectedChange={selected => setTrackSelected(track.id, selected)}
             onCreatePlaylist={onCreatePlaylist}
             onRemove={onRemove ? () => onRemove(track) : undefined}
+            removeLabel={removeLabel}
              draggable={!!onReorder}
              trailingAction={renderTrailingAction?.(track)}
              markers={renderRowMarkers?.(track)}

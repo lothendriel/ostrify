@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { noteOwnStatus } from "@/lib/friendsLive";
 import { useNostr } from '@nostrify/react';
 import type { NPool, NostrEvent } from '@nostrify/nostrify';
+import { isLocalTrack } from "@/lib/music";
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlayer } from '@/hooks/usePlayer';
@@ -171,7 +172,7 @@ export function ListeningStatusSync() {
   // A clear that already failed is not repeated on every load: that only re-signed for nothing.
   useEffect(() => {
     if (!user || !hasPendingClear(user.pubkey) || hasFailedClear(user.pubkey)) return;
-    if (enabled && (current && isPlaying || stream)) return;
+    if (enabled && (current && isPlaying && !isLocalTrack(current) || stream)) return;
     const pubkey = user.pubkey;
     const sequenceAtStart = ++sequence.current;
     void publishStatus('', [['d', 'music']], sequenceAtStart).then(
@@ -192,7 +193,8 @@ export function ListeningStatusSync() {
     if (!user) { last.current = ''; return; }
     const embed = stream && (stream.format === 'odysee' || stream.format !== 'n94' && classifyStreamPlayback(stream.url).type === 'embed');
     const videoStatus = enabled && stream && (embed || playback === 'playing') ? stream : null;
-    const track = enabled && !videoActive && !stream && current && isPlaying ? current : null;
+    // Local files have no public URL or Nostr event, so there is nothing friends could open.
+    const track = enabled && !videoActive && !stream && current && isPlaying && !isLocalTrack(current) ? current : null;
     const active = !!videoStatus || !!track;
     const state = videoStatus ? `${user.pubkey}:video:${videoStatus.id}:${refresh}` : track ? `${user.pubkey}:audio:${track.id}:${refresh}` : `${user.pubkey}:off`;
     if (!active && !last.current) return;

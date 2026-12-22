@@ -16,8 +16,10 @@ export interface Track {
   event?: NostrEvent;
   /** Nostr event kind preserved in share links when event payload is not carried. */
   eventKind?: number;
-  /** External catalog tracks are not Nostr events. */
-  source?: "wavlake" | "librivox" | "gutenberg" | "tunestr" | "fountain" | "podcast-index" | "radio-browser";
+  /** External catalog tracks are not Nostr events. Local tracks are stored only in this browser. */
+  source?: "wavlake" | "librivox" | "gutenberg" | "tunestr" | "fountain" | "podcast-index" | "radio-browser" | "local";
+  /** Stable IndexedDB identifier for a browser-local audio file. */
+  localId?: string;
   artistId?: string;
   /** Explicit Nostr identity for the artist, distinct from the event publisher. */
   artistPubkey?: string;
@@ -70,6 +72,23 @@ export interface Track {
 }
 
 export const AUDIO_EXT_RE = /\.(mp3|mpga|m4a|aac|wav|ogg|oga|opus|flac|weba|webm)(?:[?#].*)?$/i;
+
+/** Local files live in this browser only and use a stable `local:<id>` URL marker. */
+export const LOCAL_TRACK_URL_PREFIX = "local:";
+
+/** Whether a track is backed by a browser-local file rather than an HTTPS source. */
+export function isLocalTrack(track: { source?: Track["source"] } | undefined): boolean {
+  return track?.source === "local";
+}
+
+/** The IndexedDB identifier for a local track, if it has one. */
+export function localTrackId(track: Pick<Track, "source" | "localId" | "id" | "url">): string | undefined {
+  if (track.source !== "local") return undefined;
+  if (track.localId) return track.localId;
+  if (track.id.startsWith(LOCAL_TRACK_URL_PREFIX)) return track.id.slice(LOCAL_TRACK_URL_PREFIX.length);
+  if (track.url.startsWith(LOCAL_TRACK_URL_PREFIX)) return track.url.slice(LOCAL_TRACK_URL_PREFIX.length);
+  return undefined;
+}
 
 /** Exclude generic social-video audio labels that usually identify voice clips, not music. */
 export function isOriginalSoundTitle(title: string): boolean {
