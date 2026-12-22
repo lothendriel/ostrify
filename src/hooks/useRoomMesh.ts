@@ -5,12 +5,16 @@ import { verifyEvent } from "nostr-tools";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
-import { decryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
+import { decryptForRoom, encryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
+import { PartySignalClient } from "@/lib/partySignalClient";
+import { partySignalRoomId } from "@/lib/partySignalProtocol";
 import { appWriteRelays, ROOM_SIGNAL_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 import { RoomMesh, parseRoomSignal, type RoomMeshMessage, type RtcSignal } from "@/lib/roomRtc";
 
 /** How long to wait for ICE candidates before giving up on a peer. */
 const _SIGNAL_TIMEOUT_MS = 15_000;
+/** If the Worker signaling room is not ready by then, start offers over Nostr as the fallback. */
+const PARTY_SIGNAL_FALLBACK_MS = 1_500;
 
 /** How often connected peers re-measure the clock offset. */
 const CLOCK_PING_INTERVAL_MS = 30_000;
@@ -65,11 +69,14 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
   const mesh = meshEntry?.mesh;
   const [peers, setPeers] = useState<Set<string>>(new Set());
   const meshRef = useRef<RoomMesh | undefined>(undefined);
+  const partySignalRef = useRef<PartySignalClient | undefined>(undefined);
+  const partySignalPeersRef = useRef<Set<string>>(new Set());
   const signalQueue = useRef<Map<string, RtcSignal[]>>(new Map());
   const relayKey = appWriteRelays(config).join("|");
-    const membersKey = room?.details.members.join(",") ?? "";
+  const membersKey = room?.details.members.join(",") ?? "";
   const members = useMemo(() => (membersKey ? membersKey.split(",") : []), [membersKey]);
   const selfPubkey = user?.pubkey ?? "";
+  const signer = user?.signer;
   const roomKey = room?.key ?? "";
   const roomHost = room?.host ?? "";
   const roomId = room?.id ?? "";
@@ -93,12 +100,16 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
 
   const sendSignal = useCallback(async (peer: string, sig: RtcSignal) => {
     const current = roomRef.current;
-    if (!user?.signer.nip44 || !current) return;
+    if (!signer?.nip44 || !current) return;
+    // Signaling is E2E encrypted with the room key; the Worker only sees an opaque envelope.
     try {
+      const body = encryptForRoom(current.key, { from: selfPubkey, sig });
+      const partySignal = partySignalRef.current;
+      if (partySignalPeersRef.current.has(peer) && partySignal?.sendSignal(peer, body)) return;
       await sendLiveRoomEvent({
         nostr,
-        relays: appWriteRelays(config),
-        signEvent: template => user.signer.signEvent(template),
+        relays: relayKey ? relayKey.split("|") : [],
+        signEvent: template => signer.signEvent(template),
         roomKey: current.key,
         host: current.host,
         roomId: current.id,
@@ -109,12 +120,12 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     } catch {
       // Signaling is best-effort; the next offer/answer will retry.
     }
-  }, [user, nostr, config, selfPubkey]);
+  }, [signer, nostr, relayKey, selfPubkey]);
 
   // Set up the mesh and signaling subscription.
   useEffect(() => {
     const current = roomRef.current;
-    if (!enabled || !current || !user?.signer.nip44 || !current.key || members.length < 2) {
+    if (!enabled || !current || !signer?.nip44 || !current.key || members.length < 2) {
       setMeshEntry(undefined);
       meshRef.current = undefined;
       return;
@@ -139,10 +150,22 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     meshRef.current = m;
     setMeshEntry({ roomId: current.id, mesh: m });
 
-    // Subscribe to signaling events from other members.
     const controller = new AbortController();
     const memberSet = new Set(members);
+    const handleIncomingSignal = (from: string, plain: unknown) => {
+      if (!memberSet.has(from) || from === selfPubkey) return;
+      const payload = parseRoomSignal(plain);
+      if (!payload || payload.from !== from) return;
+      if (!meshRef.current) {
+        const queue = signalQueue.current.get(payload.from) ?? [];
+        queue.push(payload.sig);
+        signalQueue.current.set(payload.from, queue);
+        return;
+      }
+      void meshRef.current.handleSignal(payload.from, payload.sig);
+    };
 
+    // Subscribe to Nostr signaling events as the fallback path and for older clients.
     subscribeLive({
       nostr,
       relays: relayKey ? relayKey.split("|") : [],
@@ -150,38 +173,67 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       filters: since => [{ kinds: [ROOM_SIGNAL_KIND], "#a": [roomAddress], since }],
       onEvent: (event: NostrEvent) => {
         if (!memberSet.has(event.pubkey) || event.pubkey === selfPubkey || !verifyEvent(event)) return;
-        const payload = parseRoomSignal(decryptForRoom<unknown>(current.key, event.content));
-        if (!payload || payload.from !== event.pubkey) return;
-        // Queue signals that arrive before the mesh is ready, or process immediately.
-        if (!meshRef.current) {
-          const queue = signalQueue.current.get(payload.from) ?? [];
-          queue.push(payload.sig);
-          signalQueue.current.set(payload.from, queue);
-          return;
-        }
-        void meshRef.current.handleSignal(payload.from, payload.sig);
+        handleIncomingSignal(event.pubkey, decryptForRoom<unknown>(current.key, event.content));
       },
     });
 
-    // Connect to all other members. The polite peer (lower pubkey) waits for offers;
-    // the impolite peer initiates. This prevents glare.
     const otherMembers = members.filter(pk => pk !== selfPubkey);
-    for (const peer of otherMembers) {
-      if (selfPubkey > peer) {
-        // We're the impolite peer: we offer first.
-        void m.connect(peer);
-      }
-      // If we're polite, we wait for the other peer's offer.
+    const offerTo = (peer: string) => {
+      if (!memberSet.has(peer) || peer === selfPubkey) return;
+      // The impolite peer (higher pubkey) offers first; the polite peer waits.
+      if (selfPubkey > peer) void m.connect(peer);
+    };
+
+    // Prefer the Worker WebSocket signaling room; keep Nostr as fallback when it is unavailable.
+    const signalingRoomId = partySignalRoomId(current.host, current.id, current.key);
+    let partySignal: PartySignalClient | undefined;
+    if (signalingRoomId) {
+      const wsPeers = new Set<string>();
+      partySignalPeersRef.current = wsPeers;
+      partySignal = new PartySignalClient({
+        roomId: signalingRoomId,
+        selfPubkey,
+        events: {
+          onWelcome: pubkeys => {
+            wsPeers.clear();
+            for (const pubkey of pubkeys) wsPeers.add(pubkey);
+            for (const pubkey of pubkeys) offerTo(pubkey);
+          },
+          onPeerJoined: pubkey => {
+            wsPeers.add(pubkey);
+            offerTo(pubkey);
+          },
+          onPeerLeft: pubkey => {
+            wsPeers.delete(pubkey);
+          },
+          onSignal: (from, body) => {
+            if (!memberSet.has(from) || from === selfPubkey) return;
+            handleIncomingSignal(from, decryptForRoom<unknown>(current.key, body));
+          },
+        },
+      });
+      partySignalRef.current = partySignal;
+      partySignal.start();
+    } else {
+      partySignalPeersRef.current = new Set();
     }
 
+    const fallbackTimer = window.setTimeout(() => {
+      for (const peer of otherMembers) offerTo(peer);
+    }, PARTY_SIGNAL_FALLBACK_MS);
+
     return () => {
+      window.clearTimeout(fallbackTimer);
+      partySignal?.stop();
+      partySignalRef.current = undefined;
+      partySignalPeersRef.current = new Set();
       controller.abort();
       m.close();
       meshRef.current = undefined;
       setMeshEntry(undefined);
       setPeers(new Set());
     };
-  }, [enabled, user?.pubkey, user?.signer.nip44, roomId, roomHost, roomKey, members, selfPubkey, nostr, relayKey, sendSignal]);
+  }, [enabled, user?.pubkey, signer?.nip44, roomId, roomHost, roomKey, members, selfPubkey, nostr, relayKey, sendSignal]);
 
   // Re-measure clock offsets periodically so long sessions stay aligned.
   useEffect(() => {

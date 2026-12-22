@@ -12,6 +12,10 @@
       {
         "name": "DEVICE_SIGNAL_ROOMS",
         "class_name": "DeviceSignalRoom"
+      },
+      {
+        "name": "PARTY_SIGNAL_ROOMS",
+        "class_name": "PartySignalRoom"
       }
     ]
   },
@@ -19,6 +23,10 @@
     {
       "tag": "device-signal-v1",
       "new_sqlite_classes": ["DeviceSignalRoom"]
+    },
+    {
+      "tag": "party-signal-v1",
+      "new_sqlite_classes": ["PartySignalRoom"]
     }
   ],
   "unsafe": {
@@ -45,6 +53,6 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/s/*", "/api/audio-shares", "/api/device-signal/*", "/api/fountain/*", "/api/podcast-index/*", "/api/proxy"]
+    "run_worker_first": ["/s/*", "/api/audio-shares", "/api/device-signal/*", "/api/party-signal/*", "/api/fountain/*", "/api/podcast-index/*", "/api/proxy"]
   }
 }

@@ -10,6 +10,8 @@ type MockEnvOptions = {
   shares?: Map<string, string>;
   deviceSignalAppOrigins?: string;
   deviceSignalRooms?: DeviceSignalRooms;
+  partySignalAppOrigins?: string;
+  partySignalRooms?: DeviceSignalRooms;
 };
 
 const APP_ORIGIN = "https://ostrify.studio314.us";
@@ -29,6 +31,8 @@ function mockEnv(options: MockEnvOptions = {}) {
     AUDIO_SHARE_APP_ORIGINS: options.audioShareAppOrigins ?? APP_ORIGIN,
     ...(options.deviceSignalAppOrigins !== undefined ? { DEVICE_SIGNAL_APP_ORIGINS: options.deviceSignalAppOrigins } : {}),
     ...(options.deviceSignalRooms !== undefined ? { DEVICE_SIGNAL_ROOMS: options.deviceSignalRooms } : {}),
+    ...(options.partySignalAppOrigins !== undefined ? { PARTY_SIGNAL_APP_ORIGINS: options.partySignalAppOrigins } : {}),
+    ...(options.partySignalRooms !== undefined ? { PARTY_SIGNAL_ROOMS: options.partySignalRooms } : {}),
   } satisfies WorkerEnv;
 
   return { env, assetsFetch, get, put, storedShares };
@@ -532,6 +536,102 @@ describe("/api/device-signal", () => {
     const { env } = mockEnv({ deviceSignalRooms: rooms });
     const request = signalRequest(VALID_SIGNAL_ROOM);
 
+    const response = await worker.fetch(request, env);
+    expect(response).toBe(forwarded);
+    expect(idFromName).toHaveBeenCalledWith(VALID_SIGNAL_ROOM);
+    expect(get).toHaveBeenCalledWith(id);
+    expect(fetch).toHaveBeenCalledWith(request);
+  });
+});
+
+describe("/api/party-signal", () => {
+  function partyRequest(room: string | null, headers: Record<string, string> = {}): Request {
+    const query = room === null ? "" : `?room=${encodeURIComponent(room)}`;
+    return makeRequest(`/api/party-signal/ws${query}`, {
+      headers: { Origin: APP_ORIGIN, Upgrade: "websocket", ...headers },
+    });
+  }
+
+  function partyRoomsStub() {
+    const response = new Response("forwarded", { status: 200 });
+    const fetch = vi.fn(async (_request: Request) => response);
+    const id = { name: "party-room-id" };
+    const idFromName = vi.fn((_name: string) => id);
+    const get = vi.fn((_id: unknown) => ({ fetch }));
+    const rooms: DeviceSignalRooms = { idFromName, get };
+    return { rooms, response, fetch, id, idFromName, get };
+  }
+
+  it("reports party signaling health", async () => {
+    const { env } = mockEnv();
+    const response = await worker.fetch(makeRequest("/api/party-signal/health"), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ ok: true });
+
+    const head = await worker.fetch(makeRequest("/api/party-signal/health", { method: "HEAD" }), env);
+    expect(head.status).toBe(200);
+  });
+
+  it("allows only GET and HEAD on health and only GET on the WebSocket route", async () => {
+    const { env } = mockEnv();
+    const health = await worker.fetch(makeRequest("/api/party-signal/health", { method: "POST" }), env);
+    expect(health.status).toBe(405);
+    expect(await health.json()).toEqual({ error: "Method not allowed" });
+
+    const upgrade = await worker.fetch(makeRequest(`/api/party-signal/ws?room=${VALID_SIGNAL_ROOM}`, { method: "POST" }), env);
+    expect(upgrade.status).toBe(405);
+    expect(await upgrade.json()).toEqual({ error: "Method not allowed" });
+  });
+
+  it("rejects missing, malformed and untrusted origins", async () => {
+    const { env } = mockEnv();
+    const missing = await worker.fetch(
+      makeRequest(`/api/party-signal/ws?room=${VALID_SIGNAL_ROOM}`, { headers: { Upgrade: "websocket" } }),
+      env,
+    );
+    expect(missing.status).toBe(403);
+    expect(await missing.json()).toEqual({ error: "Origin is not allowed" });
+
+    const untrusted = await worker.fetch(partyRequest(VALID_SIGNAL_ROOM, { Origin: "https://evil.example" }), env);
+    expect(untrusted.status).toBe(403);
+    const malformed = await worker.fetch(partyRequest(VALID_SIGNAL_ROOM, { Origin: `${APP_ORIGIN}/path` }), env);
+    expect(malformed.status).toBe(403);
+  });
+
+  it("allows configured party app origins", async () => {
+    const { rooms, fetch } = partyRoomsStub();
+    const { env } = mockEnv({ partySignalAppOrigins: "https://preview.example", partySignalRooms: rooms });
+    const response = await worker.fetch(partyRequest(VALID_SIGNAL_ROOM, { Origin: "https://preview.example" }), env);
+    expect(response.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a WebSocket upgrade and a valid room", async () => {
+    const { env } = mockEnv({ partySignalRooms: partyRoomsStub().rooms });
+    const plain = await worker.fetch(makeRequest(`/api/party-signal/ws?room=${VALID_SIGNAL_ROOM}`, {
+      headers: { Origin: APP_ORIGIN },
+    }), env);
+    expect(plain.status).toBe(426);
+    expect(await plain.json()).toEqual({ error: "Expected a WebSocket upgrade" });
+
+    const missing = await worker.fetch(partyRequest(null), env);
+    expect(missing.status).toBe(400);
+    const short = await worker.fetch(partyRequest("short"), env);
+    expect(short.status).toBe(400);
+  });
+
+  it("returns 503 when the party room binding is missing", async () => {
+    const { env } = mockEnv();
+    const response = await worker.fetch(partyRequest(VALID_SIGNAL_ROOM), env);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Signaling is temporarily unavailable" });
+  });
+
+  it("forwards a valid party upgrade to its own Durable Object room", async () => {
+    const { rooms, response: forwarded, fetch, id, idFromName, get } = partyRoomsStub();
+    const { env } = mockEnv({ partySignalRooms: rooms });
+    const request = partyRequest(VALID_SIGNAL_ROOM);
     const response = await worker.fetch(request, env);
     expect(response).toBe(forwarded);
     expect(idFromName).toHaveBeenCalledWith(VALID_SIGNAL_ROOM);

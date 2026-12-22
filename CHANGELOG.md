@@ -10,6 +10,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - Switching playback to another connected browser carries the current player state with it: if the controlling browser is playing, the other browser resumes playing at the same spot; if it is paused or stopped, the other browser stays stopped too. This works in either direction.
 - Pairing is automatic after the link opens: the browser showing the QR code or pairing link sends its settings, queue, and listening history to the new browser, which keeps a local backup of its previous state. Live sync stays on without a switch, so paired browsers keep state and playback in step whenever both are online.
 - Settings, relay and player preferences, and listening history now sync continuously in both directions while paired browsers are online. Changes apply immediately without a reload, simultaneous changes resolve deterministically, listening history merges entries from both browsers, and reconnecting exchanges state so offline changes are not lost.
+- Party Room WebRTC signaling now prefers the Worker WebSocket room `/api/party-signal/ws` with encrypted SDP/ICE envelopes, avoiding Nostr signing for mesh setup. The ephemeral Nostr kind `27392` remains the fallback when the Worker room is unavailable.
 
 ## Updates — 2026-12-21
 

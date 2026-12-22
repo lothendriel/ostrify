@@ -1,0 +1,226 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ListeningRoom } from "@/hooks/useListeningRooms";
+import { decryptForRoom } from "@/lib/listeningRoom";
+
+const SELF = "f".repeat(64);
+const PEER = "a".repeat(64);
+const OTHER = "b".repeat(64);
+const ROOM_ID = "1".repeat(24);
+const ROOM_KEY = "c".repeat(64);
+
+const mocks = vi.hoisted(() => {
+  interface FakeMesh {
+    onSignal?: (peer: string, sig: { kind: string; data: string }) => void;
+    connectCalls: string[];
+    handled: Array<{ peer: string; sig: { kind: string; data: string } }>;
+    closed: boolean;
+  }
+  interface ClientOptions {
+    roomId: string;
+    selfPubkey: string;
+    events: {
+      onWelcome: (peers: string[]) => void;
+      onPeerJoined: (pubkey: string) => void;
+      onPeerLeft: (pubkey: string) => void;
+      onSignal: (from: string, body: string) => void;
+    };
+  }
+  const user = {
+    pubkey: "f".repeat(64),
+    signer: { nip44: {}, signEvent: vi.fn(async () => ({})) },
+  };
+  const nostr = {};
+  const state = {
+    user,
+    nostr,
+    meshes: [] as FakeMesh[],
+    clients: [] as FakePartyClient[],
+    wsSendResult: true,
+    sendLiveRoomEvent: vi.fn(async (..._args: unknown[]) => 1),
+    subscribeLive: vi.fn((..._args: unknown[]) => {}),
+    appWriteRelays: vi.fn(() => ["wss://relay.example"]),
+  };
+
+  class FakeRoomMesh {
+    onSignal?: (peer: string, sig: { kind: string; data: string }) => void;
+    connectCalls: string[] = [];
+    handled: Array<{ peer: string; sig: { kind: string; data: string } }> = [];
+    closed = false;
+    constructor(_handlers: unknown, _selfPubkey: string) {
+      state.meshes.push(this);
+    }
+    connect(peer: string) {
+      this.connectCalls.push(peer);
+      return Promise.resolve();
+    }
+    handleSignal(peer: string, sig: { kind: string; data: string }) {
+      this.handled.push({ peer, sig });
+      return Promise.resolve();
+    }
+    close() {
+      this.closed = true;
+    }
+    pingAll() {}
+    broadcast() {}
+    send() {}
+  }
+
+  class FakePartyClient {
+    options: ClientOptions;
+    started = false;
+    stopped = false;
+    sent: Array<{ to: string; body: string }> = [];
+    constructor(options: ClientOptions) {
+      this.options = options;
+      state.clients.push(this);
+    }
+    start() {
+      this.started = true;
+    }
+    stop() {
+      this.stopped = true;
+    }
+    sendSignal(to: string, body: string) {
+      if (!state.wsSendResult) return false;
+      this.sent.push({ to, body });
+      return true;
+    }
+    emitWelcome(peers: string[]) {
+      this.options.events.onWelcome(peers);
+    }
+    emitPeerJoined(pubkey: string) {
+      this.options.events.onPeerJoined(pubkey);
+    }
+    emitPeerLeft(pubkey: string) {
+      this.options.events.onPeerLeft(pubkey);
+    }
+    emitSignal(from: string, body: string) {
+      this.options.events.onSignal(from, body);
+    }
+  }
+
+  return { state, FakeRoomMesh, FakePartyClient };
+});
+
+vi.mock("@nostrify/react", () => ({ useNostr: () => ({ nostr: mocks.state.nostr }) }));
+vi.mock("@/hooks/useAppContext", () => ({ useAppContext: () => ({ config: {} }) }));
+vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: mocks.state.user }) }));
+vi.mock("@/lib/roomLiveChannel", () => ({
+  ROOM_SIGNAL_KIND: 27392,
+  appWriteRelays: () => mocks.state.appWriteRelays(),
+  sendLiveRoomEvent: (...args: unknown[]) => mocks.state.sendLiveRoomEvent(...args),
+  subscribeLive: (...args: unknown[]) => mocks.state.subscribeLive(...args),
+}));
+vi.mock("@/lib/roomRtc", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/roomRtc")>();
+  return { ...actual, RoomMesh: mocks.FakeRoomMesh };
+});
+vi.mock("@/lib/partySignalClient", () => ({ PartySignalClient: mocks.FakePartyClient }));
+
+import { useRoomMesh } from "@/hooks/useRoomMesh";
+
+function room(): ListeningRoom {
+  return {
+    id: ROOM_ID,
+    host: SELF,
+    key: ROOM_KEY,
+    closed: false,
+    details: {
+      title: "Test room",
+      track: null,
+      queue: [],
+      members: [SELF, PEER],
+    },
+  } as unknown as ListeningRoom;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  mocks.state.meshes.length = 0;
+  mocks.state.clients.length = 0;
+  mocks.state.wsSendResult = true;
+  mocks.state.sendLiveRoomEvent.mockClear();
+  mocks.state.subscribeLive.mockClear();
+  mocks.state.appWriteRelays.mockClear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("useRoomMesh Worker signaling", () => {
+  it("starts the Worker signaling client and offers only after the peer is present in the signaling room", async () => {
+    const { unmount } = renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    const client = mocks.state.clients[0];
+    expect(mesh).toBeDefined();
+    expect(client?.started).toBe(true);
+    expect(mesh.connectCalls).toEqual([]);
+
+    await act(async () => {
+      client.emitWelcome([PEER]);
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
+
+    await act(async () => {
+      mesh.onSignal?.(PEER, { kind: "offer", data: "b2ZmZXI=" });
+    });
+    expect(client.sent).toHaveLength(1);
+    expect(client.sent[0].to).toBe(PEER);
+    expect(decryptForRoom(ROOM_KEY, client.sent[0].body)).toBeDefined();
+    expect(decryptForRoom(ROOM_KEY, client.sent[0].body)).toEqual({
+      from: SELF,
+      sig: { kind: "offer", data: "b2ZmZXI=" },
+    });
+    expect(mocks.state.sendLiveRoomEvent).not.toHaveBeenCalled();
+
+    unmount();
+    expect(client.stopped).toBe(true);
+    expect(mesh.closed).toBe(true);
+  });
+
+  it("uses Worker signaling for peer announcements and decrypts incoming signals", async () => {
+    renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    const client = mocks.state.clients[0];
+    await act(async () => {
+      client.emitWelcome([]);
+      client.emitPeerJoined(PEER);
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
+
+    const incoming = (await import("@/lib/listeningRoom")).encryptForRoom(ROOM_KEY, {
+      from: PEER,
+      sig: { kind: "answer", data: "YW5zd2Vy" },
+    });
+    await act(async () => {
+      client.emitSignal(PEER, incoming);
+      client.emitSignal(OTHER, incoming);
+    });
+    expect(mesh.handled).toEqual([{
+      peer: PEER,
+      sig: { kind: "answer", data: "YW5zd2Vy" },
+    }]);
+  });
+
+  it("falls back to Nostr signaling when the Worker room is unavailable", async () => {
+    mocks.state.wsSendResult = false;
+    renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    expect(mesh.connectCalls).toEqual([]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
+
+    await act(async () => {
+      mesh.onSignal?.(PEER, { kind: "offer", data: "b2ZmZXI=" });
+    });
+    expect(mocks.state.sendLiveRoomEvent).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 27392,
+      payload: { from: SELF, sig: { kind: "offer", data: "b2ZmZXI=" } },
+    }));
+  });
+});

@@ -5,16 +5,17 @@ Run this before deploying. Unit tests do not cover the real connection.
 ## Setup
 - Two browsers (or one normal window + one private window), two different accounts. Both accounts must have a signer that can sign (local key or extension).
 - Account A is the host. Account B is a member. Create a room as A and invite B.
-- Open the room in both browsers. Use the same build (`npm run dev` or the deployed preview).
+- Open the room in both browsers. For local testing of Worker signaling, serve the built app through the Worker (`npm run build` then `npx wrangler dev`) or a deployed preview; plain Vite dev falls back to Nostr signaling.
 - Open DevTools console in both. Filter for `[roomRtc]` warnings.
 
 ## Checks
 1. **Connection:** within ~15 s of both being in the room, the mesh shows B as connected on both sides. If not, check the console for `offer failed` / `answer failed`.
+2. **Worker signaling:** with both browsers on the Worker build, Network shows an open WebSocket to `/api/party-signal/ws?room=…` for each member. Connecting the mesh should not publish a new kind `27392` signal event or ask the signer to approve signaling. Incoming signals are encrypted envelopes; do not log SDP or the room key.
 2. **Playback:** A presses play. B's playback follows within a few seconds, without a signer prompt on A's side while the mesh is active.
 3. **Presence:** the "listening now" count shows both users on both screens.
 4. **Reactions:** B sends a reaction. It appears on A's screen, and the reverse. Reactions are cut off after 15 s, so the test must be done during the same track.
 5. **Queue:** A changes the queue. It goes over the mesh when B is connected, and always also over Nostr. Confirm B sees it at once, and that a member not on the mesh still receives it through Nostr.
-6. **Fallback:** block the peer connection (e.g. disable WebRTC in one browser, or use a network that blocks UDP). Playback, presence, reactions, queue and chat must still work through Nostr, with signer prompts as before. Partial mesh: with three members, block one peer's connection while the other two connect. The blocked member must still get playback, queue and chat via Nostr, and the connected pair via the mesh.
+6. **Fallback:** block the peer connection (e.g. disable WebRTC in one browser, or use a network that blocks UDP). Playback, presence, reactions, queue and chat must still work through Nostr, with signer prompts as before. Partial mesh: with three members, block one peer's connection while the other two connect. The blocked member must still get playback, queue and chat via Nostr, and the connected pair via the mesh. Also verify signaling falls back to kind `27392` when the Worker WebSocket is unavailable.
 7. **Signer prompts:** while connected, count signer prompts during 5 minutes of playback. Expected: near zero for playback and presence.
 
 ## Known limits
@@ -27,14 +28,15 @@ Run this before deploying. Unit tests do not cover the real connection.
 | Check | Pass/Fail | Notes |
 |---|---|---|
 | 1 Connection | | |
-| 2 Playback | | |
-| 3 Presence | | |
-| 4 Reactions | | |
-| 5 Queue | | |
-| 6 Fallback | | |
-| 7 Signer prompts | | |
-| 8 Chat over mesh | | Send in browser A while connected; B sees it at once, and it appears once after refresh |
-| 9 Late join catch-up | | Open B after A has a queue and playing track; B gets playback and queue without waiting for the heartbeat |
+| 2 Worker signaling | | `/api/party-signal/ws` open; no kind 27392 signal or signer prompt during mesh setup |
+| 3 Playback | | |
+| 4 Presence | | |
+| 5 Reactions | | |
+| 6 Queue | | |
+| 7 Fallback | | WebRTC failure and Worker signaling unavailability fall back to Nostr |
+| 8 Signer prompts | | |
+| 9 Chat over mesh | | Send in browser A while connected; B sees it at once, and it appears once after refresh |
+| 10 Late join catch-up | | Open B after A has a queue and playing track; B gets playback and queue without waiting for the heartbeat |
 
 # Device sync: pairing, automatic state copy and live playback (two browsers, same account)
 
