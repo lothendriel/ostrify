@@ -1356,9 +1356,16 @@ export function useLiveRoomQueueSender() {
   return (room: ListeningRoom, details: RoomDetails) => {
     if (!user?.signer.nip44 || user.pubkey !== room.host || details.queue.length === 0) return;
     const payload = { version: roomQueueVersion(details), queue: details.queue, updatedAt: details.queueUpdatedAt ?? 0 };
-    // The mesh reaches only connected peers, so the Nostr event still goes out for everyone else.
+    // Prefer the encrypted Worker live channel; also send over connected mesh peers and fall back
+    // to a signed Nostr event only when neither live channel took it.
     const current = meshRef.current;
-    if (current?.active && current.roomId === room.id) current.broadcast({ t: "queue", ...payload });
+    const message = { t: "queue" as const, ...payload };
+    const viaWorker = current?.roomId === room.id && current.sendLive(message);
+    if (current?.roomId === room.id && current.active) current.broadcast(message);
+    if (viaWorker) {
+      updateRoomSync(room.id, { lastSentAt: Date.now() });
+      return;
+    }
     noteSignedBeat(user.pubkey);
     void sendLiveRoomEvent({
       nostr,

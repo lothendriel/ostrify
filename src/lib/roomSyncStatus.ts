@@ -10,6 +10,8 @@ export interface RoomSyncHealth {
   lastSentAt?: number;
   /** How many relays accepted the last live send. */
   lastSentAccepted?: number;
+  /** True while this browser's encrypted Worker room channel is connected. */
+  workerLive?: boolean;
 }
 
 const EMPTY: RoomSyncHealth = { relaysOpen: 0 };

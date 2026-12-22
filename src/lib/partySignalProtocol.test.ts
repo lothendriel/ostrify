@@ -51,9 +51,10 @@ describe("party signal constants and identifiers", () => {
 });
 
 describe("client party signal messages", () => {
-  it("parses hello, signal, ping and bye", () => {
+  it("parses hello, signal, live, ping and bye", () => {
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "hello", pubkey: PUBKEY }))).toEqual({ t: "hello", pubkey: PUBKEY });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "signal", to: OTHER, body: BODY }))).toEqual({ t: "signal", to: OTHER, body: BODY });
+    expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: BODY }))).toEqual({ t: "live", body: BODY });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "ping" }))).toEqual({ t: "ping" });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "bye" }))).toEqual({ t: "bye" });
   });
@@ -68,6 +69,8 @@ describe("client party signal messages", () => {
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "signal", to: "bad", body: BODY }))).toBeUndefined();
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "signal", to: OTHER, body: "" }))).toBeUndefined();
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "signal", to: OTHER, body: "bad body" }))).toBeUndefined();
+    expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: "" }))).toBeUndefined();
+    expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: "bad body" }))).toBeUndefined();
   });
 });
 
@@ -79,6 +82,7 @@ describe("server party signal messages", () => {
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "peer-joined", pubkey: PUBKEY }))).toEqual({ t: "peer-joined", pubkey: PUBKEY });
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "peer-left", pubkey: PUBKEY }))).toEqual({ t: "peer-left", pubkey: PUBKEY });
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "signal", from: PUBKEY, body: BODY }))).toEqual({ t: "signal", from: PUBKEY, body: BODY });
+    expect(parseServerPartySignalMessage(JSON.stringify({ t: "live", from: PUBKEY, body: BODY }))).toEqual({ t: "live", from: PUBKEY, body: BODY });
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "pong" }))).toEqual({ t: "pong" });
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "error", message: "Room is full" }))).toEqual({ t: "error", message: "Room is full" });
   });
@@ -92,6 +96,8 @@ describe("server party signal messages", () => {
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "peer-left", pubkey: "short" }))).toBeUndefined();
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "signal", from: "short", body: BODY }))).toBeUndefined();
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "signal", from: PUBKEY, body: "bad body" }))).toBeUndefined();
+    expect(parseServerPartySignalMessage(JSON.stringify({ t: "live", from: "short", body: BODY }))).toBeUndefined();
+    expect(parseServerPartySignalMessage(JSON.stringify({ t: "live", from: PUBKEY, body: "bad body" }))).toBeUndefined();
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "error", message: "" }))).toBeUndefined();
     expect(parseServerPartySignalMessage(JSON.stringify({ t: "unknown" }))).toBeUndefined();
   });

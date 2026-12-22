@@ -148,14 +148,19 @@ export function useRoomPresenceFeed(
   const meshRef = useRef<RoomMeshState | undefined>(undefined);
   meshRef.current = useRoomMeshFor(room.id);
   const meshActive = meshRef.current?.active ?? false;
+  const meshLive = meshRef.current?.liveActive ?? false;
+  const meshTransport = meshActive || meshLive;
 
   useEffect(() => {
     const mesh = meshRef.current;
-    if (!enabled || !meshActive || !mesh) return;
+    if (!enabled || !meshTransport || !mesh) return;
     return mesh.onMessage((from, msg) => {
       if (msg.t !== "presence" || msg.pubkey !== from) return;
       if (!membersRef.current.has(from)) return;
-      if (msg.leaving) {
+      const presence = parsePresence(msg);
+      if (!presence) return;
+      if (presence.leaving) {
+        if (presence.sentAt !== undefined) left.current[from] = Math.max(left.current[from] ?? 0, presence.sentAt);
         setSeen(current => {
           if (!(from in current)) return current;
           const next = { ...current };
@@ -164,9 +169,21 @@ export function useRoomPresenceFeed(
         });
         return;
       }
-      setSeen(current => ({ ...current, [from]: { receivedAt: Date.now(), ttl: PRESENCE_TTL_MS } }));
+      const saidGoodbyeAt = left.current[from];
+      if (presence.sentAt !== undefined && saidGoodbyeAt !== undefined) {
+        if (presence.sentAt <= saidGoodbyeAt) return;
+        delete left.current[from];
+      }
+      setSeen(current => ({ ...current, [from]: { receivedAt: Date.now(), ttl: presence.ttl } }));
+      if (presence.request && from !== selfRef.current) onRequestRef.current?.();
     });
-  }, [enabled, meshActive]);
+  }, [enabled, meshTransport]);
+
+  // When the encrypted Worker live channel comes up, ask the room who is here.
+  useEffect(() => {
+    if (!enabled || !meshLive) return;
+    onConnectedRef.current?.();
+  }, [enabled, meshLive]);
 
   useEffect(() => {
     setSeen({});
@@ -271,12 +288,20 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
     const { room: current, user: signedIn, config: appConfig, ttl: claimed } = latest.current;
     if (!signedIn?.signer.nip44) return;
     lastSent.current = Date.now();
-    // Connected peers get presence over the direct channel as well, but the Nostr beat still goes
-    // out so a member who is not on the mesh (or whose WebRTC failed) stays in the room's view.
+    // Prefer the encrypted Worker live channel; also broadcast over the mesh when direct peers are
+    // connected, and fall back to a signed Nostr beat only when neither live channel took it.
     const meshNow = meshRef.current;
-    if (meshNow?.active) {
-      meshNow.broadcast({ t: "presence", pubkey: signedIn.pubkey, at: Date.now(), leaving: extra.leaving });
-    }
+    const message = {
+      t: "presence" as const,
+      pubkey: signedIn.pubkey,
+      at: Date.now(),
+      ...(extra.leaving ? { leaving: true } : {}),
+      ...(extra.request ? { request: true } : {}),
+      ttl: claimed,
+    };
+    const viaWorker = meshNow?.sendLive(message) ?? false;
+    if (meshNow?.active) meshNow.broadcast(message);
+    if (viaWorker) return;
     noteSignedBeat(signedIn.pubkey);
     void sendLiveRoomEvent({
       nostr,

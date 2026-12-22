@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => {
       onPeerJoined: (pubkey: string) => void;
       onPeerLeft: (pubkey: string) => void;
       onSignal: (from: string, body: string) => void;
+      onLive?: (from: string, body: string) => void;
+      onDisconnected?: () => void;
     };
   }
   const user = {
@@ -71,6 +73,7 @@ const mocks = vi.hoisted(() => {
     started = false;
     stopped = false;
     sent: Array<{ to: string; body: string }> = [];
+    liveSent: string[] = [];
     constructor(options: ClientOptions) {
       this.options = options;
       state.clients.push(this);
@@ -86,6 +89,11 @@ const mocks = vi.hoisted(() => {
       this.sent.push({ to, body });
       return true;
     }
+    sendLive(body: string) {
+      if (!state.wsSendResult) return false;
+      this.liveSent.push(body);
+      return true;
+    }
     emitWelcome(peers: string[]) {
       this.options.events.onWelcome(peers);
     }
@@ -97,6 +105,12 @@ const mocks = vi.hoisted(() => {
     }
     emitSignal(from: string, body: string) {
       this.options.events.onSignal(from, body);
+    }
+    emitLive(from: string, body: string) {
+      this.options.events.onLive?.(from, body);
+    }
+    emitDisconnected() {
+      this.options.events.onDisconnected?.();
     }
   }
 
@@ -222,5 +236,60 @@ describe("useRoomMesh Worker signaling", () => {
       kind: 27392,
       payload: { from: SELF, sig: { kind: "offer", data: "b2ZmZXI=" } },
     }));
+  });
+
+  it("sends and receives encrypted live state over the Worker room and deduplicates deliveries", async () => {
+    const { result } = renderHook(() => useRoomMesh(room(), true));
+    const client = mocks.state.clients[0];
+    const seen: Array<{ from: string; msg: unknown }> = [];
+    const unsubscribe = result.current.onMessage((from, msg) => seen.push({ from, msg }));
+    await act(async () => {
+      client.emitWelcome([PEER]);
+    });
+    expect(result.current.liveActive).toBe(true);
+
+    await act(async () => {
+      expect(result.current.sendLive({
+        t: "reaction",
+        pubkey: SELF,
+        emoji: "🎉",
+        trackKey: "track|url",
+        at: 10,
+      })).toBe(true);
+    });
+    expect(client.liveSent).toHaveLength(1);
+    expect(decryptForRoom(ROOM_KEY, client.liveSent[0])).toEqual({
+      from: SELF,
+      msg: { t: "reaction", pubkey: SELF, emoji: "🎉", trackKey: "track|url", at: 10 },
+    });
+    expect(result.current.sendLive({
+      t: "chat",
+      event: { id: "1".repeat(64), pubkey: SELF, created_at: 1, kind: 1311, tags: [], content: "", sig: "2".repeat(128) },
+    })).toBe(false);
+
+    const encrypted = (await import("@/lib/listeningRoom")).encryptForRoom(ROOM_KEY, {
+      from: PEER,
+      msg: { t: "reaction", pubkey: PEER, emoji: "🔥", trackKey: "track|url", at: 11 },
+    });
+    await act(async () => {
+      client.emitLive(PEER, encrypted);
+      client.emitLive(PEER, encrypted);
+    });
+    expect(seen).toEqual([{
+      from: PEER,
+      msg: { t: "reaction", pubkey: PEER, emoji: "🔥", trackKey: "track|url", at: 11 },
+    }]);
+
+    const spoofed = (await import("@/lib/listeningRoom")).encryptForRoom(ROOM_KEY, {
+      from: SELF,
+      msg: { t: "reaction", pubkey: SELF, emoji: "🔥", trackKey: "track|url", at: 12 },
+    });
+    await act(async () => {
+      client.emitLive(PEER, spoofed);
+      client.emitDisconnected();
+    });
+    expect(seen).toHaveLength(1);
+    expect(result.current.liveActive).toBe(false);
+    unsubscribe();
   });
 });

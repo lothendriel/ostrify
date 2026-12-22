@@ -19,6 +19,8 @@ export interface PartySignalEvents {
   onPeerJoined: (pubkey: string) => void;
   onPeerLeft: (pubkey: string) => void;
   onSignal: (from: string, body: string) => void;
+  onLive?: (from: string, body: string) => void;
+  onDisconnected?: () => void;
   onError?: (message: string) => void;
 }
 
@@ -39,9 +41,9 @@ export function partySignalUrl(roomId: string): string {
 }
 
 /**
- * Reconnecting WebSocket to one party-room signaling room. It identifies with the member pubkey,
- * relays opaque encrypted SDP/ICE envelopes to named peers, pings while open, and reconnects with
- * bounded backoff. It carries no room key or plaintext signaling.
+ * Reconnecting WebSocket to one party-room room. It identifies with the member pubkey, relays opaque
+ * encrypted SDP/ICE envelopes to named peers, broadcasts opaque encrypted live envelopes, pings while
+ * open, and reconnects with bounded backoff. It carries no room key or plaintext payloads.
  */
 export class PartySignalClient {
   private stopped = true;
@@ -114,6 +116,14 @@ export class PartySignalClient {
     return this.send(text);
   }
 
+  sendLive(body: string): boolean {
+    if (!isValidPartySignalBody(body)) return false;
+    const message: ClientPartySignalMessage = { t: "live", body };
+    const text = JSON.stringify(message);
+    if (UTF8.encode(text).byteLength > PARTY_SIGNAL_MAX_MESSAGE_BYTES) return false;
+    return this.send(text);
+  }
+
   private isOpenSocket(): boolean {
     return this.ws?.readyState === WS_OPEN;
   }
@@ -174,6 +184,10 @@ export class PartySignalClient {
         this.events.onSignal(message.from, message.body);
         return;
       }
+      if (message.t === "live") {
+        this.events.onLive?.(message.from, message.body);
+        return;
+      }
       if (message.t === "error") {
         this.events.onError?.(message.message);
       }
@@ -183,6 +197,7 @@ export class PartySignalClient {
       if (this.ws !== ws) return;
       this.ws = undefined;
       this.stopPing();
+      this.events.onDisconnected?.();
       this.scheduleReconnect();
     };
 

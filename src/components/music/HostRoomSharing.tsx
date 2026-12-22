@@ -73,17 +73,30 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
     progress: player.progress,
   }, listening);
 
-  // A peer that joins the mesh gets the current queue at once, instead of at the next resend.
+  // A peer that joins the mesh or Worker live room gets the current queue at once, instead of at the next resend.
   const mesh = useRoomMeshFor(room.id);
   useEffect(() => {
     if (!mesh) return;
-    return mesh.onPeer((peer, connected) => {
-      if (!connected) return;
+    const payloadFor = () => {
       const current = latest.current;
-      if (current.details.queue.length) {
-        mesh.send(peer, { t: "queue", version: roomQueueVersion(current.details), queue: current.details.queue, updatedAt: current.details.queueUpdatedAt ?? 0 });
-      }
+      return current.details.queue.length
+        ? { t: "queue" as const, version: roomQueueVersion(current.details), queue: current.details.queue, updatedAt: current.details.queueUpdatedAt ?? 0 }
+        : undefined;
+    };
+    const offMesh = mesh.onPeer((peer, connected) => {
+      if (!connected) return;
+      const message = payloadFor();
+      if (message) mesh.send(peer, message);
     });
+    const offLive = mesh.onLivePeer((_peer, connected) => {
+      if (!connected) return;
+      const message = payloadFor();
+      if (message) mesh.sendLive(message);
+    });
+    return () => {
+      offMesh();
+      offLive();
+    };
   }, [mesh]);
 
   // Send the queue when someone starts listening, then every 10 minutes while they are. A remote

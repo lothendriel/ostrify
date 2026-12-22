@@ -212,6 +212,26 @@ describe("PartySignalRoom signaling", () => {
     expect(carol.sent).toHaveLength(1);
   });
 
+  it("broadcasts an encrypted live envelope to every other member", async () => {
+    const nextPair = installWebSocketPair();
+    const { room } = makeRoom();
+    const alice = await join(room, nextPair, A);
+    const bob = await join(room, nextPair, B);
+    const carol = await join(room, nextPair, C);
+    alice.sent.length = 0;
+    bob.sent.length = 0;
+    carol.sent.length = 0;
+
+    message(alice, { t: "live", body: BODY });
+    expect(bob.lastMessage()).toEqual({ t: "live", from: A, body: BODY });
+    expect(carol.lastMessage()).toEqual({ t: "live", from: A, body: BODY });
+    expect(alice.sent).toEqual([]);
+
+    message(alice, { t: "live", body: "bad body" });
+    expect(bob.sent).toHaveLength(1);
+    expect(carol.sent).toHaveLength(1);
+  });
+
   it("rejects peers past the room member cap", async () => {
     const nextPair = installWebSocketPair();
     const { room } = makeRoom();

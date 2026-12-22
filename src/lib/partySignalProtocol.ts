@@ -2,9 +2,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 /**
- * Wire format for the party-room signaling service shared by the browser, Worker route and
- * Durable Object. The service relays encrypted SDP/ICE envelopes between members of one room;
- * it never sees the room key or plaintext signaling payloads.
+ * Wire format for the party-room signaling and live-state service shared by the browser, Worker
+ * route and Durable Object. The service relays encrypted SDP/ICE and live-room envelopes between
+ * members of one room; it never sees the room key or plaintext payloads.
  */
 
 export const PARTY_SIGNAL_PATH = "/api/party-signal/ws";
@@ -29,6 +29,7 @@ export interface PartySignal {
 export type ClientPartySignalMessage =
   | { t: "hello"; pubkey: string }
   | { t: "signal"; to: string; body: string }
+  | { t: "live"; body: string }
   | { t: "ping" }
   | { t: "bye" };
 
@@ -37,6 +38,7 @@ export type ServerPartySignalMessage =
   | { t: "peer-joined"; pubkey: string }
   | { t: "peer-left"; pubkey: string }
   | { t: "signal"; from: string; body: string }
+  | { t: "live"; from: string; body: string }
   | { t: "pong" }
   | { t: "error"; message: string };
 
@@ -84,6 +86,10 @@ export function parseClientPartySignalMessage(text: string): ClientPartySignalMe
     if (!isValidPartyPubkey(parsed.to) || !isValidPartySignalBody(parsed.body)) return undefined;
     return { t: "signal", to: parsed.to, body: parsed.body };
   }
+  if (parsed.t === "live") {
+    if (!isValidPartySignalBody(parsed.body)) return undefined;
+    return { t: "live", body: parsed.body };
+  }
   return undefined;
 }
 
@@ -117,6 +123,10 @@ export function parseServerPartySignalMessage(text: string): ServerPartySignalMe
   if (parsed.t === "signal") {
     if (!isValidPartyPubkey(parsed.from) || !isValidPartySignalBody(parsed.body)) return undefined;
     return { t: "signal", from: parsed.from, body: parsed.body };
+  }
+  if (parsed.t === "live") {
+    if (!isValidPartyPubkey(parsed.from) || !isValidPartySignalBody(parsed.body)) return undefined;
+    return { t: "live", from: parsed.from, body: parsed.body };
   }
   return undefined;
 }

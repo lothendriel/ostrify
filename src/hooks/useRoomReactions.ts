@@ -47,6 +47,8 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
   const timers = useRef(new Set<number>());
   const mesh = useRoomMeshFor(room.id);
   const meshActive = mesh?.active ?? false;
+  const meshLive = mesh?.liveActive ?? false;
+  const meshTransport = meshActive || meshLive;
   const meshRef = useRef(mesh);
   meshRef.current = mesh;
 
@@ -87,11 +89,10 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
     };
   }, [enabled, room.id, room.host, room.key, nostr, relayKey, address, ownPubkey, showReaction]);
 
-  // Reactions that arrive over the mesh. They are already plaintext from the peer's channel, so the
-  // same track and age checks apply.
+  // Reactions that arrive over the mesh or encrypted Worker live channel.
   useEffect(() => {
     const current = meshRef.current;
-    if (!enabled || !meshActive || !current) return;
+    if (!enabled || !meshTransport || !current) return;
     return current.onMessage((from, msg) => {
       if (msg.t !== "reaction" || msg.pubkey !== from) return;
       if (from === ownPubkey || !membersRef.current.has(from)) return;
@@ -99,7 +100,7 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
       if (Math.abs(Date.now() / 1000 - msg.at) > REACTION_MAX_AGE_S) return;
       showReaction(`mesh-${from}-${msg.at}-${Math.random().toString(36).slice(2, 8)}`, msg.emoji);
     });
-  }, [enabled, meshActive, ownPubkey, showReaction]);
+  }, [enabled, meshTransport, ownPubkey, showReaction]);
 
   const send = useCallback((emoji: RoomReactionEmoji) => {
     if (!canSend || !user) return false;
@@ -109,23 +110,25 @@ export function useRoomReactions(room: ListeningRoom, currentTrackKey: string, e
     const trackKey = trackRef.current;
     // Show your own reaction at once; the relay copy is skipped by the subscriber above.
     showReaction(`local-${now}-${Math.random().toString(36).slice(2, 8)}`, emoji);
-    // Connected peers get the reaction directly, and the Nostr event still goes out so a member
-    // who is not on the mesh (or whose WebRTC failed) receives it too.
+    // Prefer the encrypted Worker live channel; also broadcast over the mesh when direct peers are
+    // connected, and fall back to the signed Nostr event only when neither live channel took it.
     const current = meshRef.current;
-    if (current?.active) {
-      current.broadcast({ t: "reaction", pubkey: user.pubkey, emoji, trackKey, at: Math.floor(now / 1000) });
+    const message = { t: "reaction" as const, pubkey: user.pubkey, emoji, trackKey, at: Math.floor(now / 1000) };
+    const viaWorker = current?.sendLive(message) ?? false;
+    if (current?.active) current.broadcast(message);
+    if (!viaWorker) {
+      void sendLiveRoomEvent({
+        nostr,
+        relays: appWriteRelays(config),
+        signEvent: template => user.signer.signEvent(template),
+        roomKey: room.key,
+        host: room.host,
+        roomId: room.id,
+        kind: ROOM_REACTION_KIND,
+        payload: { emoji, trackKey, at: Math.floor(now / 1000) },
+        alt: "Ostrify Party Room reaction",
+      }).catch(() => { /* A missed reaction is not worth retrying. */ });
     }
-    void sendLiveRoomEvent({
-      nostr,
-      relays: appWriteRelays(config),
-      signEvent: template => user.signer.signEvent(template),
-      roomKey: room.key,
-      host: room.host,
-      roomId: room.id,
-      kind: ROOM_REACTION_KIND,
-      payload: { emoji, trackKey, at: Math.floor(now / 1000) },
-      alt: "Ostrify Party Room reaction",
-    }).catch(() => { /* A missed reaction is not worth retrying. */ });
     return true;
   }, [canSend, user, nostr, config, room.key, room.host, room.id]);
 

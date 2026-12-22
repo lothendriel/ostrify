@@ -9,7 +9,8 @@ import { decryptForRoom, encryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
 import { PartySignalClient } from "@/lib/partySignalClient";
 import { partySignalRoomId } from "@/lib/partySignalProtocol";
 import { appWriteRelays, ROOM_SIGNAL_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
-import { RoomMesh, parseRoomSignal, type RoomMeshMessage, type RtcSignal } from "@/lib/roomRtc";
+import { updateRoomSync } from "@/lib/roomSyncStatus";
+import { isRoomLiveMessage, RoomMesh, parseRoomSignal, type RoomMeshMessage, type RtcSignal } from "@/lib/roomRtc";
 
 /** How long to wait for ICE candidates before giving up on a peer. */
 const _SIGNAL_TIMEOUT_MS = 15_000;
@@ -28,6 +29,10 @@ export interface RoomMeshState {
   peers: Set<string>;
   /** Whether the mesh is active (at least one peer connected). */
   active: boolean;
+  /** True while the Worker live room is connected and ready. */
+  liveActive: boolean;
+  /** Send a live message over the encrypted Worker room when connected. */
+  sendLive: (msg: RoomMeshMessage) => boolean;
   /** Send a message to all connected peers. */
   broadcast: (msg: RoomMeshMessage) => void;
   /** Send a message to a specific peer. */
@@ -36,6 +41,8 @@ export interface RoomMeshState {
   onMessage: (handler: (from: string, msg: RoomMeshMessage) => void) => () => void;
   /** Register a handler for peers connecting or disconnecting. Returns an unsubscribe function. */
   onPeer: (handler: (peer: string, connected: boolean) => void) => () => void;
+  /** Register a handler for peers entering or leaving the Worker live room. */
+  onLivePeer: (handler: (peer: string, connected: boolean) => void) => () => void;
 }
 
 /** The shared, never-changing idle value, so hooks that get no mesh keep a stable reference. */
@@ -44,21 +51,26 @@ export const IDLE_ROOM_MESH: RoomMeshState = {
   mesh: undefined,
   peers: new Set(),
   active: false,
+  liveActive: false,
+  sendLive: () => false,
   broadcast: () => {},
   send: () => {},
   onMessage: () => () => {},
   onPeer: () => () => {},
+  onLivePeer: () => () => {},
 };
 
 /**
- * WebRTC mesh for a party room's live state.
+ * WebRTC mesh and encrypted Worker live channel for a party room's live state.
  *
- * Establishes direct peer connections between all room members using Nostr ephemeral events
- * for SDP/ICE signaling. Once connected, live state (playback, presence, reactions, queue, chat)
- * travels over RTCDataChannel with zero signer cost.
+ * Establishes direct peer connections using the Worker WebSocket signaling room (with Nostr
+ * ephemeral events as fallback). Once connected, live state (playback, presence, reactions, queue,
+ * chat) travels over RTCDataChannel and encrypted Worker live envelopes with zero signer cost for
+ * ephemeral events when the Worker path is healthy.
  *
- * The mesh is best-effort: if WebRTC fails or a member can't connect, the room falls back
- * to the existing Nostr ephemeral kinds. Callers should check `active` before using the mesh.
+ * The mesh is best-effort: if WebRTC fails or a member can't connect, the room falls back to the
+ * encrypted Worker channel and then the existing Nostr ephemeral kinds. Callers should check the
+ * transport state before using the mesh.
  */
 export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): RoomMeshState {
   const { nostr } = useNostr();
@@ -68,10 +80,12 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
   const [meshEntry, setMeshEntry] = useState<{ roomId: string; mesh: RoomMesh } | undefined>(undefined);
   const mesh = meshEntry?.mesh;
   const [peers, setPeers] = useState<Set<string>>(new Set());
+  const [liveActive, setLiveActive] = useState(false);
   const meshRef = useRef<RoomMesh | undefined>(undefined);
   const partySignalRef = useRef<PartySignalClient | undefined>(undefined);
   const partySignalPeersRef = useRef<Set<string>>(new Set());
   const signalQueue = useRef<Map<string, RtcSignal[]>>(new Map());
+  const recentMessagesRef = useRef<Map<string, number>>(new Map());
   const relayKey = appWriteRelays(config).join("|");
   const membersKey = room?.details.members.join(",") ?? "";
   const members = useMemo(() => (membersKey ? membersKey.split(",") : []), [membersKey]);
@@ -90,12 +104,35 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
   // Every component listening for mesh traffic. Each gets every message; unsubscribing removes only its own.
   const listenersRef = useRef(new Set<(from: string, msg: RoomMeshMessage) => void>());
   const peerListenersRef = useRef(new Set<(pubkey: string, connected: boolean) => void>());
+  const livePeerListenersRef = useRef(new Set<(pubkey: string, connected: boolean) => void>());
   const onMessageRef = useRef<((from: string, msg: RoomMeshMessage) => void) | undefined>(undefined);
 
   useEffect(() => {
     onMessageRef.current = (from, msg) => {
       for (const listener of listenersRef.current) listener(from, msg);
     };
+  }, []);
+
+  const deliverMessage = useCallback((from: string, msg: RoomMeshMessage) => {
+    // The same live message can arrive through the mesh, Worker room and Nostr; deliver once.
+    let signature: string;
+    try {
+      signature = `${from}\u0000${msg.t}\u0000${JSON.stringify(msg)}`;
+    } catch {
+      return;
+    }
+    const now = Date.now();
+    const recent = recentMessagesRef.current;
+    for (const [key, at] of recent) {
+      if (now - at > 30_000) recent.delete(key);
+    }
+    if (recent.has(signature)) return;
+    recent.set(signature, now);
+    if (recent.size > 256) {
+      const oldest = recent.keys().next().value;
+      if (oldest !== undefined) recent.delete(oldest);
+    }
+    onMessageRef.current?.(from, msg);
   }, []);
 
   const sendSignal = useCallback(async (peer: string, sig: RtcSignal) => {
@@ -134,7 +171,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
 
     const m = new RoomMesh(
       {
-        onMessage: (from, msg) => onMessageRef.current?.(from, msg),
+        onMessage: (from, msg) => deliverMessage(from, msg),
         onPeer: (pk, connected) => {
           for (const listener of peerListenersRef.current) listener(pk, connected);
           setPeers(prev => {
@@ -197,18 +234,37 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
           onWelcome: pubkeys => {
             wsPeers.clear();
             for (const pubkey of pubkeys) wsPeers.add(pubkey);
-            for (const pubkey of pubkeys) offerTo(pubkey);
+            setLiveActive(true);
+            updateRoomSync(current.id, { workerLive: true });
+            for (const pubkey of pubkeys) {
+              offerTo(pubkey);
+              for (const listener of livePeerListenersRef.current) listener(pubkey, true);
+            }
           },
           onPeerJoined: pubkey => {
             wsPeers.add(pubkey);
             offerTo(pubkey);
+            for (const listener of livePeerListenersRef.current) listener(pubkey, true);
           },
           onPeerLeft: pubkey => {
             wsPeers.delete(pubkey);
+            for (const listener of livePeerListenersRef.current) listener(pubkey, false);
           },
           onSignal: (from, body) => {
             if (!memberSet.has(from) || from === selfPubkey) return;
             handleIncomingSignal(from, decryptForRoom<unknown>(current.key, body));
+          },
+          onLive: (from, body) => {
+            if (!memberSet.has(from) || from === selfPubkey) return;
+            const plain = decryptForRoom<unknown>(current.key, body);
+            if (!plain || typeof plain !== "object" || Array.isArray(plain)) return;
+            const envelope = plain as Record<string, unknown>;
+            if (envelope.from !== from || !isRoomLiveMessage(envelope.msg)) return;
+            deliverMessage(from, envelope.msg);
+          },
+          onDisconnected: () => {
+            setLiveActive(false);
+            updateRoomSync(current.id, { workerLive: false });
           },
         },
       });
@@ -227,13 +283,16 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       partySignal?.stop();
       partySignalRef.current = undefined;
       partySignalPeersRef.current = new Set();
+      setLiveActive(false);
+      updateRoomSync(current.id, { workerLive: false });
       controller.abort();
       m.close();
       meshRef.current = undefined;
       setMeshEntry(undefined);
       setPeers(new Set());
+      recentMessagesRef.current.clear();
     };
-  }, [enabled, user?.pubkey, signer?.nip44, roomId, roomHost, roomKey, members, selfPubkey, nostr, relayKey, sendSignal]);
+  }, [deliverMessage, enabled, user?.pubkey, signer?.nip44, roomId, roomHost, roomKey, members, selfPubkey, nostr, relayKey, sendSignal]);
 
   // Re-measure clock offsets periodically so long sessions stay aligned.
   useEffect(() => {
@@ -241,6 +300,18 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     const timer = setInterval(() => mesh.pingAll(), CLOCK_PING_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [mesh, peers.size]);
+
+  const sendLive = useCallback((msg: RoomMeshMessage): boolean => {
+    const current = roomRef.current;
+    const partySignal = partySignalRef.current;
+    if (!current?.key || !partySignal || !isRoomLiveMessage(msg)) return false;
+    try {
+      const body = encryptForRoom(current.key, { from: selfPubkey, msg });
+      return partySignal.sendLive(body);
+    } catch {
+      return false;
+    }
+  }, [selfPubkey]);
 
   const broadcast = useCallback((msg: RoomMeshMessage) => {
     meshRef.current?.broadcast(msg);
@@ -260,17 +331,25 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     return () => { peerListenersRef.current.delete(handler); };
   }, []);
 
+  const onLivePeer = useCallback((handler: (peer: string, connected: boolean) => void) => {
+    livePeerListenersRef.current.add(handler);
+    return () => { livePeerListenersRef.current.delete(handler); };
+  }, []);
+
   // The mesh's own room id, never the current prop, so a room switch cannot mix old connections with a new id.
   const state = useMemo<RoomMeshState | undefined>(() => (meshEntry ? {
     roomId: meshEntry.roomId,
     mesh: meshEntry.mesh,
     peers,
     active: peers.size > 0,
+    liveActive,
+    sendLive,
     broadcast,
     send,
     onMessage,
     onPeer,
-  } : undefined), [meshEntry, peers, broadcast, send, onMessage, onPeer]);
+    onLivePeer,
+  } : undefined), [meshEntry, peers, liveActive, sendLive, broadcast, send, onMessage, onPeer, onLivePeer]);
 
   // Return the shared idle value while unconnected so consumers don't re-run effects every render.
   return state ?? IDLE_ROOM_MESH;

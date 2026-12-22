@@ -59,6 +59,8 @@ function setupClient(overrides: Partial<ConstructorParameters<typeof PartySignal
     onPeerJoined: vi.fn(),
     onPeerLeft: vi.fn(),
     onSignal: vi.fn(),
+    onLive: vi.fn(),
+    onDisconnected: vi.fn(),
     onError: vi.fn(),
   };
   const createWebSocket = vi.fn((url: string) => {
@@ -119,6 +121,8 @@ describe("PartySignalClient", () => {
     expect(events.onPeerJoined).toHaveBeenCalledWith(PEER);
     sockets[0].message(JSON.stringify({ t: "signal", from: PEER, body: BODY }));
     expect(events.onSignal).toHaveBeenCalledWith(PEER, BODY);
+    sockets[0].message(JSON.stringify({ t: "live", from: PEER, body: BODY }));
+    expect(events.onLive).toHaveBeenCalledWith(PEER, BODY);
     sockets[0].message(JSON.stringify({ t: "peer-left", pubkey: PEER }));
     expect(events.onPeerLeft).toHaveBeenCalledWith(PEER);
     sockets[0].message(JSON.stringify({ t: "error", message: "Room is full" }));
@@ -143,6 +147,10 @@ describe("PartySignalClient", () => {
     expect(client.sendSignal(PEER, "")).toBe(false);
     expect(client.sendSignal(PEER, "has space")).toBe(false);
     expect(client.sendSignal(PEER, "A".repeat(60_001))).toBe(false);
+    expect(client.sendLive(BODY)).toBe(true);
+    expect(parse(sockets[0])).toEqual({ t: "live", body: BODY });
+    expect(client.sendLive("")).toBe(false);
+    expect(client.sendLive("has space")).toBe(false);
     expect(PARTY_SIGNAL_MAX_MESSAGE_BYTES).toBeGreaterThan(60_000);
     client.stop();
     expect(client.isOpen()).toBe(false);
@@ -164,10 +172,11 @@ describe("PartySignalClient", () => {
   });
 
   it("reconnects with bounded backoff and resets on welcome", () => {
-    const { client, sockets } = setupClient();
+    const { client, sockets, events } = setupClient();
     client.start();
     sockets[0].open();
     sockets[0].serverClose();
+    expect(events.onDisconnected).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(PARTY_SIGNAL_RECONNECT_MIN_MS - 1);
     expect(sockets).toHaveLength(1);
     vi.advanceTimersByTime(1);

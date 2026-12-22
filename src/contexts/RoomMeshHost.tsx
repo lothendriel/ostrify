@@ -45,10 +45,13 @@ function idleFor(roomId: string | null): RoomMeshState {
       mesh: undefined,
       peers: new Set(),
       active: false,
+      liveActive: false,
+      sendLive: () => false,
       broadcast: () => {},
       send: () => {},
       onMessage: () => () => {},
       onPeer: () => () => {},
+      onLivePeer: () => () => {},
     };
     idleCache.set(roomId, state);
   }

@@ -181,8 +181,15 @@ export function usePublishRoomPlayback(
     const payload: RoomPlaybackPayload = { ...next, sentAt };
     last.current = payload;
 
-    // The mesh reaches only connected peers, so the Nostr event still goes out for everyone else.
-    if (roomMesh?.active) roomMesh.broadcast({ t: "playback", payload });
+    // Prefer the encrypted Worker live channel; also send over connected mesh peers and fall back
+    // to a signed Nostr event only when neither live channel took it.
+    const message = { t: "playback" as const, payload };
+    const viaWorker = roomMesh?.sendLive(message) ?? false;
+    if (roomMesh?.active) roomMesh.broadcast(message);
+    if (viaWorker) {
+      updateRoomSync(current.id, { lastSentAt: Date.now() });
+      return;
+    }
 
     noteSignedBeat(signedIn.pubkey);
     // Best effort: the next change or heartbeat sends again.
@@ -277,11 +284,20 @@ export function usePublishRoomPlayback(
   // A peer that connects mid-track gets the current state at once, instead of waiting for the next heartbeat.
   useEffect(() => {
     if (!mesh) return;
-    return mesh.onPeer((peer, connected) => {
+    const offMesh = mesh.onPeer((peer, connected) => {
       if (!connected) return;
       const payload = last.current;
       if (payload?.active) mesh.send(peer, { t: "playback", payload });
     });
+    const offLive = mesh.onLivePeer((_peer, connected) => {
+      if (!connected) return;
+      const payload = last.current;
+      if (payload?.active) mesh.sendLive({ t: "playback", payload });
+    });
+    return () => {
+      offMesh();
+      offLive();
+    };
   }, [mesh]);
 
   // Leaving the room page stops sharing, so members see the host has stopped rather than a stale position.

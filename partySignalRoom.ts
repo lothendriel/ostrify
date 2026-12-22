@@ -56,11 +56,11 @@ function closeSocket(socket: WebSocket, code: number, reason: string): void {
 }
 
 /**
- * One ephemeral signaling room for a party room's WebRTC mesh.
+ * One ephemeral room for a party room's WebRTC signaling and encrypted live state.
  *
- * Members derive the opaque room ID from the room key, so the room never learns the key. Only
- * encrypted SDP/ICE envelopes are relayed, addressed to one member pubkey at a time; no history
- * is kept and the room expires after inactivity.
+ * Members derive the opaque room ID from the room key, so the room never learns the key. Encrypted
+ * SDP/ICE envelopes are relayed to one member pubkey at a time, and encrypted live envelopes are
+ * broadcast to the other members; no history is kept and the room expires after inactivity.
  */
 export class PartySignalRoom {
   private sockets = new Map<WebSocket, RoomSocket>();
@@ -157,6 +157,10 @@ export class PartySignalRoom {
       closeSocket(entry.socket, 1000, "Goodbye");
       return;
     }
+    if (message.t === "live") {
+      this.broadcastLive(entry, message);
+      return;
+    }
     this.relaySignal(entry, message);
   }
 
@@ -195,6 +199,14 @@ export class PartySignalRoom {
     for (const other of this.sockets.values()) {
       if (other === entry || other.pubkey !== message.to) continue;
       sendJson(other.socket, { t: "signal", from: entry.pubkey, body: message.body });
+    }
+  }
+
+  private broadcastLive(entry: RoomSocket, message: Extract<ClientPartySignalMessage, { t: "live" }>): void {
+    if (entry.pubkey === undefined) return;
+    for (const other of this.sockets.values()) {
+      if (other === entry || other.pubkey === undefined) continue;
+      sendJson(other.socket, { t: "live", from: entry.pubkey, body: message.body });
     }
   }
 

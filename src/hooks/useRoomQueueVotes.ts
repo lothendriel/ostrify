@@ -29,6 +29,8 @@ export function useRoomQueueVotes(room: ListeningRoom, upcomingKeys: readonly st
   const roomSig = `${room.id}:${room.host}:${ownPubkey}`;
   const mesh = useRoomMeshFor(room.id);
   const meshActive = mesh?.active ?? false;
+  const meshLive = mesh?.liveActive ?? false;
+  const meshTransport = meshActive || meshLive;
   const meshRef = useRef(mesh);
   useEffect(() => { meshRef.current = mesh; }, [mesh]);
   const canVote = enabled && !room.closed && !!user && !!room.key && members.includes(ownPubkey);
@@ -74,30 +76,42 @@ export function useRoomQueueVotes(room: ListeningRoom, upcomingKeys: readonly st
     return () => controller.abort();
   }, [enabled, room.id, room.host, room.key, nostr, relayKey, address, ownPubkey, addVotes]);
 
-  // Votes that arrive over the mesh. They are already plaintext from the peer's channel, so the same
-  // member and payload checks apply.
+  // Votes that arrive over the mesh or encrypted Worker live channel.
   useEffect(() => {
     const current = meshRef.current;
-    if (!enabled || !meshActive || !current) return;
+    if (!enabled || !meshTransport || !current) return;
     return current.onMessage((from, msg) => {
       if (msg.t !== "vote" || msg.pubkey !== from || from === ownPubkey) return;
       const parsed = parseRoomVote({ trackKey: msg.trackKey, at: msg.at }, from, membersRef.current);
       if (parsed) addVotes([parsed]);
     });
-  }, [enabled, meshActive, ownPubkey, addVotes]);
+  }, [enabled, meshTransport, ownPubkey, addVotes]);
 
   // A peer that connects later has not heard this member's vote, so it is sent again on connect.
   useEffect(() => {
     const current = meshRef.current;
-    if (!enabled || !meshActive || !current || !ownPubkey) return;
+    if (!enabled || !meshTransport || !current || !ownPubkey) return;
     const saved = readRoomVote(ownPubkey, room.id);
-    if (saved) current.broadcast({ t: "vote", pubkey: ownPubkey, trackKey: saved.trackKey, at: saved.at });
-    return current.onPeer((peer, connected) => {
+    const message = saved ? { t: "vote" as const, pubkey: ownPubkey, trackKey: saved.trackKey, at: saved.at } : undefined;
+    if (message) {
+      current.sendLive(message);
+      if (current.active) current.broadcast(message);
+    }
+    const offMesh = current.onPeer((peer, connected) => {
       if (!connected) return;
       const mine = readRoomVote(ownPubkey, room.id);
       if (mine) current.send(peer, { t: "vote", pubkey: ownPubkey, trackKey: mine.trackKey, at: mine.at });
     });
-  }, [enabled, meshActive, ownPubkey, room.id]);
+    const offLive = current.onLivePeer((_peer, connected) => {
+      if (!connected) return;
+      const mine = readRoomVote(ownPubkey, room.id);
+      if (mine) current.sendLive({ t: "vote", pubkey: ownPubkey, trackKey: mine.trackKey, at: mine.at });
+    });
+    return () => {
+      offMesh();
+      offLive();
+    };
+  }, [enabled, meshTransport, ownPubkey, room.id]);
 
   const visibleVotes = useMemo(() => {
     const memberSet = new Set(membersKey ? membersKey.split(",") : []);
@@ -115,21 +129,25 @@ export function useRoomQueueVotes(room: ListeningRoom, upcomingKeys: readonly st
     const at = Math.max(seconds, (previous?.at ?? 0) + 1);
     saveRoomVote(user.pubkey, room.id, { trackKey, at });
     addVotes([{ pubkey: user.pubkey, trackKey, at }]);
-    // Connected peers get the vote directly, and the Nostr event still goes out for members who are
-    // not on the mesh (or whose WebRTC failed).
+    // Prefer the encrypted Worker live channel; also broadcast over the mesh when direct peers are
+    // connected, and fall back to the signed Nostr event only when neither live channel took it.
     const current = meshRef.current;
-    if (current?.active) current.broadcast({ t: "vote", pubkey: user.pubkey, trackKey, at });
-    void sendLiveRoomEvent({
-      nostr,
-      relays: appWriteRelays(config),
-      signEvent: template => user.signer.signEvent(template),
-      roomKey: room.key,
-      host: room.host,
-      roomId: room.id,
-      kind: ROOM_VOTE_KIND,
-      payload: { trackKey, at },
-      alt: "Ostrify Party Room queue vote",
-    }).catch(() => { /* A missed vote is not worth retrying; the member can vote again. */ });
+    const message = { t: "vote" as const, pubkey: user.pubkey, trackKey, at };
+    const viaWorker = current?.sendLive(message) ?? false;
+    if (current?.active) current.broadcast(message);
+    if (!viaWorker) {
+      void sendLiveRoomEvent({
+        nostr,
+        relays: appWriteRelays(config),
+        signEvent: template => user.signer.signEvent(template),
+        roomKey: room.key,
+        host: room.host,
+        roomId: room.id,
+        kind: ROOM_VOTE_KIND,
+        payload: { trackKey, at },
+        alt: "Ostrify Party Room queue vote",
+      }).catch(() => { /* A missed vote is not worth retrying; the member can vote again. */ });
+    }
     return true;
   }, [canVote, user, room.id, room.key, room.host, nostr, config, addVotes]);
 

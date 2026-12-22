@@ -43,7 +43,7 @@ export interface NostrEventLike {
 export type RoomMeshMessage =
   | { t: "playback"; payload: RoomPlaybackPayload }
   | { t: "queue"; version: number; queue: unknown[]; updatedAt: number }
-  | { t: "presence"; pubkey: string; at: number; leaving?: boolean }
+  | { t: "presence"; pubkey: string; at: number; leaving?: boolean; request?: boolean; ttl?: number }
   | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number }
   | { t: "vote"; pubkey: string; trackKey: string; at: number }
   | { t: "chat"; event: RoomMeshChatEvent }
@@ -53,6 +53,15 @@ export type RoomMeshMessage =
   | { t: "friend-invite"; invite: unknown }
   | { t: "ping"; id: number; sentAt: number }
   | { t: "pong"; id: number; sentAt: number; at: number };
+
+const LIVE_ROOM_MESSAGE_TYPES = new Set<string>(["playback", "queue", "presence", "reaction", "vote"]);
+
+/** Shape check for an ephemeral live message that may travel over the encrypted Worker room. */
+export function isRoomLiveMessage(value: unknown): value is RoomMeshMessage {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const msg = value as Record<string, unknown>;
+  return typeof msg.t === "string" && LIVE_ROOM_MESSAGE_TYPES.has(msg.t);
+}
 
 /**
  * Shape check for a signed Nostr event received over the mesh. This does NOT prove authorship: the

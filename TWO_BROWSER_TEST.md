@@ -10,13 +10,13 @@ Run this before deploying. Unit tests do not cover the real connection.
 
 ## Checks
 1. **Connection:** within ~15 s of both being in the room, the mesh shows B as connected on both sides. If not, check the console for `offer failed` / `answer failed`.
-2. **Worker signaling:** with both browsers on the Worker build, Network shows an open WebSocket to `/api/party-signal/ws?room=…` for each member. Connecting the mesh should not publish a new kind `27392` signal event or ask the signer to approve signaling. Incoming signals are encrypted envelopes; do not log SDP or the room key.
-2. **Playback:** A presses play. B's playback follows within a few seconds, without a signer prompt on A's side while the mesh is active.
-3. **Presence:** the "listening now" count shows both users on both screens.
-4. **Reactions:** B sends a reaction. It appears on A's screen, and the reverse. Reactions are cut off after 15 s, so the test must be done during the same track.
-5. **Queue:** A changes the queue. It goes over the mesh when B is connected, and always also over Nostr. Confirm B sees it at once, and that a member not on the mesh still receives it through Nostr.
-6. **Fallback:** block the peer connection (e.g. disable WebRTC in one browser, or use a network that blocks UDP). Playback, presence, reactions, queue and chat must still work through Nostr, with signer prompts as before. Partial mesh: with three members, block one peer's connection while the other two connect. The blocked member must still get playback, queue and chat via Nostr, and the connected pair via the mesh. Also verify signaling falls back to kind `27392` when the Worker WebSocket is unavailable.
-7. **Signer prompts:** while connected, count signer prompts during 5 minutes of playback. Expected: near zero for playback and presence.
+2. **Worker signaling and live channel:** with both browsers on the Worker build, Network shows an open WebSocket to `/api/party-signal/ws?room=…` for each member. Connecting the mesh should not publish a new kind `27392` signal event or ask the signer to approve signaling. Playback, queue, presence, reactions and votes should arrive over the encrypted Worker live channel (visible as the "encrypted room channel" status), also without signer prompts. Incoming envelopes must stay opaque; do not log SDP, live payloads or the room key.
+3. **Playback:** A presses play. B's playback follows within a few seconds, without a signer prompt on A's side while the mesh is active.
+4. **Presence:** the "listening now" count shows both users on both screens.
+5. **Reactions:** B sends a reaction. It appears on A's screen, and the reverse. Reactions are cut off after 15 s, so the test must be done during the same track.
+6. **Queue:** A changes the queue. It goes over the Worker live channel and mesh when connected, and also over Nostr fallback. Confirm B sees it at once, and that a member not on the Worker/mesh still receives it through a fallback path.
+7. **Fallback:** block the peer connection (e.g. disable WebRTC in one browser, or use a network that blocks UDP). Playback, presence, reactions, queue and chat must still work through the Worker channel or Nostr. Partial mesh: with three members, block one peer's connection while the other two connect. The blocked member must still get playback, queue and chat, and the connected pair via the mesh. Also verify signaling and live state fall back to the Nostr kinds when the Worker WebSocket is unavailable.
+8. **Signer prompts:** while connected over the Worker room or mesh, count signer prompts during 5 minutes of playback. Expected: near zero for playback and presence.
 
 ## Known limits
 - STUN only (no TURN). Some networks (strict NAT, corporate firewalls) will fail to connect. Nostr fallback covers them.
@@ -28,12 +28,12 @@ Run this before deploying. Unit tests do not cover the real connection.
 | Check | Pass/Fail | Notes |
 |---|---|---|
 | 1 Connection | | |
-| 2 Worker signaling | | `/api/party-signal/ws` open; no kind 27392 signal or signer prompt during mesh setup |
+| 2 Worker signaling and live channel | | `/api/party-signal/ws` open; signaling and live updates work without signer prompts |
 | 3 Playback | | |
 | 4 Presence | | |
 | 5 Reactions | | |
 | 6 Queue | | |
-| 7 Fallback | | WebRTC failure and Worker signaling unavailability fall back to Nostr |
+| 7 Fallback | | WebRTC failure and Worker channel unavailability fall back cleanly |
 | 8 Signer prompts | | |
 | 9 Chat over mesh | | Send in browser A while connected; B sees it at once, and it appears once after refresh |
 | 10 Late join catch-up | | Open B after A has a queue and playing track; B gets playback and queue without waiting for the heartbeat |

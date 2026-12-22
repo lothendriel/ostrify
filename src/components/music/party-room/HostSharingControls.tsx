@@ -19,7 +19,7 @@ export function HostSharingControls({ sharing, health, now, hostNeedsUpdate, upd
           ? "Playback sharing is off. Members are not following your playback."
           : [
             health.lastSentAt
-              ? `Sharing · last update ${formatAgo(now - health.lastSentAt)} to ${health.lastSentAccepted ?? 0} relay${health.lastSentAccepted === 1 ? "" : "s"}`
+              ? `Sharing · last update ${formatAgo(now - health.lastSentAt)} ${health.workerLive ? "over the encrypted room channel" : `to ${health.lastSentAccepted ?? 0} relay${health.lastSentAccepted === 1 ? "" : "s"}`}`
               : "Sharing · waiting for playback",
             hostNeedsUpdate ? "Your queue has changed; members will get it shortly." : undefined,
           ].filter(Boolean).join(". ")}
