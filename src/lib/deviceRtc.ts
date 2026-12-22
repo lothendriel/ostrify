@@ -25,7 +25,7 @@ export type DeviceChannelMessage =
   | { t: "snapshot"; body: string }
   | { t: "live"; body: string }
   | { t: "live-ask" }
-  | { t: "claim"; active: string }
+  | { t: "claim"; active: string; playing?: boolean }
   | { t: "done" }
   | { t: "request" };
 
@@ -34,7 +34,7 @@ export type WireMessage =
   | { t: "part"; id: string; i: number; n: number; d: string }
   | { t: "live-part"; id: string; i: number; n: number; d: string }
   | { t: "live-ask" }
-  | { t: "claim"; active: string }
+  | { t: "claim"; active: string; playing?: boolean }
   | { t: "done" }
   | { t: "request" };
 
@@ -64,7 +64,12 @@ export function parseWireMessage(text: string): WireMessage | undefined {
   if (msg.t === "live-ask") return { t: "live-ask" };
   if (msg.t === "claim") {
     if (typeof msg.active !== "string" || msg.active.length === 0 || msg.active.length > 128) return undefined;
-    return { t: "claim", active: msg.active };
+    if (msg.playing !== undefined && typeof msg.playing !== "boolean") return undefined;
+    return {
+      t: "claim",
+      active: msg.active,
+      ...(msg.playing !== undefined ? { playing: msg.playing } : {}),
+    };
   }
   if (msg.t !== "part" && msg.t !== "live-part") return undefined;
   return parsePartMessage(msg, msg.t);
@@ -282,7 +287,11 @@ export class DeviceLink {
         return true;
       }
       if (msg.t === "claim") {
-        dc.send(JSON.stringify({ t: "claim", active: msg.active }));
+        dc.send(JSON.stringify({
+          t: "claim",
+          active: msg.active,
+          ...(msg.playing !== undefined ? { playing: msg.playing } : {}),
+        }));
         return true;
       }
       const parts = splitForChannel(msg.body);
@@ -396,7 +405,11 @@ export class DeviceLink {
       return;
     }
     if (msg.t === "claim") {
-      this.handlers.onMessage?.(peer, { t: "claim", active: msg.active });
+      this.handlers.onMessage?.(peer, {
+        t: "claim",
+        active: msg.active,
+        ...(msg.playing !== undefined ? { playing: msg.playing } : {}),
+      });
       return;
     }
     const key = reassemblyKey(peer, msg.t);

@@ -343,9 +343,11 @@ Snapshots and live playback travel only over the browser-to-browser encrypted We
 browser's state, and nothing replaces the receiving browser's state until its user confirms; its current
 state is backed up locally first. The snapshot JSON has `v: 1`, `app`, `prefs`, `player`, `history`, and
 optional `relayAuth`; a large snapshot is gzipped. Live sync applies `live`, `live-ask`, and `claim`
-messages directly to the running player. No kind `30078` device snapshot events are published or read by
-this flow; older copies on relays are ignored. Connections use STUN only unless real-device testing shows
-TURN is needed.
+messages directly to the running player. Switching the active device sends the controlling browser's latest
+live state to the new active browser before the claim, and the claim carries its playing/paused state, so
+playback either resumes or stays stopped on the new device. No kind `30078` device snapshot events are
+published or read by this flow; older copies on relays are ignored. Connections use STUN only unless
+real-device testing shows TURN is needed.
 
 
 ### Ostrify friends — NIP-17 private messages

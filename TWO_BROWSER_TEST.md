@@ -95,9 +95,13 @@ but the other must also turn it on to apply live changes.
 
 ## Handoff
 Two browsers signed in to the same account, paired, with Live sync on and both connected.
-- **Pick the other device:** open the device chip above the player bar on A and pick B. Audio moves to B and
-  A goes silent. A's chip shows "Playing on …" with B's name; B's chip shows "Playing on this device".
-- **Take back:** press Play (or skip or seek) on A. Playback comes back there and B goes silent.
+- **Pick the other device while playing:** open the device chip above the player bar on A and pick B. B
+  auto-plays at the same track and position, A goes silent, A's chip shows "Playing on …" with B's name,
+  and B's chip shows "Playing on this device". Pick A from B's chip and it returns to A the same way.
+- **Pick the other device while stopped:** pause or stop A first, then pick B from A's chip. B switches to
+  active but stays paused at the same track and position. Pause B and pick A to verify the reverse.
+- **Take back:** press Play (or skip or seek) on A while B is active. Playback comes back there and B goes
+  silent.
 - **Disconnect the active device:** while B is playing, close it or lose its connection. A's chip falls back
   to neutral, and A stays paused; it does not start playing by itself.
 

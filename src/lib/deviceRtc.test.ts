@@ -94,6 +94,8 @@ describe("parseWireMessage and splitForChannel", () => {
     expect(parseWireMessage(JSON.stringify({ t: "request" }))).toEqual({ t: "request" });
     expect(parseWireMessage(JSON.stringify({ t: "claim", active: "device-bbb" })))
       .toEqual({ t: "claim", active: "device-bbb" });
+    expect(parseWireMessage(JSON.stringify({ t: "claim", active: "device-bbb", playing: false })))
+      .toEqual({ t: "claim", active: "device-bbb", playing: false });
   });
 
   it("rejects malformed messages", () => {
@@ -111,6 +113,7 @@ describe("parseWireMessage and splitForChannel", () => {
     expect(parseWireMessage(JSON.stringify({ t: "claim" }))).toBeUndefined();
     expect(parseWireMessage(JSON.stringify({ t: "claim", active: "" }))).toBeUndefined();
     expect(parseWireMessage(JSON.stringify({ t: "claim", active: "x".repeat(129) }))).toBeUndefined();
+    expect(parseWireMessage(JSON.stringify({ t: "claim", active: "device-bbb", playing: "yes" }))).toBeUndefined();
   });
 
   it("splits text into pieces of at most CHUNK_CHARS and keeps the text intact", () => {
@@ -438,9 +441,9 @@ describe("DeviceLink", () => {
     await a.connect();
     await flush();
     await flush();
-    expect(await a.send("device-bbb", { t: "claim", active: "device-bbb" })).toBe(true);
+    expect(await a.send("device-bbb", { t: "claim", active: "device-bbb", playing: false })).toBe(true);
     await flush();
-    expect(bMsgs).toEqual([{ from: "device-aaa", msg: { t: "claim", active: "device-bbb" } }]);
+    expect(bMsgs).toEqual([{ from: "device-aaa", msg: { t: "claim", active: "device-bbb", playing: false } }]);
   });
 
   it("remembers the name each peer sent with its signal", async () => {

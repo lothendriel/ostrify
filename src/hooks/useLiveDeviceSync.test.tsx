@@ -693,20 +693,122 @@ describe("LiveDeviceSync", () => {
       expect(link.send).not.toHaveBeenCalled();
     });
 
-    it("picking a peer pauses here and sends a claim for that peer", async () => {
+    it("picking a peer pauses here and carries the current playing state to that peer", async () => {
       const { link } = makeLink({ peers: ["peer-b"], status: "connected" });
       mocks.link = link;
       mocks.player = makePlayer({ isPlaying: true, progress: 12 });
       render(<LiveDeviceSync />);
       await act(async () => { await vi.advanceTimersByTimeAsync(50); });
       vi.mocked(link.send).mockClear();
+      vi.mocked(link.sendTo).mockClear();
       vi.mocked(mocks.player.applyLiveState).mockClear();
 
-      link.selectDevice("peer-b");
-      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      await act(async () => {
+        link.selectDevice("peer-b");
+        await vi.advanceTimersByTimeAsync(5);
+      });
       expect(link.setActiveDeviceId).toHaveBeenCalledWith("peer-b");
-      expect(link.send).toHaveBeenCalledWith({ t: "claim", active: "peer-b" });
       expect(mocks.player.applyLiveState).toHaveBeenCalledWith(expect.objectContaining({ playing: false }));
+      expect(link.sendTo).toHaveBeenCalledWith("peer-b", expect.objectContaining({ t: "live" }));
+      const handoff = vi.mocked(link.sendTo).mock.calls.at(-1)?.[1] as { t: string; body: string };
+      expect(liveBody(handoff.body)).toMatchObject({
+        v: 1,
+        active: "peer-b",
+        playing: true,
+        index: 0,
+        position: 12,
+        queue: [expect.objectContaining({ id: "id-1" }), expect.objectContaining({ id: "id-2" })],
+      });
+      expect(link.send).toHaveBeenCalledWith({ t: "claim", active: "peer-b", playing: true });
+    });
+
+    it("picking a peer while stopped carries playing false so the other device stays stopped", async () => {
+      const { link } = makeLink({ peers: ["peer-b"], status: "connected" });
+      mocks.link = link;
+      mocks.player = makePlayer({ isPlaying: false, progress: 25 });
+      render(<LiveDeviceSync />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      vi.mocked(link.send).mockClear();
+      vi.mocked(link.sendTo).mockClear();
+      vi.mocked(mocks.player.applyLiveState).mockClear();
+
+      await act(async () => {
+        link.selectDevice("peer-b");
+        await vi.advanceTimersByTimeAsync(5);
+      });
+      expect(link.sendTo).toHaveBeenCalledWith("peer-b", expect.objectContaining({ t: "live" }));
+      const handoff = vi.mocked(link.sendTo).mock.calls.at(-1)?.[1] as { t: string; body: string };
+      expect(liveBody(handoff.body)).toMatchObject({
+        active: "peer-b",
+        playing: false,
+        position: 25,
+      });
+      expect(link.send).toHaveBeenCalledWith({ t: "claim", active: "peer-b", playing: false });
+    });
+
+    it("applies a handoff state that arrives just before its claim before auto-playing", async () => {
+      const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected", activeDeviceId: "peer-b" });
+      mocks.link = link;
+      mocks.player = makePlayer({ isPlaying: false });
+      render(<LiveDeviceSync />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      vi.mocked(link.send).mockClear();
+      vi.mocked(link.sendTo).mockClear();
+      vi.mocked(mocks.player.applyLiveState).mockClear();
+
+      emit("peer-b", { t: "live", body: remoteState({ position: 10 }) });
+      emit("peer-b", { t: "claim", active: mocks.deviceId, playing: true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      const calls = vi.mocked(mocks.player.applyLiveState).mock.calls;
+      expect(calls.length).toBeGreaterThanOrEqual(2);
+      expect(calls[0][0]).toMatchObject({ playing: false });
+      expect(calls.at(-1)![0]).toMatchObject({ playing: true, index: 0 });
+      expect(calls.at(-1)![0].position).toBeGreaterThanOrEqual(10);
+      expect(link.setActiveDeviceId).toHaveBeenCalledWith(mocks.deviceId);
+    });
+
+    it("a claim with playing true resumes even if its last state was stopped", async () => {
+      const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected", activeDeviceId: "peer-b" });
+      mocks.link = link;
+      mocks.player = makePlayer({ isPlaying: false });
+      const view = render(<LiveDeviceSync />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+
+      emit("peer-b", { t: "live", body: remoteState({ position: 10, playing: false }) });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      const applied = vi.mocked(mocks.player.applyLiveState).mock.calls.at(-1)![0];
+      mocks.player = makePlayer({ queue: applied.queue as Track[], index: 0, progress: applied.position, isPlaying: false });
+      view.rerender(<LiveDeviceSync />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      vi.mocked(mocks.player.applyLiveState).mockClear();
+
+      emit("peer-b", { t: "claim", active: mocks.deviceId, playing: true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      expect(mocks.player.applyLiveState).toHaveBeenCalledWith(expect.objectContaining({ playing: true }));
+    });
+
+    it("a claim with playing false keeps this device stopped even if its last state was playing", async () => {
+      const { link, emit } = makeLink({ peers: ["peer-b"], status: "connected", activeDeviceId: "peer-b" });
+      mocks.link = link;
+      mocks.player = makePlayer({ isPlaying: false });
+      const view = render(<LiveDeviceSync />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+
+      emit("peer-b", { t: "live", body: remoteState({ position: 10, playing: true }) });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      const applied = vi.mocked(mocks.player.applyLiveState).mock.calls.at(-1)![0];
+      mocks.player = makePlayer({ queue: applied.queue as Track[], index: 0, progress: applied.position, isPlaying: false });
+      view.rerender(<LiveDeviceSync />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      vi.mocked(link.send).mockClear();
+      vi.mocked(link.sendTo).mockClear();
+      vi.mocked(mocks.player.applyLiveState).mockClear();
+
+      emit("peer-b", { t: "claim", active: mocks.deviceId, playing: false });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      expect(link.setActiveDeviceId).toHaveBeenCalledWith(mocks.deviceId);
+      expect(mocks.player.applyLiveState).toHaveBeenCalledWith(expect.objectContaining({ playing: false }));
+      expect(link.setAutoplayBlocked).not.toHaveBeenCalledWith(true);
     });
 
     it("when the active peer disconnects, this device becomes active but stays paused", async () => {

@@ -164,17 +164,23 @@ export function LiveDeviceSync(): null {
     }, AUTOPLAY_NOTICE_FALLBACK_MS);
   }, [clearAutoplayTimer, setAutoplayBlocked]);
 
-  const sendState = useCallback(async (target?: string): Promise<boolean> => {
+  /** Encode and send one exact live state. Skips the send if the active device changed while encoding. */
+  const sendLiveState = useCallback(async (state: LiveDeviceState, target?: string): Promise<boolean> => {
     const current = linkRef.current;
-    const state = liveStateFromPlayer(playerRef.current, Date.now(), activeIdRef.current);
-    const key = liveStateKey(state);
     const text = await encodeLiveStateForChannel(state);
     if (text === null) return false;
+    if (activeIdRef.current !== state.active || !liveSyncRef.current) return false;
     const msg: DeviceChannelMessage = { t: "live", body: text };
-    const sent = target ? await current.sendTo(target, msg) : (await current.send(msg)) > 0;
+    return target ? current.sendTo(target, msg) : (await current.send(msg)) > 0;
+  }, []);
+
+  const sendState = useCallback(async (target?: string): Promise<boolean> => {
+    const state = liveStateFromPlayer(playerRef.current, Date.now(), activeIdRef.current);
+    const key = liveStateKey(state);
+    const sent = await sendLiveState(state, target);
     if (sent) lastSentKeyRef.current = key;
     return sent;
-  }, []);
+  }, [sendLiveState]);
 
   const scheduleSend = useCallback(() => {
     if (sendTimerRef.current !== null) clearTimeout(sendTimerRef.current);
@@ -187,8 +193,12 @@ export function LiveDeviceSync(): null {
     }, SEND_DEBOUNCE_MS);
   }, [deviceId, sendState]);
 
-  const sendClaim = useCallback((active: string) => {
-    void linkRef.current.send({ t: "claim", active });
+  const sendClaim = useCallback((active: string, playing?: boolean) => {
+    void linkRef.current.send({
+      t: "claim",
+      active,
+      ...(playing !== undefined ? { playing } : {}),
+    });
   }, []);
 
   /** Take playback back to this browser: become active, claim it, and resume here. */
@@ -233,7 +243,7 @@ export function LiveDeviceSync(): null {
     }
   }, [deviceId, setActive, sendClaim, clearAwaitingAutoplay, beginAwaitingAutoplay, setAutoplayBlocked]);
 
-  /** Hand playback to another connected device: make it active, pause here, and send a claim. */
+  /** Hand playback to another connected device, carrying the current play/stop state with it. */
   const handoffTo = useCallback((target: string) => {
     if (target === deviceId) {
       takeBack(false);
@@ -245,6 +255,7 @@ export function LiveDeviceSync(): null {
     setActive(target);
     const p = playerRef.current;
     const current = liveStateFromPlayer(p, now);
+    const handoffState: LiveDeviceState = { ...current, active: target };
     const applied = p.applyLiveState({
       queue: current.queue,
       index: current.index,
@@ -270,8 +281,14 @@ export function LiveDeviceSync(): null {
       clearTimeout(sendTimerRef.current);
       sendTimerRef.current = null;
     }
-    sendClaim(target);
-  }, [deviceId, takeBack, setActive, sendClaim, clearAwaitingAutoplay, setAutoplayBlocked]);
+    // Send the latest state to the target before the claim so the target applies the exact queue,
+    // position and playing/stopped state, even if its last copy was older or missing.
+    void (async () => {
+      await sendLiveState(handoffState, target);
+      if (!liveSyncRef.current || activeIdRef.current !== target) return;
+      sendClaim(target, current.playing);
+    })();
+  }, [deviceId, takeBack, setActive, sendClaim, sendLiveState, clearAwaitingAutoplay, setAutoplayBlocked]);
 
   const selectDevice = useCallback((target: string) => {
     if (target === deviceId) takeBack(false);
@@ -285,7 +302,7 @@ export function LiveDeviceSync(): null {
   }, [link.registerSelectDevice, link.canLink, selectDevice]);
 
   /** Handle a claim from another device: it says who should be playing now. */
-  const handleClaim = useCallback((active: string) => {
+  const handleClaim = useCallback((active: string, playing?: boolean) => {
     if (!liveSyncRef.current) return;
     const now = Date.now();
     setActive(active);
@@ -296,7 +313,7 @@ export function LiveDeviceSync(): null {
       const last = lastRemoteRef.current;
       if (last) {
         const position = expectedLivePosition(last.state, last.receivedAt, now);
-        const desired = last.state.playing;
+        const desired = playing ?? last.state.playing;
         const applied = p.applyLiveState({
           queue: last.state.queue,
           index: last.state.index,
@@ -429,7 +446,15 @@ export function LiveDeviceSync(): null {
         return;
       }
       if (msg.t === "claim") {
-        handleClaim(msg.active);
+        const active = msg.active;
+        const playing = msg.playing;
+        // A handoff sends its state right before the claim; keep the claim behind that state so the
+        // new active device applies the latest state before deciding whether to play or stay paused.
+        const previous = peerChainsRef.current.get(from) ?? Promise.resolve();
+        const next = previous.then(() => {
+          if (liveSyncRef.current) handleClaim(active, playing);
+        });
+        peerChainsRef.current.set(from, next.catch(() => undefined));
         return;
       }
       if (msg.t !== "live") return;
@@ -588,7 +613,9 @@ export function LiveDeviceSync(): null {
   useEffect(() => {
     if (!link.liveSync || link.peers.length === 0 || !isPlaying) return;
     if (activeId !== deviceId) return;
-    const timer = setInterval(() => { void sendState(); }, HEARTBEAT_MS);
+    const timer = setInterval(() => {
+      if (activeIdRef.current === deviceId) void sendState();
+    }, HEARTBEAT_MS);
     return () => clearInterval(timer);
   }, [link.liveSync, link.peers.length, isPlaying, activeId, deviceId, sendState]);
 
