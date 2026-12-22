@@ -4,7 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-22
 
-- The **Link another device** settings panel is under construction. A large banner covers the whole panel and disables its controls for regular users, while background device-link and live-sync connection stay off. The pairing page shows the same notice.
+- The **Link another device** settings panel is under construction. A large banner covers the whole panel and disables its controls for regular users, while background device-link and live-sync connection stay off. The leftover `/pair` pairing page and its unused QR-link helpers were removed.
 
 ## Updates — 2026-12-21
 

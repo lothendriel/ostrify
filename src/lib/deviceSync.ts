@@ -439,19 +439,3 @@ export function isDeviceSyncApplying(): boolean {
     return false;
   }
 }
-
-
-
-/**
- * Pairing link carried by the QR code. It holds only the account's public key, so it never carries a key or
- * any secret. The phone logs in with its own signer; nothing is published to confirm the link.
- */
-export function buildLinkUrl(origin: string, pubkey: string): string {
-  return `${origin}/pair#p=${pubkey}`;
-}
-
-export function parseLinkHash(hash: string): { pubkey: string } | null {
-  const params = new URLSearchParams(hash.replace(/^#/, ''));
-  const pubkey = params.get('p') ?? '';
-  return /^[0-9a-f]{64}$/.test(pubkey) ? { pubkey } : null;
-}

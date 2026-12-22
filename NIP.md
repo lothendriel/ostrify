@@ -346,10 +346,8 @@ reloads. Relays may retain older copies.
 
 ### Device linking
 
-No event kind is used. Ostrify publishes nothing for a link. The desktop shows a QR code holding only the
-account's public key (`/pair#p=<pubkey>`). The phone opens it, logs in with its own signer, and the page
-checks that both are the same account. Copying state between them uses the snapshot above, with the
-explicit Send and Continue buttons. No secret leaves either device.
+No event kind is used. Ostrify publishes nothing for a link. Copying state between browsers uses the
+snapshot above, with the explicit Send and Continue buttons. No secret leaves either device.
 
 
 ### Ostrify friends — NIP-17 private messages

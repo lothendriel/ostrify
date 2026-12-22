@@ -64,7 +64,6 @@ const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const ArtistDashboardPage = lazy(() => import("./pages/ArtistDashboardPage"));
 const ModeratorHubPage = lazy(() => import("./pages/ModeratorHubPage"));
-const PairDevicePage = lazy(() => import("./pages/PairDevicePage"));
 
 /**
  * Profiles now live at the root (`/:nip19`). Older `/artist/:id` and `/friends/:id` links
@@ -180,7 +179,6 @@ export function AppRouter() {
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
                     <Route path="/moderator" element={<ModeratorHubPage />} />
                     <Route path="/audiobook-moderation" element={<AudiobookModerationPage />} />
-                    <Route path="/pair" element={<PairDevicePage />} />
                     {/* NIP-19 route for npub1, note1, naddr1, nevent1, nprofile1 */}
                     <Route path="/:nip19" element={<NIP19Page />} />
                     {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
