@@ -127,6 +127,7 @@ async function lookupBatch(nostr: NPool, readRelays: string[], batch: string[]):
       readRelays.filter(url => !isReadSwitchedOff(url)),
       [{ kinds: [10002], authors: batch, limit: Math.max(50, batch.length * 2) }],
       AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+      { waitForAll: true },
     );
     const fetchedAt = Date.now();
     for (const author of batch) {

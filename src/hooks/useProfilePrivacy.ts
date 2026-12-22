@@ -29,7 +29,7 @@ export function useProfilePrivacy(pubkey?: string) {
       const timeoutSignal = AbortSignal.any([signal, AbortSignal.timeout(6000)]);
       // The profile may publish its hidden-section list to its own write relays, not ours.
       const [result, outbox] = await Promise.all([
-        queryLibraryEvents(nostr, readRelays, filters, timeoutSignal, libraryReadRetryOptions(client, remoteKey)),
+        queryLibraryEvents(nostr, readRelays, filters, timeoutSignal, { ...libraryReadRetryOptions(client, remoteKey), waitForAll: true }),
         outboxEventsForProfile(nostr, readRelays, target, filters, timeoutSignal),
       ]);
       saveLibraryCoverage(client, remoteKey, {

@@ -3,10 +3,15 @@ import { verifyEvent } from 'nostr-tools';
 import { useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { isRelayCoolingDown, recordRelayOutcome } from '@/lib/relayHealth';
 
-const LIBRARY_EOSE_GRACE_MS = 1600;
+const LIBRARY_EOSE_GRACE_MS = 3000;
 const LIBRARY_READ_TIMEOUT_MS = 5000;
 
 export interface LibraryCoverage {
+  /**
+   * True when at least one relay finished and every relay that could answer did: relays that
+   * errored, stayed silent through the hard deadline, or were already cooling down are treated as
+   * unavailable rather than holding the result unverified forever.
+   */
   complete: boolean;
   completedRelays: string[];
   incompleteRelays: string[];
@@ -105,16 +110,23 @@ export async function queryLibraryEvents(
     }));
     if (signal.aborted) throw signal.reason;
     const completedRelays = targets.filter(url => completed.has(url));
-    const incompleteRelays = targets.filter(url => !completed.has(url));
+    const rawIncomplete = targets.filter(url => !completed.has(url));
     // Only relays that failed on their own or were silent at the deadline count against their health.
     // Relays we stopped early after the grace period are not penalized.
     for (const url of targets) {
       if (completed.has(url)) recordRelayOutcome(url, true);
       else if (errored.has(url) || deadlineHit) recordRelayOutcome(url, false);
     }
+    // A relay that errored, stayed silent through the hard deadline, or is already cooling down
+    // cannot answer this lookup; it must not keep a result unverified forever. A relay that was
+    // merely slow when the grace period ended still counts as incomplete (it may have more data).
+    const unavailable = new Set(rawIncomplete.filter(url => errored.has(url) || deadlineHit || isRelayCoolingDown(url)));
+    const blockingIncomplete = rawIncomplete.filter(url => !unavailable.has(url));
+    const complete = completedRelays.length > 0 && blockingIncomplete.length === 0;
+    const incompleteRelays = complete ? [] : rawIncomplete;
     // Silent relays count as failed only when the hard deadline ended the query, or when they errored.
-    const failedRelays = incompleteRelays.filter(url => errored.has(url) || deadlineHit);
-    return { events: [...events], eventsByRelay: Object.fromEntries([...eventsByRelay].map(([url, relayEvents]) => [url, [...relayEvents]])), complete: incompleteRelays.length === 0, completedRelays, incompleteRelays, failedRelays };
+    const failedRelays = complete ? [] : rawIncomplete.filter(url => errored.has(url) || deadlineHit);
+    return { events: [...events], eventsByRelay: Object.fromEntries([...eventsByRelay].map(([url, relayEvents]) => [url, [...relayEvents]])), complete, completedRelays, incompleteRelays, failedRelays };
   } finally {
     clearTimeout(deadline);
     if (graceTimer) clearTimeout(graceTimer);
