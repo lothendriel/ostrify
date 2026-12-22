@@ -59,19 +59,22 @@ export interface ProfileSnapshot {
 /**
  * Turn a kind 0 lookup into an editable snapshot.
  *
- * A lookup that did not finish on every relay must not be treated as "no profile yet" (or as a
- * complete current profile): that would let saving overwrite an existing profile with only the
- * edited fields. Fail closed until the relay read is complete.
+ * An incomplete lookup must never be treated as "no profile yet": that would let saving create or
+ * overwrite an existing profile with only the edited fields. So absence is only accepted after
+ * every relay finished. A lookup that found the profile is safe to edit from even when some
+ * relays did not answer (a single slow or unreachable relay is common and must not lock the
+ * editor): the newest event we saw is a real base to merge onto, and the pre-save re-read merges
+ * onto whatever newer version relays hold by then.
  */
 export function profileSnapshotFromLookup(
   pubkey: string,
   event: NostrEvent | undefined,
   lookup: { failed?: boolean; complete?: boolean },
 ): ProfileSnapshot {
-  if (lookup.failed || lookup.complete === false) {
-    throw new Error('Could not verify your current profile across all read relays. Check your connection and try again. Nothing was published.');
-  }
   if (!event) {
+    if (lookup.failed || lookup.complete === false) {
+      throw new Error('Could not verify your current profile across all read relays. Check your connection and try again. Nothing was published.');
+    }
     return { pubkey, record: {} };
   }
   const record = parseProfileContent(event.content);

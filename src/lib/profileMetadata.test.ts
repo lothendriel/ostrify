@@ -17,13 +17,20 @@ function kind0(content: string): NostrEvent {
 }
 
 describe('profileSnapshotFromLookup', () => {
-  it('fails closed when the lookup was not complete', () => {
+  it('fails closed when an incomplete lookup found no profile', () => {
     expect(() => profileSnapshotFromLookup(PUBKEY, undefined, { failed: true }))
       .toThrow(/Could not verify your current profile/);
     expect(() => profileSnapshotFromLookup(PUBKEY, undefined, { complete: false }))
       .toThrow(/Could not verify your current profile/);
-    expect(() => profileSnapshotFromLookup(PUBKEY, kind0('{"name":"Alice"}'), { failed: true }))
-      .toThrow(/Could not verify your current profile/);
+  });
+
+  it('accepts the profile an incomplete lookup did find', () => {
+    const event = kind0(JSON.stringify({ name: 'alice' }));
+    expect(profileSnapshotFromLookup(PUBKEY, event, { failed: true, complete: false })).toEqual({
+      pubkey: PUBKEY,
+      event,
+      record: { name: 'alice' },
+    });
   });
 
   it('returns an empty record only after a complete lookup confirms no event', () => {
