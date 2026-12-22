@@ -90,6 +90,8 @@ describe("parseWireMessage and splitForChannel", () => {
   it("parses a valid part, done and request", () => {
     expect(parseWireMessage(JSON.stringify({ t: "part", id: "p1", i: 0, n: 1, d: "abc" })))
       .toEqual({ t: "part", id: "p1", i: 0, n: 1, d: "abc" });
+    expect(parseWireMessage(JSON.stringify({ t: "state-part", id: "p1", i: 0, n: 1, d: "abc" })))
+      .toEqual({ t: "state-part", id: "p1", i: 0, n: 1, d: "abc" });
     expect(parseWireMessage(JSON.stringify({ t: "done" }))).toEqual({ t: "done" });
     expect(parseWireMessage(JSON.stringify({ t: "request" }))).toEqual({ t: "request" });
     expect(parseWireMessage(JSON.stringify({ t: "claim", active: "device-bbb" })))
@@ -423,6 +425,19 @@ describe("DeviceLink", () => {
     ]);
     const raw = [...FakePC.all.values()].flatMap(pc => pc.dc?.sent ?? []);
     expect(raw.some(text => text.includes('"live-part"'))).toBe(true);
+  });
+
+  it("delivers a sync state body chunked and reassembled separately", async () => {
+    const { a, bMsgs } = pair("device-aaa", "device-bbb");
+    await a.connect();
+    await flush();
+    await flush();
+    const state = JSON.stringify({ v: 1, pad: "t".repeat(CHUNK_CHARS * 2 + 7) });
+    expect(await a.send("device-bbb", { t: "state", body: state })).toBe(true);
+    await flush();
+    expect(bMsgs).toEqual([{ from: "device-aaa", msg: { t: "state", body: state } }]);
+    const raw = [...FakePC.all.values()].flatMap(pc => pc.dc?.sent ?? []);
+    expect(raw.some(text => text.includes('"state-part"'))).toBe(true);
   });
 
   it("delivers live-ask and refuses an oversized live body", async () => {

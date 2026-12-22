@@ -253,38 +253,42 @@ function readSavedHistory(owner: string): Track[] {
   }
 }
 
+function serializeStoredTrack(track: Track): Record<string, unknown> {
+  return {
+    id: track.id,
+    source: track.source,
+    eventKind: track.eventKind ?? track.event?.kind,
+    addressableId: track.addressableId,
+    trackNumber: track.trackNumber,
+    artistImage: track.artistImage,
+    visibility: track.visibility,
+    artistId: track.artistId,
+    artistPubkey: track.artistPubkey,
+    lightningAddress: track.lightningAddress,
+    albumId: track.albumId,
+    showId: track.showId,
+    podcastIndexEpisodeId: track.podcastIndexEpisodeId,
+    podcastIndexFeedId: track.podcastIndexFeedId,
+    url: track.url,
+    fallbackUrls: sanitizeAudioFallbacks(track.fallbackUrls, track.url),
+    mimeType: track.mimeType,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    image: track.image,
+    pubkey: track.pubkey,
+    duration: track.duration,
+    kind: track.kind,
+    topics: track.topics,
+    createdAt: track.createdAt,
+  };
+}
+
 function writeSavedHistory(owner: string, history: Track[]): void {
   try {
     if (typeof window === "undefined") return;
     if (isDeviceSyncApplying()) return;
-    const storedHistory = history.slice(0, PLAYER_HISTORY_LIMIT).map(track => ({
-      id: track.id,
-      source: track.source,
-      eventKind: track.eventKind ?? track.event?.kind,
-      addressableId: track.addressableId,
-      trackNumber: track.trackNumber,
-      artistImage: track.artistImage,
-      visibility: track.visibility,
-      artistId: track.artistId,
-      artistPubkey: track.artistPubkey,
-      lightningAddress: track.lightningAddress,
-      albumId: track.albumId,
-      showId: track.showId,
-      podcastIndexEpisodeId: track.podcastIndexEpisodeId,
-      podcastIndexFeedId: track.podcastIndexFeedId,
-      url: track.url,
-      fallbackUrls: sanitizeAudioFallbacks(track.fallbackUrls, track.url),
-      mimeType: track.mimeType,
-      title: track.title,
-      artist: track.artist,
-      album: track.album,
-      image: track.image,
-      pubkey: track.pubkey,
-      duration: track.duration,
-      kind: track.kind,
-      topics: track.topics,
-      createdAt: track.createdAt,
-    }));
+    const storedHistory = history.slice(0, PLAYER_HISTORY_LIMIT).map(serializeStoredTrack);
     window.localStorage.setItem(historyStorageKey(owner), JSON.stringify(storedHistory));
   } catch {
     // Listening history remains available for this session if browser storage is unavailable.
@@ -470,6 +474,26 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       return { owner, tracks: update(currentHistory) };
     });
   }, [owner]);
+  const getDeviceHistory = useCallback(
+    () => history.slice(0, PLAYER_HISTORY_LIMIT).map(serializeStoredTrack),
+    [history],
+  );
+  const mergeDeviceHistory = useCallback((entries: unknown[]) => {
+    const incoming = entries.slice(0, PLAYER_HISTORY_LIMIT).map(restoreTrack).filter((track): track is Track => track !== undefined);
+    if (incoming.length === 0) return;
+    setHistoryState(previous => {
+      const current = previous.owner === owner ? previous.tracks : readSavedHistory(owner);
+      const seen = new Set(current.map(smartShuffleKey));
+      const additions = incoming.filter(track => {
+        const key = smartShuffleKey(track);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      if (additions.length === 0) return previous;
+      return { owner, tracks: [...current, ...additions].slice(0, PLAYER_HISTORY_LIMIT) };
+    });
+  }, [owner]);
   const [queue, setQueue] = useState<Track[]>(() => initialPlayerState?.queue ?? []);
   const [index, setIndex] = useState(() => initialPlayerState?.index ?? -1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -558,6 +582,38 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const smartPendingScheduledRef = useRef(false);
   // Counts tracks that finished on their own while Smart Shuffle was on; reset when it is turned on.
   const smartFinishedRef = useRef(0);
+  const applyRemotePreferences = useCallback((prefs: {
+    volume?: number;
+    loudnessNormalization?: boolean;
+    trackFades?: boolean;
+    smartShuffle?: boolean;
+    audiobookSpeed?: number;
+  }) => {
+    if (typeof prefs.volume === "number" && Number.isFinite(prefs.volume)) {
+      const nextVolume = Math.min(1, Math.max(0, prefs.volume));
+      setVolumeState(nextVolume);
+      try { window.localStorage.setItem(accountStorageKey(window.localStorage, PLAYER_VOLUME_STORAGE_KEY, owner), JSON.stringify(nextVolume)); } catch { /* Keep the session preference. */ }
+    }
+    if (typeof prefs.loudnessNormalization === "boolean") {
+      setLoudnessNormalizationState(prefs.loudnessNormalization);
+      try { window.localStorage.setItem(accountStorageKey(window.localStorage, LOUDNESS_STORAGE_KEY, owner), String(prefs.loudnessNormalization)); } catch { /* Keep the session preference. */ }
+    }
+    if (typeof prefs.trackFades === "boolean") {
+      setTrackFadesState(prefs.trackFades);
+      try { window.localStorage.setItem(accountStorageKey(window.localStorage, TRACK_FADES_STORAGE_KEY, owner), String(prefs.trackFades)); } catch { /* Keep the session preference. */ }
+    }
+    if (typeof prefs.audiobookSpeed === "number" && Number.isFinite(prefs.audiobookSpeed) && prefs.audiobookSpeed >= 0.75 && prefs.audiobookSpeed <= 2) {
+      setAudiobookSpeedState(prefs.audiobookSpeed);
+      try { window.localStorage.setItem(AUDIOBOOK_SPEED_STORAGE_KEY, String(prefs.audiobookSpeed)); } catch { /* Keep the session preference. */ }
+    }
+    if (typeof prefs.smartShuffle === "boolean") {
+      autoplayEpochRef.current++;
+      smartShuffleRef.current = prefs.smartShuffle;
+      if (prefs.smartShuffle) smartFinishedRef.current = 0;
+      setSmartShuffleState(prefs.smartShuffle);
+      try { window.localStorage.setItem(accountStorageKey(window.localStorage, PLAYER_SMART_SHUFFLE_STORAGE_KEY, owner), String(prefs.smartShuffle)); } catch { /* Keep the session preference. */ }
+    }
+  }, [owner]);
   // The source playlist: the tracks the listener started playback from. Mixing and similarity use it,
   // so they do not change as the queue shrinks.
   const sourceTracksRef = useRef<Track[]>([]);
@@ -1679,6 +1735,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     () => ({
       queue,
       history,
+      getDeviceHistory,
+      mergeDeviceHistory,
       index,
       current,
       isPlaying,
@@ -1708,6 +1766,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       playQueue,
       cueQueue,
       applyLiveState,
+      applyRemotePreferences,
       playStation,
       playTrack,
       addToQueue,
@@ -1730,6 +1789,8 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     [
       queue,
       history,
+      getDeviceHistory,
+      mergeDeviceHistory,
       index,
       current,
       isPlaying,
@@ -1759,6 +1820,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       playQueue,
       cueQueue,
       applyLiveState,
+      applyRemotePreferences,
       playStation,
       playTrack,
       addToQueue,

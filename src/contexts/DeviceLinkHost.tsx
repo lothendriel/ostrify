@@ -5,6 +5,7 @@ import { useDeviceLink } from "@/hooks/useDeviceLink";
 import { clearActiveDevice, readActiveDevice, writeActiveDevice } from "@/lib/deviceLive";
 import { readPairings } from "@/lib/devicePairings";
 import { applyPairingSnapshot, encodePairingSnapshot } from "@/lib/deviceSync";
+import { seedPairingStateVersions } from "@/lib/deviceStateSync";
 import type { DevicePairingEvent } from "@/lib/deviceLinkController";
 import { isModeratorHubUser } from "@/lib/moderatorHub";
 import type { DeviceChannelMessage } from "@/lib/deviceRtc";
@@ -91,6 +92,7 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
           applyingSnapshotRef.current = false;
           return;
         }
+        seedPairingStateVersions(owner, from);
         clearActiveDevice(owner);
         window.location.reload();
       }, () => {
@@ -102,9 +104,25 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
   }, []);
 
   const [pairedEvent, setPairedEvent] = useState<DevicePairingEvent | null>(null);
+  const [stateSyncReady, setStateSyncReady] = useState(true);
+  const stateSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const allowStateSync = useCallback(() => {
+    if (stateSyncTimerRef.current !== null) {
+      clearTimeout(stateSyncTimerRef.current);
+      stateSyncTimerRef.current = null;
+    }
+    setStateSyncReady(true);
+  }, []);
+  useEffect(() => () => {
+    if (stateSyncTimerRef.current !== null) clearTimeout(stateSyncTimerRef.current);
+  }, []);
   const onPaired = useCallback((event: DevicePairingEvent) => {
     setPairedEvent(event);
-  }, []);
+    setStateSyncReady(false);
+    if (stateSyncTimerRef.current !== null) clearTimeout(stateSyncTimerRef.current);
+    // The joiner reloads after applying the snapshot; if no copy arrives, resume continuous sync anyway.
+    stateSyncTimerRef.current = setTimeout(allowStateSync, 5_000);
+  }, [allowStateSync]);
 
   const enabled = canLink && (liveSync || panelUsers > 0);
   const link = useDeviceLink({ enabled, onMessage, onPaired });
@@ -118,16 +136,19 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
       const text = await encodePairingSnapshot(pubkey);
       if (cancelled || !text) return;
       await sendTo(pairedEvent.pairing.peerDeviceId, { t: "snapshot", body: text });
-    })().catch(() => undefined);
+    })().catch(() => undefined).finally(() => {
+      if (!cancelled) allowStateSync();
+    });
     return () => {
       cancelled = true;
     };
-  }, [pairedEvent, pubkey, sendTo]);
+  }, [allowStateSync, pairedEvent, pubkey, sendTo]);
 
   const value = useMemo<DeviceLinkContextValue>(
     () => ({
       ...link,
       owner: pubkey,
+      stateSyncReady,
       canLink,
       liveSync,
       setLiveSync,
@@ -140,7 +161,7 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
       subscribe,
       acquire,
     }),
-    [link, pubkey, canLink, liveSync, setLiveSync, activeDeviceId, setActiveDeviceId, autoplayBlocked, setAutoplayBlocked, selectDevice, registerSelectDevice, subscribe, acquire],
+    [link, pubkey, stateSyncReady, canLink, liveSync, setLiveSync, activeDeviceId, setActiveDeviceId, autoplayBlocked, setAutoplayBlocked, selectDevice, registerSelectDevice, subscribe, acquire],
   );
 
   return <DeviceLinkContext.Provider value={value}>{children}</DeviceLinkContext.Provider>;

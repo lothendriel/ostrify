@@ -23,6 +23,7 @@ export const MAX_CHANNEL_BODY_CHARS = CHUNK_CHARS * MAX_CHUNKS;
 /** Messages the app sees. A snapshot or live state arrives whole, after its pieces are reassembled. */
 export type DeviceChannelMessage =
   | { t: "snapshot"; body: string }
+  | { t: "state"; body: string }
   | { t: "live"; body: string }
   | { t: "live-ask" }
   | { t: "claim"; active: string; playing?: boolean }
@@ -33,13 +34,14 @@ export type DeviceChannelMessage =
 export type WireMessage =
   | { t: "part"; id: string; i: number; n: number; d: string }
   | { t: "live-part"; id: string; i: number; n: number; d: string }
+  | { t: "state-part"; id: string; i: number; n: number; d: string }
   | { t: "live-ask" }
   | { t: "claim"; active: string; playing?: boolean }
   | { t: "done" }
   | { t: "request" };
 
-/** Kinds of chunked body, kept apart so an interleaved snapshot and live state never mix. */
-type ChunkKind = "part" | "live-part";
+/** Kinds of chunked body, kept apart so interleaved bodies never mix. */
+type ChunkKind = "part" | "live-part" | "state-part";
 
 function parsePartMessage(msg: Record<string, unknown>, t: ChunkKind): WireMessage | undefined {
   const { id, i, n, d } = msg;
@@ -71,7 +73,7 @@ export function parseWireMessage(text: string): WireMessage | undefined {
       ...(msg.playing !== undefined ? { playing: msg.playing } : {}),
     };
   }
-  if (msg.t !== "part" && msg.t !== "live-part") return undefined;
+  if (msg.t !== "part" && msg.t !== "live-part" && msg.t !== "state-part") return undefined;
   return parsePartMessage(msg, msg.t);
 }
 
@@ -297,7 +299,7 @@ export class DeviceLink {
       const parts = splitForChannel(msg.body);
       if (parts.length > MAX_CHUNKS) return false;
       const id = newPartId();
-      const partType = msg.t === "live" ? "live-part" : "part";
+      const partType = msg.t === "live" ? "live-part" : msg.t === "state" ? "state-part" : "part";
       for (let i = 0; i < parts.length; i++) {
         for (let waited = 0; dc.bufferedAmount > BUFFER_HIGH_WATER; waited++) {
           if (waited >= BUFFER_WAIT_MAX_STEPS || dc.readyState !== "open") return false;
@@ -429,14 +431,18 @@ export class DeviceLink {
     this.clearTimer(`${key}:reassemble`);
     this.reassembly.delete(key);
     const body = entry.parts.join("");
-    this.handlers.onMessage?.(peer, msg.t === "live-part" ? { t: "live", body } : { t: "snapshot", body });
+    this.handlers.onMessage?.(peer, msg.t === "live-part"
+      ? { t: "live", body }
+      : msg.t === "state-part"
+        ? { t: "state", body }
+        : { t: "snapshot", body });
   }
 
   private cleanup(peer: string): void {
     this.clearTimer(`${peer}:connect`);
     this.clearTimer(`${peer}:disconnect`);
     this.peerNames.delete(peer);
-    for (const kind of ["part", "live-part"] as const) {
+    for (const kind of ["part", "live-part", "state-part"] as const) {
       const key = reassemblyKey(peer, kind);
       this.clearTimer(`${key}:reassemble`);
       this.reassembly.delete(key);

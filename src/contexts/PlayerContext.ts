@@ -10,6 +10,10 @@ export interface PlayerState {
   queue: Track[];
   /** Tracks that have actually started playing, newest first. */
   history: Track[];
+  /** Serialized listening history for device-to-device sync. */
+  getDeviceHistory: () => unknown[];
+  /** Merge listening history received from another paired browser. */
+  mergeDeviceHistory: (entries: unknown[]) => void;
   /** Index of the current track within the queue, or -1. */
   index: number;
   /** The currently loaded track, if any. */
@@ -66,6 +70,14 @@ export interface PlayerState {
    * Returns false when the state was ignored (a party-room video is playing here), true otherwise.
    */
   applyLiveState: (state: LivePlaybackState) => boolean;
+  /** Apply shared player preferences received from another paired browser without local-only side effects. */
+  applyRemotePreferences: (prefs: {
+    volume?: number;
+    loudnessNormalization?: boolean;
+    trackFades?: boolean;
+    smartShuffle?: boolean;
+    audiobookSpeed?: number;
+  }) => void;
   /** Tune in without discarding the existing queue. */
   playStation: (station: Track) => void;
   /** Play a track immediately, inserting it after the current track without discarding the queue. */

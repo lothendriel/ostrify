@@ -69,8 +69,16 @@ browser-to-browser WebRTC DataChannel. The account signer is not used for pairin
 6. **Continuous live sync:** after pairing, leave Settings on both browsers and play on A. B stays in step
    without pressing any button or turning on any switch; closing and reopening either browser reconnects
    and resumes syncing automatically.
-7. **Unlink:** press **Unlink** on one browser and confirm. That browser stops connecting; the other side
-   drops the connection too. Unlink it there as well to remove its pairing entry.
+7. **Continuous settings both ways:** change the theme or color theme on A; B updates immediately. Change a
+   player preference such as track fades or audiobook speed on B; A updates without a reload. Change a
+   relay setting on A and confirm B reflects it. Changes should not echo back and forth.
+8. **History both ways:** play a track on A, then play a different track on B. Both histories contain both
+   tracks after syncing.
+9. **Offline edits:** while B is closed, change a setting and play a track on A. Open B and confirm it picks
+   up the newer setting and merges the history. Change another setting on B before reconnecting and confirm
+   A receives it after connecting.
+10. **Unlink:** press **Unlink** on one browser and confirm. That browser stops connecting; the other side
+    drops the connection too. Unlink it there as well to remove its pairing entry.
 
 ## Live playback
 Live sync is on automatically for allowed accounts. Paired browsers keep their connections open and apply
@@ -128,7 +136,10 @@ Two browsers signed in to the same account, paired and connected.
 | Pairing 4 Expired/bad code | | Rejected on both sides after expiry |
 | Pairing 5 Automatic state copy | | B reloads with A's state paused; backup restore works |
 | Pairing 6 Continuous live sync | | No switch/button needed; stays synced after leaving Settings |
-| Pairing 7 Unlink | | Closes connection and removes pairing |
+| Pairing 7 Continuous settings both ways | | Theme/prefs/relay changes apply on the other browser without reload or echo |
+| Pairing 8 History both ways | | Tracks played on either browser merge into both histories |
+| Pairing 9 Offline edits | | Settings and history converge after reconnecting |
+| Pairing 10 Unlink | | Closes connection and removes pairing |
 | Live 1 Connect | | Connection opens automatically |
 | Live 2 Same track | | Follower paused and aligned; chip names active device |
 | Live 3 Seek | | Follower seeks; normal playback does not trigger seek |

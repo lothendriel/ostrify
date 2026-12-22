@@ -7,6 +7,8 @@ export type DeviceLinkMessageHandler = (from: string, msg: DeviceChannelMessage)
 export interface DeviceLinkContextValue extends DeviceLinkState {
   /** Account pubkey, used to store paired browsers and the active playback device per account. */
   owner: string | undefined;
+  /** True while the automatic pairing state copy is running and continuous state sync should wait. */
+  stateSyncReady: boolean;
   /** This account can link browsers (logged in and allowed past the construction gate). */
   canLink: boolean;
   /** Live sync: keep paired browsers' players in step while the link is open. */

@@ -27,10 +27,10 @@ import { AudiobookControls } from './AudiobookControls';
 import { SyncedLyrics } from './SyncedLyrics';
 import { useLyrics } from '@/hooks/useLyrics';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { readVisualiserPreference, writeVisualiserPreference, VISUALISER_CHANGE_EVENT } from '@/lib/visualiserPreference';
 
 type VisualiserStatus = 'loading' | 'active' | 'unavailable';
 type VisualiserMode = 'circle' | 'bars' | 'wave' | 'ripples' | 'vinyl' | 'tunnel' | 'lightning' | 'christmas' | 'halloween' | 'thanksgiving' | 'valentines';
-const VISUALISER_KEY = 'ostrify:visualiser-mode';
 /** Holiday visualizers are offered only while their seasonal look is active. Others are available all year. */
 const visualiserModes: { value: VisualiserMode; label: string; season?: Season }[] = [
   { value: 'circle', label: 'Circular spectrum' },
@@ -271,10 +271,8 @@ function strikeStorm(storm: StormState, width: number, height: number, strength:
 }
 
 function readVisualiserMode(): VisualiserMode {
-  try {
-    const saved = localStorage.getItem(VISUALISER_KEY);
-    return visualiserModes.find(mode => mode.value === saved)?.value ?? 'circle';
-  } catch { return 'circle'; }
+  const saved = readVisualiserPreference();
+  return visualiserModes.find(mode => mode.value === saved)?.value ?? 'circle';
 }
 
 /** Analyse a separate, inaudible CORS-enabled copy; never route the real player through Web Audio. */
@@ -853,6 +851,11 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
   // Opening the listening room is the listener's opt-in for this session.
   const [status, setStatus] = useState<VisualiserStatus>('loading');
   const [mode, setMode] = useState<VisualiserMode>(readVisualiserMode);
+  useEffect(() => {
+    const update = () => setMode(readVisualiserMode());
+    window.addEventListener(VISUALISER_CHANGE_EVENT, update);
+    return () => window.removeEventListener(VISUALISER_CHANGE_EVENT, update);
+  }, []);
   const ambientRef = useRef<HTMLDivElement>(null);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
@@ -880,7 +883,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
     if (!next) return;
     setStatus('loading');
     setMode(next);
-    try { localStorage.setItem(VISUALISER_KEY, next); } catch { /* The room still works without storage. */ }
+    writeVisualiserPreference(next);
   };
   const control = 'inline-flex size-11 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300 disabled:opacity-30';
 

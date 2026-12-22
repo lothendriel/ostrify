@@ -41,6 +41,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
 import { DeviceLinkHost } from '@/contexts/DeviceLinkHost';
 import { LiveDeviceSync } from '@/hooks/useLiveDeviceSync';
+import { DeviceStateSync } from '@/hooks/useDeviceStateSync';
 import { DevicePickerChip } from './DevicePickerChip';
 import { RoomMeshHost } from '@/contexts/RoomMeshHost';
 import { CHAT_COORDINATE, CHAT_OWNER } from '@/lib/chat';
@@ -927,6 +928,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               <ScrollArea type="always" className="app-content-scroll relative min-w-0 max-w-full flex-1 min-h-0 bg-transparent">
                 <div className="min-w-0 max-w-full overflow-x-hidden pb-6">
                   <LiveDeviceSync />
+                  <DeviceStateSync />
                   <HostSharingBanner />
                   <MemberFollowingBanner />
                   <RoomMeshHost>

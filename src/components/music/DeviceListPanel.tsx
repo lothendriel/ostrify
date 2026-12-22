@@ -309,9 +309,9 @@ export function DeviceListPanel() {
         )}
         <p className="text-xs text-muted-foreground">
           {link.status === "connected"
-            ? `Connected to ${connectedCount} paired browser${connectedCount === 1 ? "" : "s"}. Settings, queue and live playback stay in step automatically; switch the playing device from the chip above the player bar.`
+            ? `Connected to ${connectedCount} paired browser${connectedCount === 1 ? "" : "s"}. Settings, history, queue and live playback stay in step in both directions automatically; switch the playing device from the chip above the player bar.`
             : link.pairings.length > 0
-              ? "Connections reopen by themselves when both browsers are online. Live playback and state changes apply automatically."
+              ? "Connections reopen by themselves when both browsers are online. Settings, history, queue and playback changes sync in both directions automatically."
               : "Pairing sends this browser’s settings and playback and keeps live sync on automatically."}
         </p>
         {notice && (

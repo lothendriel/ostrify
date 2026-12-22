@@ -343,8 +343,17 @@ Snapshots and live playback travel only over the browser-to-browser encrypted We
 or pairing link automatically sends its saved state once the channel opens; the joining browser saves a
 local backup of its previous state, applies the copy paused, and reloads. A reconnect does not resend the
 snapshot. The snapshot JSON has `v: 1`, `app`, `prefs`, `player`, `history`, and optional `relayAuth`; a
-large snapshot is gzipped. Live sync stays on automatically for allowed accounts and applies `live`,
-`live-ask`, and `claim` messages directly to the running player. Switching the active device sends the
+large snapshot is gzipped.
+
+After pairing, shared app settings, relay authentication, player preferences (volume, loudness
+normalization, track fades, Smart Shuffle, audiobook speed, visualiser) and listening history sync
+continuously in both directions as revisioned state messages. Each field carries a logical revision and
+the originating device ID; newer revisions win and ties break deterministically by device ID. Received
+changes apply to the running app and player without a reload and are not echoed back. Listening history is
+merged by track identity so entries from both browsers are kept. On every connection, browsers exchange
+their current state and revisions to reconcile changes made while offline. Live sync applies `live`,
+`live-ask`, and `claim` messages directly to the running player; live player state includes queue, track,
+position, playing state, shuffle, repeat and the active device. Switching the active device sends the
 controlling browser's latest live state to the new active browser before the claim, and the claim carries
 its playing/paused state, so playback either resumes or stays stopped on the new device. No kind `30078`
 device snapshot events are published or read by this flow; older copies on relays are ignored.
