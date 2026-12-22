@@ -2,15 +2,19 @@ import worker from "../../worker";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type WorkerEnv = Parameters<typeof worker.fetch>[1];
+type DeviceSignalRooms = NonNullable<WorkerEnv["DEVICE_SIGNAL_ROOMS"]>;
 
 type MockEnvOptions = {
   assetResponse?: Response;
   audioShareAppOrigins?: string;
   shares?: Map<string, string>;
+  deviceSignalAppOrigins?: string;
+  deviceSignalRooms?: DeviceSignalRooms;
 };
 
 const APP_ORIGIN = "https://ostrify.studio314.us";
 const VALID_AUDIO_DETAIL_URL = `${APP_ORIGIN}/audio?track=wavlake%3A12345678-1234-1234-1234-123456789abc&title=Test&kind=music&source=wavlake`;
+const VALID_SIGNAL_ROOM = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 function mockEnv(options: MockEnvOptions = {}) {
   const storedShares = options.shares ?? new Map<string, string>();
@@ -23,6 +27,8 @@ function mockEnv(options: MockEnvOptions = {}) {
     ASSETS: { fetch: assetsFetch },
     AUDIO_SHARE_LINKS: { get, put },
     AUDIO_SHARE_APP_ORIGINS: options.audioShareAppOrigins ?? APP_ORIGIN,
+    ...(options.deviceSignalAppOrigins !== undefined ? { DEVICE_SIGNAL_APP_ORIGINS: options.deviceSignalAppOrigins } : {}),
+    ...(options.deviceSignalRooms !== undefined ? { DEVICE_SIGNAL_ROOMS: options.deviceSignalRooms } : {}),
   } satisfies WorkerEnv;
 
   return { env, assetsFetch, get, put, storedShares };
@@ -422,6 +428,115 @@ describe("/api/podcast-index/*", () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "Episode limit must be between 1 and 50" });
+  });
+});
+
+describe("/api/device-signal", () => {
+  function signalRequest(room: string | null, headers: Record<string, string> = {}): Request {
+    const query = room === null ? "" : `?room=${encodeURIComponent(room)}`;
+    return makeRequest(`/api/device-signal/ws${query}`, {
+      headers: { Origin: APP_ORIGIN, Upgrade: "websocket", ...headers },
+    });
+  }
+
+  function roomsStub() {
+    const response = new Response("forwarded", { status: 200 });
+    const fetch = vi.fn(async (_request: Request) => response);
+    const id = { name: "room-id" };
+    const idFromName = vi.fn((_name: string) => id);
+    const get = vi.fn((_id: unknown) => ({ fetch }));
+    const rooms: DeviceSignalRooms = { idFromName, get };
+    return { rooms, response, fetch, id, idFromName, get };
+  }
+
+  it("reports signaling health without touching rooms", async () => {
+    const { env } = mockEnv();
+    const response = await worker.fetch(makeRequest("/api/device-signal/health"), env);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ ok: true });
+
+    const head = await worker.fetch(makeRequest("/api/device-signal/health", { method: "HEAD" }), env);
+    expect(head.status).toBe(200);
+    expect(head.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("allows only GET and HEAD on health and only GET on the WebSocket route", async () => {
+    const { env } = mockEnv();
+    const health = await worker.fetch(makeRequest("/api/device-signal/health", { method: "POST" }), env);
+    expect(health.status).toBe(405);
+    expect(await health.json()).toEqual({ error: "Method not allowed" });
+
+    const upgrade = await worker.fetch(makeRequest(`/api/device-signal/ws?room=${VALID_SIGNAL_ROOM}`, { method: "POST" }), env);
+    expect(upgrade.status).toBe(405);
+    expect(await upgrade.json()).toEqual({ error: "Method not allowed" });
+  });
+
+  it("rejects missing, malformed and untrusted origins", async () => {
+    const { env } = mockEnv();
+
+    const missing = await worker.fetch(
+      makeRequest(`/api/device-signal/ws?room=${VALID_SIGNAL_ROOM}`, { headers: { Upgrade: "websocket" } }),
+      env,
+    );
+    expect(missing.status).toBe(403);
+    expect(await missing.json()).toEqual({ error: "Origin is not allowed" });
+
+    const untrusted = await worker.fetch(signalRequest(VALID_SIGNAL_ROOM, { Origin: "https://evil.example" }), env);
+    expect(untrusted.status).toBe(403);
+
+    const malformed = await worker.fetch(signalRequest(VALID_SIGNAL_ROOM, { Origin: `${APP_ORIGIN}/path` }), env);
+    expect(malformed.status).toBe(403);
+  });
+
+  it("allows explicitly configured app origins", async () => {
+    const { rooms, fetch } = roomsStub();
+    const { env } = mockEnv({
+      deviceSignalAppOrigins: "https://preview.example, https://ostrify.studio314.us",
+      deviceSignalRooms: rooms,
+    });
+
+    const response = await worker.fetch(signalRequest(VALID_SIGNAL_ROOM, { Origin: "https://preview.example" }), env);
+    expect(response.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a WebSocket upgrade and a valid room", async () => {
+    const { env } = mockEnv({ deviceSignalRooms: roomsStub().rooms });
+
+    const plain = await worker.fetch(makeRequest(`/api/device-signal/ws?room=${VALID_SIGNAL_ROOM}`, {
+      headers: { Origin: APP_ORIGIN },
+    }), env);
+    expect(plain.status).toBe(426);
+    expect(await plain.json()).toEqual({ error: "Expected a WebSocket upgrade" });
+
+    const missingRoom = await worker.fetch(signalRequest(null), env);
+    expect(missingRoom.status).toBe(400);
+    expect(await missingRoom.json()).toEqual({ error: "A valid room is required" });
+
+    const shortRoom = await worker.fetch(signalRequest("short"), env);
+    expect(shortRoom.status).toBe(400);
+  });
+
+  it("returns 503 when the signaling room binding is missing", async () => {
+    const { env } = mockEnv();
+    const response = await worker.fetch(signalRequest(VALID_SIGNAL_ROOM), env);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Signaling is temporarily unavailable" });
+  });
+
+  it("forwards a valid upgrade to the Durable Object for its room", async () => {
+    const { rooms, response: forwarded, fetch, id, idFromName, get } = roomsStub();
+    const { env } = mockEnv({ deviceSignalRooms: rooms });
+    const request = signalRequest(VALID_SIGNAL_ROOM);
+
+    const response = await worker.fetch(request, env);
+    expect(response).toBe(forwarded);
+    expect(idFromName).toHaveBeenCalledWith(VALID_SIGNAL_ROOM);
+    expect(get).toHaveBeenCalledWith(id);
+    expect(fetch).toHaveBeenCalledWith(request);
   });
 });
 

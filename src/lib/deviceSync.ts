@@ -21,13 +21,12 @@ function pickAppSettings(source: Record<string, unknown>): SyncedAppSettings {
 }
 
 /**
- * Encrypted, replaceable snapshot of one browser's settings and playback (NIP-78 application data).
- * Each browser has its own snapshot, identified by a random device ID kept in its local storage. Two browsers
- * on one account (for example, a preview tab and the production site) never overwrite each other.
+ * Snapshot of one browser's settings and playback, sent directly to a paired browser over the
+ * encrypted WebRTC DataChannel. Nothing about a snapshot is published to Nostr relays.
+ *
+ * Each browser has its own random device ID kept in local storage, so two browsers on one account
+ * (for example a preview tab and the production site) never share state by accident.
  */
-export const DEVICE_SYNC_KIND = 30078;
-export const DEVICE_SYNC_PREFIX = 'ostrify-device-sync-v2:';
-export const DEVICE_SYNC_ALT = 'Encrypted Ostrify device sync snapshot';
 const DEVICE_ID_KEY = 'ostrify-device-sync-device-id';
 
 /** Dispatched so the player writes its current queue and position to storage before a snapshot is read. */
@@ -42,18 +41,13 @@ export function flushPlayerState(): void {
 }
 
 /**
- * Largest plaintext snapshot that is sent, measured in UTF-8 bytes after JSON escaping.
- *
- * The signed event's content is the snapshot's NIP-44 ciphertext, and a remote signer (Amber over NIP-46) carries
- * that content inside its own NIP-44-encrypted request. NIP-44 pads messages to power-of-two steps, and each
- * encryption adds base64 growth, so a snapshot above 16 KB becomes a request too large for NIP-44 (over 65535
- * bytes). This limit keeps every layer under that size. Larger snapshots are compressed, then history is dropped.
+ * Largest plaintext snapshot text stored in a local backup before listening history is dropped.
+ * Snapshots sent over the live channel use the larger chunked channel limit instead.
  */
 export const MAX_SNAPSHOT_BYTES = 16_000;
 
 const utf8Encoder = new TextEncoder();
 
-/** NIP-44 measures plaintext in UTF-8 bytes, not characters. */
 function byteLength(text: string): number {
   return utf8Encoder.encode(text).byteLength;
 }
@@ -104,34 +98,6 @@ export function readDeviceId(): string {
     // Without storage the browser gets a new snapshot each visit.
   }
   return id;
-}
-
-/** The `d` tag for a browser's snapshot. */
-export function deviceSnapshotId(deviceId: string): string {
-  return `${DEVICE_SYNC_PREFIX}${deviceId}`;
-}
-
-/** Suffix on the `d` tag of a browser's queue event. The settings event keeps the plain browser `d` tag. */
-const QUEUE_DTAG_SUFFIX = ':queue';
-
-/** The `d` tag of the queue event that belongs with a settings event. */
-export function queueDTagFor(settingsDTag: string): string {
-  return `${settingsDTag}${QUEUE_DTAG_SUFFIX}`;
-}
-
-/** True for queue events, which are listed only as part of their browser. */
-export function isQueueDTag(dTag: string): boolean {
-  return dTag.endsWith(QUEUE_DTAG_SUFFIX);
-}
-
-/**
- * Random ID carried by both events of one send. Continue combines a settings event with a queue event only
- * when their IDs match, so copies from different sends are never mixed.
- */
-export function newBatchId(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return bytesToHex(bytes);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -186,8 +152,7 @@ export function readLocalSnapshot(owner: string): DeviceSnapshot {
   };
 }
 
-/** Write a snapshot into this browser's storage. The page must reload for the player and settings to pick it up. */
-export function writeLocalSnapshot(owner: string, snapshot: DeviceSnapshot): void {
+/** Write a snapshot into this browser's storage. The page must reload for the player and settings to pick it up. */export function writeLocalSnapshot(owner: string, snapshot: DeviceSnapshot): void {
   // The copy replaces these settings, so a setting the other browser does not have is cleared here too.
   // A Blossom list fetched from Nostr is kept when the copy has none of its own.
   const configKey = accountStorageKey(localStorage, APP_CONFIG_KEY, owner);
@@ -219,7 +184,7 @@ export function writeLocalSnapshot(owner: string, snapshot: DeviceSnapshot): voi
   else localStorage.removeItem(historyKey);
 }
 
-/** Validate decrypted snapshot content before anything is written to storage. */
+/** Validate snapshot content before anything is written to storage. */
 export function parseSnapshot(text: string): DeviceSnapshot | null {
   let parsed: unknown;
   try {
@@ -318,53 +283,40 @@ export async function gunzipFromBase64(data: string): Promise<string> {
 /** Plain JSON for a local backup. Listening history is dropped first if the text is too large. */
 export function serializePlainSnapshot(snapshot: DeviceSnapshot): string {
   const text = JSON.stringify(snapshot);
-  if (fitsInSync(text)) return text;
+  if (fitsInBackup(text)) return text;
   return JSON.stringify({ ...snapshot, history: null });
 }
 
-/** Whether text fits the Nostr snapshot limit, measured after JSON escaping. */
-function fitsInSync(text: string): boolean {
+/** Whether text fits the local backup size limit, measured after JSON escaping. */
+function fitsInBackup(text: string): boolean {
   return byteLength(JSON.stringify(text)) <= MAX_SNAPSHOT_BYTES;
 }
 
 /**
  * Whether text fits the live DataChannel. The channel splits text into chunks, so this is a
- * character limit rather than the remote-signer byte limit the Nostr path must respect.
+ * character limit rather than a byte limit.
  */
 function fitsInChannel(text: string): boolean {
   return text.length <= MAX_CHANNEL_BODY_CHARS;
 }
 
-/** Try full, compressed, then without history, checking each candidate against `fits`. */
-async function encodeSnapshot(snapshot: DeviceSnapshot, fits: (text: string) => boolean): Promise<string | null> {
+/**
+ * Serialize a snapshot for the live DataChannel. Tries, in order, the full snapshot as plain JSON,
+ * the full snapshot compressed, then the same two without listening history. Compression keeps the
+ * queue intact. Returns null only if even the compressed snapshot without history is too large.
+ */
+export async function encodeSnapshotForChannel(snapshot: DeviceSnapshot): Promise<string | null> {
   const candidates = [snapshot, { ...snapshot, history: null }];
   for (const candidate of candidates) {
     const plain = JSON.stringify(candidate);
-    if (fits(plain)) return plain;
+    if (fitsInChannel(plain)) return plain;
     const envelope = JSON.stringify({ v: COMPRESSED_SNAPSHOT_VERSION, z: 'gzip', data: await gzipToBase64(plain) });
-    if (fits(envelope)) return envelope;
+    if (fitsInChannel(envelope)) return envelope;
   }
   return null;
 }
 
-/**
- * Serialize for encryption and the Nostr sync event. Tries, in order, the full snapshot as plain JSON,
- * the full snapshot compressed, then the same two without listening history. Compression keeps the queue
- * intact. Returns null only if even the compressed snapshot without history is too large.
- */
-export async function encodeSnapshotForSync(snapshot: DeviceSnapshot): Promise<string | null> {
-  return encodeSnapshot(snapshot, fitsInSync);
-}
-
-/**
- * Serialize for the live DataChannel. The channel has no remote-signer size limit, so a much larger
- * queue and history fit; the same compression and history-dropping fallbacks still apply.
- */
-export async function encodeSnapshotForChannel(snapshot: DeviceSnapshot): Promise<string | null> {
-  return encodeSnapshot(snapshot, fitsInChannel);
-}
-
-/** Read decrypted snapshot text in either format. Returns null if it cannot be read or validated. */
+/** Read snapshot text in either the plain or compressed format. Returns null if it cannot be read or validated. */
 export async function decodeSyncedSnapshot(text: string): Promise<DeviceSnapshot | null> {
   let parsed: unknown;
   try {

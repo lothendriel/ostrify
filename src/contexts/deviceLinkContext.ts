@@ -5,13 +5,11 @@ import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 export type DeviceLinkMessageHandler = (from: string, msg: DeviceChannelMessage) => void;
 
 export interface DeviceLinkContextValue extends DeviceLinkState {
-  /** Write relays used for signaling. */
-  relays: string[];
-  /** Account pubkey, used to store the active playback device per account. */
+  /** Account pubkey, used to store paired browsers and the active playback device per account. */
   owner: string | undefined;
-  /** This account has a NIP-44 signer and at least one relay, so a link can be opened. */
+  /** This account can link browsers (logged in and allowed past the construction gate). */
   canLink: boolean;
-  /** Live sync: keep both browsers' players in step while the link is open. */
+  /** Live sync: keep paired browsers' players in step while the link is open. */
   liveSync: boolean;
   setLiveSync: (enabled: boolean) => void;
   /** Device ID that should play audio. */
@@ -27,9 +25,9 @@ export interface DeviceLinkContextValue extends DeviceLinkState {
   /** Listen for channel messages. Returns an unsubscribe function. */
   subscribe: (handler: DeviceLinkMessageHandler) => () => void;
   /**
-   * Keep the link open while the Device sync panel is visible. Returns a release function.
-   * The link listens for offers while it is open, and answering one asks the signer to decrypt it,
-   * so the host only opens it while Live sync is on or the panel is open.
+   * Keep the signaling rooms open while a panel or pairing page is visible. Returns a release
+   * function. The link only connects while Live sync is on or a screen needs it, so nothing runs in
+   * the background when it is not wanted.
    */
   acquire: () => () => void;
 }

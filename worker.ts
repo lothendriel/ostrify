@@ -1,4 +1,11 @@
 import { decompressFromEncodedURIComponent } from "lz-string";
+import {
+  DEVICE_SIGNAL_HEALTH_PATH,
+  DEVICE_SIGNAL_PATH,
+  isAllowedDeviceSignalOrigin,
+  isValidDeviceSignalRoomId,
+} from "./src/lib/deviceSignalProtocol";
+export { DeviceSignalRoom } from "./deviceSignalRoom";
 
 interface AssetFetcher {
   fetch(request: Request): Promise<Response>;
@@ -9,10 +16,21 @@ interface KvNamespace {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 }
 
+interface DeviceSignalRoomStub {
+  fetch(request: Request): Promise<Response>;
+}
+
+interface DeviceSignalRoomNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): DeviceSignalRoomStub;
+}
+
 interface Env {
   ASSETS: AssetFetcher;
   AUDIO_SHARE_LINKS: KvNamespace;
   AUDIO_SHARE_APP_ORIGINS?: string;
+  DEVICE_SIGNAL_ROOMS?: DeviceSignalRoomNamespace;
+  DEVICE_SIGNAL_APP_ORIGINS?: string;
   PODCAST_INDEX_API_KEY?: string;
   PODCAST_INDEX_API_SECRET?: string;
   /** Per-client budget for Podcast Index requests that reach upstream. Optional: unset means no limit. */
@@ -566,6 +584,34 @@ export default {
     const corsOrigin = requestOrigin && isAllowedAudioShareOrigin(requestOrigin, env)
       ? new URL(requestOrigin).origin
       : undefined;
+
+    if (url.pathname === DEVICE_SIGNAL_HEALTH_PATH) {
+      if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (url.pathname === DEVICE_SIGNAL_PATH) {
+      if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
+      const origin = request.headers.get("Origin");
+      if (!isAllowedDeviceSignalOrigin(origin, url.origin, env.DEVICE_SIGNAL_APP_ORIGINS)) {
+        return jsonResponse({ error: "Origin is not allowed" }, 403);
+      }
+      if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
+        return jsonResponse({ error: "Expected a WebSocket upgrade" }, 426);
+      }
+      const roomId = url.searchParams.get("room");
+      if (!isValidDeviceSignalRoomId(roomId)) return jsonResponse({ error: "A valid room is required" }, 400);
+      const rooms = env.DEVICE_SIGNAL_ROOMS;
+      if (!rooms) return jsonResponse({ error: "Signaling is temporarily unavailable" }, 503);
+      const stub = rooms.get(rooms.idFromName(roomId));
+      return stub.fetch(request);
+    }
 
     if (url.pathname === AUDIO_SHARE_PATH) {
       if (request.method === "OPTIONS") {

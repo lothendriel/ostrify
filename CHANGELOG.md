@@ -4,7 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-22
 
-- The **Link another device** settings panel is under construction. A large banner covers the whole panel and disables its controls for regular users, while background device-link and live-sync connection stay off. The leftover `/pair` pairing page and its unused QR-link helpers were removed.
+- Device sync is rebuilt around direct browser-to-browser connections. Pair another browser with a QR code or link; paired browsers reconnect through an ephemeral Worker signaling room without asking your signer to approve anything, and snapshots and live playback travel directly over an encrypted WebRTC data channel. Snapshots stay manual: nothing replaces this browser's state until you confirm, and the current state is saved as a local backup first. Relay-stored snapshot events and the old relay browser list are no longer used.
+- The **Link another device** panel is still under construction for regular users while this build is tested. Allowed accounts can open `/pair` from a pairing link and use the rebuilt panel; other accounts see the construction notice and stay disconnected.
 
 ## Updates — 2026-12-21
 

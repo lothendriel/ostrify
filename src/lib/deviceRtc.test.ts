@@ -2,19 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CHUNK_CHARS,
   CONNECT_TIMEOUT_MS,
-  DEVICE_SIGNAL_KIND,
   DISCONNECT_GRACE_MS,
   DeviceLink,
   MAX_CHANNEL_BODY_CHARS,
   MAX_CHUNKS,
   OFFER_TIMEOUT_MS,
-  parseDeviceSignal,
   parseWireMessage,
   splitForChannel,
   type DeviceChannelMessage,
   type DeviceLinkState,
 } from "@/lib/deviceRtc";
-import { ROOM_SIGNAL_KIND } from "@/lib/roomLiveChannel";
 
 /** Just enough of RTCPeerConnection to run DeviceLink instances against each other. */
 class FakeDC {
@@ -89,57 +86,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("parseDeviceSignal", () => {
-  it("accepts a well-formed offer", () => {
-    const payload = { from: "device-a", sig: { kind: "offer", data: "v=0..." } };
-    expect(parseDeviceSignal(payload)).toEqual(payload);
-  });
-
-  it("accepts an answer and no longer accepts per-candidate ice messages", () => {
-    expect(parseDeviceSignal({ from: "d", sig: { kind: "answer", data: "x" } })).toBeDefined();
-    expect(parseDeviceSignal({ from: "d", sig: { kind: "ice", data: "x" } })).toBeUndefined();
-  });
-
-  it("rejects an unknown kind, empty or oversized fields", () => {
-    expect(parseDeviceSignal({ from: "d", sig: { kind: "bogus", data: "x" } })).toBeUndefined();
-    expect(parseDeviceSignal({ from: "d", sig: { kind: "offer", data: "" } })).toBeUndefined();
-    expect(parseDeviceSignal({ from: "d", sig: { kind: "offer", data: "x".repeat(16_001) } })).toBeUndefined();
-    expect(parseDeviceSignal({ from: "", sig: { kind: "offer", data: "x" } })).toBeUndefined();
-    expect(parseDeviceSignal({ from: "a".repeat(129), sig: { kind: "offer", data: "x" } })).toBeUndefined();
-  });
-
-  it("rejects non-objects and missing fields", () => {
-    expect(parseDeviceSignal(null)).toBeUndefined();
-    expect(parseDeviceSignal("hello")).toBeUndefined();
-    expect(parseDeviceSignal({ from: "d" })).toBeUndefined();
-  });
-
-  it("keeps an optional device name, cleaned and capped", () => {
-    expect(parseDeviceSignal({ from: "d", name: "Chrome on Linux", sig: { kind: "offer", data: "x" } })).toEqual({
-      from: "d",
-      name: "Chrome on Linux",
-      sig: { kind: "offer", data: "x" },
-    });
-    expect(parseDeviceSignal({ from: "d", sig: { kind: "offer", data: "x" } })).toEqual({
-      from: "d",
-      sig: { kind: "offer", data: "x" },
-    });
-    // Control characters are stripped and surrounding whitespace trimmed.
-    expect(parseDeviceSignal({ from: "d", name: "  \u0000Firefox\n on Android  ", sig: { kind: "answer", data: "x" } })?.name)
-      .toBe("Firefox on Android");
-    // Over-long names are truncated to the maximum length.
-    const long = parseDeviceSignal({ from: "d", name: "A".repeat(100), sig: { kind: "offer", data: "x" } });
-    expect(long?.name).toHaveLength(64);
-    // A name that is only control characters or whitespace is omitted.
-    expect(parseDeviceSignal({ from: "d", name: " \n\t ", sig: { kind: "offer", data: "x" } })).toEqual({
-      from: "d",
-      sig: { kind: "offer", data: "x" },
-    });
-    // A non-string name is ignored rather than breaking the signal.
-    expect(parseDeviceSignal({ from: "d", name: 42, sig: { kind: "offer", data: "x" } })?.name).toBeUndefined();
-  });
-});
-
 describe("parseWireMessage and splitForChannel", () => {
   it("parses a valid part, done and request", () => {
     expect(parseWireMessage(JSON.stringify({ t: "part", id: "p1", i: 0, n: 1, d: "abc" })))
@@ -181,12 +127,6 @@ describe("parseWireMessage and splitForChannel", () => {
   it("keeps the maximum snapshot body inside the chunk limit", () => {
     expect(splitForChannel("c".repeat(MAX_CHANNEL_BODY_CHARS))).toHaveLength(MAX_CHUNKS);
     expect(splitForChannel("c".repeat(MAX_CHANNEL_BODY_CHARS + 1))).toHaveLength(MAX_CHUNKS + 1);
-  });
-});
-
-describe("kinds", () => {
-  it("device signaling does not reuse the party-room signal kind", () => {
-    expect(DEVICE_SIGNAL_KIND).not.toBe(ROOM_SIGNAL_KIND);
   });
 });
 

@@ -53,7 +53,6 @@ function makeLink(overrides: Partial<DeviceLinkContextValue> = {}) {
   const handlers = new Set<DeviceLinkMessageHandler>();
   let selectHandler: ((deviceId: string) => void) | null = null;
   const link = {
-    relays: [],
     owner: "a".repeat(64),
     canLink: true,
     liveSync: true,
@@ -70,7 +69,6 @@ function makeLink(overrides: Partial<DeviceLinkContextValue> = {}) {
     cancel: vi.fn(),
     send: vi.fn(async () => 1),
     sendTo: vi.fn(async () => true),
-    close: vi.fn(),
     activeDeviceId: mocks.deviceId,
     setActiveDeviceId: vi.fn(),
     autoplayBlocked: false,

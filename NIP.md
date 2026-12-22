@@ -321,33 +321,31 @@ must not be used to assert another person's participation. Names and avatars com
 from the author's kind 0 profile. Results are limited to listings returned by the
 reader's relays and may be incomplete. No directory event is published by default.
 
-### Device sync snapshot — NIP-78 application data (kind `30078`)
+### Device sync
 
-Each browser sends its snapshot only when its user presses "Send this browser's state". The snapshot is a
-replaceable event, with `d=ostrify-device-sync-v2:<device id>` (the device
-id is a random 16-byte hex value kept in that browser's storage) and an `alt` tag. Each send publishes one
-such event. Browsers never write each other's snapshot, so two browsers on one account cannot overwrite
-each other. The `content` is NIP-44 ciphertext of the snapshot, encrypted locally with a random 32-byte key.
-The event carries a `["key", <NIP-44 ciphertext of that key, encrypted to the account's own pubkey>]` tag, so
-the signer only ever handles the 32-byte key and never the snapshot. A reader decrypts the key with its
-signer, then decrypts `content` locally. Events without a `key` tag are older copies: their `content` is
-NIP-44 ciphertext of the snapshot, encrypted by the signer. Two-event copies from an earlier build, with a
-`batch` tag and a sibling `<device id>:queue` event, are still read by pairing them on batch ID. The plaintext
-is JSON with
-`v: 1`, `app` (theme and color palette), `prefs` (volume, loudness, track fades, Smart Shuffle,
-audiobook speed, visualiser), `player` (the saved queue, index, progress, and play state), and
-`history` (recent plays). A snapshot whose plaintext is at most 16,000 UTF-8 bytes after JSON escaping is sent as this plain JSON.
-The limit is low because the signed event's content is carried inside a remote signer's NIP-44 request, and
-NIP-44 padding and base64 growth at each layer must stay under 65,535 bytes.
-A larger snapshot is gzipped and sent as `{"v": 2, "z": "gzip", "data": "<base64 gzip of the v: 1 JSON>"}`.
-If even the compressed form is too large, `history` is dropped first. A browser's state is copied to
-another only when its user presses "Continue on this browser", which writes the chosen snapshot locally and
-reloads. Relays may retain older copies.
+Device sync does not publish Nostr events. Pairing uses a QR code or link at `/pair#<token>`; the token
+lives only in the URL fragment and carries a short-lived capability payload (`v: 1`, a random 32-byte
+base64url pairing secret `s`, the owner account pubkey `p`, the showing browser's device ID `d`, an optional
+display name `n`, and an expiry `e` ten minutes after creation). The token is never sent to Nostr or to the
+signaling service. Both browsers derive the opaque room ID from the pairing secret
+(`sha256("ostrify-device-signal-v1:" + s)`). Once a WebRTC DataChannel opens, each browser stores the
+pairing secret and the peer's device ID locally for that account, so later reconnects need no signer prompt
+and no approval dialog.
 
-### Device linking
+Signaling uses the project Worker route `/api/device-signal/ws?room=<room ID>` with one ephemeral Durable
+Object per room. A room holds at most two browsers, accepts only WebSocket connections from an allowed app
+origin, caps messages at 16 KiB, relays only SDP offers and answers, keeps no history, and expires after
+120 seconds of inactivity. The Worker never sees account keys, pairing tokens, or snapshot contents. The
+health endpoint is `/api/device-signal/health`.
 
-No event kind is used. Ostrify publishes nothing for a link. Copying state between browsers uses the
-snapshot above, with the explicit Send and Continue buttons. No secret leaves either device.
+Snapshots and live playback travel only over the browser-to-browser encrypted WebRTC DataChannel labeled
+`ostrify-device-sync`, as chunked JSON messages. A snapshot is read only when the user presses Send this
+browser's state, and nothing replaces the receiving browser's state until its user confirms; its current
+state is backed up locally first. The snapshot JSON has `v: 1`, `app`, `prefs`, `player`, `history`, and
+optional `relayAuth`; a large snapshot is gzipped. Live sync applies `live`, `live-ask`, and `claim`
+messages directly to the running player. No kind `30078` device snapshot events are published or read by
+this flow; older copies on relays are ignored. Connections use STUN only unless real-device testing shows
+TURN is needed.
 
 
 ### Ostrify friends — NIP-17 private messages

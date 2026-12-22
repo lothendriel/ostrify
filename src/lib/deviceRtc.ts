@@ -1,68 +1,17 @@
 /**
- * WebRTC link between two of the same account's devices, used to copy a snapshot without a relay
- * carrying the data. Signaling travels as ephemeral Nostr events, encrypted with NIP-44 to the
- * account's own pubkey, so only that account's signer can read them.
+ * WebRTC link between two of the same account's paired browsers, carrying snapshots and live
+ * playback state directly over an encrypted DataChannel. Signaling (one complete SDP offer/answer
+ * per connection, non-trickle) travels through the Worker's ephemeral Durable Object room.
  *
- * Signaling is non-trickle: each side gathers all its ICE candidates first, then sends one complete
- * SDP. That is one signed event per side, so a remote signer is asked only a couple of times.
- *
- * Only the snapshot travels over the DataChannel. The Nostr path ("Send this browser's state") stays
- * as the fallback when WebRTC cannot connect.
+ * Only the snapshot and live playback messages travel over the DataChannel. Pairing and
+ * reconnection never involve the account signer.
  */
+import { sanitizeDeviceName, type DeviceSignal } from "./deviceSignalProtocol";
 
-/** Ephemeral kind for device-link signaling. Distinct from the party-room signal kind (27392). */
-export const DEVICE_SIGNAL_KIND = 27394;
+export type { DeviceSignal };
 
-/** Label for the single DataChannel that carries the snapshot. */
+/** Label for the single DataChannel that carries snapshots and live playback state. */
 export const DEVICE_CHANNEL_LABEL = "ostrify-device-sync";
-
-/** A complete SDP description. There are no separate ICE messages (non-trickle). */
-export interface DeviceSignal {
-  kind: "offer" | "answer";
-  data: string;
-}
-
-/** Signaling payload, sent to the account's own pubkey. `from` is the sending device's ID. */
-export interface DeviceSignalPayload {
-  from: string;
-  /** Human-readable name for the sending browser, for example "Chrome on Linux". Optional for older clients. */
-  name?: string;
-  sig: DeviceSignal;
-}
-
-/** Longest device name accepted from a signal or used in a claim. */
-export const MAX_DEVICE_NAME_LENGTH = 64;
-
-/** Clean a device name from the wire: strip control characters, trim, cap its length. */
-export function sanitizeDeviceName(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  let cleaned = "";
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) continue;
-    cleaned += char;
-  }
-  cleaned = cleaned.trim();
-  if (!cleaned) return undefined;
-  return cleaned.slice(0, MAX_DEVICE_NAME_LENGTH);
-}
-
-/** Parse a decrypted signaling payload. Returns undefined if malformed. */
-export function parseDeviceSignal(value: unknown): DeviceSignalPayload | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const payload = value as Record<string, unknown>;
-  if (typeof payload.from !== "string" || payload.from.length === 0 || payload.from.length > 128) return undefined;
-  const sig = payload.sig as Record<string, unknown> | undefined;
-  if (!sig || typeof sig !== "object") return undefined;
-  if (sig.kind !== "offer" && sig.kind !== "answer") return undefined;
-  if (typeof sig.data !== "string" || sig.data.length === 0 || sig.data.length > 16_000) return undefined;
-  const name = sanitizeDeviceName(payload.name);
-  return {
-    from: payload.from,
-    ...(name ? { name } : {}),
-    sig: { kind: sig.kind, data: sig.data },
-  };
-}
 
 /** Largest piece of text sent in one DataChannel message. Kept well under the ~16 KiB safe size. */
 export const CHUNK_CHARS = 12_000;
@@ -178,11 +127,11 @@ function newPartId(): string {
 }
 
 /**
- * A live WebRTC link between two of this account's browsers.
+ * A live WebRTC link between two of this account's paired browsers.
  *
- * `connect()` broadcasts one offer. Another browser of the account answers it, and the DataChannel
- * opens. Both sides can then send a snapshot. If both browsers press connect at once, the higher
- * device ID yields and answers the lower one's offer.
+ * `connect()` broadcasts one offer. Another browser of the pairing answers it, and the DataChannel
+ * opens. Both sides can then send a snapshot or live state. If both browsers press connect at once,
+ * the higher device ID yields and answers the lower one's offer.
  *
  * Timers and callbacks are cleaned up when a peer drops, and after `close()` no callbacks fire.
  */
@@ -197,7 +146,7 @@ export class DeviceLink {
   /** One timer per key, e.g. "device-x:connect". Setting a key replaces its previous timer. */
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private closed = false;
-  /** Set by the caller so the link can send signaling messages through Nostr. */
+  /** Set by the caller so the link can send signaling messages through the pairing room. */
   onSignal?: (sig: DeviceSignal) => void;
   handlers: DeviceLinkHandlers;
 
@@ -220,7 +169,7 @@ export class DeviceLink {
     return this.channels.get(peer)?.readyState === "open";
   }
 
-  /** Broadcast an offer and wait for another browser of this account to answer. Returns false if not started. */
+  /** Broadcast an offer and wait for the other browser of the pairing to answer. Returns false if not started. */
   async connect(): Promise<boolean> {
     if (this.closed || !this.onSignal || this.pendingOffer || this.connectedPeers.length > 0) return false;
     const pc = new RTCPeerConnection({ iceServers: this.iceServers });

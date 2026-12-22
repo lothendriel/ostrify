@@ -28,6 +28,7 @@ const PublicMusicPlaylistPage = lazy(() => import("./pages/PublicMusicPlaylistPa
 const SavedMusicPage = lazy(() => import("./pages/LikedSongs"));
 const StreamsLibraryPage = lazy(() => import("./pages/StreamsLibraryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const PairDevicePage = lazy(() => import("./pages/PairDevicePage"));
 const HolidayThemesPage = lazy(() => import("./pages/HolidayThemesPage"));
 const PodcastsPage = lazy(() => import("./pages/PodcastsPage"));
 const CombinedPodcastEpisodesPage = lazy(() => import("./pages/PodcastsPage").then(module => ({ default: module.CombinedPodcastEpisodesPage })));
@@ -176,6 +177,7 @@ export function AppRouter() {
                     <Route path="/friends/:nip19/artists" element={<ProfileArtistsPage />} />
                     <Route path="/friends/:nip19" element={<LegacyProfileRedirect prefix="friends" />} />
                     <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/pair" element={<PairDevicePage />} />
                     <Route path="/holiday-themes" element={<HolidayThemesPage />} />
                     <Route path="/moderator" element={<ModeratorHubPage />} />
                     <Route path="/audiobook-moderation" element={<AudiobookModerationPage />} />

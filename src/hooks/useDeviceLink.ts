@@ -1,192 +1,139 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNostr } from "@nostrify/react";
-import type { NostrEvent } from "@nostrify/nostrify";
-import { verifyEvent } from "nostr-tools";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import {
-  DEVICE_SIGNAL_KIND,
-  DeviceLink,
-  parseDeviceSignal,
-  type DeviceChannelMessage,
-  type DeviceLinkState as LinkState,
-  type DeviceSignal,
-} from "@/lib/deviceRtc";
+import { DeviceLinkController, type JoinPairingResult, type LinkSnapshot } from "@/lib/deviceLinkController";
+import { readPairings, type DevicePairing, type PairingInvite } from "@/lib/devicePairings";
 import { readDeviceId } from "@/lib/deviceSync";
 import { deviceDisplayName } from "@/lib/deviceName";
-import { subscribeLive } from "@/lib/roomLiveChannel";
-
-const SIGNER_TIMEOUT_MS = 60_000;
-
-function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), SIGNER_TIMEOUT_MS);
-    promise.then(
-      value => { clearTimeout(timer); resolve(value); },
-      error => { clearTimeout(timer); reject(error); },
-    );
-  });
-}
+import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 
 export interface DeviceLinkState {
-  /** "connecting" covers our own offer waiting for an answer and a peer still opening its channel. */
+  /** True once the controller has opened signaling for the current account. */
+  ready: boolean;
+  /** "connecting" covers an open offer waiting for an answer and a peer still opening its channel. */
   status: "idle" | "connecting" | "connected";
-  /** Device IDs with an open channel. */
+  /** Device IDs with an open DataChannel. */
   peers: string[];
-  /** Names the peers sent with their signals, keyed by device ID. */
+  /** Names the peers sent when signaling, keyed by device ID. */
   peerNames: Record<string, string>;
   connect: () => void;
-  /** Withdraw our offer and drop peers that have not connected yet. Open peers stay. */
+  /** Withdraw pending offers and drop peers that have not connected yet. Open peers stay. */
   cancel: () => void;
   /** Send a message to every connected device. Resolves with how many channels took it. */
   send: (msg: DeviceChannelMessage) => Promise<number>;
   /** Send a message to one connected device. */
   sendTo: (peer: string, msg: DeviceChannelMessage) => Promise<boolean>;
+  /** Paired browsers remembered by this browser for the current account. */
+  pairings: DevicePairing[];
+  /** Start a fresh pairing invite room (QR/link) while the link is open. */
+  createPairingInvite: () => PairingInvite | null;
+  /** Close an unlinked invite room when its QR/link is dismissed. */
+  cancelPairingInvite: (secret: string) => void;
+  /** Accept a pairing token and open its signaling room. */
+  joinPairing: (token: string) => JoinPairingResult;
+  /** Leave an unlinked join room when the page is closed or the user cancels. */
+  leavePairing: (secret: string) => void;
+  /** Forget a paired browser on this browser and close its room. */
+  unlinkPairing: (secret: string) => void;
 }
 
+const EMPTY_SNAPSHOT: LinkSnapshot = { peers: [], peerNames: {}, busy: false };
+
 /**
- * Live WebRTC link between two browsers of the same account.
+ * Device Sync v2 link manager.
  *
- * Signaling events are ephemeral Nostr events (kind 27394) encrypted with NIP-44 to the account's
- * own pubkey, so only this account's signer can read them. Once the DataChannel is open, snapshots
- * travel over it directly and no more signer calls are needed.
- *
- * While enabled, this browser answers offers. It only sends an offer when `connect()` is called.
+ * Each paired browser is a separate pairwise WebSocket room on the Worker (signaling SDP only) and a
+ * WebRTC DataChannel for snapshots and live playback sync. The account signer is never used for
+ * linking or reconnecting.
  */
 export function useDeviceLink(options: {
   enabled: boolean;
-  relays: string[];
   onMessage: (from: string, msg: DeviceChannelMessage) => void;
 }): DeviceLinkState {
   const { enabled, onMessage } = options;
-  const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const [linkState, setLinkState] = useState<LinkState>({ peers: [], peerNames: {}, busy: false });
-  const linkRef = useRef<DeviceLink | undefined>(undefined);
-  /** Set when connect() is called before the link exists, so the first connect is not lost. */
-  const pendingConnectRef = useRef(false);
-  const messageRef = useRef(onMessage);
-  const relayKey = [...new Set(options.relays)].sort().join("|");
   const pubkey = user?.pubkey;
-  const active = enabled && Boolean(pubkey) && Boolean(user?.signer.nip44) && relayKey.length > 0;
+  const deviceId = useMemo(() => readDeviceId(), []);
+  const deviceName = useMemo(() => deviceDisplayName(), []);
 
+  const messageRef = useRef(onMessage);
   useEffect(() => {
     messageRef.current = onMessage;
   }, [onMessage]);
 
-  useEffect(() => {
-    if (!enabled || !pubkey || !user?.signer.nip44 || !relayKey) {
-      pendingConnectRef.current = false;
-      return;
-    }
-    const relays = relayKey.split("|");
-    const deviceId = readDeviceId();
-    // IDs of signal events we published, so our own subscription echo does not prompt the signer to decrypt them.
-    const sentIds = new Set<string>();
-    let active = true;
-    const signer = user.signer;
-    const accountPubkey = pubkey;
+  const [linkState, setLinkState] = useState<LinkSnapshot>(EMPTY_SNAPSHOT);
+  const [ready, setReady] = useState(false);
+  const [pairingsState, setPairingsState] = useState<{ owner?: string; items: DevicePairing[] }>(() => ({
+    owner: pubkey,
+    items: readPairings(pubkey),
+  }));
 
-    const sendSignal = async (sig: DeviceSignal) => {
-      if (!signer.nip44) return;
-      try {
-        const payload = JSON.stringify({ from: deviceId, name: deviceDisplayName(), sig });
-        const content = await withTimeout(
-          signer.nip44.encrypt(accountPubkey, payload),
-          "Your signer did not respond in time.",
-        );
-        const event = await withTimeout(
-          signer.signEvent({
-            kind: DEVICE_SIGNAL_KIND,
-            content,
-            created_at: Math.floor(Date.now() / 1000),
-            tags: [["p", accountPubkey], ["alt", "Ostrify browser sync signal"]],
-          }),
-          "Your signer did not respond in time.",
-        );
-        if (!active || event.pubkey !== accountPubkey) return;
-        sentIds.add(event.id);
-        if (sentIds.size > 64) sentIds.delete(sentIds.values().next().value as string);
-        await Promise.allSettled(relays.map(url => nostr.relay(url).event(event, { signal: AbortSignal.timeout(8000) })));
-      } catch {
-        // Signaling is best-effort; the offer timeout returns the UI to idle.
-      }
-    };
-
-    const link = new DeviceLink(deviceId, {
-      onState: state => {
-        if (active) setLinkState(state);
-      },
+  const controllerRef = useRef<DeviceLinkController | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = new DeviceLinkController({
+      deviceId,
+      deviceName,
+      onState: state => setLinkState(state),
+      onPairings: (owner, items) => setPairingsState({ owner, items }),
       onMessage: (from, msg) => messageRef.current(from, msg),
     });
-    link.onSignal = sig => { void sendSignal(sig); };
-    linkRef.current = link;
-    // A child effect (live sync) runs before this effect creates the link. If it asked to connect, connect now.
-    if (pendingConnectRef.current) {
-      pendingConnectRef.current = false;
-      void link.connect();
-    }
+  }
+  const controller = controllerRef.current;
 
-    const controller = new AbortController();
-    subscribeLive({
-      nostr,
-      relays,
-      signal: controller.signal,
-      filters: since => [{ kinds: [DEVICE_SIGNAL_KIND], "#p": [accountPubkey], since }],
-      onEvent: (event: NostrEvent) => {
-        if (!active || event.pubkey !== accountPubkey || sentIds.has(event.id) || !verifyEvent(event)) return;
-        if (!signer.nip44) return;
-        void (async () => {
-          try {
-            const content = await withTimeout(
-              signer.nip44!.decrypt(accountPubkey, event.content),
-              "Your signer did not respond in time.",
-            );
-            if (!active) return;
-            const payload = parseDeviceSignal(JSON.parse(content) as unknown);
-            if (!payload || payload.from === deviceId) return;
-            await link.handleSignal(payload.from, payload.sig, payload.name);
-          } catch {
-            // A signal we cannot read or parse is ignored.
-          }
-        })();
-      },
-    });
+  useEffect(() => {
+    setPairingsState({ owner: pubkey, items: readPairings(pubkey) });
+  }, [pubkey]);
 
-    return () => {
-      active = false;
-      controller.abort();
-      link.close();
-      if (linkRef.current === link) linkRef.current = undefined;
-    };
-  }, [enabled, pubkey, user, nostr, relayKey]);
+  useEffect(() => {
+    controller.setEnabled(enabled, pubkey);
+    setReady(Boolean(enabled && pubkey));
+    return () => controller.setEnabled(false, undefined);
+  }, [controller, enabled, pubkey]);
 
-  const connect = useCallback(() => {
-    const link = linkRef.current;
-    if (!link) {
-      // The link is created in an effect, which runs after child effects. Remember the request until then.
-      pendingConnectRef.current = true;
-      return;
-    }
-    // The link ignores this while it is already busy or connected, so the status cannot get stuck.
-    void link.connect();
-  }, []);
+  useEffect(() => () => controller.dispose(), [controller]);
 
-  const cancel = useCallback(() => {
-    linkRef.current?.cancel();
-  }, []);
+  const connect = useCallback(() => controller.connect(), [controller]);
+  const cancel = useCallback(() => controller.cancel(), [controller]);
+  const send = useCallback((msg: DeviceChannelMessage) => controller.send(msg), [controller]);
+  const sendTo = useCallback((peer: string, msg: DeviceChannelMessage) => controller.sendTo(peer, msg), [controller]);
 
-  const send = useCallback((msg: DeviceChannelMessage) => {
-    return linkRef.current?.broadcast(msg) ?? Promise.resolve(0);
-  }, []);
+  const createPairingInvite = useCallback(() => {
+    if (!pubkey) return null;
+    return controller.createInvite(pubkey);
+  }, [controller, pubkey]);
+  const cancelPairingInvite = useCallback((secret: string) => {
+    controller.cancelInvite(secret);
+  }, [controller]);
+  const joinPairing = useCallback((token: string): JoinPairingResult => {
+    if (!pubkey) return { ok: false, reason: "Log in to link another device." };
+    return controller.joinPairing(token, pubkey);
+  }, [controller, pubkey]);
+  const leavePairing = useCallback((secret: string) => {
+    controller.leaveJoin(secret);
+  }, [controller]);
+  const unlinkPairing = useCallback((secret: string) => {
+    if (!pubkey) return;
+    controller.unlinkPairing(pubkey, secret);
+  }, [controller, pubkey]);
 
-  const sendTo = useCallback((peer: string, msg: DeviceChannelMessage) => {
-    return linkRef.current?.send(peer, msg) ?? Promise.resolve(false);
-  }, []);
-
-  // When the link is not active, report idle without waiting for an effect to reset state.
-  const visible = active ? linkState : { peers: [], peerNames: {}, busy: false };
+  const pairings = pairingsState.owner === pubkey ? pairingsState.items : readPairings(pubkey);
+  const visible = enabled ? linkState : EMPTY_SNAPSHOT;
   const status: DeviceLinkState["status"] =
     visible.peers.length > 0 ? "connected" : visible.busy ? "connecting" : "idle";
 
-  return { status, peers: visible.peers, peerNames: visible.peerNames, connect, cancel, send, sendTo };
+  return {
+    ready,
+    status,
+    peers: visible.peers,
+    peerNames: visible.peerNames,
+    connect,
+    cancel,
+    send,
+    sendTo,
+    pairings,
+    createPairingInvite,
+    cancelPairingInvite,
+    joinPairing,
+    leavePairing,
+    unlinkPairing,
+  };
 }

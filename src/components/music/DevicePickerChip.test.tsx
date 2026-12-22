@@ -21,7 +21,6 @@ function makeLink(overrides: Partial<DeviceLinkContextValue> = {}) {
   const release = vi.fn();
   const acquire = vi.fn(() => release);
   const link = {
-    relays: [],
     owner: "a".repeat(64),
     canLink: true,
     liveSync: true,

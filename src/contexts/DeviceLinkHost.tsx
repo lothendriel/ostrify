@@ -1,36 +1,24 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { DeviceLinkContext, type DeviceLinkContextValue, type DeviceLinkMessageHandler } from "@/contexts/deviceLinkContext";
-import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDeviceLink } from "@/hooks/useDeviceLink";
-import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
 import { readActiveDevice, readLiveSyncFlag, writeActiveDevice, writeLiveSyncFlag } from "@/lib/deviceLive";
 import { isModeratorHubUser } from "@/lib/moderatorHub";
 import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 
 /**
- * One WebRTC link per account for the whole app, shared by the device list and live sync.
- * Opening a second link to the same peer would make the two halves of the app fight over the channel.
+ * One device-link manager per account for the whole app, shared by the pairing pages, device panel
+ * and live sync. Each paired browser has its own signaling room and WebRTC channel.
  *
- * The link is only enabled while Live sync is on or the Device sync panel is open. While enabled it
- * listens for offers from the account's other browsers and answers them (which asks the signer to
- * decrypt the offer), so it is not kept on otherwise.
+ * The rooms are only open while Live sync is on or a screen acquires the link, so no connection sits
+ * in the background otherwise.
  */
 export function DeviceLinkHost({ children }: { children: ReactNode }) {
   const { user } = useCurrentUser();
-  const { config } = useAppContext();
   const pubkey = user?.pubkey;
 
-  const relays = useMemo(() => {
-    const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
-    return [...new Set([
-      ...config.relayMetadata.relays.filter(relay => relay.write && !excluded.has(normalizeRelayAddress(relay.url))).map(relay => relay.url),
-      ...(pubkey ? getUserRelayUrls(config.userRelayMetadata, config.userRelayPubkey, pubkey, 'write', config.excludedUserRelays, 'both') : []),
-    ])].sort();
-  }, [config, pubkey]);
-
   const allowed = isModeratorHubUser(pubkey);
-  const canLink = allowed && Boolean(user?.signer.nip44) && relays.length > 0;
+  const canLink = allowed && Boolean(pubkey);
 
   const [liveSyncState, setLiveSyncState] = useState<{ owner: string | undefined; enabled: boolean }>(() => ({
     owner: pubkey,
@@ -73,7 +61,7 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // How many mounted parts of the UI (the Device sync panel) need the link open.
+  // How many mounted parts of the UI (the device panel, pairing page, device picker) need the link open.
   const [panelUsers, setPanelUsers] = useState(0);
   const acquire = useCallback(() => {
     setPanelUsers(count => count + 1);
@@ -94,12 +82,11 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
   }, []);
 
   const enabled = canLink && (liveSync || panelUsers > 0);
-  const link = useDeviceLink({ enabled, relays, onMessage });
+  const link = useDeviceLink({ enabled, onMessage });
 
   const value = useMemo<DeviceLinkContextValue>(
     () => ({
       ...link,
-      relays,
       owner: pubkey,
       canLink,
       liveSync,
@@ -113,7 +100,7 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
       subscribe,
       acquire,
     }),
-    [link, relays, pubkey, canLink, liveSync, setLiveSync, activeDeviceId, setActiveDeviceId, autoplayBlocked, setAutoplayBlocked, selectDevice, registerSelectDevice, subscribe, acquire],
+    [link, pubkey, canLink, liveSync, setLiveSync, activeDeviceId, setActiveDeviceId, autoplayBlocked, setAutoplayBlocked, selectDevice, registerSelectDevice, subscribe, acquire],
   );
 
   return <DeviceLinkContext.Provider value={value}>{children}</DeviceLinkContext.Provider>;
