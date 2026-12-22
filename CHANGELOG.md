@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-22
+
+- The **Link another device** settings panel is under construction. A large banner covers the whole panel and disables its controls for regular users, while background device-link and live-sync connection stay off. The pairing page shows the same notice.
+
 ## Updates — 2026-12-21
 
 - The profile editor loads again when some read relays are unreachable or slow. It still refuses to treat an incomplete lookup as "no profile yet", so an existing profile is never overwritten from a partial read.

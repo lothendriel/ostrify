@@ -17,6 +17,7 @@ import { useDeviceLinkContext } from '@/contexts/deviceLinkContext';
 import { Switch } from '@/components/ui/switch';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getUserRelayUrls, normalizeRelayAddress } from '@/lib/appRelays';
+import { isModeratorHubUser } from '@/lib/moderatorHub';
 import { queryLibraryEventsSafe } from '@/lib/libraryQuery';
 import { decryptDeviceEvent, forgetBrowser, SYNC_KEY_TAG, sendThisBrowserState } from '@/lib/deviceSyncActions';
 import { partitionByAge, DEVICE_LIST_MAX_AGE_DAYS } from '@/lib/deviceListAge';
@@ -112,6 +113,7 @@ export function DeviceListPanel() {
   const liveReplyRef = useRef(false);
   useEffect(() => { pendingRef.current = pending; }, [pending]);
   const pubkey = user?.pubkey;
+  const canUse = isModeratorHubUser(pubkey);
 
   const excluded = new Set([...config.excludedUserRelays.read, ...config.excludedUserRelays.write].map(normalizeRelayAddress));
   const relays = [...new Set([
@@ -124,7 +126,7 @@ export function DeviceListPanel() {
   // Reads happen on open and on Refresh only, and never require the signer.
   const query = useQuery({
     queryKey: listKey,
-    enabled: !!pubkey && relays.length > 0,
+    enabled: canUse && !!pubkey && relays.length > 0,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }): Promise<DeviceEntry[]> => {
@@ -228,9 +230,15 @@ export function DeviceListPanel() {
     handleLiveMessageRef.current = handleLiveMessage;
   });
   const { subscribe, acquire } = link;
-  useEffect(() => subscribe((from, msg) => handleLiveMessageRef.current(from, msg)), [subscribe]);
+  useEffect(() => {
+    if (!canUse) return;
+    return subscribe((from, msg) => handleLiveMessageRef.current(from, msg));
+  }, [subscribe, canUse]);
   // Keep the link open while this panel is visible, so Connect live works with Live sync off.
-  useEffect(() => acquire(), [acquire]);
+  useEffect(() => {
+    if (!canUse) return;
+    return acquire();
+  }, [acquire, canUse]);
 
   if (!user) return <p className="text-sm text-muted-foreground">Log in to see your browsers.</p>;
   if (!user.signer.nip44) return <p role="alert" className="text-sm text-destructive">Your signer does not support encryption (NIP-44), so browsers cannot sync. Use a signer that supports NIP-44.</p>;

@@ -5,6 +5,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDeviceLink } from "@/hooks/useDeviceLink";
 import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
 import { readActiveDevice, readLiveSyncFlag, writeActiveDevice, writeLiveSyncFlag } from "@/lib/deviceLive";
+import { isModeratorHubUser } from "@/lib/moderatorHub";
 import type { DeviceChannelMessage } from "@/lib/deviceRtc";
 
 /**
@@ -28,17 +29,18 @@ export function DeviceLinkHost({ children }: { children: ReactNode }) {
     ])].sort();
   }, [config, pubkey]);
 
-  const canLink = Boolean(user?.signer.nip44) && relays.length > 0;
+  const allowed = isModeratorHubUser(pubkey);
+  const canLink = allowed && Boolean(user?.signer.nip44) && relays.length > 0;
 
   const [liveSyncState, setLiveSyncState] = useState<{ owner: string | undefined; enabled: boolean }>(() => ({
     owner: pubkey,
-    enabled: pubkey ? readLiveSyncFlag(pubkey) : false,
+    enabled: allowed && pubkey ? readLiveSyncFlag(pubkey) : false,
   }));
   // Read straight from storage when the account changed, so switching accounts never shows the previous one's setting.
-  const liveSync = liveSyncState.owner === pubkey ? liveSyncState.enabled : pubkey ? readLiveSyncFlag(pubkey) : false;
+  const liveSync = allowed && (liveSyncState.owner === pubkey ? liveSyncState.enabled : pubkey ? readLiveSyncFlag(pubkey) : false);
 
   const setLiveSync = useCallback((enabled: boolean) => {
-    if (!pubkey) return;
+    if (!pubkey || !isModeratorHubUser(pubkey)) return;
     writeLiveSyncFlag(pubkey, enabled);
     setLiveSyncState({ owner: pubkey, enabled });
   }, [pubkey]);

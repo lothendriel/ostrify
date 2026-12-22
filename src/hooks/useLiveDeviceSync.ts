@@ -280,9 +280,9 @@ export function LiveDeviceSync(): null {
 
   useEffect(() => {
     const register = link.registerSelectDevice;
-    if (!register) return;
+    if (!register || !link.canLink) return;
     return register(selectDevice);
-  }, [link.registerSelectDevice, selectDevice]);
+  }, [link.registerSelectDevice, link.canLink, selectDevice]);
 
   /** Handle a claim from another device: it says who should be playing now. */
   const handleClaim = useCallback((active: string) => {

@@ -24,7 +24,9 @@ import { useSeasonalThemeActive } from "@/hooks/useSeasonalThemeActive";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COLOR_THEMES, DEFAULT_COLOR_THEME, hasFreeHolidayThemes, isHolidayTheme, type ColorTheme } from "@/lib/colorThemes";
+import { isModeratorHubUser } from "@/lib/moderatorHub";
 import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
+import { UnderConstructionOverlay } from "@/components/UnderConstructionOverlay";
 
 /** Collapsible sections on the Relays tab, used by Expand all and Collapse all. */
 const RELAY_SECTION_IDS = ['ostrify-relays', 'relay-health', 'nip65-relays', 'relay-auth', 'blossom-servers'];
@@ -47,6 +49,7 @@ const SettingsPage = () => {
   const privacy = useProfilePrivacy();
   const { toast } = useToast();
   const { loudnessNormalization, setLoudnessNormalization, trackFades, setTrackFades } = usePlayer();
+  const canUseDeviceLink = isModeratorHubUser(user?.pubkey);
   const directoryIssues: PageStatusIssue[] = user && directory.hasReadRelays && directory.isError ? [{ label: "Could not check your current directory listing" }] : [];
   const privacyIssues: PageStatusIssue[] = [
     ...(user && privacy.isError ? [{ label: "Could not load your Ostrify privacy preferences" }] : []),
@@ -140,12 +143,15 @@ const SettingsPage = () => {
 
         </TabsContent>
         <TabsContent value="privacy" className="mt-0 space-y-6">
-      <Card>
-        <CardHeader>
+      <Card className="relative overflow-hidden">
+        {!canUseDeviceLink && (
+          <UnderConstructionOverlay description="Linking another device is temporarily disabled while we finish building it. Nothing connects or syncs from this panel for now." />
+        )}
+        <CardHeader inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
           <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link another device</CardTitle>
           <CardDescription>Use Ostrify on another device with the same account. Connect live to send this browser&rsquo;s state directly, or send it through your relays and continue on another browser. Ostrify does not send your key. Snapshot sync is manual: nothing is sent until you press a button. Live sync keeps your browsers in step only while you have it switched on.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-6" inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
           <div className="space-y-3">
             <h3 className="text-sm font-medium">Your browsers</h3>
             <p className="text-xs text-muted-foreground">Each browser saves its own settings and playback. Continue on a browser to copy its state into this one. Nothing changes until you choose.</p>

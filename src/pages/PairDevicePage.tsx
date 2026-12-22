@@ -5,7 +5,9 @@ import { Smartphone, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { isModeratorHubUser } from '@/lib/moderatorHub';
 import { parseLinkHash } from '@/lib/deviceSync';
+import { UnderConstructionOverlay } from '@/components/UnderConstructionOverlay';
 
 // The login dialog is large and only needed after a tap, so it loads on demand.
 const AuthDialog = lazy(() => import('@/components/auth/AuthDialog'));
@@ -21,16 +23,20 @@ export default function PairDevicePage() {
   const [loginOpen, setLoginOpen] = useState(false);
   const link = useMemo(() => parseLinkHash(location.hash), []);
 
+  const canUseDeviceLink = isModeratorHubUser(user?.pubkey);
   const mismatch = !!user && !!link && user.pubkey !== link.pubkey;
 
   return (
     <div className="p-4 sm:p-6 max-w-md mx-auto">
-      <Card>
-        <CardHeader>
+      <Card className="relative overflow-hidden">
+        {!canUseDeviceLink && (
+          <UnderConstructionOverlay description="Linking another device is temporarily disabled while we finish building it." />
+        )}
+        <CardHeader inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
           <CardTitle className="flex items-center gap-2"><Smartphone className="size-5 text-primary" aria-hidden="true" /> Link your device</CardTitle>
           <CardDescription>This page connects this phone to the account on your computer. No key is ever sent between them.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4" inert={!canUseDeviceLink} aria-hidden={!canUseDeviceLink}>
           {!link && (
             <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
               <AlertTriangle className="size-4 mt-0.5 shrink-0" aria-hidden="true" />
