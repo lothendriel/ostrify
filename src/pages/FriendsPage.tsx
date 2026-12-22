@@ -108,7 +108,7 @@ function FollowedPeopleList({ pubkey }: { pubkey: string }) {
   const visiblePeople = showAll ? followedPubkeys : followedPubkeys.slice(0, 6);
   const mutualPeople = useMutualPeople(pubkey, privacy.isLoading || privacy.isError || privacy.privacyUnknown || privacy.isHidden('people') ? [] : visiblePeople);
   const listLoading = isOwner ? ownPeople.isLoading : people.isLoading;
-  const listError = isOwner ? ownPeople.isError && !ownPeople.data : people.isError;
+  const listError = isOwner ? ownPeople.isError && ownPeople.data === undefined : people.isError;
   const listFetching = isOwner ? ownPeople.isFetching : people.isFetching;
   const listIncomplete = isOwner ? ownPeople.isPartial || ownPeople.isError : !!people.data?.failedRelays.length || people.data?.incomplete;
   const refetchList = isOwner ? ownPeople.refetch : people.refetch;

@@ -51,7 +51,7 @@ export default function MyProfile() {
   const artists = useFollowedArtists();
   const followedPeople = useFollowedPeople();
   // A background refresh can fail after we already have the saved follow list; keep showing it.
-  const followedPeopleError = followedPeople.isError && !followedPeople.data;
+  const followedPeopleError = followedPeople.isError && followedPeople.data === undefined;
   const privacy = useProfilePrivacy();
   const visiblePeople = showAllPeople ? followedPeople.people : followedPeople.people.slice(0, 6);
   const mutualPeople = useMutualPeople(user?.pubkey, privacy.isLoading || privacy.isError || privacy.isHidden('people') ? [] : visiblePeople);

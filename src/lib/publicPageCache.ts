@@ -267,6 +267,7 @@ function isValidPublicQueryData(queryKey: QueryKey, value: unknown): boolean {
   if (value.event !== undefined) {
     const event = value.event;
     if (!isRecord(event) || typeof event.pubkey !== "string" || event.pubkey.toLowerCase() !== pubkey.toLowerCase()) return false;
+    if (typeof event.id !== "string" || event.kind !== 0 || typeof event.created_at !== "number") return false;
     if (typeof event.content !== "string" || !Array.isArray(event.tags)) return false;
   }
   if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
