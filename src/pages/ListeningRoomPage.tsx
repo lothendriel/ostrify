@@ -4,17 +4,39 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSeoMeta } from "@unhead/react";
 import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { UnderConstructionOverlay } from "@/components/UnderConstructionOverlay";
 import { RoomView } from "@/components/music/party-room/RoomView";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { joinedRoomToInvite, readJoinedRooms, rememberRoomOnDevice, roomFromJoined, retryRoomInviteLookup, useInvitedRoom, useListeningRoomInvite, useListeningRooms } from "@/hooks/useListeningRooms";
 import { useRoomPlaybackFeed } from "@/hooks/useListeningRoomPlayback";
 import { newestRoom, roomFromInvite, withLiveQueue } from "@/lib/partyRoomView";
+import { isPartyRoomsAllowedUser } from "@/lib/partyRoomAccess";
 import { cn } from "@/lib/utils";
 
 /** How often a room's record is refreshed while it is open, so a host's queue update arrives without a reload. */
 const ROOM_POLL_MS = 45_000;
 
 export default function ListeningRoomPage() {
+  const { user } = useCurrentUser();
+  useSeoMeta({ title: "Ostrify Party Rooms" });
+  if (!user || !isPartyRoomsAllowedUser(user.pubkey)) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-6">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-wider text-primary">Ostrify Party Rooms</p>
+          <h1 className="mt-2 text-4xl font-bold tracking-tight">Party Rooms</h1>
+        </div>
+        <Card className="relative min-h-52 overflow-hidden">
+          <UnderConstructionOverlay description="Party Rooms are temporarily unavailable while we finish building them." />
+        </Card>
+      </div>
+    );
+  }
+  return <ListeningRoomPageInner />;
+}
+
+function ListeningRoomPageInner() {
   const { roomId = "" } = useParams<{ roomId: string }>();
   const [searchParams] = useSearchParams();
   const hostParam = searchParams.get("host");

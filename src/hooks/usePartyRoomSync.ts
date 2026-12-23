@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
+import { isPartyRoomsAllowedUser } from "@/lib/partyRoomAccess";
 import { getUserRelayUrls, normalizeRelayAddress } from "@/lib/appRelays";
 import { isNewerReplaceableEvent, nextLibraryTimestamp, queryLibraryEventsSafe, recentLibraryEvent, rememberLibraryWrite } from "@/lib/libraryQuery";
 import { canonicalJson } from "@/lib/canonicalJson";
@@ -102,6 +103,10 @@ function useCoordinator() {
 
   useEffect(() => {
     if (!user?.pubkey) return;
+    if (!isPartyRoomsAllowedUser(user.pubkey)) {
+      setState({ status: "local" });
+      return;
+    }
     const pubkey = user.pubkey;
     if (!user.signer.nip44) {
       setState({ status: "error", message: "Your signer needs NIP-44 encryption to sync party rooms privately." });
@@ -241,7 +246,7 @@ function useCoordinator() {
 
   // Local changes request a fresh read before writing, once a burst of edits has settled.
   useEffect(() => {
-    if (!user?.pubkey) return;
+    if (!user?.pubkey || !isPartyRoomsAllowedUser(user.pubkey)) return;
     let timer: number | null = null;
     const schedule = () => {
       if (timer !== null) window.clearTimeout(timer);

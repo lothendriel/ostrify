@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-22
 
+- Party Rooms are under construction for regular accounts. The sidebar entry is covered by an under-construction banner and the room pages are unavailable until the feature is finished; allowlisted accounts can still open and test them.
 - **Local Files** lets you play music stored on your device through Ostrify without uploading it. Add individual audio files or a folder from the sidebar; tracks, artists, albums, duration and embedded cover art are read on your device, and the imported copies live in this browser’s IndexedDB storage. Local files work with the queue, shuffle, repeat, fades and listening room, but stay on that browser: they are not sent to Blossom or relays, shared to Nostr, synced to other browsers, shown in listening statuses or shared in party rooms. Use **Protect storage** on the Local Files page to ask the browser to keep the library when disk space runs low; clearing site data removes imported copies while leaving your originals untouched.
 
 - Device sync is rebuilt around direct browser-to-browser connections and is available to all signed-in accounts. Pair another browser with a QR code or link; paired browsers reconnect through an ephemeral Worker signaling room without asking your signer to approve anything, and state, history and playback travel directly over an encrypted WebRTC data channel. Relay-stored snapshot events and the old relay browser list are no longer used.
