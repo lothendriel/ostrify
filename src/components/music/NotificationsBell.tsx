@@ -23,6 +23,7 @@ import {
   NOTIFICATION_STORE_PREFIX,
   NOSTR_TRACK_KINDS,
   OSTRIFY_FOLLOW_SET_IDS,
+  clearNotificationStore,
   emptyNotificationStore,
   mergeNotifications,
   parseLatestRooms,
@@ -256,7 +257,7 @@ function useNotificationsModel(active = false) {
     const currentAuthors = [...new Set(followQuery.data.map(event => event.pubkey))];
     const newNotifications: AppNotification[] = previous.initialized
       ? followQuery.data
-          .filter(event => !previous.knownFollowers.includes(event.pubkey))
+          .filter(event => !previous.knownFollowers.includes(event.pubkey) && !previous.clearedIds.includes(event.id))
           .map(event => ({ type: 'follow', id: event.id, pubkey: event.pubkey, createdAt: event.created_at, read: false }))
       : [];
     const next: NotificationStore = {
@@ -279,7 +280,7 @@ function useNotificationsModel(active = false) {
     let changed = false;
     const add = (incoming: AppNotification[]) => {
       if (!incoming.length) return;
-      const existing = new Set(next.notifications.map(item => item.id));
+      const existing = new Set([...next.notifications.map(item => item.id), ...next.clearedIds]);
       const fresh = incoming.filter(item => !existing.has(item.id));
       if (!fresh.length) return;
       next = { ...next, notifications: mergeNotifications(next.notifications, fresh) };
@@ -340,13 +341,16 @@ function useNotificationsModel(active = false) {
   const unreadCount = store.notifications.filter(notification => !notification.read).length;
   const markAllRead = () => {
     if (!userPubkey) return;
-    const next = { ...store, notifications: store.notifications.map(notification => ({ ...notification, read: true })) };
+    const current = readStore(userPubkey);
+    if (current.notifications.length === 0) return;
+    const next = { ...current, notifications: current.notifications.map(notification => ({ ...notification, read: true })) };
     writeStore(userPubkey, next);
   };
   const clearNotifications = () => {
-    if (!userPubkey || store.notifications.length === 0) return;
-    const next = { ...store, notifications: [] };
-    writeStore(userPubkey, next);
+    if (!userPubkey) return;
+    const current = readStore(userPubkey);
+    if (current.notifications.length === 0) return;
+    writeStore(userPubkey, clearNotificationStore(current));
   };
 
   const tuniverseTotal = extrasQuery.data?.followed.tuniverseFeedIds.length ?? 0;

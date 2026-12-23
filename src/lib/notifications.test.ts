@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { finalizeEvent, generateSecretKey } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import {
+  clearNotificationStore,
   emptyNotificationStore,
   mergeNotifications,
   parseLatestRooms,
@@ -432,5 +433,13 @@ describe('notification store', () => {
     expect(merged.filter(item => item.id === 'f1')).toHaveLength(1);
     expect(merged.find(item => item.id === 'f1')?.read).toBe(false);
     expect(merged.find(item => item.id === 'z1')?.createdAt).toBe(200);
+  });
+
+  it('remembers cleared notification ids across reloads', () => {
+    const store = parseNotificationStore(JSON.stringify({ notifications: [follow, zap], clearedIds: ['old'] }));
+    const cleared = clearNotificationStore(store);
+    expect(cleared.notifications).toEqual([]);
+    expect(cleared.clearedIds).toEqual(['old', 'f1', 'z1']);
+    expect(parseNotificationStore(JSON.stringify(cleared)).clearedIds).toEqual(['old', 'f1', 'z1']);
   });
 });

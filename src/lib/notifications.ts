@@ -23,6 +23,7 @@ export const NOSTR_TRACK_KINDS: readonly number[] = MUSIC_TRACK_KINDS;
 const FOLLOW_SET_IDS = OSTRIFY_FOLLOW_SET_IDS;
 const NOTIFICATION_LIMIT = 100;
 const KNOWN_ZAP_LIMIT = 200;
+const CLEARED_ID_LIMIT = 500;
 const MODERATION_SEEN_LIMIT = 1000;
 const WATERMARK_LIMIT = 500;
 const ZAP_MESSAGE_LIMIT = 140;
@@ -89,6 +90,8 @@ export interface NotificationStore {
   initialized: boolean;
   knownFollowers: string[];
   notifications: AppNotification[];
+  /** Ids of notifications cleared by the user, so sources cannot recreate them. */
+  clearedIds: string[];
   /** Room address (`host:roomId`) -> created_at of the live record already seen. */
   roomLiveSeen: Record<string, number>;
   roomsInitialized: boolean;
@@ -108,6 +111,7 @@ export function emptyNotificationStore(): NotificationStore {
     initialized: false,
     knownFollowers: [],
     notifications: [],
+    clearedIds: [],
     roomLiveSeen: {},
     roomsInitialized: false,
     zapSince: null,
@@ -263,6 +267,7 @@ export function parseNotificationStore(raw: string | null): NotificationStore {
     initialized: value.initialized === true,
     knownFollowers,
     notifications,
+    clearedIds: filterStrings(value.clearedIds, CLEARED_ID_LIMIT),
     roomLiveSeen,
     roomsInitialized: value.roomsInitialized === true,
     zapSince: typeof value.zapSince === 'number' && Number.isFinite(value.zapSince) ? value.zapSince : null,
@@ -286,6 +291,18 @@ export function mergeNotifications(existing: AppNotification[], incoming: AppNot
   return [...byId.values()]
     .sort((left, right) => right.createdAt - left.createdAt)
     .slice(0, NOTIFICATION_LIMIT);
+}
+
+/**
+ * Clear the visible list while remembering the cleared ids. Sources keep their own "already
+ * seen" watermarks, which are bounded or can be reset by relays; remembering the ids stops a
+ * cleared notification from being recreated by a later check.
+ */
+export function clearNotificationStore(store: NotificationStore): NotificationStore {
+  if (store.notifications.length === 0) return store;
+  const clearedIds = [...new Set([...store.clearedIds, ...store.notifications.map(item => item.id)])]
+    .slice(-CLEARED_ID_LIMIT);
+  return { ...store, notifications: [], clearedIds };
 }
 
 export interface OwnFollows {
