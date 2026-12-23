@@ -377,7 +377,7 @@ function useAuthorInfo(pubkey: string | undefined) {
 }
 
 function RowShell({ read, children }: { read: boolean; children: ReactNode }) {
-  return <article className="flex items-center gap-3 rounded-xl border border-border/70 bg-card p-3">
+  return <article className="flex min-w-0 max-w-full items-center gap-3 rounded-xl border border-border/70 bg-card p-3">
     {children}
     {!read && <span aria-label="Unread" className="size-2 shrink-0 rounded-full bg-primary" />}
   </article>;
@@ -410,7 +410,7 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
     case 'follow':
       return <RowShell read={notification.read}>
         <AuthorAvatar name={author.name} avatar={author.avatar} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <Link to={`/${nip19.npubEncode(notification.pubkey)}`} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
           <p className="text-sm text-muted-foreground">followed you on Ostrify</p>
           <NotificationTime createdAt={notification.createdAt} />
@@ -420,7 +420,7 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
       const roomLink = `/rooms/${encodeURIComponent(notification.roomId)}?host=${encodeURIComponent(notification.host)}`;
       return <RowShell read={notification.read}>
         <AuthorAvatar name={author.name} avatar={author.avatar} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <Link to={roomLink} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
           <p className="flex items-center gap-1 text-sm text-muted-foreground"><Radio className="size-3.5 text-primary" /> started a party room</p>
           <NotificationTime createdAt={notification.createdAt} />
@@ -430,7 +430,7 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
     case 'zap':
       return <RowShell read={notification.read}>
         {notification.sender ? <AuthorAvatar name={author.name} avatar={author.avatar} /> : <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Zap className="size-5 text-primary" /></div>}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           {notification.sender
             ? <Link to={`/${nip19.npubEncode(notification.sender)}`} onClick={close} className="font-semibold hover:underline">{author.name}</Link>
             : <span className="font-semibold">Someone</span>}
@@ -450,7 +450,7 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
         {notification.source === 'nostr'
           ? <AuthorAvatar name={author.name} avatar={author.avatar} />
           : <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Disc3 className="size-5 text-primary" /></div>}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <Link to={link} onClick={close} className="font-semibold hover:underline">{notification.source === 'nostr' ? author.name : notification.artist}</Link>
           <p className="text-sm text-muted-foreground">{sourceText}</p>
           {notification.itemTitle && <p className="truncate text-sm">“{notification.itemTitle}”</p>}
@@ -464,7 +464,7 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
         : (notification.action === 'block' ? 'took down an audiobook' : 'restored an audiobook');
       return <RowShell read={notification.read}>
         <AuthorAvatar name={author.name} avatar={author.avatar} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <Link to="/moderator" onClick={close} className="font-semibold hover:underline">{author.name}</Link>
           <p className="flex items-center gap-1 text-sm text-muted-foreground"><ShieldAlert className="size-3.5 text-primary" /> {detail}</p>
           <NotificationTime createdAt={notification.createdAt} />
@@ -516,7 +516,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         {store.notifications.length > 0 && <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs text-destructive hover:text-destructive" onClick={clearNotifications}><Trash2 className="mr-1 size-3.5" /> Clear</Button>}
       </div>
     </SheetHeader>
-    <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4">
+    <ScrollArea type="always" className="min-h-0 flex-1 px-4 py-4 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0 [&_[data-slot=scroll-area-viewport]>div]:max-w-full">
       {!user ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in for notifications</p><p className="mt-1 text-sm text-muted-foreground">Ostrify notifications will appear here.</p></div>
         : !relayKey ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Notifications unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to check for Ostrify updates.</p></div>
           : followQuery.isLoading || extrasQuery.isLoading ? <div className="space-y-3" aria-label="Loading notifications"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div>
