@@ -18,8 +18,9 @@ const _SIGNAL_TIMEOUT_MS = 15_000;
 /** If the Worker signaling room is not ready by then, start offers over Nostr as the fallback. */
 const PARTY_SIGNAL_FALLBACK_MS = 1_500;
 /**
- * Remote signers wait much longer for the Worker room before offering over Nostr: each fallback
- * offer is a signature approval, while the Worker signaling room costs none.
+ * Remote signers wait much longer for the Worker room to finish connecting before offering over
+ * Nostr: each fallback offer is a signature approval, while the Worker signaling room costs none.
+ * A Worker room that disconnects starts the fallback immediately instead.
  */
 const PARTY_SIGNAL_REMOTE_FALLBACK_MS = 15_000;
 
@@ -209,6 +210,21 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       void meshRef.current.handleSignal(payload.from, payload.sig);
     };
 
+    // The same signal reaches every app write relay and can be replayed on reconnect. Each offer
+    // delivered again could trigger another signed answer, so handle each event id only once.
+    const seenSignals = new Map<string, number>();
+    const firstSignalDelivery = (id: string): boolean => {
+      const now = Date.now();
+      for (const [key, at] of seenSignals) if (now - at > 60_000) seenSignals.delete(key);
+      if (seenSignals.has(id)) return false;
+      seenSignals.set(id, now);
+      if (seenSignals.size > 512) {
+        const oldest = seenSignals.keys().next().value;
+        if (oldest !== undefined) seenSignals.delete(oldest);
+      }
+      return true;
+    };
+
     // Subscribe to Nostr signaling events as the fallback path and for older clients.
     subscribeLive({
       nostr,
@@ -216,7 +232,9 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       signal: controller.signal,
       filters: since => [{ kinds: [ROOM_SIGNAL_KIND], "#a": [roomAddress], since }],
       onEvent: (event: NostrEvent) => {
-        if (!memberSet.has(event.pubkey) || event.pubkey === selfPubkey || !verifyEvent(event)) return;
+        if (!memberSet.has(event.pubkey) || event.pubkey === selfPubkey) return;
+        if (!verifyEvent(event)) return;
+        if (!firstSignalDelivery(event.id)) return;
         handleIncomingSignal(event.pubkey, decryptForRoom<unknown>(current.key, event.content));
       },
     });
@@ -226,6 +244,13 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       if (!memberSet.has(peer) || peer === selfPubkey) return;
       // The impolite peer (higher pubkey) offers first; the polite peer waits.
       if (selfPubkey > peer) void m.connect(peer);
+    };
+
+    let fallbackStarted = false;
+    const startNostrFallback = () => {
+      if (fallbackStarted) return;
+      fallbackStarted = true;
+      for (const peer of otherMembers) offerTo(peer);
     };
 
     // Prefer the Worker WebSocket signaling room; keep Nostr as fallback when it is unavailable.
@@ -272,6 +297,9 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
           onDisconnected: () => {
             setLiveActive(false);
             updateRoomSync(current.id, { workerLive: false });
+            // The Worker signaling room is unreachable or dropped; try signed Nostr signaling now
+            // instead of waiting out the fallback delay.
+            startNostrFallback();
           },
         },
       });
@@ -281,9 +309,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       partySignalPeersRef.current = new Set();
     }
 
-    const fallbackTimer = window.setTimeout(() => {
-      for (const peer of otherMembers) offerTo(peer);
-    }, remoteSigner ? PARTY_SIGNAL_REMOTE_FALLBACK_MS : PARTY_SIGNAL_FALLBACK_MS);
+    const fallbackTimer = window.setTimeout(startNostrFallback, remoteSigner ? PARTY_SIGNAL_REMOTE_FALLBACK_MS : PARTY_SIGNAL_FALLBACK_MS);
 
     return () => {
       window.clearTimeout(fallbackTimer);

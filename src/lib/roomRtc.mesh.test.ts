@@ -43,6 +43,7 @@ class FakePC {
   iceGatheringState = "complete";
   connectionState = "new";
   dc?: FakeDC;
+  iceCandidates: RTCIceCandidateInit[] = [];
   onicecandidate?: (e: { candidate: { toJSON: () => Record<string, unknown> } | null }) => void;
   static emitCandidateOnLocalDescription = false;
   onconnectionstatechange?: () => void;
@@ -72,6 +73,9 @@ class FakePC {
   async setRemoteDescription(desc: { type: string; sdp: string }) {
     this.remoteDescription = desc;
     if (desc.type === "answer") this.dc?.open();
+  }
+  async addIceCandidate(candidate: RTCIceCandidateInit) {
+    this.iceCandidates.push(candidate);
   }
   addEventListener() {}
   close() { this.connectionState = "closed"; }
@@ -204,6 +208,32 @@ describe("RoomMesh data path", () => {
     offerer.emitCandidate("late");
     expect(signals.at(-1)).toEqual({ from: "a", kind: "ice" });
     FakePC.emitCandidateOnLocalDescription = false;
+  });
+
+  it("applies a remote candidate that arrived before the offer instead of signaling it back", async () => {
+    (globalThis as unknown as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePC;
+    FakePC.all.clear();
+    const signals: Array<{ from: string; kind: string }> = [];
+    const a = new RoomMesh({}, A);
+    const b = new RoomMesh({}, B);
+    a.onSignal = (_peer, sig) => {
+      signals.push({ from: "a", kind: sig.kind });
+      queueMicrotask(() => void b.handleSignal(A, sig));
+    };
+    b.onSignal = (_peer, sig) => {
+      signals.push({ from: "b", kind: sig.kind });
+      queueMicrotask(() => void a.handleSignal(B, sig));
+    };
+
+    const early = { candidate: "early-candidate", sdpMid: "0", sdpMLineIndex: 0 };
+    await b.handleSignal(A, { kind: "ice", data: btoa(JSON.stringify(early)) });
+    await a.connect(B);
+    await flush();
+    await flush();
+
+    const answerer = [...FakePC.all.values()].find(pc => pc.localDescription?.type === "answer");
+    expect(answerer?.iceCandidates).toEqual([early]);
+    expect(signals.filter(signal => signal.from === "b")).toEqual([{ from: "b", kind: "answer" }]);
   });
 
   it("answers pings with a pong and records a clock offset", async () => {

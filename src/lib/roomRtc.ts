@@ -185,7 +185,7 @@ export class RoomMesh {
     return this.channels.get(peer)?.readyState === "open";
   }
 
-  /** ICE candidates gathered before the other side's offer or answer can be applied. Flushed after each signal. */
+  /** Remote ICE candidates held until the peer connection has a remote description. */
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
   /**
    * Peers whose current offer or answer has been sent. Both descriptions wait for ICE gathering, so
@@ -234,31 +234,27 @@ export class RoomMesh {
   }
 
   /**
-   * Send an ICE candidate. If the peer has no PeerConnection yet (an early candidate from the other
-   * side), hold it until `handleSignal` creates one. Candidates gathered before our offer or answer
-   * goes out are already inside its SDP, so those are not sent as separate signals: each Nostr
-   * signal is a signer request for a remote signer.
+   * Send an ICE candidate. Candidates gathered before our offer or answer goes out are already
+   * inside its SDP, so those are not sent as separate signals: each Nostr signal is a signer
+   * request for a remote signer. Only late candidates are trickled separately.
    */
   private sendIce(peer: string, candidate: RTCIceCandidate): void {
-    if (!this.onSignal) return;
-    if (!this.descriptionSent.has(peer)) return;
-    if (!this.pcs.has(peer)) {
-      const list = this.pendingIce.get(peer) ?? [];
-      list.push(candidate.toJSON());
-      this.pendingIce.set(peer, list);
-      return;
-    }
+    if (!this.onSignal || !this.descriptionSent.has(peer) || !this.pcs.has(peer)) return;
     this.onSignal(peer, { kind: "ice", data: btoa(JSON.stringify(candidate.toJSON())) });
   }
 
-  /** Send every candidate held back for this peer, now that a connection exists. */
-  private flushIce(peer: string): void {
+  /** Apply remote candidates held while the peer connection or its remote description was missing. */
+  private async flushIce(peer: string): Promise<void> {
     const pc = this.pcs.get(peer);
     const list = this.pendingIce.get(peer);
-    if (!pc || !list || !this.onSignal) return;
+    if (!pc || !list || !pc.remoteDescription) return;
     this.pendingIce.delete(peer);
     for (const candidate of list) {
-      this.onSignal(peer, { kind: "ice", data: btoa(JSON.stringify(candidate)) });
+      try {
+        await pc.addIceCandidate(candidate);
+      } catch {
+        // Ignore malformed or stale candidates.
+      }
     }
   }
 
@@ -307,7 +303,6 @@ export class RoomMesh {
       const sdp = pc.localDescription?.sdp ?? "";
       this.descriptionSent.add(peer);
       this.onSignal!(peer, { kind: "offer", data: btoa(sdp) });
-      this.flushIce(peer);
     } catch (err) {
       console.warn("[roomRtc] offer failed for", peer, err);
       this.cleanup(peer);
@@ -351,6 +346,7 @@ export class RoomMesh {
       try {
         this.descriptionSent.delete(peer);
         await pc.setRemoteDescription({ type: "offer", sdp: atob(sig.data) });
+        await this.flushIce(peer);
         await pc.setLocalDescription(await pc.createAnswer());
         if (pc.iceGatheringState !== "complete") {
           await new Promise<void>(resolve => {
@@ -366,7 +362,6 @@ export class RoomMesh {
         const sdp = pc.localDescription?.sdp ?? "";
         this.descriptionSent.add(peer);
         this.onSignal!(peer, { kind: "answer", data: btoa(sdp) });
-        this.flushIce(peer);
       } catch (err) {
         console.warn("[roomRtc] answer failed for", peer, err);
       }
@@ -375,21 +370,26 @@ export class RoomMesh {
       if (!pc) return;
       try {
         await pc.setRemoteDescription({ type: "answer", sdp: atob(sig.data) });
+        await this.flushIce(peer);
       } catch (err) {
         console.warn("[roomRtc] setRemoteDescription(answer) failed", err);
       }
     } else if (sig.kind === "ice") {
+      let candidate: RTCIceCandidateInit;
+      try {
+        candidate = JSON.parse(atob(sig.data)) as RTCIceCandidateInit;
+      } catch {
+        return;
+      }
       const pc = this.pcs.get(peer);
-      if (!pc) {
-        // A candidate can arrive before the offer that would have created this connection.
-        const candidate = JSON.parse(atob(sig.data));
+      if (!pc || !pc.remoteDescription) {
+        // A candidate can arrive before the offer or answer that lets us apply it.
         const list = this.pendingIce.get(peer) ?? [];
         list.push(candidate);
         this.pendingIce.set(peer, list);
         return;
       }
       try {
-        const candidate = JSON.parse(atob(sig.data));
         await pc.addIceCandidate(candidate);
       } catch {
         // Ignore malformed candidates
