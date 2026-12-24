@@ -120,7 +120,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             <div className="text-xs text-muted-foreground sm:text-sm">Nothing playing</div>
           )}
         </div>
-        {current && !isLocal && <PlayerZapButton key={current.id} track={current} className="hidden sm:inline-flex" />}
+        {current && !isLocal && <PlayerZapButton key={current.id} track={current} />}
         {tunestrPlayer.audioOnly && <Button type="button" variant="outline" size="sm" onClick={tunestrPlayer.returnToVideo} aria-label="Back to video" title="Return to the live video player" className="h-8 shrink-0 gap-1 px-2"><Video className="size-4" /><span>Back to video</span></Button>}
         <div className="flex shrink-0 items-center gap-0.5 sm:hidden">
           {current && !isLocal && !isRadio && current.kind === "music" && current.source !== "tunestr" && (
