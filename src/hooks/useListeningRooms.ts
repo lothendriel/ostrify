@@ -1469,9 +1469,10 @@ export function useLiveRoomQueueSender() {
     // to a signed Nostr event only when neither live channel took it.
     const current = meshRef.current;
     const message = { t: "queue" as const, ...payload };
-    const viaWorker = current?.roomId === room.id && current.sendLive(message);
-    if (current?.roomId === room.id && current.active) current.broadcast(message);
-    if (viaWorker) {
+    const viaWorker = current?.roomId === room.id && current.sendLive(message, "queue");
+    const viaMesh = current?.roomId === room.id && current.active;
+    if (viaMesh) current.broadcast(message);
+    if (viaWorker || viaMesh) {
       updateRoomSync(room.id, { lastSentAt: Date.now() });
       return;
     }

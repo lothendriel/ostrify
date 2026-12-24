@@ -1181,7 +1181,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     return mode === "all" ? 0 : -1;
   }, []);
 
-  const selectQueueIndex = useCallback((nextQueue: Track[], nextIndex: number) => {
+  const selectQueueIndex = useCallback((nextQueue: Track[], nextIndex: number, autoplaySameSource = true) => {
     if (videoActiveRef.current) return;
     const previousTrack = queueRef.current[indexRef.current];
     const target = nextQueue[nextIndex];
@@ -1200,7 +1200,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     commitQueue(nextQueue, nextIndex);
     // Adjacent queue entries can refer to the same track, so a change of index
     // alone may not trigger the source effect.
-    if (sameSource && audioRef.current && !isHlsRadio(target)) {
+    if (sameSource && autoplaySameSource && audioRef.current && !isHlsRadio(target)) {
       try { audioRef.current.currentTime = 0; } catch { /* The media is not seekable yet. */ }
       playAudio(audioRef.current);
     }
@@ -1475,13 +1475,48 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     if (videoActiveRef.current || tracks.length === 0) return;
     const target = Math.max(0, Math.min(Number.isFinite(startIndex) ? Math.floor(startIndex) : 0, tracks.length - 1));
     const position = Number.isFinite(positionSeconds) ? Math.max(0, positionSeconds) : 0;
+    const targetTrack = tracks[target];
+    const currentTrack = queueRef.current[indexRef.current];
+    const audio = audioRef.current;
+    const sameSource = !!audio && currentTrack?.id === targetTrack.id && currentTrack.url === targetTrack.url;
+    // Suppress selectQueueIndex's same-source restart so a queued cue can apply its own position and
+    // play state. The source effect will not rerun when the audio element already has this source.
+    selectQueueIndex([...tracks], target, false);
+    if (sameSource && audio) {
+      restoredStateRef.current = false;
+      pendingSeekRef.current = 0;
+      pendingAutoplayRef.current = false;
+      wantsPlaybackRef.current = false;
+      if (!isHlsRadio(targetTrack)) {
+        try { audio.currentTime = position; } catch { /* The media is not seekable yet. */ }
+        setProgress(position);
+      } else {
+        setProgress(0);
+      }
+      if (autoplay) {
+        if (isHlsRadio(targetTrack)) {
+          wantsPlaybackRef.current = true;
+          const session = hlsRef.current;
+          if (session?.player) {
+            if (session.ready) session.player.startLoad(-1);
+          } else {
+            audio.load();
+          }
+        }
+        playAudio(audio);
+      } else {
+        audio.pause();
+        hlsRef.current?.player?.stopLoad();
+        setIsPlaying(false);
+      }
+      return;
+    }
     // A change of track goes through the normal source load. The restore flags then apply the position
     // once metadata is ready and start playback only when asked, exactly as a reloaded session does.
-    selectQueueIndex([...tracks], target);
     restoredStateRef.current = true;
     pendingSeekRef.current = position;
     pendingAutoplayRef.current = autoplay;
-  }, [selectQueueIndex]);
+  }, [selectQueueIndex, playAudio]);
 
   const playTrack = useCallback((track: Track) => {
     if (videoActiveRef.current) return;

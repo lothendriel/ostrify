@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PartySignalClient, partySignalUrl } from "@/lib/partySignalClient";
+import { PartySignalClient, partySignalStateUrl, partySignalUrl } from "@/lib/partySignalClient";
 import {
   PARTY_SIGNAL_MAX_MESSAGE_BYTES,
   PARTY_SIGNAL_PATH,
   PARTY_SIGNAL_PING_MS,
+  PARTY_SIGNAL_PONG_TIMEOUT_MS,
   PARTY_SIGNAL_RECONNECT_MIN_MS,
+  PARTY_SIGNAL_STATE_PATH,
 } from "@/lib/partySignalProtocol";
 
 const SELF = "a".repeat(64);
@@ -96,6 +98,13 @@ describe("partySignalUrl", () => {
     expect(url.pathname).toBe(PARTY_SIGNAL_PATH);
     expect(url.searchParams.get("room")).toBe("room-abc");
   });
+
+  it("uses the dedicated Worker HTTP state path", () => {
+    const url = new URL(partySignalStateUrl("room-abc"));
+    expect(url.origin).toBe(window.location.origin);
+    expect(url.pathname).toBe(PARTY_SIGNAL_STATE_PATH);
+    expect(url.searchParams.get("room")).toBe("room-abc");
+  });
 });
 
 describe("PartySignalClient", () => {
@@ -149,6 +158,10 @@ describe("PartySignalClient", () => {
     expect(client.sendSignal(PEER, "A".repeat(60_001))).toBe(false);
     expect(client.sendLive(BODY)).toBe(true);
     expect(parse(sockets[0])).toEqual({ t: "live", body: BODY });
+    expect(client.sendLive(BODY, "playback")).toBe(true);
+    expect(parse(sockets[0])).toEqual({ t: "live", body: BODY, slot: "playback" });
+    expect(client.sendLive(BODY, "queue")).toBe(true);
+    expect(parse(sockets[0])).toEqual({ t: "live", body: BODY, slot: "queue" });
     expect(client.sendLive("")).toBe(false);
     expect(client.sendLive("has space")).toBe(false);
     expect(PARTY_SIGNAL_MAX_MESSAGE_BYTES).toBeGreaterThan(60_000);
@@ -208,6 +221,42 @@ describe("PartySignalClient", () => {
     client.stop();
     window.dispatchEvent(new Event("online"));
     expect(sockets).toHaveLength(2);
+  });
+
+  it("reconnects when pings stop being answered, such as on a dead mobile socket", () => {
+    const { client, sockets, events } = setupClient();
+    client.start();
+    sockets[0].open();
+    vi.advanceTimersByTime(PARTY_SIGNAL_PING_MS * 2);
+    expect(events.onDisconnected).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(PARTY_SIGNAL_PONG_TIMEOUT_MS - PARTY_SIGNAL_PING_MS * 2);
+    expect(events.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(sockets[0].closed).toEqual({ code: 1000, reason: "Connection timed out" });
+    vi.advanceTimersByTime(PARTY_SIGNAL_RECONNECT_MIN_MS);
+    expect(sockets).toHaveLength(2);
+    client.stop();
+  });
+
+  it("fetches and validates Worker live state over HTTP", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      live: [{ slot: "playback", from: PEER, body: BODY }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const { client } = setupClient({
+      stateUrl: "https://signal.example/state?room=room-abc",
+      fetchImpl,
+    });
+    await expect(client.fetchState()).resolves.toEqual({
+      live: [{ slot: "playback", from: PEER, body: BODY }],
+    });
+    expect(fetchImpl).toHaveBeenCalledWith("https://signal.example/state?room=room-abc", expect.objectContaining({
+      method: "GET",
+      cache: "no-store",
+    }));
+
+    fetchImpl.mockResolvedValueOnce(new Response("not json", { status: 200 }));
+    await expect(client.fetchState()).resolves.toBeUndefined();
+    fetchImpl.mockResolvedValueOnce(new Response("unavailable", { status: 503 }));
+    await expect(client.fetchState()).resolves.toBeUndefined();
   });
 
   it("retries when constructing a WebSocket throws and ignores stale sockets", () => {

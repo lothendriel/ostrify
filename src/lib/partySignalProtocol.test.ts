@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   PARTY_SIGNAL_HEALTH_PATH,
   PARTY_SIGNAL_PATH,
+  PARTY_SIGNAL_STATE_PATH,
   isValidPartyPubkey,
   isValidPartySignalBody,
   isValidPartySignalRoomId,
   partySignalRoomId,
   parseClientPartySignalMessage,
+  parsePartySignalState,
   parseServerPartySignalMessage,
 } from "@/lib/partySignalProtocol";
 
@@ -20,6 +22,7 @@ const BODY = "A".concat("abcd+/=".repeat(4));
 describe("party signal constants and identifiers", () => {
   it("uses dedicated Worker paths", () => {
     expect(PARTY_SIGNAL_PATH).toBe("/api/party-signal/ws");
+    expect(PARTY_SIGNAL_STATE_PATH).toBe("/api/party-signal/state");
     expect(PARTY_SIGNAL_HEALTH_PATH).toBe("/api/party-signal/health");
   });
 
@@ -55,6 +58,8 @@ describe("client party signal messages", () => {
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "hello", pubkey: PUBKEY }))).toEqual({ t: "hello", pubkey: PUBKEY });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "signal", to: OTHER, body: BODY }))).toEqual({ t: "signal", to: OTHER, body: BODY });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: BODY }))).toEqual({ t: "live", body: BODY });
+    expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: BODY, slot: "playback" }))).toEqual({ t: "live", body: BODY, slot: "playback" });
+    expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: BODY, slot: "queue" }))).toEqual({ t: "live", body: BODY, slot: "queue" });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "ping" }))).toEqual({ t: "ping" });
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "bye" }))).toEqual({ t: "bye" });
   });
@@ -71,6 +76,18 @@ describe("client party signal messages", () => {
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "signal", to: OTHER, body: "bad body" }))).toBeUndefined();
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: "" }))).toBeUndefined();
     expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: "bad body" }))).toBeUndefined();
+    expect(parseClientPartySignalMessage(JSON.stringify({ t: "live", body: BODY, slot: "chat" }))).toBeUndefined();
+  });
+
+  it("parses Worker-cached live state and rejects malformed entries", () => {
+    const live = [{ slot: "playback", from: PUBKEY, body: BODY }];
+    expect(parsePartySignalState({ live })).toEqual({ live });
+    expect(parsePartySignalState({ live: [] })).toEqual({ live: [] });
+    expect(parsePartySignalState(null)).toBeUndefined();
+    expect(parsePartySignalState({ live: "bad" })).toBeUndefined();
+    expect(parsePartySignalState({ live: [{ slot: "chat", from: PUBKEY, body: BODY }] })).toBeUndefined();
+    expect(parsePartySignalState({ live: [{ slot: "playback", from: "short", body: BODY }] })).toBeUndefined();
+    expect(parsePartySignalState({ live: [{ slot: "playback", from: PUBKEY, body: "bad body" }] })).toBeUndefined();
   });
 });
 

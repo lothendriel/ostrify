@@ -165,8 +165,11 @@ export function usePublishRoomPlayback(
   const send = useCallback((nextActive: boolean, heartbeat: boolean) => {
     const { room: current, snapshot: state, config: appConfig, nostr: pool, user: signedIn, listening: someoneListening, mesh: roomMesh } = latest.current;
     if (!signedIn?.signer.nip44 || signedIn.pubkey !== current.host) return;
-    // With nobody listening, updates would only cost signatures. The next one sent after someone joins is current.
-    if (!someoneListening) return;
+    // With nobody listening and no Worker live channel, updates would only cost signatures. The
+    // encrypted Worker channel and mesh are free and the Worker keeps the latest state for late
+    // joiners, so publish there even when presence has not caught up yet.
+    const liveReady = (roomMesh?.liveActive ?? false) || (roomMesh?.active ?? false);
+    if (!someoneListening && !liveReady) return;
     // A remote signer's host beats less often, so it says how long its updates may be silent.
     const stale = latest.current.remoteSigner ? PLAYBACK_REMOTE_STALE_MS : undefined;
     const next = nextActive
@@ -177,16 +180,18 @@ export function usePublishRoomPlayback(
     const sent = last.current;
     if (latest.current.remoteSigner && !heartbeat && sent && sameUpdate(sent, next)) return;
     const sentAt = Math.max(Date.now(), lastSent.current + 1);
-    lastSent.current = sentAt;
     const payload: RoomPlaybackPayload = { ...next, sentAt };
-    last.current = payload;
 
     // Prefer the encrypted Worker live channel; also send over connected mesh peers and fall back
     // to a signed Nostr event only when neither live channel took it.
     const message = { t: "playback" as const, payload };
-    const viaWorker = roomMesh?.sendLive(message) ?? false;
-    if (roomMesh?.active) roomMesh.broadcast(message);
-    if (viaWorker) {
+    const viaWorker = roomMesh?.sendLive(message, "playback") ?? false;
+    const viaMesh = roomMesh?.active ?? false;
+    if (viaMesh) roomMesh?.broadcast(message);
+    if (!viaWorker && !viaMesh && !someoneListening) return;
+    lastSent.current = sentAt;
+    last.current = payload;
+    if (viaWorker || viaMesh) {
       updateRoomSync(current.id, { lastSentAt: Date.now() });
       return;
     }
@@ -235,7 +240,9 @@ export function usePublishRoomPlayback(
     pending.current = undefined;
   }, []);
 
-  // Track, play state, sharing, or listeners changed: send soon. A new listener gets the current state.
+  // Track, play state, sharing, listeners, or the Worker live channel changed: send soon. A new
+  // listener or a reconnect gets the current state.
+  const liveReady = mesh?.liveActive ?? false;
   useEffect(() => {
     if (active) {
       wasActive.current = true;
@@ -247,7 +254,7 @@ export function usePublishRoomPlayback(
       send(false, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, snapshot.trackKey, snapshot.playing, listening, schedule, send, coalesce]);
+  }, [active, snapshot.trackKey, snapshot.playing, listening, liveReady, schedule, send, coalesce]);
 
   // A position far from what members predict means the host seeked. The prediction comes from the last
   // update actually sent, so normal playback drift is not mistaken for a seek.
@@ -292,7 +299,7 @@ export function usePublishRoomPlayback(
     const offLive = mesh.onLivePeer((_peer, connected) => {
       if (!connected) return;
       const payload = last.current;
-      if (payload?.active) mesh.sendLive({ t: "playback", payload });
+      if (payload?.active) mesh.sendLive({ t: "playback", payload }, "playback");
     });
     return () => {
       offMesh();

@@ -7,7 +7,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, encryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
 import { PartySignalClient } from "@/lib/partySignalClient";
-import { partySignalRoomId } from "@/lib/partySignalProtocol";
+import { partySignalRoomId, type PartyLiveSlot } from "@/lib/partySignalProtocol";
 import { useRemoteSigner } from "@/lib/remoteSigner";
 import { appWriteRelays, ROOM_SIGNAL_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
@@ -39,7 +39,7 @@ export interface RoomMeshState {
   /** True while the Worker live room is connected and ready. */
   liveActive: boolean;
   /** Send a live message over the encrypted Worker room when connected. */
-  sendLive: (msg: RoomMeshMessage) => boolean;
+  sendLive: (msg: RoomMeshMessage, slot?: PartyLiveSlot) => boolean;
   /** Send a message to all connected peers. */
   broadcast: (msg: RoomMeshMessage) => void;
   /** Send a message to a specific peer. */
@@ -253,12 +253,31 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       for (const peer of otherMembers) offerTo(peer);
     };
 
+    const handleLive = (from: string, body: string) => {
+      if (!memberSet.has(from) || from === selfPubkey) return;
+      const plain = decryptForRoom<unknown>(current.key, body);
+      if (!plain || typeof plain !== "object" || Array.isArray(plain)) return;
+      const envelope = plain as Record<string, unknown>;
+      if (envelope.from !== from || !isRoomLiveMessage(envelope.msg)) return;
+      deliverMessage(from, envelope.msg);
+    };
+
     // Prefer the Worker WebSocket signaling room; keep Nostr as fallback when it is unavailable.
     const signalingRoomId = partySignalRoomId(current.host, current.id, current.key);
     let partySignal: PartySignalClient | undefined;
+    let cleanupStateListeners: (() => void) | undefined;
     if (signalingRoomId) {
       const wsPeers = new Set<string>();
       partySignalPeersRef.current = wsPeers;
+      const refreshState = () => {
+        if (!partySignal) return;
+        void partySignal.fetchState(controller.signal)
+          .then(state => {
+            if (controller.signal.aborted || !state) return;
+            for (const entry of state.live) handleLive(entry.from, entry.body);
+          })
+          .catch(() => { /* The next reconnect or visibility catch-up tries again. */ });
+      };
       partySignal = new PartySignalClient({
         roomId: signalingRoomId,
         selfPubkey,
@@ -272,6 +291,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
               offerTo(pubkey);
               for (const listener of livePeerListenersRef.current) listener(pubkey, true);
             }
+            refreshState();
           },
           onPeerJoined: pubkey => {
             wsPeers.add(pubkey);
@@ -286,25 +306,30 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
             if (!memberSet.has(from) || from === selfPubkey) return;
             handleIncomingSignal(from, decryptForRoom<unknown>(current.key, body));
           },
-          onLive: (from, body) => {
-            if (!memberSet.has(from) || from === selfPubkey) return;
-            const plain = decryptForRoom<unknown>(current.key, body);
-            if (!plain || typeof plain !== "object" || Array.isArray(plain)) return;
-            const envelope = plain as Record<string, unknown>;
-            if (envelope.from !== from || !isRoomLiveMessage(envelope.msg)) return;
-            deliverMessage(from, envelope.msg);
-          },
+          onLive: (from, body) => handleLive(from, body),
           onDisconnected: () => {
             setLiveActive(false);
             updateRoomSync(current.id, { workerLive: false });
             // The Worker signaling room is unreachable or dropped; try signed Nostr signaling now
             // instead of waiting out the fallback delay.
             startNostrFallback();
+            refreshState();
           },
         },
       });
       partySignalRef.current = partySignal;
       partySignal.start();
+      const onVisible = () => {
+        if (document.visibilityState === "visible") refreshState();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      window.addEventListener("online", refreshState);
+      // Ensure the visibility/online listeners are removed with the mesh.
+      const removeStateListeners = () => {
+        document.removeEventListener("visibilitychange", onVisible);
+        window.removeEventListener("online", refreshState);
+      };
+      cleanupStateListeners = removeStateListeners;
     } else {
       partySignalPeersRef.current = new Set();
     }
@@ -313,6 +338,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
 
     return () => {
       window.clearTimeout(fallbackTimer);
+      cleanupStateListeners?.();
       partySignal?.stop();
       partySignalRef.current = undefined;
       partySignalPeersRef.current = new Set();
@@ -334,13 +360,13 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     return () => clearInterval(timer);
   }, [mesh, peers.size]);
 
-  const sendLive = useCallback((msg: RoomMeshMessage): boolean => {
+  const sendLive = useCallback((msg: RoomMeshMessage, slot?: PartyLiveSlot): boolean => {
     const current = roomRef.current;
     const partySignal = partySignalRef.current;
     if (!current?.key || !partySignal || !isRoomLiveMessage(msg)) return false;
     try {
       const body = encryptForRoom(current.key, { from: selfPubkey, msg });
-      return partySignal.sendLive(body);
+      return partySignal.sendLive(body, slot);
     } catch {
       return false;
     }

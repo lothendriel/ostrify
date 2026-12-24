@@ -47,7 +47,7 @@ function ActiveFollowing({ room, enabled }: { room: ListeningRoom; enabled: bool
   // The host's live queue can be newer than the saved copy, and playback follows the queue members have.
   const current = withLiveQueue(room, feed.queue) ?? room;
   useFollowRoomPlayback(current, feed.playback, enabled);
-  // The host publishes only while someone is listening, so presence keeps the updates coming.
+  // Presence keeps the room attendance current; playback updates now travel over the live channel too.
   usePresenceHeartbeat(room, enabled);
   return null;
 }

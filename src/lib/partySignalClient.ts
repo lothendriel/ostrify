@@ -3,12 +3,18 @@ import {
   PARTY_SIGNAL_MAX_SIGNAL_CHARS,
   PARTY_SIGNAL_PATH,
   PARTY_SIGNAL_PING_MS,
+  PARTY_SIGNAL_PONG_TIMEOUT_MS,
   PARTY_SIGNAL_RECONNECT_MAX_MS,
   PARTY_SIGNAL_RECONNECT_MIN_MS,
+  PARTY_SIGNAL_STATE_PATH,
+  isPartyLiveSlot,
   isValidPartyPubkey,
   isValidPartySignalBody,
+  parsePartySignalState,
   parseServerPartySignalMessage,
   type ClientPartySignalMessage,
+  type PartyLiveSlot,
+  type PartySignalState,
 } from "@/lib/partySignalProtocol";
 
 const WS_OPEN = 1;
@@ -32,12 +38,21 @@ export interface PartySignalClientOptions {
   createWebSocket?: (url: string) => WebSocket;
   /** Test hook. Defaults to the current page origin. */
   url?: string;
+  /** Test hook. Defaults to the Worker HTTP state route on the current origin. */
+  stateUrl?: string;
+  /** Test hook. Defaults to the global fetch. */
+  fetchImpl?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }
 
 export function partySignalUrl(roomId: string): string {
   const location = window.location;
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${location.host}${PARTY_SIGNAL_PATH}?room=${encodeURIComponent(roomId)}`;
+}
+
+export function partySignalStateUrl(roomId: string): string {
+  const location = window.location;
+  return `${location.origin}${PARTY_SIGNAL_STATE_PATH}?room=${encodeURIComponent(roomId)}`;
 }
 
 /**
@@ -51,23 +66,32 @@ export class PartySignalClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private reconnectAttempts = 0;
+  private lastAliveAt = 0;
   private readonly socketUrl: string;
+  private readonly stateUrl: string;
   private readonly createWebSocket: (url: string) => WebSocket;
+  private readonly fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   private readonly events: PartySignalEvents;
   private readonly handleOnline = () => {
     if (this.stopped || this.isOpen()) return;
-    if (this.reconnectTimer !== undefined) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = undefined;
+    this.reconnectNow();
+  };
+  private readonly handleVisibility = () => {
+    if (this.stopped || typeof document === "undefined" || document.visibilityState !== "visible") return;
+    if (!this.isOpen() || Date.now() - this.lastAliveAt >= PARTY_SIGNAL_PONG_TIMEOUT_MS) {
+      this.reconnectNow();
+      return;
     }
-    this.reconnectAttempts = 0;
-    this.open();
+    // Confirm the socket is still alive after the browser wakes the page from the background.
+    this.send(JSON.stringify({ t: "ping" }));
   };
 
   constructor(private options: PartySignalClientOptions) {
     this.events = options.events;
     this.socketUrl = options.url ?? partySignalUrl(options.roomId);
+    this.stateUrl = options.stateUrl ?? partySignalStateUrl(options.roomId);
     this.createWebSocket = options.createWebSocket ?? (url => new WebSocket(url));
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
   }
 
   isOpen(): boolean {
@@ -78,6 +102,7 @@ export class PartySignalClient {
     if (!this.stopped) return;
     this.stopped = false;
     if (typeof window !== "undefined") window.addEventListener("online", this.handleOnline);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.handleVisibility);
     this.open();
   }
 
@@ -85,6 +110,7 @@ export class PartySignalClient {
     if (this.stopped) return;
     this.stopped = true;
     if (typeof window !== "undefined") window.removeEventListener("online", this.handleOnline);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.handleVisibility);
     if (this.reconnectTimer !== undefined) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = undefined;
@@ -116,12 +142,31 @@ export class PartySignalClient {
     return this.send(text);
   }
 
-  sendLive(body: string): boolean {
+  sendLive(body: string, slot?: PartyLiveSlot): boolean {
     if (!isValidPartySignalBody(body)) return false;
-    const message: ClientPartySignalMessage = { t: "live", body };
+    if (slot !== undefined && !isPartyLiveSlot(slot)) return false;
+    const message: ClientPartySignalMessage = slot ? { t: "live", body, slot } : { t: "live", body };
     const text = JSON.stringify(message);
     if (UTF8.encode(text).byteLength > PARTY_SIGNAL_MAX_MESSAGE_BYTES) return false;
     return this.send(text);
+  }
+
+  /** Fetch the Worker's latest encrypted playback and queue entries for catch-up over HTTP. */
+  async fetchState(signal?: AbortSignal): Promise<PartySignalState | undefined> {
+    try {
+      const response = await this.fetchImpl(this.stateUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        credentials: "omit",
+        signal,
+      });
+      if (!response.ok) return undefined;
+      const body: unknown = await response.json();
+      return parsePartySignalState(body);
+    } catch {
+      return undefined;
+    }
   }
 
   private isOpenSocket(): boolean {
@@ -157,6 +202,7 @@ export class PartySignalClient {
 
     ws.onopen = () => {
       if (this.stopped || this.ws !== ws) return;
+      this.lastAliveAt = Date.now();
       this.send(JSON.stringify({ t: "hello", pubkey: this.options.selfPubkey }));
       this.startPing();
     };
@@ -164,6 +210,7 @@ export class PartySignalClient {
     ws.onmessage = event => {
       if (this.stopped || this.ws !== ws) return;
       if (typeof event.data !== "string") return;
+      this.lastAliveAt = Date.now();
       const message = parseServerPartySignalMessage(event.data);
       if (!message) return;
       if (message.t === "pong") return;
@@ -219,9 +266,47 @@ export class PartySignalClient {
     }, delay);
   }
 
+  /** Drop the current socket without waiting for a close event that a dead mobile connection may never send. */
+  private disconnectSocket(reason: string): void {
+    const ws = this.ws;
+    if (!ws) return;
+    this.ws = undefined;
+    this.stopPing();
+    ws.onopen = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    ws.onmessage = null;
+    try {
+      ws.close(1000, reason);
+    } catch {
+      // Already closed.
+    }
+    this.events.onDisconnected?.();
+  }
+
+  private reconnectNow(): void {
+    if (this.stopped) return;
+    if (this.reconnectTimer !== undefined) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
+    this.reconnectAttempts = 0;
+    if (this.ws) this.disconnectSocket("Reconnecting");
+    this.open();
+  }
+
   private startPing(): void {
     this.stopPing();
     this.pingTimer = setInterval(() => {
+      if (this.ws?.readyState !== WS_OPEN) {
+        this.scheduleReconnect();
+        return;
+      }
+      if (Date.now() - this.lastAliveAt >= PARTY_SIGNAL_PONG_TIMEOUT_MS) {
+        this.disconnectSocket("Connection timed out");
+        this.scheduleReconnect();
+        return;
+      }
       this.send(JSON.stringify({ t: "ping" }));
     }, PARTY_SIGNAL_PING_MS);
   }

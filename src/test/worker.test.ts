@@ -638,6 +638,41 @@ describe("/api/party-signal", () => {
     expect(get).toHaveBeenCalledWith(id);
     expect(fetch).toHaveBeenCalledWith(request);
   });
+
+  it("serves encrypted live state over the Worker HTTP route for catch-up", async () => {
+    const { rooms, fetch, idFromName, get } = partyRoomsStub();
+    const { env } = mockEnv({ partySignalRooms: rooms });
+    const request = makeRequest(`/api/party-signal/state?room=${VALID_SIGNAL_ROOM}`, {
+      headers: { Origin: APP_ORIGIN },
+    });
+    const response = await worker.fetch(request, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe(APP_ORIGIN);
+    expect(response.headers.get("vary")).toBe("Origin");
+    expect(await response.text()).toBe("forwarded");
+    expect(idFromName).toHaveBeenCalledWith(VALID_SIGNAL_ROOM);
+    expect(get).toHaveBeenCalledWith({ name: "party-room-id" });
+    expect(fetch).toHaveBeenCalledWith(request);
+
+    const sameOrigin = await worker.fetch(makeRequest(`/api/party-signal/state?room=${VALID_SIGNAL_ROOM}`), env);
+    expect(sameOrigin.status).toBe(200);
+  });
+
+  it("validates the live state route method, origin, room and binding", async () => {
+    const { env: noRooms } = mockEnv();
+    const missingBinding = await worker.fetch(makeRequest(`/api/party-signal/state?room=${VALID_SIGNAL_ROOM}`), noRooms);
+    expect(missingBinding.status).toBe(503);
+
+    const { env } = mockEnv({ partySignalRooms: partyRoomsStub().rooms });
+    const post = await worker.fetch(makeRequest(`/api/party-signal/state?room=${VALID_SIGNAL_ROOM}`, { method: "POST" }), env);
+    expect(post.status).toBe(405);
+    const untrusted = await worker.fetch(makeRequest(`/api/party-signal/state?room=${VALID_SIGNAL_ROOM}`, {
+      headers: { Origin: "https://evil.example" },
+    }), env);
+    expect(untrusted.status).toBe(403);
+    const invalid = await worker.fetch(makeRequest("/api/party-signal/state?room=short"), env);
+    expect(invalid.status).toBe(400);
+  });
 });
 
 describe("/api/fountain/*", () => {

@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => {
     clients: [] as FakePartyClient[],
     wsSendResult: true,
     remoteSigner: false,
+    liveState: undefined as { live: Array<{ slot: "playback" | "queue"; from: string; body: string }> } | undefined,
     sendLiveRoomEvent: vi.fn(async (..._args: unknown[]) => 1),
     subscribeLive: vi.fn((...args: unknown[]) => {
       const options = args[0] as { onEvent?: (event: SignedEvent) => void } | undefined;
@@ -92,6 +93,7 @@ const mocks = vi.hoisted(() => {
     stopped = false;
     sent: Array<{ to: string; body: string }> = [];
     liveSent: string[] = [];
+    liveSlots: Array<string | undefined> = [];
     constructor(options: ClientOptions) {
       this.options = options;
       state.clients.push(this);
@@ -107,10 +109,14 @@ const mocks = vi.hoisted(() => {
       this.sent.push({ to, body });
       return true;
     }
-    sendLive(body: string) {
+    sendLive(body: string, slot?: string) {
       if (!state.wsSendResult) return false;
       this.liveSent.push(body);
+      this.liveSlots.push(slot);
       return true;
+    }
+    async fetchState() {
+      return state.liveState;
     }
     emitWelcome(peers: string[]) {
       this.options.events.onWelcome(peers);
@@ -174,6 +180,7 @@ beforeEach(() => {
   mocks.state.clients.length = 0;
   mocks.state.wsSendResult = true;
   mocks.state.remoteSigner = false;
+  mocks.state.liveState = undefined;
   mocks.state.sendLiveRoomEvent.mockClear();
   mocks.state.subscribeLive.mockClear();
   mocks.state.liveEvents.length = 0;
@@ -360,5 +367,31 @@ describe("useRoomMesh Worker signaling", () => {
     expect(seen).toHaveLength(1);
     expect(result.current.liveActive).toBe(false);
     unsubscribe();
+  });
+
+  it("sends playback and queue slots and catches up from Worker HTTP state", async () => {
+    const encrypted = (await import("@/lib/listeningRoom")).encryptForRoom(ROOM_KEY, {
+      from: PEER,
+      msg: { t: "playback", payload: { active: true, trackKey: "track|url", position: 10, playing: false, sentAt: 99 } },
+    });
+    mocks.state.liveState = { live: [{ slot: "playback", from: PEER, body: encrypted }] };
+    const { result } = renderHook(() => useRoomMesh(room(), true));
+    const client = mocks.state.clients[0];
+    const seen: Array<{ from: string; msg: unknown }> = [];
+    result.current.onMessage((from, msg) => seen.push({ from, msg }));
+
+    await act(async () => {
+      client.emitWelcome([PEER]);
+      await Promise.resolve();
+    });
+    expect(seen).toEqual([{
+      from: PEER,
+      msg: { t: "playback", payload: { active: true, trackKey: "track|url", position: 10, playing: false, sentAt: 99 } },
+    }]);
+
+    await act(async () => {
+      expect(result.current.sendLive({ t: "playback", payload: { active: false, trackKey: "", position: 0, playing: false, sentAt: 100 } }, "playback")).toBe(true);
+    });
+    expect(client.liveSlots).toEqual(["playback"]);
   });
 });

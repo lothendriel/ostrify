@@ -1,10 +1,14 @@
 import {
   PARTY_SIGNAL_IDLE_MS,
+  PARTY_SIGNAL_MAX_LIVE_ENTRIES,
   PARTY_SIGNAL_MAX_MESSAGE_BYTES,
   PARTY_SIGNAL_MAX_PEERS,
+  PARTY_SIGNAL_STATE_PATH,
   isValidPartySignalRoomId,
   parseClientPartySignalMessage,
   type ClientPartySignalMessage,
+  type PartyLiveEntry,
+  type PartySignalState,
   type ServerPartySignalMessage,
 } from "./src/lib/partySignalProtocol";
 
@@ -60,10 +64,13 @@ function closeSocket(socket: WebSocket, code: number, reason: string): void {
  *
  * Members derive the opaque room ID from the room key, so the room never learns the key. Encrypted
  * SDP/ICE envelopes are relayed to one member pubkey at a time, and encrypted live envelopes are
- * broadcast to the other members; no history is kept and the room expires after inactivity.
+ * broadcast to the other members. The latest encrypted playback and queue envelopes are kept for
+ * late joiners and reconnects until the room expires after inactivity; nothing is persisted to disk.
  */
 export class PartySignalRoom {
   private sockets = new Map<WebSocket, RoomSocket>();
+  /** Latest encrypted live envelope per slot and sender, in insertion order for bounded eviction. */
+  private liveEntries = new Map<string, PartyLiveEntry>();
 
   constructor(private state: DurableObjectStateLike) {}
 
@@ -72,6 +79,17 @@ export class PartySignalRoom {
     const roomId = url.searchParams.get("room");
     if (!isValidPartySignalRoomId(roomId)) return new Response("Invalid room", { status: 400 });
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+    if (url.pathname === PARTY_SIGNAL_STATE_PATH) {
+      this.scheduleAlarm();
+      const state: PartySignalState = { live: [...this.liveEntries.values()] };
+      return new Response(JSON.stringify(state), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
     if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket upgrade", { status: 426 });
     }
@@ -112,6 +130,7 @@ export class PartySignalRoom {
   async alarm(): Promise<void> {
     const sockets = [...this.sockets.values()];
     this.sockets.clear();
+    this.liveEntries.clear();
     for (const entry of sockets) closeSocket(entry.socket, 1001, "Signaling room expired");
     try {
       await this.state.storage.deleteAlarm();
@@ -192,6 +211,11 @@ export class PartySignalRoom {
       sendJson(other.socket, { t: "peer-joined", pubkey: message.pubkey });
     }
     sendJson(entry.socket, { t: "welcome", peers });
+    // Catch a late joiner or reconnecting member up with the latest playback and queue envelopes.
+    for (const live of this.liveEntries.values()) {
+      if (live.from === message.pubkey) continue;
+      sendJson(entry.socket, { t: "live", from: live.from, body: live.body });
+    }
   }
 
   private relaySignal(entry: RoomSocket, message: Extract<ClientPartySignalMessage, { t: "signal" }>): void {
@@ -204,9 +228,21 @@ export class PartySignalRoom {
 
   private broadcastLive(entry: RoomSocket, message: Extract<ClientPartySignalMessage, { t: "live" }>): void {
     if (entry.pubkey === undefined) return;
+    if (message.slot) this.rememberLive(entry.pubkey, message.slot, message.body);
     for (const other of this.sockets.values()) {
       if (other === entry || other.pubkey === undefined) continue;
       sendJson(other.socket, { t: "live", from: entry.pubkey, body: message.body });
+    }
+  }
+
+  private rememberLive(from: string, slot: PartyLiveEntry["slot"], body: string): void {
+    const key = `${slot}\u0000${from}`;
+    this.liveEntries.delete(key);
+    this.liveEntries.set(key, { slot, from, body });
+    while (this.liveEntries.size > PARTY_SIGNAL_MAX_LIVE_ENTRIES) {
+      const oldest = this.liveEntries.keys().next().value;
+      if (oldest === undefined) break;
+      this.liveEntries.delete(oldest);
     }
   }
 
