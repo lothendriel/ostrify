@@ -187,6 +187,12 @@ export class RoomMesh {
 
   /** ICE candidates gathered before the other side's offer or answer can be applied. Flushed after each signal. */
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
+  /**
+   * Peers whose current offer or answer has been sent. Both descriptions wait for ICE gathering, so
+   * they already carry every candidate gathered before sending. Candidates emitted after this point
+   * are trickled separately.
+   */
+  private descriptionSent = new Set<string>();
 
   /** Best clock-offset sample per peer: that peer's clock minus this device's clock. */
   private offsets = new Map<string, { offset: number; rtt: number; at: number }[]>();
@@ -229,11 +235,13 @@ export class RoomMesh {
 
   /**
    * Send an ICE candidate. If the peer has no PeerConnection yet (an early candidate from the other
-   * side), hold it until `handleSignal` creates one. Candidates are tiny and a burst of them costs
-   * one Nostr event each, so they are sent as they arrive once a connection exists.
+   * side), hold it until `handleSignal` creates one. Candidates gathered before our offer or answer
+   * goes out are already inside its SDP, so those are not sent as separate signals: each Nostr
+   * signal is a signer request for a remote signer.
    */
   private sendIce(peer: string, candidate: RTCIceCandidate): void {
     if (!this.onSignal) return;
+    if (!this.descriptionSent.has(peer)) return;
     if (!this.pcs.has(peer)) {
       const list = this.pendingIce.get(peer) ?? [];
       list.push(candidate.toJSON());
@@ -262,6 +270,7 @@ export class RoomMesh {
     if (this.pcs.has(peer) || peer === this.selfPubkey || !this.onSignal) return;
     const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     this.pcs.set(peer, pc);
+    this.descriptionSent.delete(peer);
     this.makingOffer.add(peer);
 
     pc.onicecandidate = e => {
@@ -295,7 +304,9 @@ export class RoomMesh {
           }, { once: true });
         });
       }
-      this.onSignal!(peer, { kind: "offer", data: btoa(pc.localDescription?.sdp ?? "") });
+      const sdp = pc.localDescription?.sdp ?? "";
+      this.descriptionSent.add(peer);
+      this.onSignal!(peer, { kind: "offer", data: btoa(sdp) });
       this.flushIce(peer);
     } catch (err) {
       console.warn("[roomRtc] offer failed for", peer, err);
@@ -338,6 +349,7 @@ export class RoomMesh {
       }
 
       try {
+        this.descriptionSent.delete(peer);
         await pc.setRemoteDescription({ type: "offer", sdp: atob(sig.data) });
         await pc.setLocalDescription(await pc.createAnswer());
         if (pc.iceGatheringState !== "complete") {
@@ -351,7 +363,9 @@ export class RoomMesh {
             }, { once: true });
           });
         }
-        this.onSignal!(peer, { kind: "answer", data: btoa(pc.localDescription?.sdp ?? "") });
+        const sdp = pc.localDescription?.sdp ?? "";
+        this.descriptionSent.add(peer);
+        this.onSignal!(peer, { kind: "answer", data: btoa(sdp) });
         this.flushIce(peer);
       } catch (err) {
         console.warn("[roomRtc] answer failed for", peer, err);
@@ -482,6 +496,7 @@ export class RoomMesh {
     }
     this.makingOffer.delete(peer);
     this.ignoreOffer.delete(peer);
+    this.descriptionSent.delete(peer);
     this.pendingIce.delete(peer);
     this.offsets.delete(peer);
     this.outstanding.delete(peer);

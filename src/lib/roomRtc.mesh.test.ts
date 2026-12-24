@@ -43,15 +43,20 @@ class FakePC {
   iceGatheringState = "complete";
   connectionState = "new";
   dc?: FakeDC;
-  onicecandidate?: (e: { candidate: null }) => void;
+  onicecandidate?: (e: { candidate: { toJSON: () => Record<string, unknown> } | null }) => void;
+  static emitCandidateOnLocalDescription = false;
   onconnectionstatechange?: () => void;
   ondatachannel?: (e: { channel: FakeDC }) => void;
   constructor() { FakePC.all.set(this.id, this); }
   createDataChannel(label: string) { this.dc = new FakeDC(label); return this.dc; }
   async createOffer() { return { type: "offer", sdp: `offer:${this.id}` }; }
   async createAnswer() { return { type: "answer", sdp: `answer:${this.id}` }; }
+  emitCandidate(data: string) {
+    this.onicecandidate?.({ candidate: { toJSON: () => ({ candidate: data, sdpMid: "0", sdpMLineIndex: 0 }) } });
+  }
   async setLocalDescription(desc: { type: string; sdp: string }) {
     this.localDescription = desc;
+    if (FakePC.emitCandidateOnLocalDescription) this.emitCandidate(`gathered:${this.id}`);
     if (desc.type === "answer" && this.remoteDescription) {
       const offerer = FakePC.all.get(this.remoteDescription.sdp.split(":")[1]);
       const mine = new FakeDC("ostrify-room");
@@ -91,6 +96,7 @@ function pair() {
 
 afterEach(() => {
   FakePC.all.clear();
+  FakePC.emitCandidateOnLocalDescription = false;
   vi.restoreAllMocks();
 });
 
@@ -169,6 +175,35 @@ describe("RoomMesh data path", () => {
 
     await flush();
     expect(bMsgs).toEqual([{ from: A, msg: chat }, { from: A, msg: queue }]);
+  });
+
+  it("carries ICE gathered before offer and answer in their SDP, and sends only late candidates", async () => {
+    FakePC.emitCandidateOnLocalDescription = true;
+    (globalThis as unknown as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePC;
+    FakePC.all.clear();
+    const signals: Array<{ from: string; kind: string }> = [];
+    const a = new RoomMesh({}, A);
+    const b = new RoomMesh({}, B);
+    a.onSignal = (_peer, sig) => {
+      signals.push({ from: "a", kind: sig.kind });
+      queueMicrotask(() => void b.handleSignal(A, sig));
+    };
+    b.onSignal = (_peer, sig) => {
+      signals.push({ from: "b", kind: sig.kind });
+      queueMicrotask(() => void a.handleSignal(B, sig));
+    };
+
+    await a.connect(B);
+    await flush();
+    await flush();
+    // Each candidate gathered before sending is already part of the offer/answer SDP.
+    expect(signals).toEqual([{ from: "a", kind: "offer" }, { from: "b", kind: "answer" }]);
+
+    const offerer = [...FakePC.all.values()].find(pc => pc.localDescription?.type === "offer");
+    if (!offerer) throw new Error("Expected the offerer's connection");
+    offerer.emitCandidate("late");
+    expect(signals.at(-1)).toEqual({ from: "a", kind: "ice" });
+    FakePC.emitCandidateOnLocalDescription = false;
   });
 
   it("answers pings with a pong and records a clock offset", async () => {

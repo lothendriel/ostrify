@@ -12,6 +12,11 @@ export const FRIENDS_LIVE_SIGNAL_KIND = 27396;
 export const FRIENDS_LIVE_TOPIC = "ostrify-friends-live";
 /** Most friend links one account opens at once. Each link costs a few signer events to set up. */
 export const MAX_FRIEND_LINKS = 12;
+/**
+ * Most friend links an account behind a remote signer opens at once. Remote signers may ask for
+ * approval on every signature, so links stay rare and open only from the friends panel.
+ */
+export const MAX_REMOTE_FRIEND_LINKS = 4;
 /** Longest invite push sent over a live link. Bigger invites are still delivered as gift wraps. */
 export const MAX_PUSHED_INVITE_CHARS = 14_000;
 

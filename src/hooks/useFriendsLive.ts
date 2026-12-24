@@ -17,17 +17,24 @@ import {
   inviteFromFriendPush,
   invitePushFits,
   isLiveStatus,
+  MAX_REMOTE_FRIEND_LINKS,
   parseFriendInvitePush,
   pickFriendLinks,
   registerFriendInviteSender,
   subscribeOwnStatus,
   type FriendInvitePush,
 } from "@/lib/friendsLive";
+import { useRemoteSigner } from "@/lib/remoteSigner";
 import { appWriteRelays, subscribeLive } from "@/lib/roomLiveChannel";
 import { parseRoomSignal, RoomMesh, type NostrEventLike, type RoomMeshMessage, type RtcSignal } from "@/lib/roomRtc";
 
 /** How often a link that has not come up yet is tried again while the friend still wants one. */
 const LINK_RETRY_MS = 30_000;
+/**
+ * Remote signers retry a stalled link far less often. Signaling asks the signer for encryption and a
+ * signature, so a failed link must not turn into a steady stream of approvals.
+ */
+const REMOTE_LINK_RETRY_MS = 5 * 60_000;
 const SIGNAL_TIMEOUT_MS = 5_000;
 const HEX = /^[0-9a-f]{64}$/;
 
@@ -69,6 +76,7 @@ export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveO
   const { user } = useCurrentUser();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const remoteSigner = useRemoteSigner();
 
   const selfPubkey = user?.pubkey ?? "";
   const hasNip44 = !!user?.signer.nip44;
@@ -88,7 +96,9 @@ export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveO
   const amLive = isLiveStatus(ownStatus);
   const anyFriendLive = liveKey.length > 0;
   // Stay closed unless something actually needs a link: the panel is open, I am live, or a friend is.
-  const enabled = !!selfPubkey && hasNip44 && (panelOpen || amLive || anyFriendLive);
+  // A remote signer opens links only while the friends panel is open: background links to every live
+  // or mutual friend would ask for approval on each offer, answer and ICE signal.
+  const enabled = !!selfPubkey && hasNip44 && (panelOpen || (!remoteSigner && (amLive || anyFriendLive)));
 
   const meshRef = useRef<RoomMesh | undefined>(undefined);
   const friendSetRef = useRef<ReadonlySet<string>>(new Set(friendList));
@@ -185,6 +195,21 @@ export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveO
     mesh.onSignal = (peer, sig) => void sendSignal(peer, sig);
     meshRef.current = mesh;
 
+    // The same friend signal reaches every app write relay and can be replayed on reconnect. Each
+    // decryption is a signer request for a remote signer, so decrypt each event id only once.
+    const seenSignals = new Map<string, number>();
+    const firstDelivery = (id: string): boolean => {
+      const now = Date.now();
+      for (const [key, at] of seenSignals) if (now - at > 60_000) seenSignals.delete(key);
+      if (seenSignals.has(id)) return false;
+      seenSignals.set(id, now);
+      if (seenSignals.size > 512) {
+        const oldest = seenSignals.keys().next().value;
+        if (oldest !== undefined) seenSignals.delete(oldest);
+      }
+      return true;
+    };
+
     const controller = new AbortController();
     subscribeLive({
       nostr,
@@ -192,8 +217,10 @@ export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveO
       signal: controller.signal,
       filters: since => [{ kinds: [FRIENDS_LIVE_SIGNAL_KIND], "#p": [self], since }],
       onEvent: (event: NostrEvent) => {
-        if (event.pubkey === self || !friendSetRef.current.has(event.pubkey) || !verifyEvent(event)) return;
+        if (event.pubkey === self || !friendSetRef.current.has(event.pubkey)) return;
         if (!event.tags.some(([name, value]) => name === "t" && value === FRIENDS_LIVE_TOPIC)) return;
+        if (!firstDelivery(event.id)) return;
+        if (!verifyEvent(event)) return;
         const signer = signerRef.current;
         if (!signer?.nip44) return;
         void signer.nip44.decrypt(event.pubkey, event.content).then(plain => {
@@ -217,8 +244,15 @@ export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveO
   // Links this account opens: only to lower pubkeys, so two friends never offer at once.
   const linkKey = useMemo(() => {
     if (!enabled) return "";
-    return pickFriendLinks({ self: selfPubkey, friends: friendList, liveFriends: new Set(liveKey ? liveKey.split(",") : []), includeIdle: panelOpen || amLive }).join(",");
-  }, [enabled, selfPubkey, friendList, liveKey, panelOpen, amLive]);
+    return pickFriendLinks({
+      self: selfPubkey,
+      friends: friendList,
+      liveFriends: new Set(liveKey ? liveKey.split(",") : []),
+      // A remote signer links only to live friends from the open friends panel, a few at most.
+      includeIdle: remoteSigner ? false : panelOpen || amLive,
+      max: remoteSigner ? MAX_REMOTE_FRIEND_LINKS : undefined,
+    }).join(",");
+  }, [enabled, selfPubkey, friendList, liveKey, panelOpen, amLive, remoteSigner]);
 
   useEffect(() => {
     if (!linkKey) return;
@@ -229,9 +263,9 @@ export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveO
       for (const peer of wanted) if (!mesh.isConnected(peer)) void mesh.connect(peer);
     };
     connectAll();
-    const retry = window.setInterval(connectAll, LINK_RETRY_MS);
+    const retry = window.setInterval(connectAll, remoteSigner ? REMOTE_LINK_RETRY_MS : LINK_RETRY_MS);
     return () => window.clearInterval(retry);
-  }, [linkKey]);
+  }, [linkKey, remoteSigner]);
 
   // Own status changes go out to every open link straight away.
   useEffect(() => subscribeOwnStatus((pubkey, event) => {

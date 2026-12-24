@@ -17,11 +17,13 @@ const mocks = vi.hoisted(() => ({
   published: [] as NostrEvent[],
   toasts: [] as Array<{ title?: string; description?: string }>,
   remembered: [] as RoomInvite[],
+  remoteSigner: false,
 }));
 
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: mocks.user }) }));
 vi.mock("@nostrify/react", () => ({ useNostr: () => ({ nostr: mocks.nostr }) }));
 vi.mock("@/hooks/useToast", () => ({ useToast: () => ({ toast: (value: { title?: string; description?: string }) => mocks.toasts.push(value) }) }));
+vi.mock("@/lib/remoteSigner", () => ({ useRemoteSigner: () => mocks.remoteSigner }));
 vi.mock("@/hooks/useListeningRooms", async importOriginal => {
   const actual = await importOriginal<typeof import("@/hooks/useListeningRooms")>();
   return { ...actual, rememberJoined: (_pubkey: string, invite: RoomInvite) => mocks.remembered.push(invite) };
@@ -219,6 +221,7 @@ beforeEach(() => {
   mocks.published = [];
   mocks.toasts = [];
   mocks.remembered = [];
+  mocks.remoteSigner = false;
   mocks.user = selfUser;
   mocks.nostr = {
     relay: () => ({
@@ -298,6 +301,51 @@ describe("useFriendsLive", () => {
     expect(mocks.remembered[0]).toMatchObject({ roomId: "b".repeat(24), host: friendPk, key: incoming.key });
     expect((queryClient.getQueryData<RoomInvite[]>(inviteKey) ?? []).some(item => item.roomId === "b".repeat(24))).toBe(true);
     expect(mocks.toasts.at(-1)).toMatchObject({ title: "Party room invite" });
+  });
+
+  it("does not open background friend links for a remote signer while listening", async () => {
+    mocks.remoteSigner = true;
+    renderHook({ liveFriends: [friendPk], panelOpen: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(mocks.listeners).toHaveLength(0);
+    expect(mocks.published).toHaveLength(0);
+    expect(latest?.online.size).toBe(0);
+  });
+
+  it("opens live friend links for a remote signer when the friends panel is open", async () => {
+    mocks.remoteSigner = true;
+    const peer = startPeer();
+    renderHook({ liveFriends: [friendPk], panelOpen: true });
+    await waitFor(() => expect(peer.isConnected(selfPk)).toBe(true));
+    expect(latest?.online.has(friendPk)).toBe(true);
+  });
+
+  it("decrypts a friend signal delivered by several relays only once", async () => {
+    const decrypt = vi.fn(selfUser.signer.nip44.decrypt);
+    mocks.user = {
+      pubkey: selfPk,
+      signer: { ...selfUser.signer, nip44: { encrypt: selfUser.signer.nip44.encrypt, decrypt } },
+    };
+    renderHook({ liveFriends: [friendPk], panelOpen: false });
+    await waitFor(() => expect(mocks.listeners.length).toBeGreaterThan(0));
+
+    const content = nip44.v2.encrypt(
+      JSON.stringify({ from: friendPk, sig: { kind: "offer", data: "b2ZmZXI=" } }),
+      conversationKey(friendSk, selfPk),
+    );
+    const event = finalizeEvent({
+      kind: FRIENDS_LIVE_SIGNAL_KIND,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [["p", selfPk], ["t", FRIENDS_LIVE_TOPIC]],
+      content,
+    }, friendSk) as unknown as NostrEvent;
+
+    act(() => {
+      for (const listener of [...mocks.listeners]) listener(event);
+    });
+    await waitFor(() => expect(decrypt).toHaveBeenCalledTimes(1));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(decrypt).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an invite whose host is not the friend who sent it", async () => {

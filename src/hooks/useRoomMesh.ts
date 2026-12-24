@@ -8,6 +8,7 @@ import type { ListeningRoom } from "@/hooks/useListeningRooms";
 import { decryptForRoom, encryptForRoom, ROOM_KIND } from "@/lib/listeningRoom";
 import { PartySignalClient } from "@/lib/partySignalClient";
 import { partySignalRoomId } from "@/lib/partySignalProtocol";
+import { useRemoteSigner } from "@/lib/remoteSigner";
 import { appWriteRelays, ROOM_SIGNAL_KIND, sendLiveRoomEvent, subscribeLive } from "@/lib/roomLiveChannel";
 import { updateRoomSync } from "@/lib/roomSyncStatus";
 import { isRoomLiveMessage, RoomMesh, parseRoomSignal, type RoomMeshMessage, type RtcSignal } from "@/lib/roomRtc";
@@ -16,6 +17,11 @@ import { isRoomLiveMessage, RoomMesh, parseRoomSignal, type RoomMeshMessage, typ
 const _SIGNAL_TIMEOUT_MS = 15_000;
 /** If the Worker signaling room is not ready by then, start offers over Nostr as the fallback. */
 const PARTY_SIGNAL_FALLBACK_MS = 1_500;
+/**
+ * Remote signers wait much longer for the Worker room before offering over Nostr: each fallback
+ * offer is a signature approval, while the Worker signaling room costs none.
+ */
+const PARTY_SIGNAL_REMOTE_FALLBACK_MS = 15_000;
 
 /** How often connected peers re-measure the clock offset. */
 const CLOCK_PING_INTERVAL_MS = 30_000;
@@ -76,6 +82,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
+  const remoteSigner = useRemoteSigner();
   // The room id is stored with the mesh instance, so the pair is always set together.
   const [meshEntry, setMeshEntry] = useState<{ roomId: string; mesh: RoomMesh } | undefined>(undefined);
   const mesh = meshEntry?.mesh;
@@ -276,7 +283,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
 
     const fallbackTimer = window.setTimeout(() => {
       for (const peer of otherMembers) offerTo(peer);
-    }, PARTY_SIGNAL_FALLBACK_MS);
+    }, remoteSigner ? PARTY_SIGNAL_REMOTE_FALLBACK_MS : PARTY_SIGNAL_FALLBACK_MS);
 
     return () => {
       window.clearTimeout(fallbackTimer);
@@ -292,7 +299,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       setPeers(new Set());
       recentMessagesRef.current.clear();
     };
-  }, [deliverMessage, enabled, user?.pubkey, signer?.nip44, roomId, roomHost, roomKey, members, selfPubkey, nostr, relayKey, sendSignal]);
+  }, [deliverMessage, enabled, user?.pubkey, signer?.nip44, roomId, roomHost, roomKey, members, selfPubkey, nostr, relayKey, sendSignal, remoteSigner]);
 
   // Re-measure clock offsets periodically so long sessions stay aligned.
   useEffect(() => {

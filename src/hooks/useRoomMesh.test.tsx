@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => {
     meshes: [] as FakeMesh[],
     clients: [] as FakePartyClient[],
     wsSendResult: true,
+    remoteSigner: false,
     sendLiveRoomEvent: vi.fn(async (..._args: unknown[]) => 1),
     subscribeLive: vi.fn((..._args: unknown[]) => {}),
     appWriteRelays: vi.fn(() => ["wss://relay.example"]),
@@ -130,6 +131,7 @@ vi.mock("@/lib/roomRtc", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/roomRtc")>();
   return { ...actual, RoomMesh: mocks.FakeRoomMesh };
 });
+vi.mock("@/lib/remoteSigner", () => ({ useRemoteSigner: () => mocks.state.remoteSigner }));
 vi.mock("@/lib/partySignalClient", () => ({ PartySignalClient: mocks.FakePartyClient }));
 
 import { useRoomMesh } from "@/hooks/useRoomMesh";
@@ -154,6 +156,7 @@ beforeEach(() => {
   mocks.state.meshes.length = 0;
   mocks.state.clients.length = 0;
   mocks.state.wsSendResult = true;
+  mocks.state.remoteSigner = false;
   mocks.state.sendLiveRoomEvent.mockClear();
   mocks.state.subscribeLive.mockClear();
   mocks.state.appWriteRelays.mockClear();
@@ -236,6 +239,21 @@ describe("useRoomMesh Worker signaling", () => {
       kind: 27392,
       payload: { from: SELF, sig: { kind: "offer", data: "b2ZmZXI=" } },
     }));
+  });
+
+  it("keeps a remote signer waiting for the Worker room instead of offering over Nostr after 1.5s", async () => {
+    mocks.state.remoteSigner = true;
+    mocks.state.wsSendResult = false;
+    renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(mesh.connectCalls).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
   });
 
   it("sends and receives encrypted live state over the Worker room and deduplicates deliveries", async () => {
