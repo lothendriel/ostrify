@@ -13,6 +13,7 @@ import {
   isLiveStatus,
   MAX_FRIEND_LINKS,
   MAX_PUSHED_INVITE_CHARS,
+  MAX_REMOTE_FRIEND_LINKS,
   noteOwnStatus,
   parseFriendInvitePush,
   parseFriendPushTrack,
@@ -213,6 +214,18 @@ describe("pickFriendLinks", () => {
     const picked = pickFriendLinks({ self, friends: many, liveFriends: new Set([last]), includeIdle: true });
     expect(picked).toHaveLength(MAX_FRIEND_LINKS);
     expect(picked[0]).toBe(last);
+  });
+
+  it("caps remote signer links to live friends at the remote limit", () => {
+    const many = Array.from({ length: MAX_REMOTE_FRIEND_LINKS + 5 }, (_, index) => index.toString(16).padStart(64, "0"));
+    const picked = pickFriendLinks({
+      self,
+      friends: many,
+      liveFriends: new Set(many),
+      includeIdle: false,
+      max: MAX_REMOTE_FRIEND_LINKS,
+    });
+    expect(picked).toHaveLength(MAX_REMOTE_FRIEND_LINKS);
   });
 
   it("ignores self, duplicates and non-hex entries", () => {

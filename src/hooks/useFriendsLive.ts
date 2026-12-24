@@ -66,9 +66,11 @@ function parseJson(text: string): unknown {
  * Direct friend links over WebRTC, app-wide.
  *
  * While the friends panel is open, this account is listening, or a friend is listening, a small
- * mesh opens to mutual friends (live friends first, at most a dozen). Listening statuses and party
- * room invites then travel over the DataChannel, ahead of relay polls and gift wraps. When none of
- * those apply the mesh stays closed, so it costs no signer events.
+ * mesh opens to mutual friends (live friends first, at most a dozen). Accounts using a remote signer
+ * open links only while the friends panel is open, only to live friends, and at most
+ * MAX_REMOTE_FRIEND_LINKS of them. Listening statuses and party room invites then travel over the
+ * DataChannel, ahead of relay polls and gift wraps. When none of those apply the mesh stays closed,
+ * so it costs no signer events.
  */
 export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveOptions): FriendsLiveState {
   const { nostr } = useNostr();
@@ -219,8 +221,8 @@ export function useFriendsLive({ friends, liveFriends, panelOpen }: FriendsLiveO
       onEvent: (event: NostrEvent) => {
         if (event.pubkey === self || !friendSetRef.current.has(event.pubkey)) return;
         if (!event.tags.some(([name, value]) => name === "t" && value === FRIENDS_LIVE_TOPIC)) return;
-        if (!firstDelivery(event.id)) return;
         if (!verifyEvent(event)) return;
+        if (!firstDelivery(event.id)) return;
         const signer = signerRef.current;
         if (!signer?.nip44) return;
         void signer.nip44.decrypt(event.pubkey, event.content).then(plain => {

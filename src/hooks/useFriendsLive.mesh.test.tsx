@@ -303,13 +303,36 @@ describe("useFriendsLive", () => {
     expect(mocks.toasts.at(-1)).toMatchObject({ title: "Party room invite" });
   });
 
-  it("does not open background friend links for a remote signer while listening", async () => {
+  it("does not open background friend links for a remote signer when a friend is live", async () => {
     mocks.remoteSigner = true;
     renderHook({ liveFriends: [friendPk], panelOpen: false });
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(mocks.listeners).toHaveLength(0);
     expect(mocks.published).toHaveLength(0);
     expect(latest?.online.size).toBe(0);
+  });
+
+  it("does not open background friend links for a remote signer while listening", async () => {
+    mocks.remoteSigner = true;
+    const own = finalizeEvent({ kind: 30315, created_at: 1700000200, tags: [["d", "music"]], content: "My song" }, selfSk) as unknown as NostrEvent;
+    renderHook({ liveFriends: [], panelOpen: false });
+    act(() => { noteOwnStatus(selfPk, own); });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(latest?.live).toBe(true);
+    expect(mocks.listeners).toHaveLength(0);
+    expect(mocks.published).toHaveLength(0);
+    expect(latest?.online.size).toBe(0);
+  });
+
+  it("opens no friend links for a remote signer with the friends panel open and no friends live", async () => {
+    mocks.remoteSigner = true;
+    const connect = vi.spyOn(RoomMesh.prototype, "connect");
+    renderHook({ liveFriends: [], panelOpen: true });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(connect).not.toHaveBeenCalled();
+    expect(mocks.published).toHaveLength(0);
+    expect(latest?.online.size).toBe(0);
+    connect.mockRestore();
   });
 
   it("opens live friend links for a remote signer when the friends panel is open", async () => {
@@ -342,6 +365,50 @@ describe("useFriendsLive", () => {
 
     act(() => {
       for (const listener of [...mocks.listeners]) listener(event);
+    });
+    await waitFor(() => expect(decrypt).toHaveBeenCalledTimes(1));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(decrypt).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not mark an invalid friend signal as seen before verifying it", async () => {
+    const decrypt = vi.fn(selfUser.signer.nip44.decrypt);
+    mocks.user = {
+      pubkey: selfPk,
+      signer: { ...selfUser.signer, nip44: { encrypt: selfUser.signer.nip44.encrypt, decrypt } },
+    };
+    renderHook({ liveFriends: [friendPk], panelOpen: false });
+    await waitFor(() => expect(mocks.listeners.length).toBeGreaterThan(0));
+
+    const content = nip44.v2.encrypt(
+      JSON.stringify({ from: friendPk, sig: { kind: "offer", data: "b2ZmZXI=" } }),
+      conversationKey(friendSk, selfPk),
+    );
+    const genuine = finalizeEvent({
+      kind: FRIENDS_LIVE_SIGNAL_KIND,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [["p", selfPk], ["t", FRIENDS_LIVE_TOPIC]],
+      content,
+    }, friendSk) as unknown as NostrEvent;
+    // Build a plain event so the verified marker set by finalizeEvent is not copied with it.
+    const corrupted = {
+      id: genuine.id,
+      pubkey: genuine.pubkey,
+      created_at: genuine.created_at,
+      kind: genuine.kind,
+      tags: genuine.tags,
+      content: genuine.content,
+      sig: (genuine.sig[0] === "0" ? "1" : "0") + genuine.sig.slice(1),
+    };
+
+    act(() => {
+      for (const listener of [...mocks.listeners]) listener(corrupted);
+    });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(decrypt).not.toHaveBeenCalled();
+
+    act(() => {
+      for (const listener of [...mocks.listeners]) listener(genuine);
     });
     await waitFor(() => expect(decrypt).toHaveBeenCalledTimes(1));
     await new Promise(resolve => setTimeout(resolve, 20));

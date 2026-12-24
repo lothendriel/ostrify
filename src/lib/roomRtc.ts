@@ -12,9 +12,9 @@ export const ROOM_CHAT_MAX_LENGTH = 500;
  * one-time SDP/ICE signaling needed to establish each peer connection, then stay out of the way.
  * The room record (kind 30311) remains the durable copy for late joiners and offline members.
  *
- * Signer cost: ~4-6 ephemeral events per peer join (offer + answer + ICE candidates), then zero
- * for the rest of the session. Compare to ~80 presence beats + ~30 playback heartbeats per hour
- * per member on the Nostr path.
+ * Signer cost: typically an offer and an answer per peer join, plus extra events only for ICE
+ * candidates gathered after the offer or answer is sent, then zero for the rest of the session.
+ * Compare to ~80 presence beats + ~30 playback heartbeats per hour per member on the Nostr path.
  */
 
 /** A single SDP or ICE message exchanged over Nostr signaling. */
