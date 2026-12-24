@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-24
 
+- The mobile player bar now keeps the like/save heart, Listening Room and queue controls visible, while shuffle, repeat, and sharing live in a compact More menu. The Lightning zap button is hidden from the cramped mobile bar and remains available in the expanded Listening Room.
 - Pairing no longer copies a muted player state to the other browser, and mobile now lets you unmute and adjust volume from the expanded Listening Room. When muted on a small screen, the player bar shows a tappable Muted indicator.
 - Collaborative playlist invitations are no longer scanned automatically on every page load. The library reads invitations already saved on this device, and checking the NIP-17 inbox for new invitations is now an explicit refresh button in Your Library, so loading the home page no longer asks your signer to decrypt unrelated messages.
 

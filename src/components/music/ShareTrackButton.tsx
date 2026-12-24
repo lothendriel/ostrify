@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { LoaderCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { MentionTextarea } from '@/components/music/MentionTextarea';
@@ -158,7 +159,7 @@ function trackTags(track: Track): string[][] {
   return url ? [['r', url]] : [];
 }
 
-export function ShareTrackButton({ track, className, iconClassName }: { track: Track | undefined; className?: string; iconClassName?: string }) {
+export function ShareTrackButton({ track, className, iconClassName, menuItem = false }: { track: Track | undefined; className?: string; iconClassName?: string; /** Render as a dropdown menu row instead of an icon button. */ menuItem?: boolean }) {
   const { user } = useCurrentUser();
   const { mutateAsync: publish, isPending } = useNostrPublish();
   const { toast } = useToast();
@@ -243,18 +244,24 @@ export function ShareTrackButton({ track, className, iconClassName }: { track: T
   };
 
   return <>
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      onClick={openShareDialog}
-      disabled={!track}
-      aria-label="Share to Nostr"
-      title="Share to Nostr"
-      className={cn("rounded-full size-8 text-muted-foreground hover:text-foreground", className)}
-    >
-      <Share2 className={cn("size-4", iconClassName)} />
-    </Button>
+    {menuItem ? (
+      <DropdownMenuItem onSelect={openShareDialog} disabled={!track}>
+        <Share2 className={cn("size-4", iconClassName)} /> Share to Nostr
+      </DropdownMenuItem>
+    ) : (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={openShareDialog}
+        disabled={!track}
+        aria-label="Share to Nostr"
+        title="Share to Nostr"
+        className={cn("rounded-full size-8 text-muted-foreground hover:text-foreground", className)}
+      >
+        <Share2 className={cn("size-4", iconClassName)} />
+      </Button>
+    )}
     <Dialog open={open} onOpenChange={value => { if (!isPending) setOpen(value); }}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto overflow-x-hidden">
         <DialogHeader>

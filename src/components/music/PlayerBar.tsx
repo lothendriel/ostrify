@@ -120,44 +120,39 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             <div className="text-xs text-muted-foreground sm:text-sm">Nothing playing</div>
           )}
         </div>
-        {current && !isLocal && <PlayerZapButton key={current.id} track={current} />}
+        {current && !isLocal && <PlayerZapButton key={current.id} track={current} className="hidden sm:inline-flex" />}
         {tunestrPlayer.audioOnly && <Button type="button" variant="outline" size="sm" onClick={tunestrPlayer.returnToVideo} aria-label="Back to video" title="Return to the live video player" className="h-8 shrink-0 gap-1 px-2"><Video className="size-4" /><span>Back to video</span></Button>}
-        <div className="flex shrink-0 items-center gap-1 sm:hidden">
+        <div className="flex shrink-0 items-center gap-0.5 sm:hidden">
+          {current && !isLocal && !isRadio && current.kind === "music" && current.source !== "tunestr" && (
+            <LikeButton trackId={current.id} size={16} className="size-8" />
+          )}
+          {current && !isLocal && !isRadio && current.kind === "podcast" && (
+            <PodcastEpisodeSaveButton track={current} size={16} className="size-8" />
+          )}
           <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
-          {current?.kind === 'audiobook' ? <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More playback options" className="size-8 rounded-full text-muted-foreground"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="end">
-              <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleShuffleSmart}>{player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}</DropdownMenuItem>
-              <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleRepeat}>Repeat: {player.repeat}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu> : <>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={player.cycleShuffleSmart}
-            disabled={isRadio || player.videoActive}
-            aria-label={player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}
-            aria-pressed={player.shuffle || player.smartShuffle}
-            title={player.shuffle ? "Shuffle on — click for Smart Shuffle" : player.smartShuffle ? "Smart Shuffle on — click to turn off" : "Shuffle and Smart Shuffle off — click to shuffle"}
-            className={cn("size-8 rounded-full", player.shuffle || player.smartShuffle ? "text-primary" : "text-muted-foreground")}
-          >
-            {player.smartShuffle ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={player.cycleRepeat}
-            disabled={isRadio || player.videoActive}
-            aria-label={`Repeat: ${player.repeat}`}
-            aria-pressed={player.repeat !== "off"}
-            title={player.repeat === "off" ? "Repeat off — click to repeat queue" : player.repeat === "all" ? "Repeat queue — click to repeat current track" : "Repeat current track — click to turn off"}
-            className={cn("size-8 rounded-full", player.repeat !== "off" ? "text-primary" : "text-muted-foreground")}
-          >
-            {player.repeat === "one" ? <Repeat1 className="size-4" /> : <Repeat className="size-4" />}
-          </Button>
-          </>}
-          {!isLocal && <ShareTrackButton track={current} />}
           <QueuePanelButton queueLength={player.index >= 0 ? player.queue.length - player.index - 1 : player.queue.length} open={queueOpen} onClick={onQueueToggle} />
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="More player options" title="More player options" className="size-8 rounded-full text-muted-foreground hover:text-foreground">
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end" className="w-52">
+              {!isRadio && (
+                <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleShuffleSmart}>
+                  {player.smartShuffle ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
+                  {player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle off"}
+                </DropdownMenuItem>
+              )}
+              {!isRadio && (
+                <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleRepeat}>
+                  {player.repeat === "one" ? <Repeat1 className="size-4" /> : <Repeat className="size-4" />}
+                  Repeat: {player.repeat}
+                </DropdownMenuItem>
+              )}
+              {!isLocal && <ShareTrackButton track={current} menuItem />}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
