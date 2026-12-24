@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
@@ -110,15 +110,16 @@ async function scanCollabInvites(
   nostr: ReturnType<typeof useNostr>['nostr'],
   signal: AbortSignal,
   readRelays: string[],
-): Promise<void> {
-  if (!user.signer.nip44) return;
+): Promise<number> {
+  if (!user.signer.nip44) return 0;
   const dmRelays = await dmRelaysFor(nostr, user.pubkey, readRelays, signal);
-  if (dmRelays.length === 0) return;
+  if (dmRelays.length === 0) return 0;
   const wraps = (await queryLibraryEvents(nostr, dmRelays, [{ kinds: [1059], '#p': [user.pubkey], limit: 300 }], signal, { waitForAll: true })).events
     .filter(wrap => verifyEvent(wrap))
     .sort((left, right) => right.created_at - left.created_at)
     .slice(0, MAX_WRAP_SCAN);
   const storedKeys = new Set(readCollabPlaylistInvites(user.pubkey).map(invite => `${invite.owner}:${invite.id}`));
+  let added = 0;
   for (const wrap of wraps) {
     if (signal.aborted) break;
     const known = wrapLedgerFor(user.pubkey).get(wrap.id);
@@ -150,11 +151,40 @@ async function scanCollabInvites(
     if (invite) {
       rememberCollabPlaylistInvite(user.pubkey, invite);
       storedKeys.add(`${invite.owner}:${invite.id}`);
+      added += 1;
       rememberWrapLabel(user.pubkey, { id: wrap.id, label: 'playlist-invite', author: wrap.pubkey, host: invite.owner, playlistId: invite.id });
     } else {
       rememberWrapLabel(user.pubkey, { id: wrap.id, label: rumor && rumorHasFriendTag(rumor.tags) ? 'friend-message' : 'other', author: wrap.pubkey });
     }
   }
+  return added;
+}
+
+/** Explicitly scan the NIP-17 inbox for collaborative playlist invitations. */
+export function useCollabPlaylistInviteScan() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const queryClient = useQueryClient();
+  const userPubkey = user?.pubkey ?? '';
+  const relayConfigKey = JSON.stringify([config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, config.excludedUserRelays]);
+  const readRelays = useMemo(
+    () => baseReadRelays(config, userPubkey),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userPubkey, relayConfigKey],
+  );
+  const canScan = !!user?.signer.nip44;
+  const scan = useCallback(async (): Promise<{ ok: boolean; added: number }> => {
+    if (!user?.signer.nip44) return { ok: false, added: 0 };
+    try {
+      const added = await scanCollabInvites(user, nostr, AbortSignal.timeout(15_000), readRelays);
+      await queryClient.invalidateQueries({ queryKey: ['collab-playlists'] });
+      return { ok: true, added };
+    } catch {
+      return { ok: false, added: 0 };
+    }
+  }, [user, nostr, readRelays, queryClient]);
+  return { scan, canScan };
 }
 
 /** Whether an event is a collaborative playlist the signed-in user may edit (they are not the owner). */
@@ -172,7 +202,6 @@ export function useCollaborativePlaylists(enabled = true, options: { refetchInte
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const queryClient = useQueryClient();
   const userPubkey = user?.pubkey ?? '';
   const relayConfigKey = JSON.stringify([config.appRelayMetadata, config.userRelayMetadata, config.userRelayPubkey, config.excludedUserRelays]);
   const readRelays = useMemo(
@@ -194,16 +223,7 @@ export function useCollaborativePlaylists(enabled = true, options: { refetchInte
       if (!user) return [];
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
 
-      // Invite messages are scanned at most once a minute, so a page refresh does not re-open the inbox.
-      await queryClient.fetchQuery({
-        queryKey: ['collab-playlist-invite-scan', user.pubkey, relayKey],
-        staleTime: 60_000,
-        queryFn: async () => {
-          await scanCollabInvites(user, nostr, AbortSignal.timeout(15_000), readRelays).catch(() => undefined);
-          return true;
-        },
-      }).catch(() => undefined);
-
+      // Read only invitations already saved on this device. Checking the NIP-17 inbox is an explicit action.
       const invites = readCollabPlaylistInvites(user.pubkey);
       const baseRelays = withOwnWriteRelays(config, readRelays);
       // Invited playlists live on the owner's write relays, which may not be among the user's read relays.

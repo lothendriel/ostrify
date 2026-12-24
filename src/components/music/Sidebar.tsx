@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useMatch } from "react-router-dom";
-import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones, HardDrive, Construction } from "lucide-react";
+import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones, HardDrive, Construction, RefreshCw } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { useSavedPlaylists, useSavedPlaylistActions, type SavedPlaylist } from "@/hooks/useSavedPlaylists";
 import { useAudiobookLibrary, type SavedAudiobook } from "@/hooks/useAudiobookLibrary";
@@ -21,7 +21,7 @@ import { sanitizeUrl } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { LIKED_SONGS_ID, usePlaylists, type Playlist } from "@/hooks/usePlaylists";
-import { useCollaborativePlaylists, type CollaborativePlaylist } from "@/hooks/useCollabPlaylists";
+import { useCollabPlaylistInviteScan, useCollaborativePlaylists, type CollaborativePlaylist } from "@/hooks/useCollabPlaylists";
 import { collabPlaylistPath } from "@/lib/collabPlaylists";
 import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
@@ -63,11 +63,33 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { data: playlists, isLoading } = usePlaylists();
   const savedPlaylists = useSavedPlaylists();
   const collaborativePlaylists = useCollaborativePlaylists();
+  const { scan: scanPlaylistInvites, canScan: canScanPlaylistInvites } = useCollabPlaylistInviteScan();
   const audiobookLibrary = useAudiobookLibrary();
   const podcastFavorites = usePodcastFavorites();
   const savedAlbums = useSavedAlbums();
+  const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [scanningInvites, setScanningInvites] = useState(false);
+  const checkPlaylistInvites = async () => {
+    if (scanningInvites || !canScanPlaylistInvites) return;
+    setScanningInvites(true);
+    try {
+      const result = await scanPlaylistInvites();
+      if (!result.ok) {
+        toast({ title: "Could not check playlist invitations", description: "Check your relay connections and signer, then try again.", variant: "destructive" });
+      } else if (result.added > 0) {
+        toast({
+          title: result.added === 1 ? "Playlist invitation added" : `${result.added} playlist invitations added`,
+          description: "Collaborative playlists are now in your library.",
+        });
+      } else {
+        toast({ title: "No new playlist invitations" });
+      }
+    } finally {
+      setScanningInvites(false);
+    }
+  };
   const savedBookIds = new Set([
     ...audiobookLibrary.favoriteBooks.map(book => book.id),
     ...audiobookLibrary.collections.flatMap(collection => collection.audiobookIds),
@@ -131,7 +153,22 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <Library className="size-5 text-brand-violet" />
             Your Library
           </div>
-          {user && <Button variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground hover:text-foreground" onClick={() => setCreateOpen(true)} aria-label="Create playlist"><Plus className="size-5" /></Button>}
+          {user && <div className="flex items-center gap-1">
+            {canScanPlaylistInvites && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 rounded-full text-muted-foreground hover:text-foreground"
+                onClick={() => void checkPlaylistInvites()}
+                disabled={scanningInvites}
+                aria-label="Check for playlist invitations"
+                title="Check for playlist invitations"
+              >
+                <RefreshCw className={cn("size-4", scanningInvites && "animate-spin motion-reduce:animate-none")} />
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" className="size-8 rounded-full text-muted-foreground hover:text-foreground" onClick={() => setCreateOpen(true)} aria-label="Create playlist"><Plus className="size-5" /></Button>
+          </div>}
         </div>
 
         <ScrollArea type="always" className="flex-1 min-h-0 w-full px-2 pb-2 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0">

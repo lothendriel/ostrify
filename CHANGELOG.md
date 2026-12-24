@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-24
+
+- Collaborative playlist invitations are no longer scanned automatically on every page load. The library reads invitations already saved on this device, and checking the NIP-17 inbox for new invitations is now an explicit refresh button in Your Library, so loading the home page no longer asks your signer to decrypt unrelated messages.
+
 ## Updates — 2026-12-22
 
 - Party Rooms are under construction for regular accounts. The sidebar entry is covered by an under-construction banner and the room pages are unavailable until the feature is finished; allowlisted accounts can still open and test them.
