@@ -365,6 +365,7 @@ describe("useFriendsLive", () => {
 
     act(() => {
       for (const listener of [...mocks.listeners]) listener(event);
+      for (const listener of [...mocks.listeners]) listener(event);
     });
     await waitFor(() => expect(decrypt).toHaveBeenCalledTimes(1));
     await new Promise(resolve => setTimeout(resolve, 20));
