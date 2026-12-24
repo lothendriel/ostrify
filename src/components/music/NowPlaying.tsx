@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { AudioLines, ChevronDown, Heart, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Sparkles, ThumbsDown } from 'lucide-react';
+import { AudioLines, ChevronDown, Heart, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Sparkles, ThumbsDown, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { usePlayer } from '@/hooks/usePlayer';
@@ -891,6 +891,8 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
     writeVisualiserPreference(next);
   };
   const control = 'inline-flex size-11 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-300 disabled:opacity-30';
+  const isSilent = player.muted || player.volume === 0;
+  const VolumeIcon = isSilent ? VolumeX : player.volume < 0.5 ? Volume1 : Volume2;
 
   const changeOpen = (value: boolean) => {
     if (!value) setStatus('loading');
@@ -987,6 +989,19 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
               </button>
               <button type="button" onClick={player.next} disabled={!canGoNext || player.videoActive} aria-label="Next" className={cn(control, 'size-12')}><SkipForward className="size-6 fill-current" /></button>
               {!isRadio && <button type="button" onClick={player.cycleRepeat} disabled={player.videoActive} aria-label={`Repeat: ${player.repeat}`} aria-pressed={player.repeat !== 'off'} className={cn(control, 'size-11', player.repeat !== 'off' && 'text-green-300')}>{player.repeat === 'one' ? <Repeat1 className="size-5" /> : <Repeat className="size-5" />}</button>}
+            </div>
+            <div className="mt-4 flex items-center gap-3" aria-label="Volume controls">
+              <button type="button" onClick={player.toggleMute} aria-label={isSilent ? 'Unmute' : 'Mute'} title={isSilent ? 'Unmute audio' : 'Mute audio'} className={cn(control, 'size-10 shrink-0')}>
+                <VolumeIcon className="size-5" />
+              </button>
+              <Slider
+                value={[player.muted ? 0 : player.volume * 100]}
+                max={100}
+                onValueChange={([v]) => player.setVolume(v / 100)}
+                aria-label="Volume"
+                className="flex-1 [&_[data-slot=slider-track]]:bg-white/20 [&_[data-slot=slider-range]]:bg-green-300 [&_[data-slot=slider-thumb]]:border-green-300"
+              />
+              <span className="w-10 text-right text-xs tabular-nums text-white/70">{Math.round((player.muted ? 0 : player.volume) * 100)}%</span>
             </div>
             <div className="mt-4 flex items-center justify-center gap-3">
               {onQueueToggle && <button type="button" onClick={onQueueToggle} aria-label={`Open queue, ${Math.max(0, player.queue.length - player.index - 1)} up next`} className={cn(control, 'size-11')}><ListMusic className="size-5" /></button>}

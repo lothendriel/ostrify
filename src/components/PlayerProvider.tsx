@@ -1686,7 +1686,22 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     if (nextVolume > 0) setMuted(false);
   }, [owner]);
 
-  const toggleMute = useCallback(() => setMuted((m) => !m), []);
+  const toggleMute = useCallback(() => {
+    // A zero volume is silent too. Treat the action as unmute and restore a usable level.
+    if (!muted && volume > 0) {
+      setMuted(true);
+      return;
+    }
+    setMuted(false);
+    if (volume === 0) {
+      setVolumeState(DEFAULT_PLAYER_VOLUME);
+      try {
+        window.localStorage.setItem(accountStorageKey(window.localStorage, PLAYER_VOLUME_STORAGE_KEY, owner), JSON.stringify(DEFAULT_PLAYER_VOLUME));
+      } catch {
+        // The restored volume remains active for this session.
+      }
+    }
+  }, [muted, volume, owner]);
   const toggleShuffle = useCallback(() => {
     const enabled = !playerPreferencesRef.current.shuffle;
     if (enabled) setSmartShuffle(false);

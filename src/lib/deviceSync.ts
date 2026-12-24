@@ -122,6 +122,13 @@ function isLocalStoredTrack(value: unknown): boolean {
   return isRecord(value) && value.source === 'local';
 }
 
+/** Muting is local to one browser and must not carry to another device in a copied player state. */
+function withoutMuted(player: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...player };
+  delete next.muted;
+  return next;
+}
+
 /** Local files exist only in one browser, so another device's snapshot must not carry them. */
 function shareablePlayerState(player: Record<string, unknown>): Record<string, unknown> {
   const queue = Array.isArray(player.queue) ? player.queue : [];
@@ -131,7 +138,7 @@ function shareablePlayerState(player: Record<string, unknown>): Record<string, u
   if (currentLocal) {
     // Continue from the next shared track, paused, rather than pointing at a file this device does not have.
     const upcoming = queue.slice(index + 1).filter(entry => !isLocalStoredTrack(entry));
-    return { ...player, queue: upcoming, index: upcoming.length ? 0 : -1, progress: 0, isPlaying: false };
+    return withoutMuted({ ...player, queue: upcoming, index: upcoming.length ? 0 : -1, progress: 0, isPlaying: false });
   }
   let nextIndex = index;
   const filtered: unknown[] = [];
@@ -143,7 +150,7 @@ function shareablePlayerState(player: Record<string, unknown>): Record<string, u
     filtered.push(queue[position]);
   }
   const sharedIndex = index < 0 || filtered.length === 0 ? -1 : Math.max(0, Math.min(nextIndex, filtered.length - 1));
-  return { ...player, queue: filtered, index: sharedIndex };
+  return withoutMuted({ ...player, queue: filtered, index: sharedIndex });
 }
 
 /** Collect this account's synced settings and playback from this browser's storage. */
@@ -204,8 +211,16 @@ export function readLocalSnapshot(owner: string): DeviceSnapshot {
   if (prefs.visualiser !== undefined) localStorage.setItem(VISUALISER_KEY, prefs.visualiser);
 
   const playerKey = `${PLAYER_STATE_PREFIX}${owner}`;
-  if (snapshot.player) localStorage.setItem(playerKey, JSON.stringify(snapshot.player));
-  else localStorage.removeItem(playerKey);
+  if (snapshot.player) {
+    // Keep this browser's own mute state; snapshots from older clients may still contain one.
+    const existing = readJson(playerKey);
+    const localMuted = isRecord(existing) && existing.muted === true;
+    const nextPlayer = withoutMuted(snapshot.player);
+    if (localMuted) nextPlayer.muted = true;
+    localStorage.setItem(playerKey, JSON.stringify(nextPlayer));
+  } else {
+    localStorage.removeItem(playerKey);
+  }
 
   const historyKey = `${HISTORY_PREFIX}${owner}`;
   if (snapshot.history) localStorage.setItem(historyKey, JSON.stringify(snapshot.history));

@@ -112,6 +112,7 @@ describe("automatic pairing state transfer", () => {
       index: 0,
       progress: 42,
       isPlaying: true,
+      muted: true,
     }));
     localStorage.setItem(`ostrify-player-history:${source}`, JSON.stringify([{ id: "track-1" }]));
 
@@ -124,6 +125,7 @@ describe("automatic pairing state transfer", () => {
       index: -1,
       progress: 0,
       isPlaying: false,
+      muted: false,
     }));
 
     expect(await applyPairingSnapshot(target, text!)).toBeNull();
@@ -132,6 +134,8 @@ describe("automatic pairing state transfer", () => {
       progress: 42,
       isPlaying: false,
     });
+    // Mute is local to the receiving browser and is not copied from the pairing snapshot.
+    expect(JSON.parse(localStorage.getItem(`ostrify-player-state:${target}`) ?? "{}").muted).not.toBe(true);
     expect(JSON.parse(localStorage.getItem(`ostrify-player-history:${target}`) ?? "[]")).toEqual([{ id: "track-1" }]);
     expect(readBackup(target)?.snapshot.app.theme).toBe("light");
   });

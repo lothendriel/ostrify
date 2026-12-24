@@ -73,7 +73,8 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
   const isLocal = isLocalTrack(current);
   const canGoNext = !isRadio && !!current && (player.index < player.queue.length - 1 || player.repeat === "all" || (player.shuffle && player.queue.length > 1));
 
-  const VolumeIcon = player.muted || player.volume === 0 ? VolumeX : player.volume < 0.5 ? Volume1 : Volume2;
+  const isSilent = player.muted || player.volume === 0;
+  const VolumeIcon = isSilent ? VolumeX : player.volume < 0.5 ? Volume1 : Volume2;
 
   return (
     <footer className="ostrify-player relative flex h-28 shrink-0 flex-col justify-center gap-1 border-t px-3 py-2 sm:h-24 sm:flex-row sm:items-center sm:gap-3 sm:px-5 sm:py-0">
@@ -92,6 +93,17 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
                   {isLocal ? <span>{current.artist || 'Local file'}</span> : isRadio ? <span>{current.artist || 'Live radio'}</span> : current.kind === "podcast" ? <PodcastShowLink track={current} /> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} podcastIndexFeedId={current.source === 'podcast-index' && current.kind === 'music' ? current.podcastIndexFeedId : undefined} podcastIndexEpisodeId={current.source === 'podcast-index' && current.kind === 'music' && !current.podcastIndexFeedId ? current.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(current.id)?.[1]) : undefined} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} />}
                   {player.playbackError && <span role="status" className="ml-2 text-destructive" title={player.playbackError}>{player.playbackError}</span>}
                 </div>
+                {isSilent && (
+                  <button
+                    type="button"
+                    onClick={player.toggleMute}
+                    aria-label="Unmute audio"
+                    className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+                  >
+                    <VolumeX className="size-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Muted · Tap to unmute</span>
+                  </button>
+                )}
               </div>
               {isRadio && <RadioFavoriteButton track={current} className="shrink-0" />}
               {current.kind === 'audiobook' && <AudiobookControls />}
@@ -246,7 +258,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             variant="ghost"
             size="icon"
             onClick={player.toggleMute}
-            aria-label={player.muted ? "Unmute" : "Mute"}
+            aria-label={isSilent ? "Unmute" : "Mute"}
             title="Mute or unmute Ostrify audio and supported video"
             className="rounded-full size-8 text-muted-foreground hover:text-foreground"
           >
