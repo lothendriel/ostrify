@@ -472,15 +472,18 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
   const latest = useRef({ player, queue, feed });
   latest.current = { player, queue, feed };
   const lastAction = useRef(0);
+  const feedSentAt = feed?.sentAt;
 
   useEffect(() => {
     if (!following) return;
-    const reconcile = () => {
+    const reconcile = (fromUpdate: boolean) => {
       const { player: current, queue: tracks, feed: state } = latest.current;
       if (!state || !state.active || !state.trackKey) return;
       const now = Date.now();
       if (now - state.receivedAt > playbackStaleMs(state)) return;
-      if (now - lastAction.current < MEMBER_ACTION_COOLDOWN_MS) return;
+      // A fresh host update is applied at once: waiting for the next tick or the member cooldown made
+      // play, pause, track, and seek changes feel laggy. The cooldown still spaces out drift corrections.
+      if (!fromUpdate && now - lastAction.current < MEMBER_ACTION_COOLDOWN_MS) return;
       const index = tracks.findIndex(item => roomTrackKey(item) === state.trackKey);
       if (index < 0 || tracks[index].kind !== "music") return;
       const target = expectedPosition(state, now);
@@ -499,10 +502,10 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
         lastAction.current = now;
       }
     };
-    reconcile();
-    const timer = window.setInterval(reconcile, 1_000);
+    reconcile(true);
+    const timer = window.setInterval(() => reconcile(false), 1_000);
     return () => window.clearInterval(timer);
-  }, [following]);
+  }, [following, feedSentAt]);
 
   /** Start following from a click, so browsers allow playback. Joins at the host's position when known. */
   const join = () => {
