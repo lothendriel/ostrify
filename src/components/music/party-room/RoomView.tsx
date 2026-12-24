@@ -506,6 +506,7 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
               />
               <InviteMore
                 candidates={inviteCandidates}
+                members={room.details.members}
                 undelivered={undelivered}
                 disabled={false}
                 inviting={inviteMore.isPending}
