@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -45,7 +46,8 @@ import { useRoomReactions } from "@/hooks/useRoomReactions";
 import { useRegisterRoomMesh } from "@/hooks/useRegisterRoomMesh";
 import { useRoomSuggestions, type RoomSuggestion } from "@/hooks/useRoomSuggestions";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
-import { trackFromRoomTrack, useInviteToListeningRoom } from "@/hooks/useListeningRooms";
+import { authorDisplayName, authorQueryKey, type AuthorData } from "@/hooks/useAuthor";
+import { trackFromRoomTrack, useInviteToListeningRoom, useUndeliveredInvites } from "@/hooks/useListeningRooms";
 
 /** How long the host's queue must stay unchanged before it is published automatically. */
 const QUEUE_SYNC_DELAY_MS = 3_000;
@@ -77,6 +79,12 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
   const deleteRoom = useDeleteListeningRoom();
   const updateQueue = useUpdateRoomQueue();
   const inviteMore = useInviteToListeningRoom();
+  const queryClient = useQueryClient();
+  // Invitations this device knows did not reach a member. Read for hosts only; a member never sends invites.
+  const undelivered = useUndeliveredInvites(isHost ? user?.pubkey : undefined, room.id);
+  // A name the friends list has already loaded, so a failure says who it concerns instead of showing a key.
+  const friendName = (pubkey: string) =>
+    authorDisplayName(queryClient.getQueryData<AuthorData>(authorQueryKey(pubkey))) ?? `${pubkey.slice(0, 8)}…`;
   const suggestions = useRoomSuggestions(room, !room.closed);
   // Reactions and suggestions follow the track the room is playing, or the first track it starts with.
   const reactions = useRoomReactions(room, roomTrackKey(track), !room.closed);
@@ -328,11 +336,13 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
   const inviteFriends = (pubkeys: string[]) => {
     inviteMore.mutate({ room, pubkeys }, {
       onSuccess: ({ failures }) => {
-        const names = failures.map(failure => `${failure.pubkey.slice(0, 8)}…: ${failure.reason}`).join(" ");
+        const failed = failures.length;
         toast({
-          title: failures.length ? "Some invites failed" : "Invites sent",
-          description: failures.length ? names : "They will see the room in their invitations.",
-          variant: failures.length ? "destructive" : undefined,
+          title: failed ? (failed === 1 ? "An invitation was not delivered" : `${failed} invitations were not delivered`) : "Invites sent",
+          description: failed
+            ? failures.map(failure => `${friendName(failure.pubkey)}: ${failure.reason}`).join(" ")
+            : "They will see the room in their invitations.",
+          variant: failed ? "destructive" : undefined,
         });
       },
       onError: error => toast({ title: "Could not invite", description: error.message, variant: "destructive" }),
@@ -496,11 +506,13 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
               />
               <InviteMore
                 candidates={inviteCandidates}
+                undelivered={undelivered}
                 disabled={false}
                 inviting={inviteMore.isPending}
                 loading={followedPeople.isLoading || mutual.isLoading}
                 failed={!(followedPeople.isLoading || mutual.isLoading) && (followedPeople.isError || mutual.isError)}
                 onInvite={inviteFriends}
+                onSendAgain={inviteFriends}
                 onRetry={() => Promise.all([followedPeople.refetch(), mutual.refetch()])}
               />
             </div>

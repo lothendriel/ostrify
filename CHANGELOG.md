@@ -4,6 +4,8 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-24
 
+- Party room invitations that fail now say who was not reached and why, naming the friend and their DM relays instead of a key prefix and "their DM relays did not accept the invite". A DM relay that asks you to authenticate is given a chance to accept the invite after you approve the request, and a friend with no DM relay list is told apart from one whose relays are offline.
+- If a party room invitation does not arrive, it is remembered on the host's device. The room page lists the undelivered invitations with **Send again**, and the Party Rooms list marks rooms that have one, so you can send the invite again without republishing the room or reinviting everyone else.
 - The mobile player bar now keeps the like/save heart, Lightning zap, Listening Room and queue controls visible, while shuffle, repeat, and sharing live in a compact More menu. The Lightning zap remains available in the expanded Listening Room too.
 - Pairing no longer copies a muted player state to the other browser, and mobile now lets you unmute and adjust volume from the expanded Listening Room. When muted on a small screen, the player bar shows a tappable Muted indicator.
 - Collaborative playlist invitations are no longer scanned automatically on every page load. The library reads invitations already saved on this device, and checking the NIP-17 inbox for new invitations is now an explicit refresh button in Your Library, so loading the home page no longer asks your signer to decrypt unrelated messages.

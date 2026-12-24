@@ -1,22 +1,27 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, Headphones, Users } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, CircleAlert, Headphones, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useFollowedPeople, useMutualPeople } from "@/hooks/useFollowedPeople";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
-import { clearDeletedRoom, readDeletedRooms, useCreateListeningRoom, useListeningRooms, type DeletedRoomMark, type ListeningRoom } from "@/hooks/useListeningRooms";
+import { clearDeletedRoom, readDeletedRooms, readUndeliveredInvites, useCreateListeningRoom, useListeningRooms, type DeletedRoomMark, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { useRoomListStatus, type RoomListStatus } from "@/hooks/useRoomListStatus";
-import { useAuthor } from "@/hooks/useAuthor";
+import { authorDisplayName, authorQueryKey, useAuthor, type AuthorData } from "@/hooks/useAuthor";
 import { cn } from "@/lib/utils";
 import { isLocalTrack } from "@/lib/music";
+
+/** Where an invitation that did not arrive can be sent again. */
+const RESEND_HINT = "You can send the invite again from the room's page.";
 
 /** Create listening rooms for the current track and see rooms you host or were invited to. */
 export function ListeningRoomsPanel() {
   const { user } = useCurrentUser();
   const player = usePlayer();
+  const queryClient = useQueryClient();
   // Friends are people you follow who follow you back, the same list the Friends page shows.
   const followedPeople = useFollowedPeople();
   const mutual = useMutualPeople(user?.pubkey, followedPeople.people);
@@ -43,6 +48,9 @@ export function ListeningRoomsPanel() {
     setHiddenRooms(readDeletedRooms(user.pubkey));
     void rooms.refetch();
   };
+  // A name the friend list has already loaded, so a failure says who it concerns instead of showing a key.
+  const friendName = (pubkey: string) =>
+    authorDisplayName(queryClient.getQueryData<AuthorData>(authorQueryKey(pubkey))) ?? `${pubkey.slice(0, 8)}…`;
 
   if (!user) {
     return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Log in with a signer that supports private messages to use Ostrify Party Rooms.</p>;
@@ -77,11 +85,15 @@ export function ListeningRoomsPanel() {
         setTitle("");
         setSelected([]);
         void rooms.refetch();
-        const names = failures.map(failure => `${failure.pubkey.slice(0, 8)}…: ${failure.reason}`).join(" ");
+        const failed = failures.length;
         toast({
-          title: failures.length ? "Room created, some invites failed" : "Room created",
-          description: failures.length ? names : "Your friends have been invited.",
-          variant: failures.length ? "destructive" : undefined,
+          title: failed
+            ? failed === 1 ? "Room created, but an invitation was not delivered" : `Room created, but ${failed} invitations were not delivered`
+            : "Room created",
+          description: failed
+            ? `${failures.map(failure => `${friendName(failure.pubkey)}: ${failure.reason}`).join(" ")} ${RESEND_HINT}`
+            : "Your friends have been invited.",
+          variant: failed ? "destructive" : undefined,
         });
       },
       onError: error => toast({ title: "Could not create room", description: error.message, variant: "destructive" }),
@@ -146,7 +158,7 @@ export function ListeningRoomsPanel() {
           </Button>
         </div>
       )}
-      <RoomListSection heading="Rooms you host" rooms={hosted} empty="You are not hosting any rooms yet." statuses={statuses} />
+      <RoomListSection heading="Rooms you host" rooms={hosted} empty="You are not hosting any rooms yet." statuses={statuses} undeliveredFor={user.pubkey} />
       <RoomListSection heading="Rooms you were invited to" rooms={invited} empty="No invitations yet." statuses={statuses} />
       <HiddenRooms
         total={rooms.data?.deletions.total ?? 0}
@@ -163,8 +175,7 @@ export function ListeningRoomsPanel() {
 /** Shows a friend's profile name, falling back to a short key while it loads. */
 function FriendName({ pubkey }: { pubkey: string }) {
   const { data } = useAuthor(pubkey);
-  const name = data?.metadata?.display_name || data?.metadata?.name;
-  return <span>{name ?? `${pubkey.slice(0, 8)}…`}</span>;
+  return <span>{authorDisplayName(data) ?? `${pubkey.slice(0, 8)}…`}</span>;
 }
 
 /**
@@ -232,11 +243,15 @@ function HiddenRooms({ total, unconfirmed, checking, onCheck, hidden, onRestore 
   );
 }
 
-/** A list of rooms with their live status, read from the panel's single status subscription. Closed rooms sit behind a toggle. */
-function RoomListSection({ heading, rooms, empty, statuses }: { heading: string; rooms: ListeningRoom[]; empty: string; statuses: Record<string, RoomListStatus> }) {
+/**
+ * A list of rooms with their live status, read from the panel's single status subscription. Closed rooms sit behind a toggle.
+ * Rooms hosted by `undeliveredFor` also show when an invitation to them did not arrive.
+ */
+function RoomListSection({ heading, rooms, empty, statuses, undeliveredFor }: { heading: string; rooms: ListeningRoom[]; empty: string; statuses: Record<string, RoomListStatus>; undeliveredFor?: string }) {
   const [showClosed, setShowClosed] = useState(false);
   const liveRooms = rooms.filter(room => !room.closed);
   const closedRooms = rooms.filter(room => room.closed);
+  const undelivered = (room: ListeningRoom) => room.host === undeliveredFor ? readUndeliveredInvites(undeliveredFor, room.id).length : 0;
   return (
     <section className="space-y-3">
       <h2 className="text-xl font-semibold">{heading}</h2>
@@ -248,7 +263,7 @@ function RoomListSection({ heading, rooms, empty, statuses }: { heading: string;
         <ul className="space-y-2">
           {liveRooms.map(room => (
             <li key={room.id}>
-              <RoomListItem room={room} status={statuses[room.id]} />
+              <RoomListItem room={room} status={statuses[room.id]} undelivered={undelivered(room)} />
             </li>
           ))}
         </ul>
@@ -262,7 +277,7 @@ function RoomListSection({ heading, rooms, empty, statuses }: { heading: string;
             <ul className="space-y-2">
               {closedRooms.map(room => (
                 <li key={room.id}>
-                  <RoomListItem room={room} status={statuses[room.id]} />
+                  <RoomListItem room={room} status={statuses[room.id]} undelivered={undelivered(room)} />
                 </li>
               ))}
             </ul>
@@ -274,7 +289,7 @@ function RoomListSection({ heading, rooms, empty, statuses }: { heading: string;
 }
 
 /** One room in a list: its title, what is playing from it, whether it is live, and who is listening. */
-function RoomListItem({ room, status }: { room: ListeningRoom; status: RoomListStatus | undefined }) {
+function RoomListItem({ room, status, undelivered }: { room: ListeningRoom; status: RoomListStatus | undefined; undelivered: number }) {
   const listeners = status?.listeners ?? 0;
   const nowPlaying = status?.trackKey ? room.details.track.title : undefined;
   return (
@@ -294,6 +309,12 @@ function RoomListItem({ room, status }: { room: ListeningRoom; status: RoomListS
             room.details.track.title
           )}
         </p>
+        {undelivered > 0 && (
+          <p className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+            <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+            {undelivered === 1 ? "An invitation has not been delivered" : `${undelivered} invitations have not been delivered`}
+          </p>
+        )}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1" aria-label={`${listeners} listening now`}>

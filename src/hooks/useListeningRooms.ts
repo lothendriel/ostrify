@@ -1,12 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNostr } from "@nostrify/react";
 import { useRoomMeshContext } from "@/contexts/roomMeshState";
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip44, verifyEvent } from "nostr-tools";
 import type { NostrEvent } from "@nostrify/nostrify";
+import { publishWithAuth } from "@/components/NostrProvider";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useLibraryPublish } from "@/hooks/useNostrPublish";
 import { pushFriendInvite } from "@/lib/friendsLive";
+import { deliveryFailure, describeDeliveryFailures, dmRelaysFrom, type RelayDeliveryFailure } from "@/lib/dmRelayDelivery";
 import { decryptForRoom, encryptForRoom, isRoomKey, newRoomKey, ROOM_APP_TAG, ROOM_CHAT_KIND, ROOM_KIND } from "@/lib/listeningRoom";
 import { queryLibraryEvents, queryLibraryEventsSafe } from "@/lib/libraryQuery";
 import { outboxRelaysForAuthors } from "@/lib/outboxRelays";
@@ -35,6 +37,10 @@ const HEX = /^[0-9a-f]{64}$/;
 /** Room identifiers are a random 24-hex value. */
 const IDENTIFIER = /^[0-9a-f]{24}$/;
 const INVITE_TAG = ROOM_INVITE_TAG;
+/** How long one of a friend's DM relays gets to confirm an invite. */
+const INVITE_RELAY_TIMEOUT_MS = 8_000;
+/** How long the account has to answer a DM relay's authentication request for one invite. */
+const INVITE_AUTH_TIMEOUT_MS = 60_000;
 
 /** Room details that are encrypted with the room key. Only invited members can read them. */
 /** The playable fields of a track, kept so a room plays the same track the host had in the player. */
@@ -889,6 +895,109 @@ function forgetHostedRoom(pubkey: string, roomId: string): void {
   } catch {
     // Storage unavailable: the room may still appear on this device.
   }
+  // A deleted room has no invitations left to send again.
+  forgetUndeliveredInvites(pubkey, roomId);
+}
+
+/** An invitation to one of your rooms that did not reach a member, so the room can offer to send it again. */
+export interface UndeliveredInvite {
+  pubkey: string;
+  /** Why the invitation could not be delivered, in the words shown when it was last tried. */
+  reason: string;
+  /** When it was last tried, in milliseconds. */
+  at: number;
+}
+
+/** Rooms with undelivered invitations kept for one account, and invitations kept for one room. */
+const MAX_UNDELIVERED_ROOMS = 100;
+const MAX_UNDELIVERED_PER_ROOM = 50;
+const NO_UNDELIVERED: UndeliveredInvite[] = [];
+
+function undeliveredKey(pubkey: string): string {
+  return `ostrify-party-room-undelivered-v1:${pubkey}`;
+}
+
+/** Undelivered invitations per room id, then per member. Malformed entries are dropped. */
+function readUndeliveredRooms(pubkey: string): Record<string, Record<string, UndeliveredInvite>> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(undeliveredKey(pubkey)) ?? "{}") as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const rooms: Record<string, Record<string, UndeliveredInvite>> = {};
+    for (const [roomId, members] of Object.entries(parsed as Record<string, unknown>).slice(-MAX_UNDELIVERED_ROOMS)) {
+      if (!IDENTIFIER.test(roomId) || !members || typeof members !== "object") continue;
+      const invitations: Record<string, UndeliveredInvite> = {};
+      for (const [member, value] of Object.entries(members as Record<string, unknown>).slice(0, MAX_UNDELIVERED_PER_ROOM)) {
+        if (!HEX.test(member) || !value || typeof value !== "object") continue;
+        const { reason, at } = value as Partial<UndeliveredInvite>;
+        if (typeof reason !== "string" || typeof at !== "number" || !Number.isFinite(at)) continue;
+        invitations[member] = { pubkey: member, reason: reason.slice(0, 500), at };
+      }
+      if (Object.keys(invitations).length > 0) rooms[roomId] = invitations;
+    }
+    return rooms;
+  } catch {
+    return {};
+  }
+}
+
+const undeliveredListeners = new Set<() => void>();
+/** Lists already built for open screens. A change drops them, so each screen re-reads once and re-renders. */
+const undeliveredLists = new Map<string, UndeliveredInvite[]>();
+
+function writeUndeliveredRooms(pubkey: string, rooms: Record<string, Record<string, UndeliveredInvite>>): void {
+  try {
+    const serialized = JSON.stringify(rooms);
+    if (localStorage.getItem(undeliveredKey(pubkey)) !== serialized) localStorage.setItem(undeliveredKey(pubkey), serialized);
+  } catch {
+    // Storage unavailable: the failure is still shown for this visit.
+  }
+  undeliveredLists.clear();
+  for (const listener of undeliveredListeners) listener();
+}
+
+/** Members whose invitation to one of your rooms did not reach them, most recently tried first. */
+export function readUndeliveredInvites(hostPubkey: string | undefined, roomId: string): UndeliveredInvite[] {
+  if (!hostPubkey || !IDENTIFIER.test(roomId)) return NO_UNDELIVERED;
+  const key = `${hostPubkey}\n${roomId}`;
+  let list = undeliveredLists.get(key);
+  if (!list) {
+    list = Object.values(readUndeliveredRooms(hostPubkey)[roomId] ?? {}).sort((left, right) => right.at - left.at);
+    undeliveredLists.set(key, list);
+  }
+  return list;
+}
+
+/**
+ * Remember which invitations to one of your rooms reached their members and which did not. Kept on
+ * this device only: it says what to try again here, and nothing about it is published.
+ */
+export function recordInviteDelivery(hostPubkey: string, roomId: string, delivered: string[], failed: { pubkey: string; reason: string }[]): void {
+  const rooms = readUndeliveredRooms(hostPubkey);
+  const invitations = { ...(rooms[roomId] ?? {}) };
+  for (const pubkey of delivered) delete invitations[pubkey];
+  const at = Date.now();
+  for (const { pubkey, reason } of failed) invitations[pubkey] = { pubkey, reason: reason.slice(0, 500), at };
+  if (Object.keys(invitations).length > 0) rooms[roomId] = invitations;
+  else delete rooms[roomId];
+  writeUndeliveredRooms(hostPubkey, rooms);
+}
+
+function forgetUndeliveredInvites(hostPubkey: string, roomId: string): void {
+  const rooms = readUndeliveredRooms(hostPubkey);
+  if (!rooms[roomId]) return;
+  delete rooms[roomId];
+  writeUndeliveredRooms(hostPubkey, rooms);
+}
+
+/** Undelivered invitations to one of your rooms, kept current while the screen is open. */
+export function useUndeliveredInvites(hostPubkey: string | undefined, roomId: string): UndeliveredInvite[] {
+  return useSyncExternalStore(
+    listener => {
+      undeliveredListeners.add(listener);
+      return () => { undeliveredListeners.delete(listener); };
+    },
+    () => readUndeliveredInvites(hostPubkey, roomId),
+  );
 }
 
 /** Keys from the older key-only cache, kept so rooms made before this change stay openable. */
@@ -1419,7 +1528,9 @@ export function useUpdateRoomQueue() {
 
 /**
  * Add people to an open room. The host republishes the record with the longer member list, then sends
- * each new person an invite carrying the room key. Only the host can invite.
+ * each new person an invite carrying the room key. A member who is already in the room is sent the
+ * invite again without republishing the record, for when their first invite did not reach them.
+ * Only the host can invite.
  */
 export function useInviteToListeningRoom() {
   const { nostr } = useNostr();
@@ -1432,31 +1543,28 @@ export function useInviteToListeningRoom() {
       if (!user?.signer.nip44) throw new Error("Sign in with a signer that supports NIP-44 to invite people.");
       if (user.pubkey !== room.host) throw new Error("Only the host can invite people to this room.");
       if (room.closed) throw new Error("Reopen the room before inviting people.");
-      const added = [...new Set(pubkeys)].filter(pubkey => HEX.test(pubkey) && pubkey !== user.pubkey && !room.details.members.includes(pubkey));
-      if (added.length === 0) throw new Error("Those people are already in the room.");
+      const invitees = [...new Set(pubkeys)].filter(pubkey => HEX.test(pubkey) && pubkey !== user.pubkey);
+      const added = invitees.filter(pubkey => !room.details.members.includes(pubkey));
+      if (invitees.length === 0) throw new Error("Those people are already in the room.");
       const members = [...room.details.members, ...added];
       const details: RoomDetails = { ...room.details, host: user.pubkey, members };
-      const createdAt = await publishRoomRecord(publish, user, room.id, room.key, details, true, room.createdAt);
+      const createdAt = added.length > 0
+        ? await publishRoomRecord(publish, user, room.id, room.key, details, true, room.createdAt)
+        : room.createdAt;
       saveHostedRoom(user.pubkey, { ...room, createdAt, details });
 
-      const failures: { pubkey: string; reason: string }[] = [];
-      for (const invitee of added) {
-        try {
-          await sendInvite(user, nostr, invitee, {
-            roomId: room.id,
-            roomKey: room.key,
-            host: user.pubkey,
-            title: details.title,
-            track: details.track,
-            queue: details.queue,
-            queueVersion: roomQueueVersion(details),
-            members,
-          });
-        } catch (error) {
-          failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "Unknown error" });
-        }
-      }
-      return { added: added.length, failures };
+      const outcome = await sendInvites(user, nostr, invitees, {
+        roomId: room.id,
+        roomKey: room.key,
+        host: user.pubkey,
+        title: details.title,
+        track: details.track,
+        queue: details.queue,
+        queueVersion: roomQueueVersion(details),
+        members,
+      });
+      recordInviteDelivery(user.pubkey, room.id, outcome.delivered, outcome.failures);
+      return { added: added.length, failures: outcome.failures };
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listening-rooms"] }),
   });
@@ -1506,24 +1614,53 @@ export function useCreateListeningRoom() {
       });
 
       // Invites go as NIP-17 private messages, so only the invitee can read the room key.
-      const failures: { pubkey: string; reason: string }[] = [];
-      for (const invitee of members.filter(pubkey => pubkey !== user.pubkey)) {
-        try {
-          await sendInvite(user, nostr, invitee, { roomId, roomKey, host: user.pubkey, title: details.title, track: details.track, queue: sharedQueue, queueVersion: details.queueVersion, members });
-        } catch (error) {
-          failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "Unknown error" });
-        }
-      }
-      return { roomId, failures };
+      const outcome = await sendInvites(user, nostr, members.filter(pubkey => pubkey !== user.pubkey), { roomId, roomKey, host: user.pubkey, title: details.title, track: details.track, queue: sharedQueue, queueVersion: details.queueVersion, members });
+      recordInviteDelivery(user.pubkey, roomId, outcome.delivered, outcome.failures);
+      return { roomId, failures: outcome.failures };
     },
   });
+}
+
+/** What an invite says about its room. It carries the queue and members, so a room opens even before its record is found. */
+interface RoomInviteMessage {
+  roomId: string;
+  roomKey: string;
+  host: string;
+  title: string;
+  track: RoomDetails["track"];
+  queue: RoomDetails["queue"];
+  queueVersion?: number;
+  members: string[];
+}
+
+/**
+ * Send an invite to each person in turn. One invitation failing never stops the next, so the result
+ * says who was reached and why the others were not.
+ */
+async function sendInvites(
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
+  nostr: ReturnType<typeof useNostr>["nostr"],
+  invitees: string[],
+  invite: RoomInviteMessage,
+): Promise<{ delivered: string[]; failures: { pubkey: string; reason: string }[] }> {
+  const delivered: string[] = [];
+  const failures: { pubkey: string; reason: string }[] = [];
+  for (const invitee of invitees) {
+    try {
+      await sendInvite(user, nostr, invitee, invite);
+      delivered.push(invitee);
+    } catch (error) {
+      failures.push({ pubkey: invitee, reason: error instanceof Error ? error.message : "The invite could not be sent just now. Try again." });
+    }
+  }
+  return { delivered, failures };
 }
 
 async function sendInvite(
   user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>,
   nostr: ReturnType<typeof useNostr>["nostr"],
   recipient: string,
-  invite: { roomId: string; roomKey: string; host: string; title: string; track: RoomDetails["track"]; queue: RoomDetails["queue"]; queueVersion?: number; members: string[] },
+  invite: RoomInviteMessage,
 ): Promise<void> {
   if (!user.signer.nip44) throw new Error("Your signer must support NIP-44.");
   // The wrap's key is chosen first, so its public key can go into the join link inside the message.
@@ -1560,15 +1697,16 @@ async function sendInvite(
   });
   // Deliver to the recipient's NIP-17 DM relays (kind 10050), where their inbox is read.
   const relayEvents = await nostr.query([{ kinds: [10050], authors: [recipient], limit: 10 }], { signal: AbortSignal.timeout(6000) });
-  const relayUrls = [...new Set((relayEvents.sort((a, b) => b.created_at - a.created_at)[0]?.tags ?? [])
-    .filter(([name]) => name === "relay")
-    .map(([, url]) => url)
-    .filter((url): url is string => typeof url === "string" && url.startsWith("wss://")))].slice(0, 5);
+  const relayUrls = dmRelaysFrom(relayEvents, recipient);
   if (relayUrls.length === 0) {
     if (pushed) return;
-    throw new Error("This friend has not published DM relays, so the invite cannot be delivered.");
+    throw new Error("This friend has not set up DM relays, so the invite cannot be delivered. They need to publish a DM relay list (kind 10050) from a Nostr messaging app.");
   }
-  const delivered = await Promise.any(relayUrls.map(url => nostr.relay(url).event(wrap, { signal: AbortSignal.timeout(8000) })))
-    .then(() => true, () => false);
-  if (!delivered && !pushed) throw new Error("Their DM relays did not accept the invite.");
+  // Every relay is tried, so a failure can name the ones that did not take the invite and say why.
+  // A relay that asks the account to authenticate is given time for that answer first.
+  const outcomes = await Promise.all(relayUrls.map(url =>
+    publishWithAuth(nostr, url, wrap, AbortSignal.timeout(INVITE_RELAY_TIMEOUT_MS), AbortSignal.timeout(INVITE_AUTH_TIMEOUT_MS))
+      .then(() => undefined, (error: unknown) => deliveryFailure(url, error))));
+  const failures = outcomes.filter((failure): failure is RelayDeliveryFailure => !!failure);
+  if (failures.length === relayUrls.length && !pushed) throw new Error(describeDeliveryFailures(failures));
 }

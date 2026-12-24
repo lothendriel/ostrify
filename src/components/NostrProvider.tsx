@@ -331,6 +331,9 @@ class AuthenticatedRelay extends NRelay1 {
  * A relay that requires authentication refuses the event with `auth-required:` until the account
  * answers its challenge. Waiting for that answer and sending the event again lets the publish
  * succeed instead of being counted as rejected. A declined or failed authentication still fails.
+ *
+ * `authSignal` bounds the send that follows the answer. A caller that gives a relay a short time to
+ * answer otherwise can leave the person no time to approve the authentication request.
  */
 // Shared publish helper for UserRelayListManager; needs the internal AuthenticatedRelay..
 // eslint-disable-next-line react-refresh/only-export-components
@@ -339,19 +342,19 @@ export async function publishWithAuth(
   url: string,
   event: NostrEvent,
   signal: AbortSignal,
+  authSignal: AbortSignal = signal,
 ): Promise<void> {
   const relay = pool.relay(url);
-  const attempt = () => relay.event(event, { signal });
   try {
-    await attempt();
+    await relay.event(event, { signal });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (!message.startsWith('auth-required:') && !(relay instanceof AuthenticatedRelay && relay.authPending())) {
       throw error;
     }
     if (relay instanceof AuthenticatedRelay) await relay.authSettled();
-    if (signal.aborted) throw signal.reason;
-    await attempt();
+    if (authSignal.aborted) throw authSignal.reason;
+    await relay.event(event, { signal: authSignal });
   }
 }
 

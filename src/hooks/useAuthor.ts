@@ -13,6 +13,16 @@ export interface AuthorData {
   metadataInvalid?: boolean;
 }
 
+/** The key `useAuthor` keeps a profile under, for reading a profile a page has already loaded. */
+export function authorQueryKey(pubkey: string): ['nostr', 'author', string] {
+  return ['nostr', 'author', pubkey];
+}
+
+/** A profile's display name, or its name, or undefined when it has neither. */
+export function authorDisplayName(data: AuthorData | undefined): string | undefined {
+  return data?.metadata?.display_name || data?.metadata?.name || undefined;
+}
+
 export function useAuthor(pubkey: string | undefined) {
   const { nostr } = useNostr();
   const { config } = useAppContext();
@@ -23,7 +33,7 @@ export function useAuthor(pubkey: string | undefined) {
       .filter(relay => relay.read && !excluded.has(normalizeRelayAddress(relay.url)))
       .map(relay => relay.url))].sort();
   }, [config.relayMetadata.relays, config.excludedUserRelays.read]);
-  const queryKey = ['nostr', 'author', pubkey ?? ''];
+  const queryKey = authorQueryKey(pubkey ?? '');
 
   return useQuery<AuthorData>({
     queryKey,
