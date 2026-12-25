@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PartySignalRoom } from "../../partySignalRoom";
-import { PARTY_SIGNAL_IDLE_MS, PARTY_SIGNAL_MAX_MESSAGE_BYTES, PARTY_SIGNAL_MAX_PEERS } from "@/lib/partySignalProtocol";
+import { PARTY_SIGNAL_IDLE_MS, PARTY_SIGNAL_MAX_LIVE_ENTRIES, PARTY_SIGNAL_MAX_MESSAGE_BYTES, PARTY_SIGNAL_MAX_PEERS, PARTY_SIGNAL_STATE_PATH } from "@/lib/partySignalProtocol";
 
 const ROOM = "room-1234567890abcd";
 const A = "a".repeat(64);
@@ -230,6 +230,101 @@ describe("PartySignalRoom signaling", () => {
     message(alice, { t: "live", body: "bad body" });
     expect(bob.sent).toHaveLength(1);
     expect(carol.sent).toHaveLength(1);
+  });
+
+  it("keeps the latest playback and queue envelopes for late joiners and HTTP catch-up", async () => {
+    const nextPair = installWebSocketPair();
+    const { room } = makeRoom();
+    const alice = await join(room, nextPair, A);
+    const bob = await join(room, nextPair, B);
+    alice.sent.length = 0;
+    bob.sent.length = 0;
+
+    const playback = "P".concat("abcd+/=".repeat(4));
+    message(alice, { t: "live", body: playback, slot: "playback" });
+    expect(bob.lastMessage()).toEqual({ t: "live", from: A, body: playback, slot: "playback" });
+    message(alice, { t: "live", body: BODY, slot: "queue" });
+    message(alice, { t: "live", body: BODY });
+    message(bob, { t: "live", body: BODY, slot: "playback" });
+
+    const carol = await join(room, nextPair, C);
+    expect(carol.messages()).toEqual([
+      { t: "welcome", peers: [A, B] },
+      { t: "live", from: A, body: playback, slot: "playback" },
+      { t: "live", from: A, body: BODY, slot: "queue" },
+      { t: "live", from: B, body: BODY, slot: "playback" },
+    ]);
+
+    const response = await room.fetch(new Request(`https://party.example${PARTY_SIGNAL_STATE_PATH}?room=${ROOM}`));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(JSON.parse(await response.text())).toEqual({
+      live: [
+        { slot: "playback", from: A, body: playback },
+        { slot: "queue", from: A, body: BODY },
+        { slot: "playback", from: B, body: BODY },
+      ],
+    });
+  });
+
+  it("refreshes a live entry to newest when the same sender slot is sent again", async () => {
+    const nextPair = installWebSocketPair();
+    const { room } = makeRoom();
+    const alice = await join(room, nextPair, A);
+    const bob = await join(room, nextPair, B);
+    const refreshed = "P".concat("xyz+/=".repeat(4));
+    message(alice, { t: "live", body: BODY, slot: "playback" });
+    message(bob, { t: "live", body: BODY, slot: "queue" });
+    message(alice, { t: "live", body: refreshed, slot: "playback" });
+
+    const response = await room.fetch(new Request(`https://party.example${PARTY_SIGNAL_STATE_PATH}?room=${ROOM}`));
+    expect(JSON.parse(await response.text())).toEqual({
+      live: [
+        { slot: "queue", from: B, body: BODY },
+        { slot: "playback", from: A, body: refreshed },
+      ],
+    });
+  });
+
+  it("evicts the oldest live entry at the cap", async () => {
+    const nextPair = installWebSocketPair();
+    const { room } = makeRoom();
+    const senders: string[] = [];
+    for (let index = 0; index <= PARTY_SIGNAL_MAX_LIVE_ENTRIES; index++) {
+      const pubkey = index.toString(16).padStart(64, "a");
+      senders.push(pubkey);
+      const socket = await join(room, nextPair, pubkey);
+      message(socket, { t: "live", body: BODY, slot: "playback" });
+      socket.emit("close");
+    }
+    const response = await room.fetch(new Request(`https://party.example${PARTY_SIGNAL_STATE_PATH}?room=${ROOM}`));
+    const state = JSON.parse(await response.text()) as { live: Array<{ from: string }> };
+    expect(state.live).toHaveLength(PARTY_SIGNAL_MAX_LIVE_ENTRIES);
+    expect(state.live.some(entry => entry.from === senders[0])).toBe(false);
+    expect(state.live.at(-1)?.from).toBe(senders[senders.length - 1]);
+  });
+
+  it("clears cached live state when the room expires", async () => {
+    const nextPair = installWebSocketPair();
+    const { room } = makeRoom();
+    const alice = await join(room, nextPair, A);
+    const bob = await join(room, nextPair, B);
+    message(alice, { t: "live", body: BODY, slot: "playback" });
+    bob.sent.length = 0;
+
+    await room.alarm();
+    const response = await room.fetch(new Request(`https://party.example${PARTY_SIGNAL_STATE_PATH}?room=${ROOM}`));
+    expect(JSON.parse(await response.text())).toEqual({ live: [] });
+    const carol = await join(room, nextPair, C);
+    expect(carol.messages()).toEqual([{ t: "welcome", peers: [] }]);
+  });
+
+  it("rejects non-GET requests on the state endpoint", async () => {
+    installWebSocketPair();
+    const { room } = makeRoom();
+    const response = await room.fetch(new Request(`https://party.example${PARTY_SIGNAL_STATE_PATH}?room=${ROOM}`, { method: "POST" }));
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET");
   });
 
   it("rejects peers past the room member cap", async () => {

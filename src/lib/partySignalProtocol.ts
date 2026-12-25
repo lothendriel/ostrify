@@ -8,12 +8,18 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
  */
 
 export const PARTY_SIGNAL_PATH = "/api/party-signal/ws";
+export const PARTY_SIGNAL_STATE_PATH = "/api/party-signal/state";
 export const PARTY_SIGNAL_HEALTH_PATH = "/api/party-signal/health";
 export const PARTY_SIGNAL_MAX_MESSAGE_BYTES = 65_536;
 export const PARTY_SIGNAL_MAX_SIGNAL_CHARS = 60_000;
 export const PARTY_SIGNAL_MAX_PEERS = 16;
+export const PARTY_SIGNAL_MAX_LIVE_ENTRIES = 32;
 export const PARTY_SIGNAL_IDLE_MS = 120_000;
 export const PARTY_SIGNAL_PING_MS = 25_000;
+/** A live socket that has not answered in this long is treated as dead so the client reconnects. */
+export const PARTY_SIGNAL_PONG_TIMEOUT_MS = PARTY_SIGNAL_PING_MS * 3;
+/** After a visibility probe, a socket that stays silent this long is replaced rather than waiting for the full pong window. */
+export const PARTY_SIGNAL_VISIBILITY_PROBE_MS = 10_000;
 export const PARTY_SIGNAL_RECONNECT_MIN_MS = 1_000;
 export const PARTY_SIGNAL_RECONNECT_MAX_MS = 30_000;
 
@@ -26,10 +32,27 @@ export interface PartySignal {
   data: string;
 }
 
+/** Live slots the Worker keeps for late joiners and reconnects. */
+export type PartyLiveSlot = "playback" | "queue";
+
+export interface PartyLiveEntry {
+  slot: PartyLiveSlot;
+  from: string;
+  body: string;
+}
+
+export interface PartySignalState {
+  live: PartyLiveEntry[];
+}
+
+export function isPartyLiveSlot(value: unknown): value is PartyLiveSlot {
+  return value === "playback" || value === "queue";
+}
+
 export type ClientPartySignalMessage =
   | { t: "hello"; pubkey: string }
   | { t: "signal"; to: string; body: string }
-  | { t: "live"; body: string }
+  | { t: "live"; body: string; slot?: PartyLiveSlot }
   | { t: "ping" }
   | { t: "bye" };
 
@@ -38,7 +61,7 @@ export type ServerPartySignalMessage =
   | { t: "peer-joined"; pubkey: string }
   | { t: "peer-left"; pubkey: string }
   | { t: "signal"; from: string; body: string }
-  | { t: "live"; from: string; body: string }
+  | { t: "live"; from: string; body: string; slot?: PartyLiveSlot }
   | { t: "pong" }
   | { t: "error"; message: string };
 
@@ -88,9 +111,23 @@ export function parseClientPartySignalMessage(text: string): ClientPartySignalMe
   }
   if (parsed.t === "live") {
     if (!isValidPartySignalBody(parsed.body)) return undefined;
-    return { t: "live", body: parsed.body };
+    if (parsed.slot === undefined) return { t: "live", body: parsed.body };
+    if (!isPartyLiveSlot(parsed.slot)) return undefined;
+    return { t: "live", body: parsed.body, slot: parsed.slot };
   }
   return undefined;
+}
+
+export function parsePartySignalState(value: unknown): PartySignalState | undefined {
+  if (!isRecord(value) || !Array.isArray(value.live)) return undefined;
+  if (value.live.length > PARTY_SIGNAL_MAX_LIVE_ENTRIES) return undefined;
+  const live: PartyLiveEntry[] = [];
+  for (const item of value.live) {
+    if (!isRecord(item)) return undefined;
+    if (!isPartyLiveSlot(item.slot) || !isValidPartyPubkey(item.from) || !isValidPartySignalBody(item.body)) return undefined;
+    live.push({ slot: item.slot, from: item.from, body: item.body });
+  }
+  return { live };
 }
 
 export function parseServerPartySignalMessage(text: string): ServerPartySignalMessage | undefined {
@@ -126,7 +163,9 @@ export function parseServerPartySignalMessage(text: string): ServerPartySignalMe
   }
   if (parsed.t === "live") {
     if (!isValidPartyPubkey(parsed.from) || !isValidPartySignalBody(parsed.body)) return undefined;
-    return { t: "live", from: parsed.from, body: parsed.body };
+    if (parsed.slot === undefined) return { t: "live", from: parsed.from, body: parsed.body };
+    if (!isPartyLiveSlot(parsed.slot)) return undefined;
+    return { t: "live", from: parsed.from, body: parsed.body, slot: parsed.slot };
   }
   return undefined;
 }

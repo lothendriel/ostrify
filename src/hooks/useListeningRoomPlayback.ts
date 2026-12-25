@@ -92,6 +92,11 @@ const HOST_SEEK_THRESHOLD_SECONDS = 2;
 const MEMBER_DRIFT_SECONDS = 1.5;
 /** Pause between corrections, so a member's own loading or buffering does not cause repeated seeks. */
 const MEMBER_ACTION_COOLDOWN_MS = 2_500;
+/**
+ * A play or pause request takes a moment to show in React state while the browser's play promise
+ * resolves. Remember what was requested for this long so a fresh host update does not reverse it.
+ */
+export const MEMBER_PLAY_INTENT_MS = 5_000;
 
 export function parsePlayback(value: unknown): RoomPlaybackPayload | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -165,8 +170,11 @@ export function usePublishRoomPlayback(
   const send = useCallback((nextActive: boolean, heartbeat: boolean) => {
     const { room: current, snapshot: state, config: appConfig, nostr: pool, user: signedIn, listening: someoneListening, mesh: roomMesh } = latest.current;
     if (!signedIn?.signer.nip44 || signedIn.pubkey !== current.host) return;
-    // With nobody listening, updates would only cost signatures. The next one sent after someone joins is current.
-    if (!someoneListening) return;
+    // With nobody listening and no Worker live channel, updates would only cost signatures. The
+    // encrypted Worker channel and mesh are free and the Worker keeps the latest state for late
+    // joiners, so publish there even when presence has not caught up yet.
+    const liveReady = (roomMesh?.liveActive ?? false) || (roomMesh?.active ?? false);
+    if (!someoneListening && !liveReady) return;
     // A remote signer's host beats less often, so it says how long its updates may be silent.
     const stale = latest.current.remoteSigner ? PLAYBACK_REMOTE_STALE_MS : undefined;
     const next = nextActive
@@ -177,16 +185,18 @@ export function usePublishRoomPlayback(
     const sent = last.current;
     if (latest.current.remoteSigner && !heartbeat && sent && sameUpdate(sent, next)) return;
     const sentAt = Math.max(Date.now(), lastSent.current + 1);
-    lastSent.current = sentAt;
     const payload: RoomPlaybackPayload = { ...next, sentAt };
-    last.current = payload;
 
     // Prefer the encrypted Worker live channel; also send over connected mesh peers and fall back
     // to a signed Nostr event only when neither live channel took it.
     const message = { t: "playback" as const, payload };
-    const viaWorker = roomMesh?.sendLive(message) ?? false;
-    if (roomMesh?.active) roomMesh.broadcast(message);
-    if (viaWorker) {
+    const viaWorker = roomMesh?.sendLive(message, "playback") ?? false;
+    const viaMesh = roomMesh?.active ?? false;
+    if (viaMesh) roomMesh?.broadcast(message);
+    if (!viaWorker && !viaMesh && !someoneListening) return;
+    lastSent.current = sentAt;
+    last.current = payload;
+    if (viaWorker || viaMesh) {
       updateRoomSync(current.id, { lastSentAt: Date.now() });
       return;
     }
@@ -235,7 +245,10 @@ export function usePublishRoomPlayback(
     pending.current = undefined;
   }, []);
 
-  // Track, play state, sharing, or listeners changed: send soon. A new listener gets the current state.
+  // Track, play state, sharing, listeners, or a live transport changed: send soon. A new listener
+  // or a reconnect gets the current state. Match send(): a connected mesh peer is a live channel even
+  // when the Worker socket is down.
+  const liveReady = (mesh?.liveActive ?? false) || (mesh?.active ?? false);
   useEffect(() => {
     if (active) {
       wasActive.current = true;
@@ -247,7 +260,7 @@ export function usePublishRoomPlayback(
       send(false, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, snapshot.trackKey, snapshot.playing, listening, schedule, send, coalesce]);
+  }, [active, snapshot.trackKey, snapshot.playing, listening, liveReady, schedule, send, coalesce]);
 
   // A position far from what members predict means the host seeked. The prediction comes from the last
   // update actually sent, so normal playback drift is not mistaken for a seek.
@@ -292,7 +305,7 @@ export function usePublishRoomPlayback(
     const offLive = mesh.onLivePeer((_peer, connected) => {
       if (!connected) return;
       const payload = last.current;
-      if (payload?.active) mesh.sendLive({ t: "playback", payload });
+      if (payload?.active) mesh.sendLive({ t: "playback", payload }, "playback");
     });
     return () => {
       offMesh();
@@ -465,26 +478,43 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
   const latest = useRef({ player, queue, feed });
   latest.current = { player, queue, feed };
   const lastAction = useRef(0);
+  const playIntent = useRef<{ trackKey: string; playing: boolean; at: number } | undefined>(undefined);
+  const feedSentAt = feed?.sentAt;
 
   useEffect(() => {
-    if (!following) return;
-    const reconcile = () => {
+    if (!following) {
+      playIntent.current = undefined;
+      return;
+    }
+    const rememberIntent = (trackKey: string, playing: boolean, now: number) => {
+      playIntent.current = { trackKey, playing, at: now };
+    };
+    const reconcile = (fromUpdate: boolean) => {
       const { player: current, queue: tracks, feed: state } = latest.current;
       if (!state || !state.active || !state.trackKey) return;
       const now = Date.now();
       if (now - state.receivedAt > playbackStaleMs(state)) return;
-      if (now - lastAction.current < MEMBER_ACTION_COOLDOWN_MS) return;
+      // A fresh host update is applied at once: waiting for the next tick or the member cooldown made
+      // play, pause, track, and seek changes feel laggy. The cooldown still spaces out drift corrections.
+      if (!fromUpdate && now - lastAction.current < MEMBER_ACTION_COOLDOWN_MS) return;
       const index = tracks.findIndex(item => roomTrackKey(item) === state.trackKey);
       if (index < 0 || tracks[index].kind !== "music") return;
       const target = expectedPosition(state, now);
       if (roomTrackKey(current.current) !== state.trackKey) {
         current.cueQueue(tracks, index, target, state.playing);
         lastAction.current = now;
+        rememberIntent(state.trackKey, state.playing, now);
         return;
       }
-      if (current.isPlaying !== state.playing) {
+      const intent = playIntent.current;
+      const pendingIntent = intent && intent.trackKey === state.trackKey && now - intent.at < MEMBER_PLAY_INTENT_MS ? intent : undefined;
+      // `isPlaying` lags behind the audio element until play() resolves. Use a recent play/pause
+      // request when one exists, so an update arriving in that gap does not toggle it straight back.
+      const localPlaying = pendingIntent ? pendingIntent.playing : current.isPlaying;
+      if (localPlaying !== state.playing) {
         current.togglePlay();
         lastAction.current = now;
+        rememberIntent(state.trackKey, state.playing, now);
         return;
       }
       if (Math.abs(current.progress - target) > MEMBER_DRIFT_SECONDS) {
@@ -492,10 +522,10 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
         lastAction.current = now;
       }
     };
-    reconcile();
-    const timer = window.setInterval(reconcile, 1_000);
+    reconcile(true);
+    const timer = window.setInterval(() => reconcile(false), 1_000);
     return () => window.clearInterval(timer);
-  }, [following]);
+  }, [following, feedSentAt]);
 
   /** Start following from a click, so browsers allow playback. Joins at the host's position when known. */
   const join = () => {
@@ -507,8 +537,10 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
       : -1;
     if (state && index >= 0 && tracks[index].kind === "music") {
       current.cueQueue(tracks, index, expectedPosition(state, now), state.playing);
+      playIntent.current = { trackKey: state.trackKey, playing: state.playing, at: now };
     } else {
       current.playQueue(tracks, 0);
+      playIntent.current = undefined;
     }
   };
 

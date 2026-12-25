@@ -100,7 +100,7 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
   // Friends not yet in the room, for the host to invite. Same list as the create form.
   const followedPeople = useFollowedPeople();
   const mutual = useMutualPeople(user?.pubkey, followedPeople.people);
-  const inviteCandidates = inviteCandidatesFor(user?.pubkey, room, followedPeople.people, mutual.data);
+  const inviteCandidates = inviteCandidatesFor(user?.pubkey, followedPeople.people, mutual.data);
 
   // The queue version this device last started or applied. Members compare it with the room record.
   const version = roomQueueVersion(room.details);
@@ -506,6 +506,7 @@ function RoomViewInner({ room, playback }: { room: ListeningRoom; playback: Rece
               />
               <InviteMore
                 candidates={inviteCandidates}
+                members={room.details.members}
                 undelivered={undelivered}
                 disabled={false}
                 inviting={inviteMore.isPending}

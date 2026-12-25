@@ -93,7 +93,7 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
     const offLive = mesh.onLivePeer((_peer, connected) => {
       if (!connected) return;
       const message = payloadFor();
-      if (message) mesh.sendLive(message);
+      if (message) mesh.sendLive(message, "queue");
     });
     return () => {
       offMesh();

@@ -8,6 +8,7 @@ import {
 import {
   PARTY_SIGNAL_HEALTH_PATH,
   PARTY_SIGNAL_PATH,
+  PARTY_SIGNAL_STATE_PATH,
   isValidPartySignalRoomId,
 } from "./src/lib/partySignalProtocol";
 export { DeviceSignalRoom } from "./deviceSignalRoom";
@@ -630,6 +631,26 @@ export default {
           "Cache-Control": "no-store",
         },
       });
+    }
+
+    if (url.pathname === PARTY_SIGNAL_STATE_PATH) {
+      if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
+      const origin = request.headers.get("Origin");
+      // Same-origin GET fetches may omit Origin; reject any origin that is present but not trusted.
+      if (origin !== null && !isAllowedDeviceSignalOrigin(origin, url.origin, env.PARTY_SIGNAL_APP_ORIGINS ?? env.DEVICE_SIGNAL_APP_ORIGINS)) {
+        return jsonResponse({ error: "Origin is not allowed" }, 403);
+      }
+      const roomId = url.searchParams.get("room");
+      if (!isValidPartySignalRoomId(roomId)) return jsonResponse({ error: "A valid room is required" }, 400);
+      const rooms = env.PARTY_SIGNAL_ROOMS;
+      if (!rooms) return jsonResponse({ error: "Signaling is temporarily unavailable" }, 503);
+      const stub = rooms.get(rooms.idFromName(roomId));
+      const response = await stub.fetch(request);
+      if (origin === null) return response;
+      const headers = new Headers(response.headers);
+      headers.set("Access-Control-Allow-Origin", origin);
+      headers.set("Vary", "Origin");
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
 
     if (url.pathname === PARTY_SIGNAL_PATH) {

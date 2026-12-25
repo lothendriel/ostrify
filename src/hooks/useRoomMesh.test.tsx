@@ -1,10 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { finalizeEvent, getPublicKey } from "nostr-tools";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
-import { decryptForRoom } from "@/lib/listeningRoom";
+import { decryptForRoom, encryptForRoom } from "@/lib/listeningRoom";
+
+const PEER_SK = new Uint8Array(32).fill(7);
+const PEER = getPublicKey(PEER_SK);
 
 const SELF = "f".repeat(64);
-const PEER = "a".repeat(64);
 const OTHER = "b".repeat(64);
 const ROOM_ID = "1".repeat(24);
 const ROOM_KEY = "c".repeat(64);
@@ -24,7 +27,7 @@ const mocks = vi.hoisted(() => {
       onPeerJoined: (pubkey: string) => void;
       onPeerLeft: (pubkey: string) => void;
       onSignal: (from: string, body: string) => void;
-      onLive?: (from: string, body: string) => void;
+      onLive?: (from: string, body: string, slot?: "playback" | "queue") => void;
       onDisconnected?: () => void;
     };
   }
@@ -33,6 +36,16 @@ const mocks = vi.hoisted(() => {
     signer: { nip44: {}, signEvent: vi.fn(async () => ({})) },
   };
   const nostr = {};
+  interface SignedEvent {
+    id: string;
+    pubkey: string;
+    created_at: number;
+    kind: number;
+    tags: string[][];
+    content: string;
+    sig: string;
+  }
+  const liveEvents: Array<(event: SignedEvent) => void> = [];
   const state = {
     user,
     nostr,
@@ -40,8 +53,13 @@ const mocks = vi.hoisted(() => {
     clients: [] as FakePartyClient[],
     wsSendResult: true,
     remoteSigner: false,
+    liveState: undefined as { live: Array<{ slot: "playback" | "queue"; from: string; body: string }> } | undefined,
     sendLiveRoomEvent: vi.fn(async (..._args: unknown[]) => 1),
-    subscribeLive: vi.fn((..._args: unknown[]) => {}),
+    subscribeLive: vi.fn((...args: unknown[]) => {
+      const options = args[0] as { onEvent?: (event: SignedEvent) => void } | undefined;
+      if (options?.onEvent) liveEvents.push(options.onEvent);
+    }),
+    liveEvents,
     appWriteRelays: vi.fn(() => ["wss://relay.example"]),
   };
 
@@ -75,6 +93,7 @@ const mocks = vi.hoisted(() => {
     stopped = false;
     sent: Array<{ to: string; body: string }> = [];
     liveSent: string[] = [];
+    liveSlots: Array<string | undefined> = [];
     constructor(options: ClientOptions) {
       this.options = options;
       state.clients.push(this);
@@ -90,10 +109,15 @@ const mocks = vi.hoisted(() => {
       this.sent.push({ to, body });
       return true;
     }
-    sendLive(body: string) {
+    sendLive(body: string, slot?: string) {
       if (!state.wsSendResult) return false;
       this.liveSent.push(body);
+      this.liveSlots.push(slot);
       return true;
+    }
+    async fetchState(signal?: AbortSignal) {
+      if (signal?.aborted) return undefined;
+      return state.liveState;
     }
     emitWelcome(peers: string[]) {
       this.options.events.onWelcome(peers);
@@ -107,8 +131,8 @@ const mocks = vi.hoisted(() => {
     emitSignal(from: string, body: string) {
       this.options.events.onSignal(from, body);
     }
-    emitLive(from: string, body: string) {
-      this.options.events.onLive?.(from, body);
+    emitLive(from: string, body: string, slot?: "playback" | "queue") {
+      this.options.events.onLive?.(from, body, slot);
     }
     emitDisconnected() {
       this.options.events.onDisconnected?.();
@@ -157,8 +181,10 @@ beforeEach(() => {
   mocks.state.clients.length = 0;
   mocks.state.wsSendResult = true;
   mocks.state.remoteSigner = false;
+  mocks.state.liveState = undefined;
   mocks.state.sendLiveRoomEvent.mockClear();
   mocks.state.subscribeLive.mockClear();
+  mocks.state.liveEvents.length = 0;
   mocks.state.appWriteRelays.mockClear();
 });
 
@@ -221,6 +247,26 @@ describe("useRoomMesh Worker signaling", () => {
     }]);
   });
 
+  it("handles a Nostr room signal delivered by several relays only once", async () => {
+    renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    const onEvent = mocks.state.liveEvents.at(-1);
+    if (!onEvent) throw new Error("Expected a live subscription");
+    const sig = { kind: "offer" as const, data: "b2ZmZXI=" };
+    const event = finalizeEvent({
+      kind: 27392,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [["a", `30311:${SELF}:${ROOM_ID}`]],
+      content: encryptForRoom(ROOM_KEY, { from: PEER, sig }),
+    }, PEER_SK);
+
+    await act(async () => {
+      onEvent(event);
+      onEvent(event);
+    });
+    expect(mesh.handled).toEqual([{ peer: PEER, sig }]);
+  });
+
   it("falls back to Nostr signaling when the Worker room is unavailable", async () => {
     mocks.state.wsSendResult = false;
     renderHook(() => useRoomMesh(room(), true));
@@ -252,6 +298,19 @@ describe("useRoomMesh Worker signaling", () => {
     expect(mesh.connectCalls).toEqual([]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
+  });
+
+  it("falls back to Nostr signaling as soon as the Worker room disconnects for a remote signer", async () => {
+    mocks.state.remoteSigner = true;
+    mocks.state.wsSendResult = false;
+    renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    const client = mocks.state.clients[0];
+    expect(mesh.connectCalls).toEqual([]);
+    await act(async () => {
+      client.emitDisconnected();
     });
     expect(mesh.connectCalls).toEqual([PEER]);
   });
@@ -309,5 +368,100 @@ describe("useRoomMesh Worker signaling", () => {
     expect(seen).toHaveLength(1);
     expect(result.current.liveActive).toBe(false);
     unsubscribe();
+  });
+
+  it("sends playback and queue slots and catches up from Worker HTTP state", async () => {
+    const encrypted = (await import("@/lib/listeningRoom")).encryptForRoom(ROOM_KEY, {
+      from: PEER,
+      msg: { t: "playback", payload: { active: true, trackKey: "track|url", position: 10, playing: false, sentAt: 99 } },
+    });
+    mocks.state.liveState = { live: [{ slot: "playback", from: PEER, body: encrypted }] };
+    const { result } = renderHook(() => useRoomMesh(room(), true));
+    const client = mocks.state.clients[0];
+    const seen: Array<{ from: string; msg: unknown }> = [];
+    result.current.onMessage((from, msg) => seen.push({ from, msg }));
+
+    await act(async () => {
+      client.emitWelcome([PEER]);
+      await Promise.resolve();
+    });
+    expect(seen).toEqual([{
+      from: PEER,
+      msg: { t: "playback", payload: { active: true, trackKey: "track|url", position: 10, playing: false, sentAt: 99 } },
+    }]);
+
+    await act(async () => {
+      expect(result.current.sendLive({ t: "playback", payload: { active: false, trackKey: "", position: 0, playing: false, sentAt: 100 } }, "playback")).toBe(true);
+      expect(result.current.sendLive({ t: "queue", version: 2, queue: [], updatedAt: 100 }, "queue")).toBe(true);
+    });
+    expect(client.liveSlots).toEqual(["playback", "queue"]);
+  });
+
+  it("ignores replayed entries whose slot and message type disagree", async () => {
+    const mismatch = (await import("@/lib/listeningRoom")).encryptForRoom(ROOM_KEY, {
+      from: PEER,
+      msg: { t: "queue", version: 1, queue: [], updatedAt: 1 },
+    });
+    mocks.state.liveState = { live: [{ slot: "playback", from: PEER, body: mismatch }] };
+    const { result } = renderHook(() => useRoomMesh(room(), true));
+    const client = mocks.state.clients[0];
+    const seen: Array<{ from: string; msg: unknown }> = [];
+    result.current.onMessage((from, msg) => seen.push({ from, msg }));
+
+    await act(async () => {
+      client.emitWelcome([PEER]);
+      await Promise.resolve();
+      client.emitLive(PEER, mismatch, "playback");
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("replaces an earlier state catch-up and times out a hanging fetch", async () => {
+    const { result, unmount } = renderHook(() => useRoomMesh(room(), true));
+    const client = mocks.state.clients[0];
+    const signals: AbortSignal[] = [];
+    client.fetchState = (signal?: AbortSignal) => new Promise(resolve => {
+      if (signal) signals.push(signal);
+      signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
+    result.current.onMessage(() => {});
+
+    await act(async () => {
+      client.emitWelcome([PEER]);
+      await Promise.resolve();
+    });
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+
+    await act(async () => {
+      vi.advanceTimersByTime(8_000);
+      await Promise.resolve();
+    });
+    expect(signals[1].aborted).toBe(true);
+    unmount();
+  });
+
+  it("starts signed Nostr fallback only once when the Worker room disconnects repeatedly", async () => {
+    mocks.state.remoteSigner = true;
+    renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    const client = mocks.state.clients[0];
+    await act(async () => {
+      client.emitDisconnected();
+      client.emitDisconnected();
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
   });
 });

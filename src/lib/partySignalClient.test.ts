@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PartySignalClient, partySignalUrl } from "@/lib/partySignalClient";
+import { PartySignalClient, partySignalStateUrl, partySignalUrl } from "@/lib/partySignalClient";
 import {
   PARTY_SIGNAL_MAX_MESSAGE_BYTES,
   PARTY_SIGNAL_PATH,
   PARTY_SIGNAL_PING_MS,
+  PARTY_SIGNAL_PONG_TIMEOUT_MS,
   PARTY_SIGNAL_RECONNECT_MIN_MS,
+  PARTY_SIGNAL_STATE_PATH,
+  PARTY_SIGNAL_VISIBILITY_PROBE_MS,
 } from "@/lib/partySignalProtocol";
 
 const SELF = "a".repeat(64);
@@ -52,6 +55,10 @@ function parse(socket: FakeSocket, index = -1): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>;
 }
 
+function setVisibility(state: "visible" | "hidden"): void {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+}
+
 function setupClient(overrides: Partial<ConstructorParameters<typeof PartySignalClient>[0]> = {}) {
   const sockets: FakeSocket[] = [];
   const events = {
@@ -84,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setVisibility("visible");
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -94,6 +102,13 @@ describe("partySignalUrl", () => {
     expect(url.protocol).toBe(window.location.protocol === "https:" ? "wss:" : "ws:");
     expect(url.host).toBe(window.location.host);
     expect(url.pathname).toBe(PARTY_SIGNAL_PATH);
+    expect(url.searchParams.get("room")).toBe("room-abc");
+  });
+
+  it("uses the dedicated Worker HTTP state path", () => {
+    const url = new URL(partySignalStateUrl("room-abc"));
+    expect(url.origin).toBe(window.location.origin);
+    expect(url.pathname).toBe(PARTY_SIGNAL_STATE_PATH);
     expect(url.searchParams.get("room")).toBe("room-abc");
   });
 });
@@ -123,6 +138,8 @@ describe("PartySignalClient", () => {
     expect(events.onSignal).toHaveBeenCalledWith(PEER, BODY);
     sockets[0].message(JSON.stringify({ t: "live", from: PEER, body: BODY }));
     expect(events.onLive).toHaveBeenCalledWith(PEER, BODY);
+    sockets[0].message(JSON.stringify({ t: "live", from: PEER, body: BODY, slot: "queue" }));
+    expect(events.onLive).toHaveBeenLastCalledWith(PEER, BODY, "queue");
     sockets[0].message(JSON.stringify({ t: "peer-left", pubkey: PEER }));
     expect(events.onPeerLeft).toHaveBeenCalledWith(PEER);
     sockets[0].message(JSON.stringify({ t: "error", message: "Room is full" }));
@@ -149,6 +166,10 @@ describe("PartySignalClient", () => {
     expect(client.sendSignal(PEER, "A".repeat(60_001))).toBe(false);
     expect(client.sendLive(BODY)).toBe(true);
     expect(parse(sockets[0])).toEqual({ t: "live", body: BODY });
+    expect(client.sendLive(BODY, "playback")).toBe(true);
+    expect(parse(sockets[0])).toEqual({ t: "live", body: BODY, slot: "playback" });
+    expect(client.sendLive(BODY, "queue")).toBe(true);
+    expect(parse(sockets[0])).toEqual({ t: "live", body: BODY, slot: "queue" });
     expect(client.sendLive("")).toBe(false);
     expect(client.sendLive("has space")).toBe(false);
     expect(PARTY_SIGNAL_MAX_MESSAGE_BYTES).toBeGreaterThan(60_000);
@@ -208,6 +229,90 @@ describe("PartySignalClient", () => {
     client.stop();
     window.dispatchEvent(new Event("online"));
     expect(sockets).toHaveLength(2);
+  });
+
+  it("probes the socket on visibility return and replaces it quickly when it stays silent", () => {
+    const { client, sockets, events } = setupClient();
+    client.start();
+    sockets[0].open();
+    setVisibility("visible");
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(parse(sockets[0])).toEqual({ t: "ping" });
+    sockets[0].message(JSON.stringify({ t: "pong" }));
+    vi.advanceTimersByTime(PARTY_SIGNAL_VISIBILITY_PROBE_MS);
+    expect(events.onDisconnected).not.toHaveBeenCalled();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(parse(sockets[0])).toEqual({ t: "ping" });
+    vi.advanceTimersByTime(PARTY_SIGNAL_VISIBILITY_PROBE_MS - 1);
+    expect(events.onDisconnected).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(events.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(sockets[0].closed).toEqual({ code: 1000, reason: "Reconnecting" });
+    expect(sockets).toHaveLength(2);
+    client.stop();
+  });
+
+  it("removes the visibility listener on stop", () => {
+    const { client, sockets } = setupClient();
+    client.start();
+    sockets[0].open();
+    client.stop();
+    sockets[0].sent.length = 0;
+    setVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(sockets[0].sent).toEqual([]);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("drops a closing socket and reconnects instead of waiting for its close event", () => {
+    const { client, sockets, events } = setupClient();
+    client.start();
+    sockets[0].open();
+    sockets[0].readyState = 0;
+    vi.advanceTimersByTime(PARTY_SIGNAL_PING_MS);
+    expect(events.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(sockets[0].closed).toEqual({ code: 1000, reason: "Connection closed" });
+    vi.advanceTimersByTime(PARTY_SIGNAL_RECONNECT_MIN_MS);
+    expect(sockets).toHaveLength(2);
+    client.stop();
+  });
+
+  it("reconnects when pings stop being answered, such as on a dead mobile socket", () => {
+    const { client, sockets, events } = setupClient();
+    client.start();
+    sockets[0].open();
+    vi.advanceTimersByTime(PARTY_SIGNAL_PING_MS * 2);
+    expect(events.onDisconnected).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(PARTY_SIGNAL_PONG_TIMEOUT_MS - PARTY_SIGNAL_PING_MS * 2);
+    expect(events.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(sockets[0].closed).toEqual({ code: 1000, reason: "Connection timed out" });
+    vi.advanceTimersByTime(PARTY_SIGNAL_RECONNECT_MIN_MS);
+    expect(sockets).toHaveLength(2);
+    client.stop();
+  });
+
+  it("fetches and validates Worker live state over HTTP", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      live: [{ slot: "playback", from: PEER, body: BODY }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const { client } = setupClient({
+      stateUrl: "https://signal.example/state?room=room-abc",
+      fetchImpl,
+    });
+    await expect(client.fetchState()).resolves.toEqual({
+      live: [{ slot: "playback", from: PEER, body: BODY }],
+    });
+    expect(fetchImpl).toHaveBeenCalledWith("https://signal.example/state?room=room-abc", expect.objectContaining({
+      method: "GET",
+      cache: "no-store",
+    }));
+
+    fetchImpl.mockResolvedValueOnce(new Response("not json", { status: 200 }));
+    await expect(client.fetchState()).resolves.toBeUndefined();
+    fetchImpl.mockResolvedValueOnce(new Response("unavailable", { status: 503 }));
+    await expect(client.fetchState()).resolves.toBeUndefined();
   });
 
   it("retries when constructing a WebSocket throws and ignores stale sockets", () => {

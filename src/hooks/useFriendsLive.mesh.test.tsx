@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip44 } from "nostr-tools";
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { RoomInvite } from "@/hooks/useListeningRooms";
-import { FRIENDS_LIVE_SIGNAL_KIND, FRIENDS_LIVE_TOPIC, noteOwnStatus, pushFriendInvite, type FriendInvitePush } from "@/lib/friendsLive";
+import { FRIENDS_LIVE_SIGNAL_KIND, FRIENDS_LIVE_TOPIC, MAX_REMOTE_FRIEND_LINKS, noteOwnStatus, pushFriendInvite, type FriendInvitePush } from "@/lib/friendsLive";
 import { newRoomKey } from "@/lib/listeningRoom";
 import { RoomMesh, parseRoomSignal, type RoomMeshMessage, type RtcSignal } from "@/lib/roomRtc";
 import { useFriendsLive, type FriendsLiveState } from "@/hooks/useFriendsLive";
@@ -128,6 +128,15 @@ function keysWithAccountHigher() {
 const { selfSk, friendSk } = keysWithAccountHigher();
 const selfPk = getPublicKey(selfSk);
 const friendPk = getPublicKey(friendSk);
+
+function liveFriendsBelowSelf(count: number): string[] {
+  const peers: string[] = [];
+  while (peers.length < count) {
+    const pk = getPublicKey(generateSecretKey());
+    if (pk < selfPk && pk !== friendPk && !peers.includes(pk)) peers.push(pk);
+  }
+  return peers;
+}
 
 const conversationKey = (sk: Uint8Array, pubkey: string) => nip44.v2.utils.getConversationKey(sk, pubkey);
 
@@ -341,6 +350,21 @@ describe("useFriendsLive", () => {
     renderHook({ liveFriends: [friendPk], panelOpen: true });
     await waitFor(() => expect(peer.isConnected(selfPk)).toBe(true));
     expect(latest?.online.has(friendPk)).toBe(true);
+  });
+
+  it("caps remote signer friend links at four live friends", async () => {
+    mocks.remoteSigner = true;
+    const friends = liveFriendsBelowSelf(MAX_REMOTE_FRIEND_LINKS + 2);
+    const connect = vi.spyOn(RoomMesh.prototype, "connect").mockResolvedValue(undefined);
+    try {
+      renderHook({ friends, liveFriends: friends, panelOpen: true });
+      await waitFor(() => expect(connect).toHaveBeenCalledTimes(MAX_REMOTE_FRIEND_LINKS));
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(connect).toHaveBeenCalledTimes(MAX_REMOTE_FRIEND_LINKS);
+      expect(new Set(connect.mock.calls.map(([peer]) => peer)).size).toBe(MAX_REMOTE_FRIEND_LINKS);
+    } finally {
+      connect.mockRestore();
+    }
   });
 
   it("decrypts a friend signal delivered by several relays only once", async () => {

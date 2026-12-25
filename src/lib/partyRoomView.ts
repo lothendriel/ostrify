@@ -54,19 +54,18 @@ export function withLiveQueue(room: ListeningRoom | undefined, queue: LiveRoomQu
 }
 
 /**
- * Friends the host can still invite: people the host follows and who are not already in the room.
- * Only mutual friends are offered, the same list the create form uses.
+ * Friends the host can invite: only mutual friends are offered, the same list the create form uses.
+ * People already listed as members stay on the list so their invitation can be sent again if it did
+ * not reach them; the room marks them as already in the room.
  */
 export function inviteCandidatesFor(
   hostPubkey: string | undefined,
-  room: Pick<ListeningRoom, "details">,
   people: string[],
   mutualPeople: string[] | undefined,
 ): string[] {
   if (!hostPubkey || !mutualPeople) return [];
   const mutual = new Set(mutualPeople);
-  const members = new Set(room.details.members);
-  return people.filter(pubkey => mutual.has(pubkey) && pubkey !== hostPubkey && !members.has(pubkey));
+  return people.filter(pubkey => mutual.has(pubkey) && pubkey !== hostPubkey);
 }
 
 /** A short description of how long ago something happened, for connection status lines. */
