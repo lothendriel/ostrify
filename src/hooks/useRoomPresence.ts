@@ -9,6 +9,7 @@ import { appWriteRelays, beatWaitMs, noteSignedBeat, ROOM_PRESENCE_KIND, sendLiv
 import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
 import { useRoomMeshFor } from "@/contexts/roomMeshState";
 import type { RoomMeshState } from "@/hooks/useRoomMesh";
+import type { RoomMeshMessage } from "@/lib/roomRtc";
 
 /**
  * How long a member's heartbeat stays good for. Someone who closes the tab without saying goodbye
@@ -51,13 +52,39 @@ const JOIN_BEAT_DELAY_MS = 2_500;
 const PRESENCE_REMOTE_MIN_SPACING_MS = 30_000;
 /** Remote signers: a catch-up on return is sent only when the last beat is older than this. */
 const PRESENCE_REMOTE_CATCH_UP_MS = 5 * 60_000;
+/**
+ * A Nostr beat that arrives shortly after the same member was heard on the live channel is their
+ * own fallback/mirror copy, not proof that they are Nostr-only. It is much shorter than a heartbeat
+ * interval, so a genuine fallback is still recognized on its next beat.
+ */
+const LIVE_HEARD_RECENT_MS = 15_000;
+/**
+ * How long an unmarked Nostr beat waits before marking its sender as Nostr-only, so a live copy
+ * of the same beat that arrives after it can cancel it. Shorter than a second, so a real fallback is
+ * still recognized promptly.
+ */
+const NOSTR_ONLY_CONFIRM_MS = 500;
+
+/** Which path a presence message travelled: the shared live room/mesh, or ephemeral Nostr events. */
+export type PresenceVia = "live" | "nostr";
 
 /** What one page can tell the room about itself. */
 export interface PresenceActions {
-  /** Answer a page that has just opened. Spaced out, so a burst of asks costs one signature. */
-  announce: () => void;
+  /**
+   * Answer a page that has just opened. Spaced out, so a burst of asks costs one signature. A request
+   * heard over Nostr is answered over Nostr too, because its sender may not be connected to the live room.
+   */
+  announce: (via?: PresenceVia) => void;
   /** Ask the room to announce itself, for a page that has just started listening. */
   request: () => void;
+  /** A member was heard over Nostr with a declared `ttl`, or `null` when they left. */
+  noteNostrPeer: (pubkey: string, ttl: number | null) => void;
+}
+
+/** Extra behavior the presence heartbeat offers to the feed that shares its room. */
+export interface PresenceHeartbeatOptions {
+  /** Called locally when this page sends a beat or goodbye, so it never waits for its own echo. */
+  onLocalPresence?: (presence: ParsedPresence) => void;
 }
 
 /** One member's most recent heartbeat, as this page heard it. */
@@ -76,6 +103,8 @@ interface PresencePayload {
   leaving?: unknown;
   request?: unknown;
   ttl?: unknown;
+  reply?: unknown;
+  mirror?: unknown;
 }
 
 /** A heartbeat, read as far as its reader needs it. */
@@ -84,6 +113,10 @@ export interface ParsedPresence {
   sentAt?: number;
   leaving: boolean;
   request: boolean;
+  /** Whether this is an answer sent over Nostr to a member who cannot hear the live room. */
+  reply: boolean;
+  /** Whether this live beat was also copied to Nostr for a Nostr-only member. */
+  mirror: boolean;
   /** How long this heartbeat stays good, from the sender's claim or the default. */
   ttl: number;
 }
@@ -97,7 +130,14 @@ export function parsePresence(value: unknown): ParsedPresence | undefined {
   const ttl = typeof claimed === "number" && Number.isFinite(claimed)
     ? Math.min(MAX_PRESENCE_TTL_MS, Math.max(MIN_PRESENCE_TTL_MS, claimed))
     : PRESENCE_TTL_MS;
-  return { sentAt, leaving: payload.leaving === true, request: payload.request === true, ttl };
+  return {
+    sentAt,
+    leaving: payload.leaving === true,
+    request: payload.request === true,
+    reply: payload.reply === true,
+    mirror: payload.mirror === true,
+    ttl,
+  };
 }
 
 /** Whether one member's heartbeat is still inside the window its sender promised. */
@@ -115,17 +155,21 @@ export function freshPresence(presence: PresenceMap, now: number, members?: stri
     .map(([pubkey]) => pubkey);
 }
 
-/**
- * Who in this room has the room open, as a map from pubkey to the heartbeat last heard from them.
- * Listening costs nothing to sign, so this works on any screen, including the app shell.
- * Heartbeats travel on Ostrify's own relays, which every Ostrify account reads. Only members can
- * decrypt them, and only members are counted.
- */
-export function useRoomPresenceFeed(
+/** Callbacks the presence feed uses to coordinate with the page's heartbeat. */
+export interface PresenceFeedOptions {
+  /** Another page asked who is here, over the live room/mesh or over Nostr. */
+  onRequest?: (via: PresenceVia) => void;
+  /** The subscription is ready; ask the room who is here. */
+  onConnected?: () => void;
+  /** A member was heard over Nostr with a declared `ttl`, or `null` when they left. */
+  onNostrPeer?: (pubkey: string, ttl: number | null) => void;
+}
+
+function useRoomPresenceFeedState(
   room: ListeningRoom,
   enabled: boolean,
-  options: { onRequest?: () => void; onConnected?: () => void } = {},
-): PresenceMap {
+  options: PresenceFeedOptions = {},
+): { presence: PresenceMap; applyLocalPresence: (presence: ParsedPresence) => void } {
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const { user } = useCurrentUser();
@@ -138,12 +182,43 @@ export function useRoomPresenceFeed(
   onRequestRef.current = options.onRequest;
   const onConnectedRef = useRef(options.onConnected);
   onConnectedRef.current = options.onConnected;
+  const onNostrPeerRef = useRef(options.onNostrPeer);
+  onNostrPeerRef.current = options.onNostrPeer;
+  const applyLocalPresence = useCallback((presence: ParsedPresence) => {
+    const self = selfRef.current;
+    if (!self) return;
+    if (presence.leaving) {
+      setSeen(current => {
+        if (!(self in current)) return current;
+        const next = { ...current };
+        delete next[self];
+        return next;
+      });
+      return;
+    }
+    setSeen(current => ({ ...current, [self]: { receivedAt: Date.now(), ttl: presence.ttl } }));
+  }, []);
   /**
    * When each member last said goodbye, by the `at` on the note they sent. A heartbeat that was
    * signed before that goodbye can still reach this page from a slower relay, and it must not put a
    * member who has left back into the count.
    */
   const left = useRef<Record<string, number>>({});
+  /** When each member was last heard on the live channel, so their Nostr copy is not mistaken for fallback. */
+  const liveHeard = useRef<Map<string, { heardAt: number; sentAt?: number }>>(new Map());
+  /** Unmarked Nostr beats waiting briefly to see whether a live copy of the same beat arrives. */
+  const nostrPending = useRef<Map<string, { timer: number; ttl: number }>>(new Map());
+  const cancelNostrPending = useCallback((pubkey?: string) => {
+    if (pubkey !== undefined) {
+      const entry = nostrPending.current.get(pubkey);
+      if (!entry) return;
+      window.clearTimeout(entry.timer);
+      nostrPending.current.delete(pubkey);
+      return;
+    }
+    for (const { timer } of nostrPending.current.values()) window.clearTimeout(timer);
+    nostrPending.current.clear();
+  }, []);
   const relayKey = appWriteRelays(config).join("|");
   const meshRef = useRef<RoomMeshState | undefined>(undefined);
   meshRef.current = useRoomMeshFor(room.id);
@@ -161,6 +236,9 @@ export function useRoomPresenceFeed(
       if (!presence) return;
       if (presence.leaving) {
         if (presence.sentAt !== undefined) left.current[from] = Math.max(left.current[from] ?? 0, presence.sentAt);
+        liveHeard.current.delete(from);
+        cancelNostrPending(from);
+        if (from !== selfRef.current) onNostrPeerRef.current?.(from, null);
         setSeen(current => {
           if (!(from in current)) return current;
           const next = { ...current };
@@ -174,10 +252,13 @@ export function useRoomPresenceFeed(
         if (presence.sentAt <= saidGoodbyeAt) return;
         delete left.current[from];
       }
+      // A live copy means any unmarked Nostr copy that arrived first was not evidence of a fallback.
+      cancelNostrPending(from);
+      liveHeard.current.set(from, { heardAt: Date.now(), sentAt: presence.sentAt });
       setSeen(current => ({ ...current, [from]: { receivedAt: Date.now(), ttl: presence.ttl } }));
-      if (presence.request && from !== selfRef.current) onRequestRef.current?.();
+      if (presence.request && from !== selfRef.current) onRequestRef.current?.("live");
     });
-  }, [enabled, meshTransport]);
+  }, [enabled, meshTransport, cancelNostrPending]);
 
   // When the encrypted Worker live channel comes up, ask the room who is here.
   useEffect(() => {
@@ -188,6 +269,8 @@ export function useRoomPresenceFeed(
   useEffect(() => {
     setSeen({});
     left.current = {};
+    liveHeard.current.clear();
+    cancelNostrPending();
     if (!enabled || !room.key) return;
     const controller = new AbortController();
     const address = `${ROOM_KIND}:${room.host}:${room.id}`;
@@ -208,6 +291,9 @@ export function useRoomPresenceFeed(
           if (presence.sentAt !== undefined) {
             left.current[event.pubkey] = Math.max(left.current[event.pubkey] ?? 0, presence.sentAt);
           }
+          liveHeard.current.delete(event.pubkey);
+          cancelNostrPending(event.pubkey);
+          if (event.pubkey !== selfRef.current) onNostrPeerRef.current?.(event.pubkey, null);
           setSeen(current => {
             if (!(event.pubkey in current)) return current;
             const next = { ...current };
@@ -224,7 +310,28 @@ export function useRoomPresenceFeed(
         }
         // A page that has just opened asks the room to speak up, and its ask counts as presence too.
         setSeen(current => ({ ...current, [event.pubkey]: { receivedAt: Date.now(), ttl: presence.ttl } }));
-        if (presence.request && event.pubkey !== selfRef.current) onRequestRef.current?.();
+        if (event.pubkey !== selfRef.current) {
+          // Only an unmarked, non-reply beat heard away from the live channel proves its sender is on
+          // Nostr only. Reusing the `at` of their last live beat marks a copy; otherwise the brief wait
+          // lets a live copy that arrives after it cancel it.
+          const live = liveHeard.current.get(event.pubkey);
+          const sameAsLiveBeat = presence.sentAt !== undefined && live?.sentAt === presence.sentAt;
+          const heardLiveRecently = live !== undefined && Date.now() - live.heardAt <= LIVE_HEARD_RECENT_MS;
+          if (!presence.reply && !presence.mirror && !sameAsLiveBeat && !heardLiveRecently) {
+            // Wait a moment for the live copy of the same beat, so classification does not depend on order.
+            cancelNostrPending(event.pubkey);
+            const ttl = presence.ttl;
+            const timer = window.setTimeout(() => {
+              nostrPending.current.delete(event.pubkey);
+              if (!membersRef.current.has(event.pubkey)) return;
+              onNostrPeerRef.current?.(event.pubkey, ttl);
+            }, NOSTR_ONLY_CONFIRM_MS);
+            nostrPending.current.set(event.pubkey, { timer, ttl });
+          } else if (sameAsLiveBeat || heardLiveRecently) {
+            cancelNostrPending(event.pubkey);
+          }
+          if (presence.request) onRequestRef.current?.("nostr");
+        }
       },
       onRelayState: (url, connected) => {
         if (!connected) {
@@ -241,12 +348,26 @@ export function useRoomPresenceFeed(
     // A relay that never sends its end-of-stored-events marker would otherwise leave the page waiting.
     const fallback = window.setTimeout(ask, 4_000);
     return () => {
+      cancelNostrPending();
       window.clearTimeout(fallback);
       controller.abort();
     };
-  }, [enabled, room.id, room.host, room.key, nostr, relayKey]);
+  }, [enabled, room.id, room.host, room.key, nostr, relayKey, cancelNostrPending]);
 
-  return seen;
+  return { presence: seen, applyLocalPresence };
+}
+
+/**
+ * Who in this room has the room open. Listening costs nothing to sign, so this works on any screen,
+ * including the app shell. Heartbeats travel on Ostrify's own relays, which every Ostrify account
+ * reads. Only members can decrypt them, and only members are counted.
+ */
+export function useRoomPresenceFeed(
+  room: ListeningRoom,
+  enabled: boolean,
+  options: PresenceFeedOptions = {},
+): PresenceMap {
+  return useRoomPresenceFeedState(room, enabled, options).presence;
 }
 
 /**
@@ -258,10 +379,16 @@ export function useRoomPresenceFeed(
  * shell never both beat for the same room: the shell stands down while that room's page is open
  * (MemberRoomFollowing passes `enabled = !onRoomPage`), so only one of them is ever active.
  */
-export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): PresenceActions {
+export function usePresenceHeartbeat(
+  room: ListeningRoom,
+  enabled: boolean,
+  options: PresenceHeartbeatOptions = {},
+): PresenceActions {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
+  const onLocalPresenceRef = useRef(options.onLocalPresence);
+  onLocalPresenceRef.current = options.onLocalPresence;
   // A remote signer may prompt for every event, so an account behind one beats rarely and claims a
   // longer window. Readers honour that claim, so the member stays visible between slow beats.
   // Local keys and extensions keep their timings on every screen.
@@ -279,29 +406,61 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
   const meshRef = useRef<RoomMeshState | undefined>(undefined);
   meshRef.current = useRoomMeshFor(room.id);
   const lastSent = useRef(0);
-  const lastReply = useRef(0);
+  /** Replies are spaced per path, so a free live answer never blocks a Nostr answer for a fallback member. */
+  const lastReply = useRef<Record<PresenceVia, number>>({ live: 0, nostr: 0 });
   const lastRequest = useRef(0);
+  /**
+   * Members heard over Nostr whose window has not run out. While any is tracked, our beats are also
+   * signed on Nostr so a page that cannot use the live room still sees us come and go.
+   */
+  const nostrPeers = useRef<Map<string, number>>(new Map());
   /** The one beat waiting to go out, if any. Joins, settles, and requests that arrive meanwhile merge into it. */
-  const pending = useRef<{ timer: number; request: boolean } | null>(null);
+  const pending = useRef<{ timer: number; request: boolean; via: PresenceVia } | null>(null);
 
-  const send = useCallback((extra: { leaving?: true; request?: true } = {}) => {
+  const hasNostrPeers = useCallback(() => {
+    const peers = nostrPeers.current;
+    const now = Date.now();
+    for (const [peer, until] of peers) if (until <= now) peers.delete(peer);
+    return peers.size > 0;
+  }, []);
+
+  const send = useCallback((extra: { leaving?: true; request?: true } = {}, via: PresenceVia = "live") => {
     const { room: current, user: signedIn, config: appConfig, ttl: claimed } = latest.current;
     if (!signedIn?.signer.nip44) return;
-    lastSent.current = Date.now();
+    const at = Date.now();
+    lastSent.current = at;
+    const replyToNostr = via === "nostr";
+    // This page counts itself as listening without waiting for its own event to come back from a relay.
+    onLocalPresenceRef.current?.({
+      sentAt: at,
+      leaving: extra.leaving === true,
+      request: extra.request === true,
+      reply: replyToNostr,
+      mirror: false,
+      ttl: claimed,
+    });
     // Prefer the encrypted Worker live channel; also broadcast over the mesh when direct peers are
-    // connected, and fall back to a signed Nostr beat only when neither live channel took it.
+    // connected, and fall back to signed Nostr when the live channel did not take it. A request heard
+    // over Nostr is answered over Nostr too (and still shared live when possible, so one merged
+    // response can serve both), and beats mirror to Nostr while a Nostr-only member listens. Marked
+    // mirrored beats keep live peers from mistaking the copy for a sign that we are Nostr-only.
     const meshNow = meshRef.current;
-    const message = {
+    const mirroring = hasNostrPeers();
+    const baseMessage = {
       t: "presence" as const,
       pubkey: signedIn.pubkey,
-      at: Date.now(),
+      at,
       ...(extra.leaving ? { leaving: true } : {}),
       ...(extra.request ? { request: true } : {}),
       ttl: claimed,
+      ...(replyToNostr ? { reply: true } : {}),
     };
+    const message: RoomMeshMessage = mirroring ? { ...baseMessage, mirror: true } : baseMessage;
     const viaWorker = meshNow?.sendLive(message) ?? false;
-    if (meshNow?.active) meshNow.broadcast(message);
-    if (viaWorker) return;
+    // A live-channel beat mirrored to Nostr carries the mark; a genuine fallback does not.
+    const mirrored = viaWorker && mirroring;
+    if (meshNow?.active) meshNow.broadcast(mirrored ? message : baseMessage);
+    if (viaWorker && !replyToNostr && !mirroring) return;
     noteSignedBeat(signedIn.pubkey);
     void sendLiveRoomEvent({
       nostr,
@@ -312,10 +471,16 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
       roomId: current.id,
       kind: ROOM_PRESENCE_KIND,
       // The window travels with the beat, so a slow signer and a fast one can share the room.
-      payload: { at: Date.now(), ttl: claimed, ...extra },
+      payload: {
+        at,
+        ttl: claimed,
+        ...extra,
+        ...(replyToNostr ? { reply: true } : {}),
+        ...(mirrored ? { mirror: true } : {}),
+      },
       alt: "Ostrify Party Room presence",
     }).catch(() => { /* A missed heartbeat is covered by the next one. */ });
-  }, [nostr]);
+  }, [hasNostrPeers, nostr]);
 
   /**
    * Queue one beat `delay` ms from now. A beat already waiting absorbs this one (its request flag is
@@ -323,29 +488,48 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
    * A remote signer's beat waits until its account's last room beat is far enough back, so presence
    * and playback never stack approvals. Local signers are never delayed by this.
    */
-  const schedule = useCallback((request: boolean, delay: number) => {
+  const schedule = useCallback((request: boolean, delay: number, via: PresenceVia = "live") => {
     if (!activeRef.current) return;
     if (pending.current) {
       pending.current.request ||= request;
+      // A pending live beat that can also answer a Nostr request must go to Nostr when it fires.
+      if (via === "nostr") pending.current.via = "nostr";
       return;
     }
     const wait = remoteSigner ? Math.max(delay, beatWaitMs(pubkeyRef.current, PRESENCE_REMOTE_MIN_SPACING_MS)) : delay;
-    const entry = { timer: 0, request };
+    const entry = { timer: 0, request, via };
     pending.current = entry;
     entry.timer = window.setTimeout(() => {
       pending.current = null;
-      send(entry.request ? { request: true } : {});
+      send(entry.request ? { request: true } : {}, entry.via);
     }, wait);
   }, [remoteSigner, send]);
 
   /** Another page has just opened and cannot see anyone yet, so answer it. */
-  const announce = useCallback(() => {
+  const announce = useCallback((via: PresenceVia = "live") => {
     if (!activeRef.current) return;
-    if (Date.now() - lastReply.current < PRESENCE_REPLY_COOLDOWN_MS) return;
-    lastReply.current = Date.now();
+    const now = Date.now();
+    if (now - lastReply.current[via] < PRESENCE_REPLY_COOLDOWN_MS) return;
+    lastReply.current[via] = now;
     // Answers go out at once, as they always have. A remote signer's answer still waits its spacing.
-    schedule(false, 0);
+    schedule(false, 0, via);
   }, [schedule]);
+
+  /** A member heard over Nostr needs our beats mirrored there, and an answer the first time we hear them. */
+  const noteNostrPeer = useCallback((peer: string, claimedTtl: number | null) => {
+    if (claimedTtl === null) {
+      nostrPeers.current.delete(peer);
+      return;
+    }
+    if (!activeRef.current || !peer || peer === pubkeyRef.current) return;
+    const now = Date.now();
+    const peers = nostrPeers.current;
+    for (const [key, until] of peers) if (until <= now) peers.delete(key);
+    const known = peers.has(peer);
+    // Keep mirroring a little past their claimed window so a slow relay or missed beat does not drop them early.
+    peers.set(peer, now + claimedTtl + 5_000);
+    if (!known) announce("nostr");
+  }, [announce]);
 
   /** We have just subscribed, so ask the room who is here instead of waiting for the next heartbeat. */
   const request = useCallback(() => {
@@ -358,6 +542,7 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
 
   useEffect(() => {
     if (!active) return;
+    nostrPeers.current.clear();
     // The first beat is the "who is here?" ask. It waits a moment, so the page is listening before others
     // answer, and the handover from the room page or the shell is settled: the other page's leaving note
     // can arrive after this one's first beat, and a later beat is what puts this page back in the count.
@@ -391,11 +576,20 @@ export function usePresenceHeartbeat(room: ListeningRoom, enabled: boolean): Pre
     };
   }, [active, heartbeat, remoteSigner, nostr, send, schedule]);
 
-  return { announce, request };
+  return { announce, request, noteNostrPeer };
 }
 
 /** Presence for the room page: listens for others, tells them we are here, and asks on arrival. */
 export function useRoomPresence(room: ListeningRoom, enabled: boolean): PresenceMap {
-  const { announce, request } = usePresenceHeartbeat(room, enabled);
-  return useRoomPresenceFeed(room, enabled, { onRequest: announce, onConnected: request });
+  const applyLocalRef = useRef<(presence: ParsedPresence) => void>(() => {});
+  const { announce, request, noteNostrPeer } = usePresenceHeartbeat(room, enabled, {
+    onLocalPresence: presence => applyLocalRef.current(presence),
+  });
+  const { presence, applyLocalPresence } = useRoomPresenceFeedState(room, enabled, {
+    onRequest: via => announce(via),
+    onConnected: request,
+    onNostrPeer: noteNostrPeer,
+  });
+  applyLocalRef.current = applyLocalPresence;
+  return presence;
 }

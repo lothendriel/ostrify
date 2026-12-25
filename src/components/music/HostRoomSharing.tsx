@@ -59,9 +59,13 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
   latest.current = room;
   // The room page keeps the host's presence current while it is open. Elsewhere, sharing continues, so
   // the host stays shown as listening from here instead of dropping out after the presence time-out.
-  const { announce, request } = usePresenceHeartbeat(room, !onRoomPage);
+  const { announce, request, noteNostrPeer } = usePresenceHeartbeat(room, !onRoomPage);
   // Listening costs nothing to sign, so presence is watched here even though nothing else on this screen shows it.
-  const seen = useRoomPresenceFeed(room, true, { onRequest: onRoomPage ? undefined : announce, onConnected: onRoomPage ? undefined : request });
+  const seen = useRoomPresenceFeed(room, true, {
+    onRequest: onRoomPage ? undefined : announce,
+    onConnected: onRoomPage ? undefined : request,
+    onNostrPeer: onRoomPage ? undefined : noteNostrPeer,
+  });
   // Presence is short-lived, so the gate is re-checked on a timer as well as when a heartbeat arrives.
   const now = useNow(15_000);
   const listening = Object.entries(seen).some(([pubkey, entry]) =>

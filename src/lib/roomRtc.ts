@@ -43,7 +43,7 @@ export interface NostrEventLike {
 export type RoomMeshMessage =
   | { t: "playback"; payload: RoomPlaybackPayload }
   | { t: "queue"; version: number; queue: unknown[]; updatedAt: number }
-  | { t: "presence"; pubkey: string; at: number; leaving?: boolean; request?: boolean; ttl?: number }
+  | { t: "presence"; pubkey: string; at: number; leaving?: boolean; request?: boolean; ttl?: number; reply?: boolean; mirror?: boolean }
   | { t: "reaction"; pubkey: string; emoji: RoomReactionEmoji; trackKey: string; at: number }
   | { t: "vote"; pubkey: string; trackKey: string; at: number }
   | { t: "chat"; event: RoomMeshChatEvent }
