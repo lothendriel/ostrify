@@ -6,7 +6,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readJoinedRooms, roomFromJoined, type ListeningRoom } from "@/hooks/useListeningRooms";
 import { saveFollowing, useFollowRoomPlayback, useRoomPlaybackFeed } from "@/hooks/useListeningRoomPlayback";
 import { useRegisterRoomMesh } from "@/hooks/useRegisterRoomMesh";
-import { usePresenceHeartbeat } from "@/hooks/useRoomPresence";
+import { usePresenceHeartbeat, useRoomPresenceFeed } from "@/hooks/useRoomPresence";
 import { withLiveQueue } from "@/lib/partyRoomView";
 import { setMemberRoomSession, useMemberRoomSession } from "@/lib/memberRoomSession";
 /**
@@ -46,7 +46,9 @@ function ActiveFollowing({ room, enabled }: { room: ListeningRoom; enabled: bool
   const current = withLiveQueue(room, feed.queue) ?? room;
   useFollowRoomPlayback(current, feed.playback, enabled);
   // Presence keeps the room attendance current; playback updates now travel over the live channel too.
-  usePresenceHeartbeat(room, enabled);
+  const { announce, request, noteNostrPeer } = usePresenceHeartbeat(room, enabled);
+  // Watch presence while following elsewhere so answers and the Nostr fallback still reach every member.
+  useRoomPresenceFeed(room, enabled, { onRequest: announce, onConnected: request, onNostrPeer: noteNostrPeer });
   return null;
 }
 

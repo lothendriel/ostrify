@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-25
 
+- Party room “listening now” shows every listener again, including you. Each page counts its own heartbeat instead of relying on a relay echo, and a member whose encrypted Worker connection falls back to Nostr is answered over Nostr while live-channel listeners mirror their beats there, so mixed connections still show everyone as they come and go.
 - Party Rooms are open to everyone again. The under-construction label is gone from the sidebar entry, and every signed-in account can open the Party Rooms page, host or join rooms, and sync them across devices.
 
 ## Updates — 2026-12-24
