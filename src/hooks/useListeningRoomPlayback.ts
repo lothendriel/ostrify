@@ -96,7 +96,7 @@ const MEMBER_ACTION_COOLDOWN_MS = 2_500;
  * A play or pause request takes a moment to show in React state while the browser's play promise
  * resolves. Remember what was requested for this long so a fresh host update does not reverse it.
  */
-const MEMBER_PLAY_INTENT_MS = 5_000;
+export const MEMBER_PLAY_INTENT_MS = 5_000;
 
 export function parsePlayback(value: unknown): RoomPlaybackPayload | undefined {
   if (!value || typeof value !== "object") return undefined;

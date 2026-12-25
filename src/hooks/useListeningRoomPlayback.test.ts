@@ -44,7 +44,7 @@ vi.mock("@/lib/roomLiveChannel", () => ({
   subscribeLive: vi.fn(),
 }));
 
-import { expectedPosition, useFollowRoomPlayback, usePublishRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
+import { MEMBER_PLAY_INTENT_MS, expectedPosition, useFollowRoomPlayback, usePublishRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 
 const HOST = "a".repeat(64);
 const ROOM = {
@@ -171,6 +171,57 @@ describe("useFollowRoomPlayback", () => {
     rerender({ following: true });
     expect(player.togglePlay).not.toHaveBeenCalled();
     expect(player.cueQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a host play or pause change within five seconds of an earlier toggle", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    const player = makePlayer();
+    player.isPlaying = true;
+    mocks.player = player;
+    const { rerender, unmount } = renderHook(
+      ({ state }) => useFollowRoomPlayback(ROOM_WITH_TRACK, state, true),
+      { initialProps: { state: feed({ playing: true, position: 10, receivedAt: Date.now() }) } },
+    );
+    try {
+      expect(player.togglePlay).not.toHaveBeenCalled();
+
+      rerender({ state: feed({ playing: false, position: 10, receivedAt: Date.now(), sentAt: 101 }) });
+      expect(player.togglePlay).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(11_000);
+      rerender({ state: feed({ playing: true, position: 10, receivedAt: Date.now(), sentAt: 102 }) });
+      expect(player.togglePlay).toHaveBeenCalledTimes(2);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses React state again after the play-intent record expires", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(50_000);
+    const player = makePlayer();
+    mocks.player = player;
+    const { rerender, unmount } = renderHook(
+      ({ state }) => useFollowRoomPlayback(ROOM_WITH_TRACK, state, true),
+      { initialProps: { state: feed({ playing: true, position: 10, receivedAt: Date.now() }) } },
+    );
+    try {
+      // The first toggle records playing=true while isPlaying is still false.
+      expect(player.togglePlay).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(50_000 + MEMBER_PLAY_INTENT_MS - 1);
+      rerender({ state: feed({ playing: true, position: 10, receivedAt: Date.now(), sentAt: 101 }) });
+      expect(player.togglePlay).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(50_000 + MEMBER_PLAY_INTENT_MS);
+      rerender({ state: feed({ playing: true, position: 10, receivedAt: Date.now(), sentAt: 102 }) });
+      expect(player.togglePlay).toHaveBeenCalledTimes(2);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
   });
 
   it("pauses when the host pauses and seeks when the member drifts", () => {

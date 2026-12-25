@@ -5,12 +5,12 @@ const HOST = "a".repeat(64);
 const FRIEND = "b".repeat(64);
 const OTHER_FRIEND = "c".repeat(64);
 const STRANGER = "d".repeat(64);
-const NOT_MUTUAL = "e".repeat(64);
+const THIRD_FRIEND = "e".repeat(64);
 
 describe("inviteCandidatesFor", () => {
-  it("keeps friends already in the room so a missed invitation can be sent again", () => {
-    expect(inviteCandidatesFor(HOST, [FRIEND, OTHER_FRIEND, STRANGER, NOT_MUTUAL], [FRIEND, OTHER_FRIEND, NOT_MUTUAL]))
-      .toEqual([FRIEND, OTHER_FRIEND, NOT_MUTUAL]);
+  it("returns mutual friends in order and leaves out people who are not mutual friends", () => {
+    expect(inviteCandidatesFor(HOST, [FRIEND, OTHER_FRIEND, STRANGER, THIRD_FRIEND], [FRIEND, OTHER_FRIEND, THIRD_FRIEND]))
+      .toEqual([FRIEND, OTHER_FRIEND, THIRD_FRIEND]);
   });
 
   it("excludes the host and shows nobody until the mutual friend list is known", () => {
