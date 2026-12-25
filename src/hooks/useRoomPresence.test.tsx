@@ -71,6 +71,7 @@ const state = vi.hoisted(() => {
     sendSignal() { return this.connected; }
     sendLive(body: string) {
       if (this.stopped || !this.connected) return false;
+      if (failNextLive.delete(this.options.selfPubkey)) return false;
       for (const c of clients) {
         if (c === this || c.options.roomId !== this.options.roomId || !c.connected) continue;
         queueMicrotask(() => {
@@ -83,11 +84,13 @@ const state = vi.hoisted(() => {
   }
   const clients: FakeClient[] = [];
   const fallbackPubkeys = new Set<string>();
+  const failNextLive = new Set<string>();
   const subscribers: Subscription[] = [];
   return {
     FakeClient,
     clients,
     fallbackPubkeys,
+    failNextLive,
     subscribers,
     userCtx: null as Context<TestUser | undefined> | null,
     nostr: {},
@@ -215,6 +218,7 @@ describe("party room presence", () => {
     vi.useFakeTimers();
     state.clients.length = 0;
     state.fallbackPubkeys.clear();
+    state.failNextLive.clear();
     state.subscribers.length = 0;
     state.sendLiveRoomEvent.mockClear();
     results[A] = [];
@@ -286,6 +290,28 @@ describe("party room presence", () => {
     await advance(100);
     await advance(3_000);
     expect(state.sendLiveRoomEvent.mock.calls.length).toBeGreaterThan(0);
+    expect(results[A]).toEqual([A, B].sort());
+
+    await act(async () => {
+      b.unmount();
+    });
+    await advance(5_000);
+    expect(results[A]).toEqual([A]);
+    const afterLeave = state.sendLiveRoomEvent.mock.calls.length;
+    await advance(95_000);
+    expect(state.sendLiveRoomEvent.mock.calls.length).toBe(afterLeave);
+  });
+
+  it("stops mirroring between live listeners once a fallback listener has left", async () => {
+    state.fallbackPubkeys.add(B);
+    render(<Tree pubkey={A} />);
+    render(<Tree pubkey={C} />);
+    const b = render(<Tree pubkey={B} />);
+    await advance(100);
+    await advance(3_000);
+    // One periodic heartbeat while B is present makes A and C mirror to Nostr.
+    await advance(50_000);
+    expect(state.sendLiveRoomEvent.mock.calls.length).toBeGreaterThan(0);
 
     await act(async () => {
       b.unmount();
@@ -294,5 +320,25 @@ describe("party room presence", () => {
     const afterLeave = state.sendLiveRoomEvent.mock.calls.length;
     await advance(95_000);
     expect(state.sendLiveRoomEvent.mock.calls.length).toBe(afterLeave);
+  });
+
+  it("stops mirroring after a live listener's Worker send drops for one beat and recovers", async () => {
+    render(<Tree pubkey={A} />);
+    render(<Tree pubkey={C} />);
+    await advance(100);
+    await advance(3_000);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+
+    // C's next heartbeat misses the Worker path once and falls back to an unmarked Nostr beat.
+    state.failNextLive.add(C);
+    await advance(45_000);
+    expect(state.sendLiveRoomEvent.mock.calls.length).toBeGreaterThan(0);
+
+    // C recovers and A's tracked window for that fallback beat runs out.
+    await advance(135_000);
+    expect(results[A]).toEqual([A, C].sort());
+    const afterWindow = state.sendLiveRoomEvent.mock.calls.length;
+    await advance(95_000);
+    expect(state.sendLiveRoomEvent.mock.calls.length).toBe(afterWindow);
   });
 });

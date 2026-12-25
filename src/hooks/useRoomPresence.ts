@@ -9,6 +9,7 @@ import { appWriteRelays, beatWaitMs, noteSignedBeat, ROOM_PRESENCE_KIND, sendLiv
 import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
 import { useRoomMeshFor } from "@/contexts/roomMeshState";
 import type { RoomMeshState } from "@/hooks/useRoomMesh";
+import type { RoomMeshMessage } from "@/lib/roomRtc";
 
 /**
  * How long a member's heartbeat stays good for. Someone who closes the tab without saying goodbye
@@ -51,6 +52,12 @@ const JOIN_BEAT_DELAY_MS = 2_500;
 const PRESENCE_REMOTE_MIN_SPACING_MS = 30_000;
 /** Remote signers: a catch-up on return is sent only when the last beat is older than this. */
 const PRESENCE_REMOTE_CATCH_UP_MS = 5 * 60_000;
+/**
+ * A Nostr beat that arrives shortly after the same member was heard on the live channel is their
+ * own fallback/mirror copy, not proof that they are Nostr-only. It is much shorter than a heartbeat
+ * interval, so a genuine fallback is still recognized on its next beat.
+ */
+const LIVE_HEARD_RECENT_MS = 15_000;
 
 /** Which path a presence message travelled: the shared live room/mesh, or ephemeral Nostr events. */
 export type PresenceVia = "live" | "nostr";
@@ -91,6 +98,7 @@ interface PresencePayload {
   request?: unknown;
   ttl?: unknown;
   reply?: unknown;
+  mirror?: unknown;
 }
 
 /** A heartbeat, read as far as its reader needs it. */
@@ -101,6 +109,8 @@ export interface ParsedPresence {
   request: boolean;
   /** Whether this is an answer sent over Nostr to a member who cannot hear the live room. */
   reply: boolean;
+  /** Whether this live beat was also copied to Nostr for a Nostr-only member. */
+  mirror: boolean;
   /** How long this heartbeat stays good, from the sender's claim or the default. */
   ttl: number;
 }
@@ -119,6 +129,7 @@ export function parsePresence(value: unknown): ParsedPresence | undefined {
     leaving: payload.leaving === true,
     request: payload.request === true,
     reply: payload.reply === true,
+    mirror: payload.mirror === true,
     ttl,
   };
 }
@@ -187,6 +198,8 @@ function useRoomPresenceFeedState(
    * member who has left back into the count.
    */
   const left = useRef<Record<string, number>>({});
+  /** When each member was last heard on the live channel, so their Nostr copy is not mistaken for fallback. */
+  const liveHeard = useRef<Map<string, number>>(new Map());
   const relayKey = appWriteRelays(config).join("|");
   const meshRef = useRef<RoomMeshState | undefined>(undefined);
   meshRef.current = useRoomMeshFor(room.id);
@@ -204,6 +217,7 @@ function useRoomPresenceFeedState(
       if (!presence) return;
       if (presence.leaving) {
         if (presence.sentAt !== undefined) left.current[from] = Math.max(left.current[from] ?? 0, presence.sentAt);
+        liveHeard.current.delete(from);
         if (from !== selfRef.current) onNostrPeerRef.current?.(from, null);
         setSeen(current => {
           if (!(from in current)) return current;
@@ -218,6 +232,7 @@ function useRoomPresenceFeedState(
         if (presence.sentAt <= saidGoodbyeAt) return;
         delete left.current[from];
       }
+      liveHeard.current.set(from, Date.now());
       setSeen(current => ({ ...current, [from]: { receivedAt: Date.now(), ttl: presence.ttl } }));
       if (presence.request && from !== selfRef.current) onRequestRef.current?.("live");
     });
@@ -232,6 +247,7 @@ function useRoomPresenceFeedState(
   useEffect(() => {
     setSeen({});
     left.current = {};
+    liveHeard.current.clear();
     if (!enabled || !room.key) return;
     const controller = new AbortController();
     const address = `${ROOM_KIND}:${room.host}:${room.id}`;
@@ -270,8 +286,12 @@ function useRoomPresenceFeedState(
         // A page that has just opened asks the room to speak up, and its ask counts as presence too.
         setSeen(current => ({ ...current, [event.pubkey]: { receivedAt: Date.now(), ttl: presence.ttl } }));
         if (event.pubkey !== selfRef.current) {
-          // A member heard over Nostr (not as a forced reply) needs this page's beats mirrored there too.
-          if (!presence.reply) onNostrPeerRef.current?.(event.pubkey, presence.ttl);
+          // Only an unmarked, non-reply beat heard away from the live channel proves its sender is on Nostr only.
+          const heardLiveAt = liveHeard.current.get(event.pubkey);
+          const heardLiveRecently = heardLiveAt !== undefined && Date.now() - heardLiveAt <= LIVE_HEARD_RECENT_MS;
+          if (!presence.reply && !presence.mirror && !heardLiveRecently) {
+            onNostrPeerRef.current?.(event.pubkey, presence.ttl);
+          }
           if (presence.request) onRequestRef.current?.("nostr");
         }
       },
@@ -377,14 +397,17 @@ export function usePresenceHeartbeat(
       leaving: extra.leaving === true,
       request: extra.request === true,
       reply: replyToNostr,
+      mirror: false,
       ttl: claimed,
     });
     // Prefer the encrypted Worker live channel; also broadcast over the mesh when direct peers are
     // connected, and fall back to signed Nostr when the live channel did not take it. A request heard
     // over Nostr is answered over Nostr too (and still shared live when possible, so one merged
-    // response can serve both), and beats mirror to Nostr while a Nostr-only member listens.
+    // response can serve both), and beats mirror to Nostr while a Nostr-only member listens. Marked
+    // mirrored beats keep live peers from mistaking the copy for a sign that we are Nostr-only.
     const meshNow = meshRef.current;
-    const message = {
+    const mirroring = hasNostrPeers();
+    const baseMessage = {
       t: "presence" as const,
       pubkey: signedIn.pubkey,
       at,
@@ -393,9 +416,12 @@ export function usePresenceHeartbeat(
       ttl: claimed,
       ...(replyToNostr ? { reply: true } : {}),
     };
+    const message: RoomMeshMessage = mirroring ? { ...baseMessage, mirror: true } : baseMessage;
     const viaWorker = meshNow?.sendLive(message) ?? false;
-    if (meshNow?.active) meshNow.broadcast(message);
-    if (viaWorker && !replyToNostr && !hasNostrPeers()) return;
+    // A live-channel beat mirrored to Nostr carries the mark; a genuine fallback does not.
+    const mirrored = viaWorker && mirroring;
+    if (meshNow?.active) meshNow.broadcast(mirrored || !mirroring ? message : baseMessage);
+    if (viaWorker && !replyToNostr && !mirroring) return;
     noteSignedBeat(signedIn.pubkey);
     void sendLiveRoomEvent({
       nostr,
@@ -406,7 +432,13 @@ export function usePresenceHeartbeat(
       roomId: current.id,
       kind: ROOM_PRESENCE_KIND,
       // The window travels with the beat, so a slow signer and a fast one can share the room.
-      payload: { at, ttl: claimed, ...extra, ...(replyToNostr ? { reply: true } : {}) },
+      payload: {
+        at,
+        ttl: claimed,
+        ...extra,
+        ...(replyToNostr ? { reply: true } : {}),
+        ...(mirrored ? { mirror: true } : {}),
+      },
       alt: "Ostrify Party Room presence",
     }).catch(() => { /* A missed heartbeat is covered by the next one. */ });
   }, [hasNostrPeers, nostr]);
