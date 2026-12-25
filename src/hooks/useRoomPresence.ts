@@ -59,8 +59,8 @@ const PRESENCE_REMOTE_CATCH_UP_MS = 5 * 60_000;
  */
 const LIVE_HEARD_RECENT_MS = 15_000;
 /**
- * How long an unmarked Nostr beat waits before marking its sender as Nostr-only, so the live copy
- * of the same beat can arrive first and cancel it. Shorter than a second, so a real fallback is
+ * How long an unmarked Nostr beat waits before marking its sender as Nostr-only, so a live copy
+ * of the same beat that arrives after it can cancel it. Shorter than a second, so a real fallback is
  * still recognized promptly.
  */
 const NOSTR_ONLY_CONFIRM_MS = 500;
@@ -313,7 +313,7 @@ function useRoomPresenceFeedState(
         if (event.pubkey !== selfRef.current) {
           // Only an unmarked, non-reply beat heard away from the live channel proves its sender is on
           // Nostr only. Reusing the `at` of their last live beat marks a copy; otherwise the brief wait
-          // lets a live copy that arrives first cancel it.
+          // lets a live copy that arrives after it cancel it.
           const live = liveHeard.current.get(event.pubkey);
           const sameAsLiveBeat = presence.sentAt !== undefined && live?.sentAt === presence.sentAt;
           const heardLiveRecently = live !== undefined && Date.now() - live.heardAt <= LIVE_HEARD_RECENT_MS;

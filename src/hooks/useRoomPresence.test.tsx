@@ -410,7 +410,7 @@ describe("party room presence", () => {
     expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
   });
 
-  it("cancels a pending Nostr-only classification when the live copy arrives first in time", async () => {
+  it("cancels a pending Nostr-only classification when the live copy arrives within the wait", async () => {
     render(<Tree pubkey={A} />);
     render(<Tree pubkey={C} />);
     await advance(100);
