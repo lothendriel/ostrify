@@ -13,7 +13,6 @@ import { useNow } from "@/hooks/useNow";
 import { HOST_SESSION_LIMIT_MS, setHostRoomSession, useHostRoomSession } from "@/lib/hostRoomSession";
 import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
 import { isLocalTrack } from "@/lib/music";
-import { isPartyRoomsAllowedUser } from "@/lib/partyRoomAccess";
 
 /** While someone is listening, the host re-sends the queue this often, for anyone who reconnects. */
 const QUEUE_RESEND_MS = 10 * 60_000;
@@ -29,15 +28,14 @@ export function HostRoomSharing() {
   const { user } = useCurrentUser();
   const session = useHostRoomSession(user?.pubkey);
   const location = useLocation();
-  const allowed = !!user && isPartyRoomsAllowedUser(user.pubkey);
-  const room = allowed && user && session ? readHostedRoom(user.pubkey, session.roomId) : undefined;
+  const room = user && session ? readHostedRoom(user.pubkey, session.roomId) : undefined;
   const pubkey = user?.pubkey;
   const onRoomPage = !!session && location.pathname === `/rooms/${session.roomId}`;
   const hasRoom = !!room;
   useRegisterRoomMesh("host", room, !!room && !room.closed);
 
   useEffect(() => {
-    if (!allowed || !pubkey || !session) return;
+    if (!pubkey || !session) return;
     // The room was closed or deleted on this device, so there is nothing to share.
     if (!room || room.closed) {
       setHostRoomSession(pubkey, undefined);
@@ -46,9 +44,9 @@ export function HostRoomSharing() {
     const remaining = HOST_SESSION_LIMIT_MS - (Date.now() - session.startedAt);
     const timer = window.setTimeout(() => setHostRoomSession(pubkey, undefined), Math.max(0, remaining));
     return () => window.clearTimeout(timer);
-  }, [allowed, pubkey, session?.roomId, session?.startedAt, room?.closed, hasRoom]);
+  }, [pubkey, session?.roomId, session?.startedAt, room?.closed, hasRoom]);
 
-  if (!allowed || !user || !session || !room || room.closed) return null;
+  if (!user || !session || !room || room.closed) return null;
   return <ActiveSharing key={session.startedAt} room={room} onRoomPage={onRoomPage} />;
 }
 
@@ -122,7 +120,7 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
 export function HostSharingBanner() {
   const { user } = useCurrentUser();
   const session = useHostRoomSession(user?.pubkey);
-  if (!user || !session || !isPartyRoomsAllowedUser(user.pubkey)) return null;
+  if (!user || !session) return null;
   return (
     <div role="status" className="flex flex-wrap items-center gap-3 border-b border-border/60 bg-primary/10 px-4 py-2 text-sm">
       <Radio className="size-4 shrink-0 text-primary" aria-hidden="true" />

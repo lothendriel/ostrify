@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useMatch } from "react-router-dom";
-import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones, HardDrive, Construction, RefreshCw } from "lucide-react";
+import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones, HardDrive, RefreshCw } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { useSavedPlaylists, useSavedPlaylistActions, type SavedPlaylist } from "@/hooks/useSavedPlaylists";
 import { useAudiobookLibrary, type SavedAudiobook } from "@/hooks/useAudiobookLibrary";
@@ -30,7 +30,6 @@ import { useSavedStreams } from '@/hooks/useSavedStreams';
 import { CreatePlaylistDialog } from "./CreatePlaylistDialog";
 import { useSavedAlbums } from '@/hooks/useSavedAlbums';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { isPartyRoomsAllowedUser } from "@/lib/partyRoomAccess";
 
 const navItems = [
   { to: "/", label: "Home", icon: Home, end: true },
@@ -52,7 +51,6 @@ const libraryRowClass = (active: boolean) => cn(
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useCurrentUser();
-  const partyRoomsAllowed = !!user && isPartyRoomsAllowedUser(user.pubkey);
   // The logo follows the active seasonal look, including a purchased or previewed holiday theme.
   const activeSeason = useActiveSeason();
   const isDecember = activeSeason === 'december';
@@ -175,27 +173,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div className="w-full min-w-0 space-y-1 [&>*]:min-w-0">
             <RadioFavoritesLibraryItem onNavigate={onNavigate} />
             {!user ? <p className="px-3 py-4 text-sm text-muted-foreground">Log in to create playlists and like songs.</p> : <>
-              {partyRoomsAllowed ? (
-                <NavLink to="/rooms" onClick={onNavigate} className={({ isActive }) => cn(libraryRowClass(isActive), "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
-                  <div className="size-11 rounded-md bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shrink-0"><Headphones className="size-5 text-white" /></div>
-                  <div className="min-w-0"><div className="font-medium text-sm truncate">Party Rooms</div><div className="text-xs text-muted-foreground">Listen with friends</div></div>
-                </NavLink>
-              ) : (
-                <div
-                  aria-disabled="true"
-                  aria-label="Party Rooms — under construction"
-                  title="Party Rooms are under construction"
-                  className={cn(libraryRowClass(false), "relative cursor-not-allowed select-none overflow-hidden opacity-75")}
-                >
-                  <div aria-hidden="true" className="flex min-w-0 items-center gap-3">
-                    <div className="size-11 shrink-0 rounded-md bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center"><Headphones className="size-5 text-white" /></div>
-                    <div className="min-w-0"><div className="font-medium text-sm truncate">Party Rooms</div><div className="text-xs text-muted-foreground">Listen with friends</div></div>
-                  </div>
-                  <span aria-hidden="true" className="absolute inset-0 z-10 flex items-center justify-center gap-1 rounded-xl border border-dashed border-primary/50 bg-background/85 px-2 text-center text-[11px] font-semibold uppercase tracking-wide text-primary backdrop-blur-sm">
-                    <Construction className="size-3.5 shrink-0" /> Under construction
-                  </span>
-                </div>
-              )}
+              <NavLink to="/rooms" onClick={onNavigate} className={({ isActive }) => cn(libraryRowClass(isActive), "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
+                <div className="size-11 rounded-md bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shrink-0"><Headphones className="size-5 text-white" /></div>
+                <div className="min-w-0"><div className="font-medium text-sm truncate">Party Rooms</div><div className="text-xs text-muted-foreground">Listen with friends</div></div>
+              </NavLink>
               <NavLink to="/artists" onClick={onNavigate} className={({ isActive }) => cn(libraryRowClass(isActive), "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
                 <div className="size-11 rounded-md bg-gradient-to-br from-sky-500 to-primary flex items-center justify-center shrink-0"><Users className="size-5 text-white" /></div>
                 <div className="min-w-0"><div className="font-medium text-sm truncate">Followed Artists</div><div className="text-xs text-muted-foreground">Artists</div></div>

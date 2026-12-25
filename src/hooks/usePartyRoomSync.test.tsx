@@ -13,7 +13,7 @@ import {
 } from "@/hooks/useListeningRooms";
 import { PARTY_ROOM_SYNC_KIND, PARTY_ROOM_SYNC_TAG, partyRoomDTag, type PartyRoomSyncRecord } from "@/lib/partyRoomSync";
 
-const ME = "0155373ac79b7ffb0f586c3e68396f9e82d46f7afe7016d46ed9ca46ba3e1bed";
+const ME = "a".repeat(64);
 const HOST = "b".repeat(64);
 const RELAY = "wss://relay.test/";
 const SLOW_RELAY = "wss://slow.test/";

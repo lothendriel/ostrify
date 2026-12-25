@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-25
+
+- Party Rooms are open to everyone again. The under-construction label is gone from the sidebar entry, and every signed-in account can open the Party Rooms page, host or join rooms, and sync them across devices.
+
 ## Updates — 2026-12-24
 
 - Party room hosts can send an invitation again to a friend already listed in the room. The friend stays selectable in the invite list instead of disappearing after the first attempt, so an invite that never reached their DM relays can be retried.

@@ -9,7 +9,6 @@ import { useRegisterRoomMesh } from "@/hooks/useRegisterRoomMesh";
 import { usePresenceHeartbeat } from "@/hooks/useRoomPresence";
 import { withLiveQueue } from "@/lib/partyRoomView";
 import { setMemberRoomSession, useMemberRoomSession } from "@/lib/memberRoomSession";
-import { isPartyRoomsAllowedUser } from "@/lib/partyRoomAccess";
 /**
  * Keeps a member in step with a room while they use the rest of Ostrify. Mounted once in the app shell,
  * so following continues after the member leaves the room page. The room's own page runs the same
@@ -19,25 +18,24 @@ export function MemberRoomFollowing() {
   const { user } = useCurrentUser();
   const session = useMemberRoomSession(user?.pubkey);
   const location = useLocation();
-  const allowed = !!user && isPartyRoomsAllowedUser(user.pubkey);
   const onRoomPage = !!session && location.pathname === `/rooms/${session.roomId}`;
   // The room comes from this device's own copy, which is what a joined room is opened from.
   const room = useMemo(() => {
-    if (!allowed || !user || !session) return undefined;
+    if (!user || !session) return undefined;
     const joined = readJoinedRooms(user.pubkey).find(item => item.id === session.roomId && item.host === session.host);
     return joined ? roomFromJoined(joined) : undefined;
-  }, [allowed, user?.pubkey, session?.roomId, session?.host]);
+  }, [user?.pubkey, session?.roomId, session?.host]);
   const hasRoom = !!room;
   useRegisterRoomMesh("member", room, !!room && !room.closed);
 
   // A session whose room is no longer on this device has nothing to follow.
   useEffect(() => {
-    if (!allowed || !user || !session || room) return;
+    if (!user || !session || room) return;
     setMemberRoomSession(user.pubkey, undefined);
     saveFollowing(user.pubkey, session.roomId, false);
-  }, [allowed, user?.pubkey, session?.roomId, session?.title, hasRoom]);
+  }, [user?.pubkey, session?.roomId, session?.title, hasRoom]);
 
-  if (!allowed || !user || !session || !room) return null;
+  if (!user || !session || !room) return null;
   return <ActiveFollowing key={`${session.roomId}:${session.host}`} room={room} enabled={!onRoomPage} />;
 }
 
@@ -57,7 +55,7 @@ export function MemberFollowingBanner() {
   const { user } = useCurrentUser();
   const session = useMemberRoomSession(user?.pubkey);
   const location = useLocation();
-  if (!user || !session || !isPartyRoomsAllowedUser(user.pubkey)) return null;
+  if (!user || !session) return null;
   if (location.pathname === `/rooms/${session.roomId}`) return null;
 
   const stop = () => {
