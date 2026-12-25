@@ -23,6 +23,8 @@ const PARTY_SIGNAL_FALLBACK_MS = 1_500;
  * A Worker room that disconnects starts the fallback immediately instead.
  */
 const PARTY_SIGNAL_REMOTE_FALLBACK_MS = 15_000;
+/** Cap an HTTP state catch-up so a dead network cannot leave it hanging until the mesh unmounts. */
+const PARTY_SIGNAL_STATE_TIMEOUT_MS = 8_000;
 
 /** How often connected peers re-measure the clock offset. */
 const CLOCK_PING_INTERVAL_MS = 30_000;
@@ -253,12 +255,15 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
       for (const peer of otherMembers) offerTo(peer);
     };
 
-    const handleLive = (from: string, body: string) => {
+    const handleLive = (from: string, body: string, slot?: "playback" | "queue") => {
       if (!memberSet.has(from) || from === selfPubkey) return;
       const plain = decryptForRoom<unknown>(current.key, body);
       if (!plain || typeof plain !== "object" || Array.isArray(plain)) return;
       const envelope = plain as Record<string, unknown>;
       if (envelope.from !== from || !isRoomLiveMessage(envelope.msg)) return;
+      // The Worker only keeps playback and queue in their own slots; a replayed entry whose slot and
+      // message type disagree is not a valid catch-up.
+      if (slot !== undefined && envelope.msg.t !== slot) return;
       deliverMessage(from, envelope.msg);
     };
 
@@ -266,17 +271,30 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     const signalingRoomId = partySignalRoomId(current.host, current.id, current.key);
     let partySignal: PartySignalClient | undefined;
     let cleanupStateListeners: (() => void) | undefined;
+    let stateFetch: AbortController | undefined;
     if (signalingRoomId) {
       const wsPeers = new Set<string>();
       partySignalPeersRef.current = wsPeers;
       const refreshState = () => {
-        if (!partySignal) return;
-        void partySignal.fetchState(controller.signal)
+        if (!partySignal || controller.signal.aborted) return;
+        // A wake-up can trigger several catch-ups; keep only the newest, and never hang on a dead network.
+        stateFetch?.abort();
+        const fetchController = new AbortController();
+        stateFetch = fetchController;
+        const abortFetch = () => fetchController.abort();
+        controller.signal.addEventListener("abort", abortFetch, { once: true });
+        const timeout = window.setTimeout(() => fetchController.abort(), PARTY_SIGNAL_STATE_TIMEOUT_MS);
+        void partySignal.fetchState(fetchController.signal)
           .then(state => {
-            if (controller.signal.aborted || !state) return;
-            for (const entry of state.live) handleLive(entry.from, entry.body);
+            if (controller.signal.aborted || fetchController.signal.aborted || !state) return;
+            for (const entry of state.live) handleLive(entry.from, entry.body, entry.slot);
           })
-          .catch(() => { /* The next reconnect or visibility catch-up tries again. */ });
+          .catch(() => { /* The next reconnect or visibility catch-up tries again. */ })
+          .finally(() => {
+            window.clearTimeout(timeout);
+            controller.signal.removeEventListener("abort", abortFetch);
+            if (stateFetch === fetchController) stateFetch = undefined;
+          });
       };
       partySignal = new PartySignalClient({
         roomId: signalingRoomId,
@@ -306,7 +324,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
             if (!memberSet.has(from) || from === selfPubkey) return;
             handleIncomingSignal(from, decryptForRoom<unknown>(current.key, body));
           },
-          onLive: (from, body) => handleLive(from, body),
+          onLive: (from, body, slot) => handleLive(from, body, slot),
           onDisconnected: () => {
             setLiveActive(false);
             updateRoomSync(current.id, { workerLive: false });
@@ -339,6 +357,7 @@ export function useRoomMesh(room: ListeningRoom | undefined, enabled: boolean): 
     return () => {
       window.clearTimeout(fallbackTimer);
       cleanupStateListeners?.();
+      stateFetch?.abort();
       partySignal?.stop();
       partySignalRef.current = undefined;
       partySignalPeersRef.current = new Set();

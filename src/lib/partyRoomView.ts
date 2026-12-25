@@ -60,7 +60,6 @@ export function withLiveQueue(room: ListeningRoom | undefined, queue: LiveRoomQu
  */
 export function inviteCandidatesFor(
   hostPubkey: string | undefined,
-  _room: Pick<ListeningRoom, "details">,
   people: string[],
   mutualPeople: string[] | undefined,
 ): string[] {

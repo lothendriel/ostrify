@@ -7,6 +7,7 @@ import {
   PARTY_SIGNAL_PONG_TIMEOUT_MS,
   PARTY_SIGNAL_RECONNECT_MIN_MS,
   PARTY_SIGNAL_STATE_PATH,
+  PARTY_SIGNAL_VISIBILITY_PROBE_MS,
 } from "@/lib/partySignalProtocol";
 
 const SELF = "a".repeat(64);
@@ -54,6 +55,10 @@ function parse(socket: FakeSocket, index = -1): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>;
 }
 
+function setVisibility(state: "visible" | "hidden"): void {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+}
+
 function setupClient(overrides: Partial<ConstructorParameters<typeof PartySignalClient>[0]> = {}) {
   const sockets: FakeSocket[] = [];
   const events = {
@@ -86,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setVisibility("visible");
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -132,6 +138,8 @@ describe("PartySignalClient", () => {
     expect(events.onSignal).toHaveBeenCalledWith(PEER, BODY);
     sockets[0].message(JSON.stringify({ t: "live", from: PEER, body: BODY }));
     expect(events.onLive).toHaveBeenCalledWith(PEER, BODY);
+    sockets[0].message(JSON.stringify({ t: "live", from: PEER, body: BODY, slot: "queue" }));
+    expect(events.onLive).toHaveBeenLastCalledWith(PEER, BODY, "queue");
     sockets[0].message(JSON.stringify({ t: "peer-left", pubkey: PEER }));
     expect(events.onPeerLeft).toHaveBeenCalledWith(PEER);
     sockets[0].message(JSON.stringify({ t: "error", message: "Room is full" }));
@@ -221,6 +229,54 @@ describe("PartySignalClient", () => {
     client.stop();
     window.dispatchEvent(new Event("online"));
     expect(sockets).toHaveLength(2);
+  });
+
+  it("probes the socket on visibility return and replaces it quickly when it stays silent", () => {
+    const { client, sockets, events } = setupClient();
+    client.start();
+    sockets[0].open();
+    setVisibility("visible");
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(parse(sockets[0])).toEqual({ t: "ping" });
+    sockets[0].message(JSON.stringify({ t: "pong" }));
+    vi.advanceTimersByTime(PARTY_SIGNAL_VISIBILITY_PROBE_MS);
+    expect(events.onDisconnected).not.toHaveBeenCalled();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(parse(sockets[0])).toEqual({ t: "ping" });
+    vi.advanceTimersByTime(PARTY_SIGNAL_VISIBILITY_PROBE_MS - 1);
+    expect(events.onDisconnected).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(events.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(sockets[0].closed).toEqual({ code: 1000, reason: "Reconnecting" });
+    expect(sockets).toHaveLength(2);
+    client.stop();
+  });
+
+  it("removes the visibility listener on stop", () => {
+    const { client, sockets } = setupClient();
+    client.start();
+    sockets[0].open();
+    client.stop();
+    sockets[0].sent.length = 0;
+    setVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(sockets[0].sent).toEqual([]);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("drops a closing socket and reconnects instead of waiting for its close event", () => {
+    const { client, sockets, events } = setupClient();
+    client.start();
+    sockets[0].open();
+    sockets[0].readyState = 0;
+    vi.advanceTimersByTime(PARTY_SIGNAL_PING_MS);
+    expect(events.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(sockets[0].closed).toEqual({ code: 1000, reason: "Connection closed" });
+    vi.advanceTimersByTime(PARTY_SIGNAL_RECONNECT_MIN_MS);
+    expect(sockets).toHaveLength(2);
+    client.stop();
   });
 
   it("reconnects when pings stop being answered, such as on a dead mobile socket", () => {

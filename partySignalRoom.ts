@@ -214,7 +214,7 @@ export class PartySignalRoom {
     // Catch a late joiner or reconnecting member up with the latest playback and queue envelopes.
     for (const live of this.liveEntries.values()) {
       if (live.from === message.pubkey) continue;
-      sendJson(entry.socket, { t: "live", from: live.from, body: live.body });
+      sendJson(entry.socket, { t: "live", from: live.from, body: live.body, slot: live.slot });
     }
   }
 
@@ -231,7 +231,7 @@ export class PartySignalRoom {
     if (message.slot) this.rememberLive(entry.pubkey, message.slot, message.body);
     for (const other of this.sockets.values()) {
       if (other === entry || other.pubkey === undefined) continue;
-      sendJson(other.socket, { t: "live", from: entry.pubkey, body: message.body });
+      sendJson(other.socket, { t: "live", from: entry.pubkey, body: message.body, ...(message.slot ? { slot: message.slot } : {}) });
     }
   }
 

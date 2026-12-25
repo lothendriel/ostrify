@@ -1,6 +1,7 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
+import type { Track } from "@/lib/music";
 
 const mocks = vi.hoisted(() => {
   const sendLive = vi.fn((..._args: unknown[]) => true);
@@ -23,13 +24,14 @@ const mocks = vi.hoisted(() => {
       pubkey: "a".repeat(64),
       signer: { nip44: {}, signEvent: vi.fn(async () => ({})) },
     },
+    player: {} as Record<string, unknown>,
   };
 });
 
 vi.mock("@nostrify/react", () => ({ useNostr: () => ({ nostr: {} }) }));
 vi.mock("@/hooks/useAppContext", () => ({ useAppContext: () => ({ config: {} }) }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: mocks.user }) }));
-vi.mock("@/hooks/usePlayer", () => ({ usePlayer: () => ({}) }));
+vi.mock("@/hooks/usePlayer", () => ({ usePlayer: () => mocks.player }));
 vi.mock("@/contexts/roomMeshState", () => ({ useRoomMeshFor: () => mocks.mesh }));
 vi.mock("@/lib/remoteSigner", () => ({ useRemoteSigner: () => false, REMOTE_SIGNER_BEAT_MS: 300_000 }));
 vi.mock("@/lib/roomSyncStatus", () => ({ updateRoomSync: vi.fn() }));
@@ -42,7 +44,7 @@ vi.mock("@/lib/roomLiveChannel", () => ({
   subscribeLive: vi.fn(),
 }));
 
-import { expectedPosition, usePublishRoomPlayback } from "@/hooks/useListeningRoomPlayback";
+import { expectedPosition, useFollowRoomPlayback, usePublishRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 
 const HOST = "a".repeat(64);
 const ROOM = {
@@ -53,9 +55,41 @@ const ROOM = {
   details: { title: "Test room", track: null, queue: [], members: [HOST] },
 } as unknown as ListeningRoom;
 
+const TRACK: Track = {
+  id: "track-1",
+  url: "https://example.com/track.mp3",
+  title: "Track",
+  pubkey: HOST,
+  kind: "music",
+  topics: [],
+  createdAt: 1,
+};
+const TRACK_KEY = `${TRACK.id}|${TRACK.url}`;
+const ROOM_WITH_TRACK = {
+  ...ROOM,
+  details: { ...ROOM.details, track: TRACK, queue: [TRACK], members: [HOST] },
+} as unknown as ListeningRoom;
+
+function makePlayer() {
+  return {
+    current: TRACK,
+    isPlaying: false,
+    progress: 10,
+    cueQueue: vi.fn(),
+    togglePlay: vi.fn(),
+    seek: vi.fn(),
+    playQueue: vi.fn(),
+  };
+}
+
 beforeEach(() => {
   mocks.sendLive.mockClear();
+  mocks.sendLive.mockReturnValue(true);
   mocks.sendLiveRoomEvent.mockClear();
+  mocks.mesh.broadcast.mockClear();
+  mocks.mesh.liveActive = true;
+  mocks.mesh.active = false;
+  mocks.player = {};
 });
 
 describe("usePublishRoomPlayback", () => {
@@ -72,6 +106,92 @@ describe("usePublishRoomPlayback", () => {
     );
     expect(mocks.sendLiveRoomEvent).not.toHaveBeenCalled();
     unmount();
+  });
+
+  it("resends over an active mesh when a peer connects while the Worker socket is down", () => {
+    mocks.mesh.liveActive = false;
+    mocks.mesh.active = false;
+    mocks.sendLive.mockReturnValue(false);
+    const { rerender } = renderHook(
+      ({ listening }) => usePublishRoomPlayback(ROOM, true, { trackKey: TRACK_KEY, playing: false, progress: 42 }, listening),
+      { initialProps: { listening: false } },
+    );
+    expect(mocks.sendLive).not.toHaveBeenCalled();
+
+    mocks.mesh.active = true;
+    rerender({ listening: false });
+    expect(mocks.mesh.broadcast).toHaveBeenCalledWith({
+      t: "playback",
+      payload: expect.objectContaining({ active: true, trackKey: TRACK_KEY, playing: false, position: 42 }),
+    });
+    expect(mocks.sendLiveRoomEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("useFollowRoomPlayback", () => {
+  function feed(overrides: Partial<ReceivedRoomPlayback> = {}): ReceivedRoomPlayback {
+    return {
+      active: true,
+      trackKey: TRACK_KEY,
+      position: 10,
+      playing: true,
+      sentAt: 100,
+      receivedAt: Date.now(),
+      ...overrides,
+    };
+  }
+
+  it("applies a fresh host update immediately instead of waiting for the follow tick", () => {
+    const player = makePlayer();
+    mocks.player = player;
+    const initial = feed({ playing: false });
+    const { rerender } = renderHook(
+      ({ state }) => useFollowRoomPlayback(ROOM_WITH_TRACK, state, true),
+      { initialProps: { state: initial } },
+    );
+    expect(player.togglePlay).not.toHaveBeenCalled();
+
+    rerender({ state: feed({ playing: true, sentAt: 101 }) });
+    expect(player.togglePlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reverse join playback while isPlaying is catching up to the host", () => {
+    const player = makePlayer();
+    mocks.player = player;
+    const state = feed({ playing: true });
+    const { result, rerender } = renderHook(
+      ({ following }) => useFollowRoomPlayback(ROOM_WITH_TRACK, state, following),
+      { initialProps: { following: false } },
+    );
+
+    act(() => result.current.join());
+    expect(player.cueQueue).toHaveBeenCalledTimes(1);
+
+    // isPlaying is still false because cueQueue's play() promise has not resolved yet.
+    rerender({ following: true });
+    expect(player.togglePlay).not.toHaveBeenCalled();
+    expect(player.cueQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses when the host pauses and seeks when the member drifts", () => {
+    const player = makePlayer();
+    player.current = TRACK;
+    player.isPlaying = true;
+    player.progress = 10;
+    mocks.player = player;
+    const { rerender } = renderHook(
+      ({ state }) => useFollowRoomPlayback(ROOM_WITH_TRACK, state, true),
+      { initialProps: { state: feed({ playing: true, position: 10, receivedAt: Date.now() }) } },
+    );
+    expect(player.togglePlay).not.toHaveBeenCalled();
+
+    rerender({ state: feed({ playing: false, position: 10, receivedAt: Date.now(), sentAt: 101 }) });
+    expect(player.togglePlay).toHaveBeenCalledTimes(1);
+
+    player.isPlaying = false;
+    player.progress = 1;
+    rerender({ state: feed({ playing: false, position: 10, receivedAt: Date.now(), sentAt: 102 }) });
+    expect(player.seek).toHaveBeenCalledWith(10);
   });
 });
 

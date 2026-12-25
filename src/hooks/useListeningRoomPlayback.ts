@@ -92,6 +92,11 @@ const HOST_SEEK_THRESHOLD_SECONDS = 2;
 const MEMBER_DRIFT_SECONDS = 1.5;
 /** Pause between corrections, so a member's own loading or buffering does not cause repeated seeks. */
 const MEMBER_ACTION_COOLDOWN_MS = 2_500;
+/**
+ * A play or pause request takes a moment to show in React state while the browser's play promise
+ * resolves. Remember what was requested for this long so a fresh host update does not reverse it.
+ */
+const MEMBER_PLAY_INTENT_MS = 5_000;
 
 export function parsePlayback(value: unknown): RoomPlaybackPayload | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -240,9 +245,10 @@ export function usePublishRoomPlayback(
     pending.current = undefined;
   }, []);
 
-  // Track, play state, sharing, listeners, or the Worker live channel changed: send soon. A new
-  // listener or a reconnect gets the current state.
-  const liveReady = mesh?.liveActive ?? false;
+  // Track, play state, sharing, listeners, or a live transport changed: send soon. A new listener
+  // or a reconnect gets the current state. Match send(): a connected mesh peer is a live channel even
+  // when the Worker socket is down.
+  const liveReady = (mesh?.liveActive ?? false) || (mesh?.active ?? false);
   useEffect(() => {
     if (active) {
       wasActive.current = true;
@@ -472,10 +478,17 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
   const latest = useRef({ player, queue, feed });
   latest.current = { player, queue, feed };
   const lastAction = useRef(0);
+  const playIntent = useRef<{ trackKey: string; playing: boolean; at: number } | undefined>(undefined);
   const feedSentAt = feed?.sentAt;
 
   useEffect(() => {
-    if (!following) return;
+    if (!following) {
+      playIntent.current = undefined;
+      return;
+    }
+    const rememberIntent = (trackKey: string, playing: boolean, now: number) => {
+      playIntent.current = { trackKey, playing, at: now };
+    };
     const reconcile = (fromUpdate: boolean) => {
       const { player: current, queue: tracks, feed: state } = latest.current;
       if (!state || !state.active || !state.trackKey) return;
@@ -490,11 +503,18 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
       if (roomTrackKey(current.current) !== state.trackKey) {
         current.cueQueue(tracks, index, target, state.playing);
         lastAction.current = now;
+        rememberIntent(state.trackKey, state.playing, now);
         return;
       }
-      if (current.isPlaying !== state.playing) {
+      const intent = playIntent.current;
+      const pendingIntent = intent && intent.trackKey === state.trackKey && now - intent.at < MEMBER_PLAY_INTENT_MS ? intent : undefined;
+      // `isPlaying` lags behind the audio element until play() resolves. Use a recent play/pause
+      // request when one exists, so an update arriving in that gap does not toggle it straight back.
+      const localPlaying = pendingIntent ? pendingIntent.playing : current.isPlaying;
+      if (localPlaying !== state.playing) {
         current.togglePlay();
         lastAction.current = now;
+        rememberIntent(state.trackKey, state.playing, now);
         return;
       }
       if (Math.abs(current.progress - target) > MEMBER_DRIFT_SECONDS) {
@@ -517,8 +537,10 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
       : -1;
     if (state && index >= 0 && tracks[index].kind === "music") {
       current.cueQueue(tracks, index, expectedPosition(state, now), state.playing);
+      playIntent.current = { trackKey: state.trackKey, playing: state.playing, at: now };
     } else {
       current.playQueue(tracks, 0);
+      playIntent.current = undefined;
     }
   };
 

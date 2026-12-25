@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => {
       onPeerJoined: (pubkey: string) => void;
       onPeerLeft: (pubkey: string) => void;
       onSignal: (from: string, body: string) => void;
-      onLive?: (from: string, body: string) => void;
+      onLive?: (from: string, body: string, slot?: "playback" | "queue") => void;
       onDisconnected?: () => void;
     };
   }
@@ -115,7 +115,8 @@ const mocks = vi.hoisted(() => {
       this.liveSlots.push(slot);
       return true;
     }
-    async fetchState() {
+    async fetchState(signal?: AbortSignal) {
+      if (signal?.aborted) return undefined;
       return state.liveState;
     }
     emitWelcome(peers: string[]) {
@@ -130,8 +131,8 @@ const mocks = vi.hoisted(() => {
     emitSignal(from: string, body: string) {
       this.options.events.onSignal(from, body);
     }
-    emitLive(from: string, body: string) {
-      this.options.events.onLive?.(from, body);
+    emitLive(from: string, body: string, slot?: "playback" | "queue") {
+      this.options.events.onLive?.(from, body, slot);
     }
     emitDisconnected() {
       this.options.events.onDisconnected?.();
@@ -391,7 +392,76 @@ describe("useRoomMesh Worker signaling", () => {
 
     await act(async () => {
       expect(result.current.sendLive({ t: "playback", payload: { active: false, trackKey: "", position: 0, playing: false, sentAt: 100 } }, "playback")).toBe(true);
+      expect(result.current.sendLive({ t: "queue", version: 2, queue: [], updatedAt: 100 }, "queue")).toBe(true);
     });
-    expect(client.liveSlots).toEqual(["playback"]);
+    expect(client.liveSlots).toEqual(["playback", "queue"]);
+  });
+
+  it("ignores replayed entries whose slot and message type disagree", async () => {
+    const mismatch = (await import("@/lib/listeningRoom")).encryptForRoom(ROOM_KEY, {
+      from: PEER,
+      msg: { t: "queue", version: 1, queue: [], updatedAt: 1 },
+    });
+    mocks.state.liveState = { live: [{ slot: "playback", from: PEER, body: mismatch }] };
+    const { result } = renderHook(() => useRoomMesh(room(), true));
+    const client = mocks.state.clients[0];
+    const seen: Array<{ from: string; msg: unknown }> = [];
+    result.current.onMessage((from, msg) => seen.push({ from, msg }));
+
+    await act(async () => {
+      client.emitWelcome([PEER]);
+      await Promise.resolve();
+      client.emitLive(PEER, mismatch, "playback");
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("replaces an earlier state catch-up and times out a hanging fetch", async () => {
+    const { result, unmount } = renderHook(() => useRoomMesh(room(), true));
+    const client = mocks.state.clients[0];
+    const signals: AbortSignal[] = [];
+    client.fetchState = (signal?: AbortSignal) => new Promise(resolve => {
+      if (signal) signals.push(signal);
+      signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
+    result.current.onMessage(() => {});
+
+    await act(async () => {
+      client.emitWelcome([PEER]);
+      await Promise.resolve();
+    });
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+
+    await act(async () => {
+      vi.advanceTimersByTime(8_000);
+      await Promise.resolve();
+    });
+    expect(signals[1].aborted).toBe(true);
+    unmount();
+  });
+
+  it("starts signed Nostr fallback only once when the Worker room disconnects repeatedly", async () => {
+    mocks.state.remoteSigner = true;
+    renderHook(() => useRoomMesh(room(), true));
+    const mesh = mocks.state.meshes[0];
+    const client = mocks.state.clients[0];
+    await act(async () => {
+      client.emitDisconnected();
+      client.emitDisconnected();
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(mesh.connectCalls).toEqual([PEER]);
   });
 });

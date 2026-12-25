@@ -6,9 +6,9 @@ import type { UndeliveredInvite } from "@/hooks/useListeningRooms";
 import { genUserName } from "@/lib/sanitize";
 
 /**
- * Host side: invite more people to an open room. Shows friends who are not in the room yet, and sends
- * invites to the ones picked. Existing members are not listed, apart from those whose invitation did
- * not arrive, who are offered again.
+ * Host side: invite more people to an open room. Shows mutual friends, marks anyone already in the
+ * room, and sends invites to the ones picked. Existing members stay selectable so a missed invitation
+ * can be sent again.
  */
 export function InviteMore({ candidates, members, undelivered, disabled, inviting, loading, failed, onInvite, onSendAgain, onRetry }: {
   candidates: string[];

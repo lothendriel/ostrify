@@ -7,6 +7,7 @@ import {
   PARTY_SIGNAL_RECONNECT_MAX_MS,
   PARTY_SIGNAL_RECONNECT_MIN_MS,
   PARTY_SIGNAL_STATE_PATH,
+  PARTY_SIGNAL_VISIBILITY_PROBE_MS,
   isPartyLiveSlot,
   isValidPartyPubkey,
   isValidPartySignalBody,
@@ -25,7 +26,7 @@ export interface PartySignalEvents {
   onPeerJoined: (pubkey: string) => void;
   onPeerLeft: (pubkey: string) => void;
   onSignal: (from: string, body: string) => void;
-  onLive?: (from: string, body: string) => void;
+  onLive?: (from: string, body: string, slot?: PartyLiveSlot) => void;
   onDisconnected?: () => void;
   onError?: (message: string) => void;
 }
@@ -65,6 +66,7 @@ export class PartySignalClient {
   private ws: WebSocket | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private probeTimer: ReturnType<typeof setTimeout> | undefined;
   private reconnectAttempts = 0;
   private lastAliveAt = 0;
   private readonly socketUrl: string;
@@ -84,6 +86,7 @@ export class PartySignalClient {
     }
     // Confirm the socket is still alive after the browser wakes the page from the background.
     this.send(JSON.stringify({ t: "ping" }));
+    this.armProbe();
   };
 
   constructor(private options: PartySignalClientOptions) {
@@ -116,6 +119,7 @@ export class PartySignalClient {
       this.reconnectTimer = undefined;
     }
     this.stopPing();
+    this.stopProbe();
     const ws = this.ws;
     this.ws = undefined;
     if (!ws) return;
@@ -203,6 +207,7 @@ export class PartySignalClient {
     ws.onopen = () => {
       if (this.stopped || this.ws !== ws) return;
       this.lastAliveAt = Date.now();
+      this.stopProbe();
       this.send(JSON.stringify({ t: "hello", pubkey: this.options.selfPubkey }));
       this.startPing();
     };
@@ -211,6 +216,7 @@ export class PartySignalClient {
       if (this.stopped || this.ws !== ws) return;
       if (typeof event.data !== "string") return;
       this.lastAliveAt = Date.now();
+      this.stopProbe();
       const message = parseServerPartySignalMessage(event.data);
       if (!message) return;
       if (message.t === "pong") return;
@@ -232,7 +238,8 @@ export class PartySignalClient {
         return;
       }
       if (message.t === "live") {
-        this.events.onLive?.(message.from, message.body);
+        if (message.slot) this.events.onLive?.(message.from, message.body, message.slot);
+        else this.events.onLive?.(message.from, message.body);
         return;
       }
       if (message.t === "error") {
@@ -244,6 +251,7 @@ export class PartySignalClient {
       if (this.ws !== ws) return;
       this.ws = undefined;
       this.stopPing();
+      this.stopProbe();
       this.events.onDisconnected?.();
       this.scheduleReconnect();
     };
@@ -272,6 +280,7 @@ export class PartySignalClient {
     if (!ws) return;
     this.ws = undefined;
     this.stopPing();
+    this.stopProbe();
     ws.onopen = null;
     ws.onclose = null;
     ws.onerror = null;
@@ -299,6 +308,8 @@ export class PartySignalClient {
     this.stopPing();
     this.pingTimer = setInterval(() => {
       if (this.ws?.readyState !== WS_OPEN) {
+        // A closing socket can miss its close event or delay it; drop it so open() can reconnect.
+        if (this.ws) this.disconnectSocket("Connection closed");
         this.scheduleReconnect();
         return;
       }
@@ -315,5 +326,21 @@ export class PartySignalClient {
     if (this.pingTimer === undefined) return;
     clearInterval(this.pingTimer);
     this.pingTimer = undefined;
+  }
+
+  /** Replace a socket that does not answer a visibility probe before the normal pong deadline. */
+  private armProbe(): void {
+    this.stopProbe();
+    this.probeTimer = setTimeout(() => {
+      this.probeTimer = undefined;
+      if (this.stopped || !this.isOpen()) return;
+      this.reconnectNow();
+    }, PARTY_SIGNAL_VISIBILITY_PROBE_MS);
+  }
+
+  private stopProbe(): void {
+    if (this.probeTimer === undefined) return;
+    clearTimeout(this.probeTimer);
+    this.probeTimer = undefined;
   }
 }

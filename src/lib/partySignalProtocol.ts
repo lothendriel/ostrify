@@ -18,6 +18,8 @@ export const PARTY_SIGNAL_IDLE_MS = 120_000;
 export const PARTY_SIGNAL_PING_MS = 25_000;
 /** A live socket that has not answered in this long is treated as dead so the client reconnects. */
 export const PARTY_SIGNAL_PONG_TIMEOUT_MS = PARTY_SIGNAL_PING_MS * 3;
+/** After a visibility probe, a socket that stays silent this long is replaced rather than waiting for the full pong window. */
+export const PARTY_SIGNAL_VISIBILITY_PROBE_MS = 10_000;
 export const PARTY_SIGNAL_RECONNECT_MIN_MS = 1_000;
 export const PARTY_SIGNAL_RECONNECT_MAX_MS = 30_000;
 
@@ -59,7 +61,7 @@ export type ServerPartySignalMessage =
   | { t: "peer-joined"; pubkey: string }
   | { t: "peer-left"; pubkey: string }
   | { t: "signal"; from: string; body: string }
-  | { t: "live"; from: string; body: string }
+  | { t: "live"; from: string; body: string; slot?: PartyLiveSlot }
   | { t: "pong" }
   | { t: "error"; message: string };
 
@@ -161,7 +163,9 @@ export function parseServerPartySignalMessage(text: string): ServerPartySignalMe
   }
   if (parsed.t === "live") {
     if (!isValidPartyPubkey(parsed.from) || !isValidPartySignalBody(parsed.body)) return undefined;
-    return { t: "live", from: parsed.from, body: parsed.body };
+    if (parsed.slot === undefined) return { t: "live", from: parsed.from, body: parsed.body };
+    if (!isPartyLiveSlot(parsed.slot)) return undefined;
+    return { t: "live", from: parsed.from, body: parsed.body, slot: parsed.slot };
   }
   return undefined;
 }
