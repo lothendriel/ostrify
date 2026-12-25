@@ -3,6 +3,7 @@ import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent, getPublicKey } from "nostr-tools";
 import type { ListeningRoom } from "@/hooks/useListeningRooms";
+import { decryptForRoom, encryptForRoom } from "@/lib/listeningRoom";
 
 type SignTemplate = {
   kind: number;
@@ -69,9 +70,16 @@ const state = vi.hoisted(() => {
       this.connected = false;
     }
     sendSignal() { return this.connected; }
+    get pubkey() {
+      return this.options.selfPubkey;
+    }
+    receiveLive(from: string, body: string) {
+      this.options.events.onLive?.(from, body);
+    }
     sendLive(body: string) {
       if (this.stopped || !this.connected) return false;
       if (failNextLive.delete(this.options.selfPubkey)) return false;
+      liveBodies.push({ from: this.options.selfPubkey, body });
       for (const c of clients) {
         if (c === this || c.options.roomId !== this.options.roomId || !c.connected) continue;
         queueMicrotask(() => {
@@ -85,12 +93,14 @@ const state = vi.hoisted(() => {
   const clients: FakeClient[] = [];
   const fallbackPubkeys = new Set<string>();
   const failNextLive = new Set<string>();
+  const liveBodies: Array<{ from: string; body: string }> = [];
   const subscribers: Subscription[] = [];
   return {
     FakeClient,
     clients,
     fallbackPubkeys,
     failNextLive,
+    liveBodies,
     subscribers,
     userCtx: null as Context<TestUser | undefined> | null,
     nostr: {},
@@ -167,6 +177,7 @@ const B = getPublicKey(skB);
 const C = getPublicKey(skC);
 const ROOM_ID = "1".repeat(24);
 const ROOM_KEY = "c".repeat(64);
+const secretKeys: Record<string, Uint8Array> = { [A]: skA, [B]: skB, [C]: skC };
 const signers: Record<string, TestUser> = {
   [A]: { pubkey: A, signer: { nip44: {}, signEvent: async template => finalizeEvent(template, skA) } },
   [B]: { pubkey: B, signer: { nip44: {}, signEvent: async template => finalizeEvent(template, skB) } },
@@ -213,12 +224,46 @@ async function advance(ms: number) {
   });
 }
 
+function nostrPayloads(): Array<Record<string, unknown>> {
+  return state.sendLiveRoomEvent.mock.calls.map(([options]) => options.payload as Record<string, unknown>);
+}
+
+function livePresenceMessages(from?: string): Array<{ from: string; msg: Record<string, unknown> }> {
+  return state.liveBodies
+    .filter(entry => !from || entry.from === from)
+    .map(entry => {
+      const plain = decryptForRoom<unknown>(ROOM_KEY, entry.body);
+      if (!plain || typeof plain !== "object") return undefined;
+      const envelope = plain as { from?: unknown; msg?: unknown };
+      if (!envelope.msg || typeof envelope.msg !== "object") return undefined;
+      const msg = envelope.msg as Record<string, unknown>;
+      if (msg.t !== "presence") return undefined;
+      return { from: entry.from, msg };
+    })
+    .filter((entry): entry is { from: string; msg: Record<string, unknown> } => entry !== undefined);
+}
+
+function emitNostrPresence(pubkey: string, payload: Record<string, unknown>) {
+  const event = finalizeEvent({
+    kind: 27193,
+    content: encryptForRoom(ROOM_KEY, payload),
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [
+      ["a", `30311:${A}:${ROOM_ID}`],
+      ["t", "ostrify-listening-room-v1"],
+      ["alt", "Ostrify Party Room presence"],
+    ],
+  }, secretKeys[pubkey]);
+  for (const subscription of [...state.subscribers]) subscription.onEvent?.(event);
+}
+
 describe("party room presence", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     state.clients.length = 0;
     state.fallbackPubkeys.clear();
     state.failNextLive.clear();
+    state.liveBodies.length = 0;
     state.subscribers.length = 0;
     state.sendLiveRoomEvent.mockClear();
     results[A] = [];
@@ -322,6 +367,78 @@ describe("party room presence", () => {
     expect(state.sendLiveRoomEvent.mock.calls.length).toBe(afterLeave);
   });
 
+  it("marks mirrored beats on Nostr and the live channel but not genuine fallback beats", async () => {
+    state.fallbackPubkeys.add(B);
+    render(<Tree pubkey={A} />);
+    render(<Tree pubkey={B} />);
+    await advance(100);
+    await advance(3_000);
+    // Let both listeners send another periodic heartbeat while B is tracked.
+    await advance(45_000);
+
+    const payloads = nostrPayloads();
+    expect(payloads.some(payload => payload.mirror === true)).toBe(true);
+    expect(payloads.some(payload => !("mirror" in payload))).toBe(true);
+
+    const live = livePresenceMessages(A);
+    expect(live.some(entry => !("mirror" in entry.msg))).toBe(true);
+    const mirroredLive = live.filter(entry => entry.msg.mirror === true);
+    expect(mirroredLive.length).toBeGreaterThan(0);
+    for (const entry of mirroredLive) {
+      expect(payloads.some(payload => payload.mirror === true && payload.at === entry.msg.at)).toBe(true);
+    }
+  });
+
+  it("does not treat a delayed Nostr copy of a live beat as a fallback listener", async () => {
+    render(<Tree pubkey={A} />);
+    render(<Tree pubkey={C} />);
+    await advance(100);
+    await advance(3_000);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+
+    const fromC = livePresenceMessages(C).find(entry => !entry.msg.leaving);
+    expect(fromC).toBeDefined();
+    const at = fromC!.msg.at as number;
+    // More than the 15-second grace, but the `at` still identifies this as a copy of C's live beat.
+    await advance(20_000);
+    await act(async () => {
+      emitNostrPresence(C, { at, ttl: 120_000 });
+    });
+    await advance(1_000);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+    await advance(45_000);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending Nostr-only classification when the live copy arrives first in time", async () => {
+    render(<Tree pubkey={A} />);
+    render(<Tree pubkey={C} />);
+    await advance(100);
+    await advance(3_000);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+
+    await advance(20_000);
+    const at = Date.now();
+    await act(async () => {
+      emitNostrPresence(C, { at, ttl: 120_000 });
+    });
+    await advance(100);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+
+    await act(async () => {
+      const aClient = state.clients.find(client => client.pubkey === A);
+      expect(aClient).toBeDefined();
+      aClient!.receiveLive(C, encryptForRoom(ROOM_KEY, {
+        from: C,
+        msg: { t: "presence", pubkey: C, at, ttl: 120_000 },
+      }));
+    });
+    await advance(1_000);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+    await advance(45_000);
+    expect(state.sendLiveRoomEvent).not.toHaveBeenCalled();
+  });
+
   it("stops mirroring after a live listener's Worker send drops for one beat and recovers", async () => {
     render(<Tree pubkey={A} />);
     render(<Tree pubkey={C} />);
@@ -333,6 +450,10 @@ describe("party room presence", () => {
     state.failNextLive.add(C);
     await advance(45_000);
     expect(state.sendLiveRoomEvent.mock.calls.length).toBeGreaterThan(0);
+
+    // A's next heartbeat mirrors to Nostr while C's fallback beat is tracked.
+    await advance(45_000);
+    expect(nostrPayloads().some(payload => payload.mirror === true)).toBe(true);
 
     // C recovers and A's tracked window for that fallback beat runs out.
     await advance(135_000);

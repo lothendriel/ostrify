@@ -58,6 +58,12 @@ const PRESENCE_REMOTE_CATCH_UP_MS = 5 * 60_000;
  * interval, so a genuine fallback is still recognized on its next beat.
  */
 const LIVE_HEARD_RECENT_MS = 15_000;
+/**
+ * How long an unmarked Nostr beat waits before marking its sender as Nostr-only, so the live copy
+ * of the same beat can arrive first and cancel it. Shorter than a second, so a real fallback is
+ * still recognized promptly.
+ */
+const NOSTR_ONLY_CONFIRM_MS = 500;
 
 /** Which path a presence message travelled: the shared live room/mesh, or ephemeral Nostr events. */
 export type PresenceVia = "live" | "nostr";
@@ -199,7 +205,20 @@ function useRoomPresenceFeedState(
    */
   const left = useRef<Record<string, number>>({});
   /** When each member was last heard on the live channel, so their Nostr copy is not mistaken for fallback. */
-  const liveHeard = useRef<Map<string, number>>(new Map());
+  const liveHeard = useRef<Map<string, { heardAt: number; sentAt?: number }>>(new Map());
+  /** Unmarked Nostr beats waiting briefly to see whether a live copy of the same beat arrives. */
+  const nostrPending = useRef<Map<string, { timer: number; ttl: number }>>(new Map());
+  const cancelNostrPending = useCallback((pubkey?: string) => {
+    if (pubkey !== undefined) {
+      const entry = nostrPending.current.get(pubkey);
+      if (!entry) return;
+      window.clearTimeout(entry.timer);
+      nostrPending.current.delete(pubkey);
+      return;
+    }
+    for (const { timer } of nostrPending.current.values()) window.clearTimeout(timer);
+    nostrPending.current.clear();
+  }, []);
   const relayKey = appWriteRelays(config).join("|");
   const meshRef = useRef<RoomMeshState | undefined>(undefined);
   meshRef.current = useRoomMeshFor(room.id);
@@ -218,6 +237,7 @@ function useRoomPresenceFeedState(
       if (presence.leaving) {
         if (presence.sentAt !== undefined) left.current[from] = Math.max(left.current[from] ?? 0, presence.sentAt);
         liveHeard.current.delete(from);
+        cancelNostrPending(from);
         if (from !== selfRef.current) onNostrPeerRef.current?.(from, null);
         setSeen(current => {
           if (!(from in current)) return current;
@@ -232,11 +252,13 @@ function useRoomPresenceFeedState(
         if (presence.sentAt <= saidGoodbyeAt) return;
         delete left.current[from];
       }
-      liveHeard.current.set(from, Date.now());
+      // A live copy means any unmarked Nostr copy that arrived first was not evidence of a fallback.
+      cancelNostrPending(from);
+      liveHeard.current.set(from, { heardAt: Date.now(), sentAt: presence.sentAt });
       setSeen(current => ({ ...current, [from]: { receivedAt: Date.now(), ttl: presence.ttl } }));
       if (presence.request && from !== selfRef.current) onRequestRef.current?.("live");
     });
-  }, [enabled, meshTransport]);
+  }, [enabled, meshTransport, cancelNostrPending]);
 
   // When the encrypted Worker live channel comes up, ask the room who is here.
   useEffect(() => {
@@ -248,6 +270,7 @@ function useRoomPresenceFeedState(
     setSeen({});
     left.current = {};
     liveHeard.current.clear();
+    cancelNostrPending();
     if (!enabled || !room.key) return;
     const controller = new AbortController();
     const address = `${ROOM_KIND}:${room.host}:${room.id}`;
@@ -268,6 +291,8 @@ function useRoomPresenceFeedState(
           if (presence.sentAt !== undefined) {
             left.current[event.pubkey] = Math.max(left.current[event.pubkey] ?? 0, presence.sentAt);
           }
+          liveHeard.current.delete(event.pubkey);
+          cancelNostrPending(event.pubkey);
           if (event.pubkey !== selfRef.current) onNostrPeerRef.current?.(event.pubkey, null);
           setSeen(current => {
             if (!(event.pubkey in current)) return current;
@@ -286,11 +311,24 @@ function useRoomPresenceFeedState(
         // A page that has just opened asks the room to speak up, and its ask counts as presence too.
         setSeen(current => ({ ...current, [event.pubkey]: { receivedAt: Date.now(), ttl: presence.ttl } }));
         if (event.pubkey !== selfRef.current) {
-          // Only an unmarked, non-reply beat heard away from the live channel proves its sender is on Nostr only.
-          const heardLiveAt = liveHeard.current.get(event.pubkey);
-          const heardLiveRecently = heardLiveAt !== undefined && Date.now() - heardLiveAt <= LIVE_HEARD_RECENT_MS;
-          if (!presence.reply && !presence.mirror && !heardLiveRecently) {
-            onNostrPeerRef.current?.(event.pubkey, presence.ttl);
+          // Only an unmarked, non-reply beat heard away from the live channel proves its sender is on
+          // Nostr only. Reusing the `at` of their last live beat marks a copy; otherwise the brief wait
+          // lets a live copy that arrives first cancel it.
+          const live = liveHeard.current.get(event.pubkey);
+          const sameAsLiveBeat = presence.sentAt !== undefined && live?.sentAt === presence.sentAt;
+          const heardLiveRecently = live !== undefined && Date.now() - live.heardAt <= LIVE_HEARD_RECENT_MS;
+          if (!presence.reply && !presence.mirror && !sameAsLiveBeat && !heardLiveRecently) {
+            // Wait a moment for the live copy of the same beat, so classification does not depend on order.
+            cancelNostrPending(event.pubkey);
+            const ttl = presence.ttl;
+            const timer = window.setTimeout(() => {
+              nostrPending.current.delete(event.pubkey);
+              if (!membersRef.current.has(event.pubkey)) return;
+              onNostrPeerRef.current?.(event.pubkey, ttl);
+            }, NOSTR_ONLY_CONFIRM_MS);
+            nostrPending.current.set(event.pubkey, { timer, ttl });
+          } else if (sameAsLiveBeat || heardLiveRecently) {
+            cancelNostrPending(event.pubkey);
           }
           if (presence.request) onRequestRef.current?.("nostr");
         }
@@ -310,10 +348,11 @@ function useRoomPresenceFeedState(
     // A relay that never sends its end-of-stored-events marker would otherwise leave the page waiting.
     const fallback = window.setTimeout(ask, 4_000);
     return () => {
+      cancelNostrPending();
       window.clearTimeout(fallback);
       controller.abort();
     };
-  }, [enabled, room.id, room.host, room.key, nostr, relayKey]);
+  }, [enabled, room.id, room.host, room.key, nostr, relayKey, cancelNostrPending]);
 
   return { presence: seen, applyLocalPresence };
 }
@@ -420,7 +459,7 @@ export function usePresenceHeartbeat(
     const viaWorker = meshNow?.sendLive(message) ?? false;
     // A live-channel beat mirrored to Nostr carries the mark; a genuine fallback does not.
     const mirrored = viaWorker && mirroring;
-    if (meshNow?.active) meshNow.broadcast(mirrored || !mirroring ? message : baseMessage);
+    if (meshNow?.active) meshNow.broadcast(mirrored ? message : baseMessage);
     if (viaWorker && !replyToNostr && !mirroring) return;
     noteSignedBeat(signedIn.pubkey);
     void sendLiveRoomEvent({
