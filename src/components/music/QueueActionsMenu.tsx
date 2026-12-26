@@ -7,12 +7,13 @@ import { isLocalTrack, type Track } from '@/lib/music';
 import { audioDetailPath } from '@/lib/audioDetail';
 import { Link } from 'react-router-dom';
 import { SuggestToRoomMenuItem } from './SuggestToRoomMenuItem';
+import { isQueueableTrack } from '@/lib/queue';
 
 export function QueueActionsMenu({ track }: { track: Track }) {
   const player = usePlayer();
   const radio = useRadio();
-  const alreadyQueued = player.queue.slice(player.index + 1).some(item => item.id === track.id);
   const isLocal = isLocalTrack(track);
+  if (!isQueueableTrack(track)) return null;
 
   return <DropdownMenu modal={false}>
     <DropdownMenuTrigger asChild>
@@ -41,14 +42,14 @@ export function QueueActionsMenu({ track }: { track: Track }) {
         onClick={event => event.stopPropagation()}
         onSelect={() => player.playNext([track])}
       >
-        <ListEnd className="size-4" /> Add as next to play
+        <ListEnd className="size-4" /> Play next
       </DropdownMenuItem>
       <DropdownMenuItem
         data-queue-action="true"
         onClick={event => event.stopPropagation()}
         onSelect={() => player.addToQueue([track])}
       >
-        <ListPlus className="size-4" /> {alreadyQueued ? 'Add again to queue' : 'Add to queue'}
+        <ListPlus className="size-4" /> Add to queue
       </DropdownMenuItem>
       {!isLocal && <SuggestToRoomMenuItem track={track} />}
       {!isLocal && <DropdownMenuItem asChild data-queue-action="true">

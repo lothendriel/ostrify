@@ -3,6 +3,7 @@ import { Pause, Play } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { AudiobookCover } from "@/components/music/AudiobookCover";
+import { QueueCollectionActions } from "@/components/music/QueueCollectionActions";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useGutenbergAudiobook, useGutenbergAudiobookCatalog, type GutenbergAudiobook } from "@/hooks/useGutenbergAudiobooks";
 import { audiobookPath } from "@/hooks/useAudiobookLibrary";
@@ -127,10 +128,13 @@ function PickCard({ book }: { book: FeaturedBook }) {
       </Link>
       <p className="max-w-full truncate text-sm leading-tight text-white/75">{book.author}</p>
       <p className="text-xs font-medium leading-none text-emerald-100/90">{sourceLabel}</p>
-      <Button type="button" size="sm" variant="secondary" disabled={!canPlay} onClick={playBook} className="mt-0.5 h-9 w-full max-w-36 rounded-full border border-white/20 bg-white/90 px-3 text-sm text-slate-950 hover:bg-white disabled:bg-white/70 disabled:text-slate-600">
-        {isPlaying ? <Pause className="size-3.5 fill-current" /> : <Play className="size-3.5 fill-current" />}
-        {isPlaying ? "Pause" : details.isLoading ? "Loading" : details.isError || !canPlay ? "Unavailable" : "Listen"}
-      </Button>
+      <div className="mt-0.5 flex w-full max-w-36 items-center justify-center gap-1">
+        <Button type="button" size="sm" variant="secondary" disabled={!canPlay} onClick={playBook} className="h-9 min-w-0 flex-1 rounded-full border border-white/20 bg-white/90 px-3 text-sm text-slate-950 hover:bg-white disabled:bg-white/70 disabled:text-slate-600">
+          {isPlaying ? <Pause className="size-3.5 fill-current" /> : <Play className="size-3.5 fill-current" />}
+          {isPlaying ? "Pause" : details.isLoading ? "Loading" : details.isError || !canPlay ? "Unavailable" : "Listen"}
+        </Button>
+        <QueueCollectionActions tracks={tracks} label={book.title} className="size-9 shrink-0 text-white hover:bg-white/10 hover:text-white" />
+      </div>
     </article>
   );
 }

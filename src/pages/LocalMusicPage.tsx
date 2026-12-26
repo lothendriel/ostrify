@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrackList } from "@/components/music/TrackList";
+import { QueueCollectionActions } from "@/components/music/QueueCollectionActions";
 import { useLocalMusicLibrary } from "@/hooks/useLocalMusic";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useToast } from "@/hooks/useToast";
@@ -315,6 +316,7 @@ export default function LocalMusicPage() {
               <Input value={query} onChange={event => setQuery(event.target.value)} placeholder="Filter local files" aria-label="Filter local files" className="h-9 w-52 pl-9" />
             </div>
             <Button type="button" onClick={playAll} disabled={visibleTracks.length === 0 || !!importing}><Play className="size-4 fill-current" /> Play all</Button>
+            <QueueCollectionActions tracks={visibleTracks} label="Local music" />
             <Button type="button" variant="outline" onClick={shuffleAll} disabled={visibleTracks.length === 0 || !!importing}><Shuffle className="size-4" /> Shuffle</Button>
             <Button type="button" variant="outline" onClick={() => setClearOpen(true)} disabled={tracks.length === 0 || busy || !!importing} className="text-destructive hover:text-destructive">
               <Trash2 className="size-4" /> Clear

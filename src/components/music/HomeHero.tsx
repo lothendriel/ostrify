@@ -3,6 +3,7 @@ import { Play, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import AuthDialog from "@/components/auth/AuthDialog";
 import { TrackCard } from "@/components/music/TrackCard";
+import { QueueCollectionActions } from "@/components/music/QueueCollectionActions";
 import { usePlayer } from "@/hooks/usePlayer";
 import type { Track } from "@/lib/music";
 
@@ -62,6 +63,7 @@ export function HomeHero({ tracks, onStartListening }: { tracks: Track[]; onStar
             <Play className="size-5 fill-current" aria-hidden="true" />
             Start listening
           </Button>
+          <QueueCollectionActions tracks={trending} label="Trending now" className="size-11 text-white hover:bg-white/10 hover:text-white" />
           <Button size="lg" variant="outline" onClick={() => setJoinOpen(true)} className="rounded-full border-white/40 bg-white/10 px-6 text-white hover:bg-white/20 hover:text-white">
             <UserPlus className="size-5" aria-hidden="true" />
             Join with Nostr

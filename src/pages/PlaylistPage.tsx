@@ -29,9 +29,11 @@ import { SharePlaylistButton } from "@/components/music/SharePlaylistButton";
 import { PlaylistCollaboratorsSection } from "@/components/music/PlaylistCollaborators";
 import { PlaylistCursorMarker } from "@/components/music/PlaylistLivePresence";
 import { useCollabPlaylistLive } from "@/hooks/useCollabPlaylistLive";
+import { usePlayer } from "@/hooks/usePlayer";
+import { historyTrackRanks } from "@/lib/libraryOrganization";
 import type { Track } from "@/lib/music";
 
-type PlaylistSort = "original" | "title" | "artist";
+type PlaylistSort = "original" | "recent" | "played" | "title" | "artist";
 
 /** Accept a hex public key or an npub/nprofile in the `owner` query parameter. */
 function ownerFromParam(value: string | null): string | undefined {
@@ -51,6 +53,7 @@ const PlaylistPage = () => {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const { user } = useCurrentUser();
+  const player = usePlayer();
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -107,15 +110,24 @@ const PlaylistPage = () => {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [sort, setSort] = useState<PlaylistSort>("original");
   const [filter, setFilter] = useState("");
+  const historyRanks = useMemo(() => historyTrackRanks(player.history), [player.history]);
   const sortedTracks = useMemo(() => {
     if (sort === "original") return tracks;
+    const time = (track: Track) => Number.isFinite(track.createdAt) && track.createdAt > 0 ? track.createdAt : Number.NEGATIVE_INFINITY;
+    const playedRank = (track: Track) => historyRanks.get(track.id) ?? Number.POSITIVE_INFINITY;
     return [...tracks].sort((left, right) => {
+      if (sort === "recent") return time(right) - time(left);
+      if (sort === "played") {
+        const leftRank = playedRank(left);
+        const rightRank = playedRank(right);
+        return leftRank === rightRank ? 0 : leftRank - rightRank;
+      }
       const primary = sort === "title"
         ? left.title.localeCompare(right.title, undefined, { sensitivity: "base", numeric: true })
         : (left.artist ?? "").localeCompare(right.artist ?? "", undefined, { sensitivity: "base", numeric: true });
       return primary || left.title.localeCompare(right.title, undefined, { sensitivity: "base", numeric: true });
     });
-  }, [sort, tracks]);
+  }, [historyRanks, sort, tracks]);
   const visibleTracks = useMemo(() => {
     const normalizedFilter = filter.trim().toLocaleLowerCase();
     if (!normalizedFilter) return sortedTracks;
@@ -272,6 +284,8 @@ const PlaylistPage = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="original">Original order</SelectItem>
+                <SelectItem value="recent">Recently added</SelectItem>
+                <SelectItem value="played">Recently played</SelectItem>
                 <SelectItem value="title">Title</SelectItem>
                 <SelectItem value="artist">Artist</SelectItem>
               </SelectContent>

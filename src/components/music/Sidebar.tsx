@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useMatch } from "react-router-dom";
-import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones, HardDrive, RefreshCw } from "lucide-react";
+import { Home, Search, Library, Plus, Heart, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, Play, Pause, LoaderCircle, ChevronDown, Video, Radio, X, Headphones, HardDrive, RefreshCw, ArrowUpDown, Filter, Folder, FolderCog, Pin, Tag } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { useSavedPlaylists, useSavedPlaylistActions, type SavedPlaylist } from "@/hooks/useSavedPlaylists";
 import { useAudiobookLibrary, type SavedAudiobook } from "@/hooks/useAudiobookLibrary";
@@ -28,8 +28,14 @@ import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useSavedStreams } from '@/hooks/useSavedStreams';
 import { CreatePlaylistDialog } from "./CreatePlaylistDialog";
+import { PlaylistOrganizationDialog } from "./PlaylistOrganizationDialog";
 import { useSavedAlbums } from '@/hooks/useSavedAlbums';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useLibraryOrganization } from "@/hooks/useLibraryOrganization";
+import { historyTrackRanks, playlistPlayedRank, type PlaylistOrganization } from "@/lib/libraryOrganization";
+
+type PlaylistSort = 'recent' | 'played' | 'az' | 'original';
 
 const navItems = [
   { to: "/", label: "Home", icon: Home, end: true },
@@ -98,6 +104,44 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const tunestrFavorites = playlists?.find(playlist => playlist.isTunestrFavorites) ?? { id: TUNESTR_FAVORITES_IDENTIFIER, title: 'TuneStr Recordings', trackIds: [] };
   const otherStreamsFavorites = playlists?.find(playlist => playlist.isOtherStreamsFavorites) ?? { id: OTHER_STREAMS_FAVORITES_IDENTIFIER, title: 'Other Streams', trackIds: [] };
   const regular = (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites && !p.isOtherStreamsFavorites);
+  const player = usePlayer();
+  const libraryOrg = useLibraryOrganization();
+  const [playlistFilter, setPlaylistFilter] = useState('all');
+  const [playlistSort, setPlaylistSort] = useState<PlaylistSort>('recent');
+  const [organizingPlaylist, setOrganizingPlaylist] = useState<{ id: string; title: string }>();
+  const historyRanks = useMemo(() => historyTrackRanks(player.history), [player.history]);
+
+  const playlistFilterOptions = useMemo(() => {
+    const options: { value: string; label: string }[] = [
+      { value: 'all', label: 'All playlists' },
+      { value: 'pinned', label: 'Pinned only' },
+      ...libraryOrg.folders.map(folder => ({ value: `folder:${folder}`, label: `Folder: ${folder}` })),
+      ...libraryOrg.tags.map(tag => ({ value: `tag:${tag}`, label: `Tag: #${tag}` })),
+    ];
+    return options;
+  }, [libraryOrg.folders, libraryOrg.tags]);
+  const activeFilter = playlistFilterOptions.some(option => option.value === playlistFilter) ? playlistFilter : 'all';
+  const sortedRegular = [...regular.filter(playlist => {
+    if (activeFilter === 'all') return true;
+    if (activeFilter === 'pinned') return libraryOrg.pinnedPlaylists.has(playlist.id);
+    const details = libraryOrg.organization.playlists[playlist.id];
+    if (activeFilter.startsWith('folder:')) return details?.folder === activeFilter.slice('folder:'.length);
+    if (activeFilter.startsWith('tag:')) return !!details?.tags.some(tag => tag === activeFilter.slice('tag:'.length));
+    return true;
+  })].sort((a, b) => {
+    const aPinned = libraryOrg.pinnedPlaylists.has(a.id);
+    const bPinned = libraryOrg.pinnedPlaylists.has(b.id);
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    if (playlistSort === 'az') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || a.id.localeCompare(b.id);
+    if (playlistSort === 'played') {
+      const aRank = playlistPlayedRank(a.trackIds, historyRanks);
+      const bRank = playlistPlayedRank(b.trackIds, historyRanks);
+      if (aRank !== bRank) return aRank - bRank;
+      return b.event.created_at - a.event.created_at;
+    }
+    if (playlistSort === 'original') return 0;
+    return b.event.created_at - a.event.created_at;
+  });
 
   return (
     <nav className="flex h-full min-h-0 w-64 flex-col gap-2 overflow-hidden" aria-label="Primary">
@@ -186,7 +230,42 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <AudiobookLibraryItem books={savedAudiobooks} favoriteCount={audiobookLibrary.favoriteBooks.length} collectionCount={audiobookLibrary.collections.length} onNavigate={onNavigate} />
               <PodcastLibraryItem favorites={podcastFavorites.data} onNavigate={onNavigate} />
               {isLoading && <p className="px-3 py-2 text-sm text-muted-foreground">Loading…</p>}
-              {regular.map(playlist => <PlaylistLibraryItem key={playlist.id} playlist={playlist} onNavigate={onNavigate} />)}
+              {regular.length > 0 && <div className="space-y-1.5 px-1 pb-1">
+                <div className="flex items-center gap-1.5">
+                  <Filter className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <Select value={activeFilter} onValueChange={setPlaylistFilter}>
+                    <SelectTrigger className="h-8 min-w-0 flex-1 text-xs" aria-label="Filter playlists">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {playlistFilterOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <ArrowUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <Select value={playlistSort} onValueChange={value => setPlaylistSort(value as PlaylistSort)}>
+                    <SelectTrigger className="h-8 min-w-0 flex-1 text-xs" aria-label="Sort playlists">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="recent">Recently added</SelectItem>
+                      <SelectItem value="played">Recently played</SelectItem>
+                      <SelectItem value="az">A–Z</SelectItem>
+                      <SelectItem value="original">Original order</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>}
+              {regular.length > 0 && sortedRegular.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">No playlists match this filter.</p>}
+              {sortedRegular.map(playlist => <PlaylistLibraryItem
+                key={playlist.id}
+                playlist={playlist}
+                organization={libraryOrg.getPlaylistOrganization(playlist.id)}
+                pinned={libraryOrg.isPlaylistPinned(playlist.id)}
+                onOrganize={() => setOrganizingPlaylist({ id: playlist.id, title: playlist.title })}
+                onNavigate={onNavigate}
+              />)}
               {(savedPlaylists.data ?? []).map(saved => <SavedPlaylistLibraryItem key={saved.id} saved={saved} onNavigate={onNavigate} />)}
               {(collaborativePlaylists.data ?? []).map(playlist => <CollaborativePlaylistLibraryItem key={`${playlist.ownerPubkey}:${playlist.id}`} playlist={playlist} onNavigate={onNavigate} />)}
             </>}
@@ -196,6 +275,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <a href="https://shakespeare.diy" target="_blank" rel="noreferrer" className="px-5 py-2 text-xs text-muted-foreground hover:text-foreground transition-colors">Vibed with Shakespeare</a>
       <CreatePlaylistDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <PlaylistOrganizationDialog
+        open={!!organizingPlaylist}
+        onOpenChange={open => { if (!open) setOrganizingPlaylist(undefined); }}
+        playlist={organizingPlaylist}
+      />
     </nav>
   );
 }
@@ -260,7 +344,7 @@ function CollaborativePlaylistLibraryItem({ playlist, onNavigate }: { playlist: 
   </div>;
 }
 
-function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNavigate }: { playlist: Pick<Playlist, "id" | "title" | "trackIds" | "image"> & { collaborators?: string[] }; liked?: boolean; albumCount?: number; onNavigate?: () => void }) {
+function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, organization, pinned = false, onOrganize, onNavigate }: { playlist: Pick<Playlist, "id" | "title" | "trackIds" | "image"> & { collaborators?: string[] }; liked?: boolean; albumCount?: number; organization?: PlaylistOrganization; pinned?: boolean; onOrganize?: () => void; onNavigate?: () => void }) {
   const location = useLocation();
   const isActive = liked ? location.pathname === '/liked' || location.pathname === '/saved-albums' : location.pathname === `/playlist/${playlist.id}`;
   const player = usePlayer();
@@ -309,7 +393,13 @@ function PlaylistLibraryItem({ playlist, liked = false, albumCount = 0, onNaviga
     <NavLink to={liked ? "/liked" : `/playlist/${playlist.id}`} onClick={onNavigate} className="min-w-0 flex-1 overflow-hidden rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="break-words text-sm font-medium [overflow-wrap:anywhere]">{liked ? 'Saved Music' : playlist.title}</div>
       <div className="text-xs text-muted-foreground">{playlist.trackIds.length} songs{playlist.collaborators?.length ? ' · collaborative' : ''}{liked && ` · ${albumCount} ${albumCount === 1 ? 'album' : 'albums'}`}</div>
+      {!liked && (pinned || organization?.folder || !!organization?.tags.length) && <div className="mt-1 flex flex-wrap items-center gap-1">
+        {pinned && <span title="Pinned" className="inline-flex items-center rounded bg-primary/15 p-0.5 text-primary"><Pin className="size-2.5" aria-label="Pinned" /></span>}
+        {organization?.folder && <span title={`Folder: ${organization.folder}`} className="inline-flex max-w-full items-center gap-0.5 rounded bg-secondary px-1 py-0.5 text-[10px] leading-none text-muted-foreground"><Folder className="size-2.5 shrink-0" aria-hidden="true" /><span className="truncate">{organization.folder}</span></span>}
+        {organization?.tags.map(tag => <span key={tag} title={`Tag: #${tag}`} className="inline-flex max-w-full items-center gap-0.5 rounded bg-secondary px-1 py-0.5 text-[10px] leading-none text-muted-foreground"><Tag className="size-2.5 shrink-0" aria-hidden="true" /><span className="truncate">#{tag}</span></span>)}
+      </div>}
     </NavLink>
+    {!liked && onOrganize && <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground" onClick={onOrganize} aria-label={`Organize ${playlist.title}`} title="Organize playlist"><FolderCog className="size-4" /></Button>}
   </div>;
 }
 

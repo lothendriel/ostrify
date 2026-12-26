@@ -7,6 +7,7 @@ import { EditProfileDialog } from '@/components/music/EditProfileDialog';
 import { LoginArea } from '@/components/auth/LoginArea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TrackList } from '@/components/music/TrackList';
+import { QueueCollectionActions } from '@/components/music/QueueCollectionActions';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlaylists, LIKED_SONGS_ID } from '@/hooks/usePlaylists';
 import { useFollowedArtists } from '@/hooks/useFollowedArtists';
@@ -113,7 +114,7 @@ export default function MyProfile() {
     </header>
 
      <div className="min-h-[calc(100vh-9rem)] ostrify-profile-body px-4 sm:px-6 lg:px-7">
-      <div className="flex flex-wrap items-center gap-4 py-4 sm:py-5"><button type="button" aria-label="Play liked songs" disabled={!tracks.length} className="grid size-14 place-items-center rounded-full bg-primary text-primary-foreground transition hover:scale-105 disabled:opacity-40" onClick={() => player.playQueue(tracks)}><Play className="size-6 fill-current" /></button><button type="button" aria-label="Shuffle liked songs" disabled={!tracks.length} className="grid size-11 place-items-center rounded-full text-muted-foreground hover:text-foreground disabled:opacity-40" onClick={() => { player.toggleShuffle(); player.playQueue(tracks); }}><Shuffle className="size-5" /></button></div>
+      <div className="flex flex-wrap items-center gap-4 py-4 sm:py-5"><button type="button" aria-label="Play liked songs" disabled={!tracks.length} className="grid size-14 place-items-center rounded-full bg-primary text-primary-foreground transition hover:scale-105 disabled:opacity-40" onClick={() => player.playQueue(tracks)}><Play className="size-6 fill-current" /></button><button type="button" aria-label="Shuffle liked songs" disabled={!tracks.length} className="grid size-11 place-items-center rounded-full text-muted-foreground hover:text-foreground disabled:opacity-40" onClick={() => { player.toggleShuffle(); player.playQueue(tracks); }}><Shuffle className="size-5" /></button><QueueCollectionActions tracks={tracks} label="Liked songs" className="size-10" /></div>
       {profileIssues.length > 0 && <div className="py-4"><PageStatusBadge showRelaySettingsLink issues={profileIssues} onRetry={retryProfile} isRetrying={profileRetrying} /></div>}
       {privacy.isLoading ? <div className="space-y-3 pb-8"><Skeleton className="h-8 w-48" /><Skeleton className="h-48 w-full" /></div> : privacy.isError ? (
         <div className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4" role="alert">

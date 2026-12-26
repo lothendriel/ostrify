@@ -10,6 +10,8 @@ import { LIKED_SONGS_ID, usePlaylist, usePlaylistActions } from "@/hooks/usePlay
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { useViewerReadRelays } from "@/hooks/useViewerReadRelays";
 import { useToast } from "@/hooks/useToast";
+import { usePlayer } from "@/hooks/usePlayer";
+import { historyTrackRanks } from "@/lib/libraryOrganization";
 import { CollectionHeader, LibrarySyncStatus } from "@/components/music/CollectionHeader";
 import { LikedReactionsBackfill } from "@/components/music/LikedReactionsBackfill";
 import { TrackList } from "@/components/music/TrackList";
@@ -19,10 +21,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-type PlaylistSort = "original" | "title" | "artist";
+type PlaylistSort = "original" | "recent" | "played" | "title" | "artist";
 
 const LikedSongs = () => {
   const { user } = useCurrentUser();
+  const player = usePlayer();
   const { config } = useAppContext();
   const { data: playlist, isPartial, isFetching: isFetchingLibrary, isError: isLibraryError, hasReadRelays, refetch: refetchLibrary } = usePlaylist(LIKED_SONGS_ID);
   // Track events often live on the account's own NIP-65 relays, which the default pool doesn't query
@@ -34,15 +37,24 @@ const LikedSongs = () => {
   const { toast } = useToast();
   const [sort, setSort] = useState<PlaylistSort>("original");
   const [filter, setFilter] = useState("");
+  const historyRanks = useMemo(() => historyTrackRanks(player.history), [player.history]);
   const sortedTracks = useMemo(() => {
     if (sort === "original") return tracks;
+    const time = (track: typeof tracks[number]) => Number.isFinite(track.createdAt) && track.createdAt > 0 ? track.createdAt : Number.NEGATIVE_INFINITY;
+    const playedRank = (track: typeof tracks[number]) => historyRanks.get(track.id) ?? Number.POSITIVE_INFINITY;
     return [...tracks].sort((left, right) => {
+      if (sort === "recent") return time(right) - time(left);
+      if (sort === "played") {
+        const leftRank = playedRank(left);
+        const rightRank = playedRank(right);
+        return leftRank === rightRank ? 0 : leftRank - rightRank;
+      }
       const primary = sort === "title"
         ? left.title.localeCompare(right.title, undefined, { sensitivity: "base", numeric: true })
         : (left.artist ?? "").localeCompare(right.artist ?? "", undefined, { sensitivity: "base", numeric: true });
       return primary || left.title.localeCompare(right.title, undefined, { sensitivity: "base", numeric: true });
     });
-  }, [sort, tracks]);
+  }, [historyRanks, sort, tracks]);
   const visibleTracks = useMemo(() => {
     const normalizedFilter = filter.trim().toLocaleLowerCase();
     if (!normalizedFilter) return sortedTracks;
@@ -115,6 +127,8 @@ const LikedSongs = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="original">Original order</SelectItem>
+                <SelectItem value="recent">Recently added</SelectItem>
+                <SelectItem value="played">Recently played</SelectItem>
                 <SelectItem value="title">Title</SelectItem>
                 <SelectItem value="artist">Artist</SelectItem>
               </SelectContent>

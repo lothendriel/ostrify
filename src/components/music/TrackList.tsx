@@ -3,10 +3,10 @@ import type { Track } from "@/lib/music";
 import { TrackRow } from "./TrackRow";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, Clock, ListPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { usePlayer } from "@/hooks/usePlayer";
 import type { ReactNode } from "react";
+import { BulkQueueActions } from "./QueueCollectionActions";
 import { RESULTS_PER_PAGE } from "@/lib/pagination";
 
 export const TRACKS_PER_PAGE = RESULTS_PER_PAGE;
@@ -40,7 +40,6 @@ interface TrackListProps {
 }
 
 export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, removeLabel, emptyMessage, onReorder, bulkSelect = true, selectionLabel = 'tracks', hasMore = false, isLoadingMore = false, onLoadMore, page: controlledPage, onPageChange, pageSize = TRACKS_PER_PAGE, alwaysShowPagination = false, renderTrailingAction, renderRowMarkers, onRowFocus, startIndex = 0, hidePagination = false }: TrackListProps) {
-  const player = usePlayer();
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const tracksKey = tracks.map(track => track.id).join('|');
@@ -124,7 +123,7 @@ export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, remov
       {bulkSelect && <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-card/50 px-3 py-2">
         <Checkbox checked={allSelected ? true : selectedTracks.length > 0 ? "indeterminate" : false} aria-label={`Select all ${selectionLabel}`} onCheckedChange={checked => setSelectedIds(checked === true ? tracks.map(track => track.id) : [])} />
         <span className="min-w-0 flex-1 text-sm">{selectedTracks.length ? `${selectedTracks.length} of ${tracks.length} ${selectionLabel} selected` : `Select all ${tracks.length} ${selectionLabel}`}</span>
-        {selectedTracks.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => { player.addToQueue(selectedTracks); setSelectedIds([]); }}><ListPlus className="size-4" /> Add selected to queue</Button>}
+        {selectedTracks.length > 0 && <div className="flex flex-wrap items-center gap-2"><BulkQueueActions tracks={selectedTracks} onDone={() => setSelectedIds([])} /></div>}
       </div>}
       {/* Header row */}
       <div className={`grid ${bulkSelect ? 'grid-cols-[1.25rem_2rem_minmax(0,1fr)_auto] md:grid-cols-[1.25rem_2rem_minmax(0,1fr)_minmax(0,14rem)_auto]' : 'grid-cols-[2rem_1fr_auto] md:grid-cols-[2rem_1fr_minmax(0,14rem)_auto]'} items-center gap-3 px-3 py-2 border-b border-border/50 text-xs uppercase tracking-wider text-muted-foreground`}>

@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { TrackList } from '@/components/music/TrackList';
+import { QueueCollectionActions } from '@/components/music/QueueCollectionActions';
 import { PageStatusBadge } from '@/components/music/PageStatusBadge';
 import { AudiobookActions } from '@/components/music/AudiobookActions';
 import { AudiobookCover } from '@/components/music/AudiobookCover';
@@ -212,9 +213,12 @@ export function NostrAudiobookDetail({ id }: { id: string }) {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-bold">Chapters</h2>
-          <Button type="button" className="rounded-full" disabled={!data.chapters.length} onClick={() => play(true)}>
-            {isPlayingBook ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}{isPlayingBook ? 'Pause' : 'Play all chapters'}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" className="rounded-full" disabled={!data.chapters.length} onClick={() => play(true)}>
+              {isPlayingBook ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}{isPlayingBook ? 'Pause' : 'Play all chapters'}
+            </Button>
+            <QueueCollectionActions tracks={data.chapters} label={data.title} />
+          </div>
         </div>
         <TrackList tracks={data.chapters} selectionLabel="chapters" emptyMessage="No playable chapters are available for this audiobook." />
       </section>

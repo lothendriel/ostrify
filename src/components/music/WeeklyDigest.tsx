@@ -3,6 +3,7 @@ import { Play, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrackCard } from "@/components/music/TrackCard";
+import { QueueCollectionActions } from "@/components/music/QueueCollectionActions";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlaylists } from "@/hooks/usePlaylists";
@@ -119,6 +120,7 @@ export function WeeklyDigest({ candidates, isLoading, active = true, sessionScop
             <Play className="size-4 fill-current" aria-hidden="true" />
             Play picks
           </Button>
+          <QueueCollectionActions tracks={tracks} label="Weekly picks" />
           <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Dismiss weekly picks" title="Hide until next week">
             <X className="size-4" />
           </Button>

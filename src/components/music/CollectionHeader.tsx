@@ -8,6 +8,7 @@ import { usePlayer } from "@/hooks/usePlayer";
 import { useAccentColor } from "@/hooks/useAccentColor";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
+import { QueueCollectionActions } from "@/components/music/QueueCollectionActions";
 
 /** Relay-read status for public Nostr library lists. A successful read does not confirm relay retention or write delivery. */
 export function LibrarySyncStatus({ name, hasReadRelays, isFetching, isError, isPartial, onRetry, extraIssues = [], isRetrying = isFetching }: {
@@ -155,6 +156,7 @@ export function CollectionHeader({
         >
           {player.smartShuffle ? <Sparkles className="size-5" /> : <Shuffle className="size-5" />}
         </Button>
+        <QueueCollectionActions tracks={tracks} label={title} className="size-11" />
         {actions}
       </div>
     </div>

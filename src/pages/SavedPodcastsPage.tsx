@@ -9,6 +9,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { QueueActionsMenu } from '@/components/music/QueueActionsMenu';
 import { TrackArtwork } from '@/components/music/TrackArtwork';
 import { LibrarySyncStatus } from '@/components/music/CollectionHeader';
+import { QueueCollectionActions } from '@/components/music/QueueCollectionActions';
 import { sanitizeUrl } from '@/lib/sanitize';
 
 function SavedShowCard({ show, onRemove, pending }: { show: PodcastFavorite; onRemove: () => void; pending: boolean }) {
@@ -59,7 +60,7 @@ export default function SavedPodcastsPage() {
     </section>
 
     <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-2xl font-bold"><Heart className="size-5 text-primary" /> Episodes</h2><p className="text-sm text-muted-foreground">Saved episodes remain in your library even if they disappear from search.</p></div><Button type="button" variant="outline" disabled={!playable.length} onClick={() => player.playQueue(playable)}><Play className="size-4" /> Play all</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-2xl font-bold"><Heart className="size-5 text-primary" /> Episodes</h2><p className="text-sm text-muted-foreground">Saved episodes remain in your library even if they disappear from search.</p></div><div className="flex items-center gap-2"><Button type="button" variant="outline" disabled={!playable.length} onClick={() => player.playQueue(playable)}><Play className="size-4" /> Play all</Button><QueueCollectionActions tracks={playable} label="Saved podcast episodes" /></div></div>
       {episodes.isLoading ? <div className="space-y-2">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-16 rounded-lg" />)}</div> : savedEpisodes.length ? <div className="space-y-2">{savedEpisodes.map(episode => {
         const playableTrack = getPlayableTrack(episode);
         const track = tracksById.get(episode.id);
