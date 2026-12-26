@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -6,10 +7,13 @@ import {
   Clock,
   Coins,
   Loader2,
+  Maximize2,
+  Minus,
   Pause,
   Play,
   Square,
   Wallet,
+  X,
 } from "lucide-react";
 import type { TunestrStream } from "@/hooks/useTunestrStreams";
 import { useNWC } from "@/hooks/useNWCContext";
@@ -67,6 +71,120 @@ function statusLabel(status: ReturnType<typeof useStreamSats>["status"]): string
   return "Ready";
 }
 
+/**
+ * How the wait for the next payment is shown: a countdown, or a state that takes its place.
+ * Shared by the dialog and the minimized bar so both always say the same thing.
+ */
+function describeNextPayment(sats: ReturnType<typeof useStreamSats>): { countdown: boolean; label: string } {
+  if (sats.status === "error" || sats.status === "paused") return { countdown: false, label: "Paused" };
+  if (sats.tabHidden) return { countdown: false, label: "Tab hidden" };
+  if (sats.paying) return { countdown: false, label: "Paying…" };
+  const remainingMs = sats.session ? sats.session.nextTipAt - sats.now : 0;
+  return remainingMs <= 0
+    ? { countdown: false, label: "Due now" }
+    : { countdown: true, label: formatRemaining(remainingMs) };
+}
+
+/**
+ * Minimized view of a running session: a slim bar inside the player card, so the stream stays
+ * fully visible and the session can still be paused or stopped without reopening the dialog.
+ * The player supplies the element this bar is rendered into.
+ */
+function StreamSatsBar({ sats, onExpand }: { sats: ReturnType<typeof useStreamSats>; onExpand: () => void }) {
+  const status = sats.status;
+  const session = sats.session;
+  const timing = describeNextPayment(sats);
+  const stopLabel = sats.stopping ? "Stopping streaming sats after this payment" : "Stop streaming sats";
+
+  return (
+    <div
+      role="group"
+      aria-label={`Streaming sats, ${statusLabel(status).toLowerCase()}`}
+      // The text stays in the normal foreground colour: the status colours are too faint for
+      // small text on the player card in some themes. The tint and the status icon carry the colour.
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 px-2 py-1 text-xs text-foreground sm:px-3",
+        status === "active" && "bg-primary/10",
+        (status === "paused" || status === "starting") && "bg-amber-500/10",
+        status === "error" && "bg-destructive/10",
+      )}
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <span
+          className={cn(
+            "flex items-center gap-1.5 font-medium",
+            status === "active" && "text-primary",
+            (status === "paused" || status === "starting") && "text-amber-700 dark:text-amber-300",
+            status === "error" && "text-destructive",
+          )}
+        >
+          {status === "active" && (
+            <span aria-hidden="true" className="relative flex size-2 shrink-0">
+              <span className="absolute inline-flex size-full rounded-full bg-current opacity-60 motion-safe:animate-ping" />
+              <span className="relative inline-flex size-2 rounded-full bg-current" />
+            </span>
+          )}
+          {status === "starting" && <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />}
+          {status === "paused" && <Pause aria-hidden="true" className="size-3.5 shrink-0" />}
+          {status === "error" && <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />}
+          {status === "active" ? <span className="sr-only">Active</span> : statusLabel(status)}
+        </span>
+        {session && (
+          <span className="tabular-nums">
+            {session.amountSats.toLocaleString()} <span className="text-muted-foreground">sats/min</span>
+          </span>
+        )}
+        {status === "active" && (
+          <span className="tabular-nums">{timing.countdown ? `Next in ${timing.label}` : timing.label}</span>
+        )}
+        {status === "error" && sats.error && (
+          <span className="min-w-0 truncate text-muted-foreground" title={sats.error}>{sats.error}</span>
+        )}
+        {session && session.paidCount > 0 && (
+          <span className="tabular-nums">
+            {session.paidSats.toLocaleString()} <span className="text-muted-foreground">sats paid</span>
+          </span>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {status === "active" && (
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Pause streaming sats" title="Pause" onClick={sats.pause}>
+            <Pause aria-hidden="true" className="size-4" />
+          </Button>
+        )}
+        {(status === "paused" || status === "error") && (
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Resume streaming sats" title="Resume" onClick={sats.resume}>
+            <Play aria-hidden="true" className="size-4" />
+          </Button>
+        )}
+        {status === "starting" ? (
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel streaming sats" title="Cancel" onClick={() => sats.stop()}>
+            <X aria-hidden="true" className="size-4" />
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            aria-label={stopLabel}
+            title={sats.stopping ? "Stopping after payment…" : "Stop"}
+            disabled={sats.stopping}
+            onClick={() => sats.stop()}
+          >
+            {sats.stopping
+              ? <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+              : <Square aria-hidden="true" className="size-4" />}
+          </Button>
+        )}
+        <Button type="button" variant="outline" size="icon-sm" aria-label="Expand streaming sats" title="Expand" onClick={onExpand}>
+          <Maximize2 aria-hidden="true" className="size-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function TipRow({ tip }: { tip: StreamTipRecord }) {
   const time = new Date(tip.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const label = tip.status === "paid" ? `+${tip.sats.toLocaleString()} sats` : tip.status === "unknown" ? "Status unknown" : "Not paid";
@@ -88,8 +206,15 @@ function TipRow({ tip }: { tip: StreamTipRecord }) {
 /**
  * Per-minute tipping control for a live stream with a verified creator event.
  * A connected NWC wallet or browser WebLN wallet can be chosen for the session.
+ * While a session runs, its minimized form is a slim bar rendered into the element
+ * the player passes as `barContainer`, so the dialog can be put away while watching.
  */
-export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream; minimized: boolean }) {
+export function StreamSatsControl({ stream, minimized, barContainer }: {
+  stream: TunestrStream;
+  minimized: boolean;
+  /** Element in the player card that the minimized session bar is rendered into. */
+  barContainer?: HTMLElement | null;
+}) {
   const nwc = useNWC();
   const recipient = useStreamSatsRecipient(stream);
   const sats = useStreamSats({ stream, recipient });
@@ -157,7 +282,6 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
   const active = sats.status === "active";
   const paidCount = session?.paidCount ?? 0;
   const paidSats = session?.paidSats ?? 0;
-  const remainingMs = session ? session.nextTipAt - sats.now : 0;
   const methodLabel = session?.method.label ?? "";
 
   // Hide the control for streams without a Lightning recipient unless this component is
@@ -277,17 +401,7 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <p className="text-xs text-muted-foreground">Next payment</p>
-                    <p className="font-medium tabular-nums">
-                      {sats.status === "error" || sats.status === "paused"
-                        ? "Paused"
-                        : sats.tabHidden
-                          ? "Tab hidden"
-                          : sats.paying
-                            ? "Paying…"
-                            : remainingMs <= 0
-                              ? "Due now"
-                              : formatRemaining(remainingMs)}
-                    </p>
+                    <p className="font-medium tabular-nums">{describeNextPayment(sats).label}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Paid so far</p>
@@ -363,9 +477,12 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
                     {sats.stopping ? "Stopping after payment…" : "Stop"}
                   </Button>
                 )}
+                <Button type="button" variant="ghost" className="flex-1" onClick={() => setOpen(false)}>
+                  <Minus aria-hidden="true" className="size-4" /> Minimize
+                </Button>
               </div>
               <p className="text-center text-xs text-muted-foreground">
-                You can close this dialog while streaming continues. The first payment is made after one minute.
+                Minimize to keep watching. Streaming continues, and the first payment is made after one minute.
               </p>
             </div>
           ) : sats.status === "starting" ? (
@@ -377,9 +494,14 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
                   Resolving {recipient?.name ?? "the creator"}’s Lightning address and preparing your payment method. No payment is made until the first minute is up.
                 </p>
               </div>
-              <Button type="button" variant="outline" className="w-full" onClick={() => sats.stop()}>
-                Cancel
-              </Button>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" className="flex-1" onClick={() => sats.stop()}>
+                  Cancel
+                </Button>
+                <Button type="button" variant="ghost" className="flex-1" onClick={() => setOpen(false)}>
+                  <Minus aria-hidden="true" className="size-4" /> Minimize
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-5">
@@ -512,6 +634,9 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
           )}
         </DialogContent>
       </Dialog>
+      {barContainer && running
+        ? createPortal(<StreamSatsBar sats={sats} onExpand={openDialog} />, barContainer)
+        : null}
     </>
   );
 }

@@ -463,6 +463,9 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
     medium: '!w-[min(420px,calc(100vw-1.5rem),calc(177.78dvh-21.34rem))]',
     large: '!w-[min(560px,calc(100vw-1.5rem),calc(177.78dvh-21.34rem))]',
   };
+  // Streaming sats puts its minimized session bar here, between the title row and the video.
+  // It stays empty, and takes no space, while no session is running.
+  const [satsBar, setSatsBar] = useState<HTMLDivElement | null>(null);
 
   // Keep the same non-modal dialog and video element mounted as the layout changes.
   // Recreating the dialog or video would interrupt live streams and embedded players.
@@ -496,7 +499,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
           <div className="flex shrink-0 items-center gap-1">
             {!minimized && supportsAudioOnly(stream) && <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" title="Play this stream’s audio in the player bar" onClick={() => onAudioOnly(stream)}><Headphones aria-hidden="true" className="size-4" /><span>Audio</span></Button>}
             {!minimized && stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <PlayerZapButton key={stream.event.id} track={{ ...stream.track, artistPubkey: undefined, pubkey: stream.event.pubkey }} video className="size-9 text-primary" />}
-            {stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <StreamSatsControl stream={stream} minimized={minimized} />}
+            {stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <StreamSatsControl stream={stream} minimized={minimized} barContainer={satsBar} />}
             {!minimized && <div role="group" aria-label="Player size" className="flex items-center rounded-lg border border-border/70 bg-background/60 p-0.5">
               {(['small', 'medium', 'large'] as const).map(option => <button
                 key={option}
@@ -515,6 +518,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
             <Button type="button" variant="ghost" size="icon" className="size-9" aria-label="Close player" title="Close player" onClick={onClose}><X className="size-4" /></Button>
           </div>
         </div>
+        {!minimized && <div ref={setSatsBar} className="shrink-0 empty:hidden" />}
         <div inert={minimized} aria-hidden={minimized} className={cn(minimized && 'pointer-events-none absolute h-px w-px overflow-hidden opacity-0', !docked && 'flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black [&>div]:!h-full [&>div]:!w-full [&>div]:!aspect-auto [&>iframe]:!h-full [&>iframe]:!w-full [&>iframe]:!aspect-auto')}>
           {stream.format === 'odysee' && odysee
             ? <iframe src={odysee.embed} title={`${stream.title} — Odysee player`} sandbox="allow-scripts allow-same-origin allow-presentation" referrerPolicy="no-referrer" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen className="aspect-video w-full border-0 bg-black" />
