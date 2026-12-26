@@ -37,6 +37,11 @@ import { historyTrackRanks, playlistPlayedRank, type PlaylistOrganization } from
 
 type PlaylistSort = 'recent' | 'played' | 'az' | 'original';
 
+type MixedLibraryPlaylist =
+  | { kind: 'own'; key: string; id: string; title: string; trackIds: string[]; addedAt: number; originalIndex: number; playlist: Playlist }
+  | { kind: 'saved'; key: string; id: string; title: string; trackIds: string[]; addedAt: number; originalIndex: number; saved: SavedPlaylist }
+  | { kind: 'collab'; key: string; id: string; title: string; trackIds: string[]; addedAt: number; originalIndex: number; playlist: CollaborativePlaylist };
+
 const navItems = [
   { to: "/", label: "Home", icon: Home, end: true },
   { to: "/search", label: "Search", icon: Search },
@@ -103,13 +108,28 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const likedPlaylist = liked ?? { id: LIKED_SONGS_ID, title: "Liked Songs", trackIds: [] };
   const tunestrFavorites = playlists?.find(playlist => playlist.isTunestrFavorites) ?? { id: TUNESTR_FAVORITES_IDENTIFIER, title: 'TuneStr Recordings', trackIds: [] };
   const otherStreamsFavorites = playlists?.find(playlist => playlist.isOtherStreamsFavorites) ?? { id: OTHER_STREAMS_FAVORITES_IDENTIFIER, title: 'Other Streams', trackIds: [] };
-  const regular = (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites && !p.isOtherStreamsFavorites);
+  const regular = useMemo(() => (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites && !p.isOtherStreamsFavorites), [playlists]);
   const player = usePlayer();
   const libraryOrg = useLibraryOrganization();
   const [playlistFilter, setPlaylistFilter] = useState('all');
   const [playlistSort, setPlaylistSort] = useState<PlaylistSort>('recent');
   const [organizingPlaylist, setOrganizingPlaylist] = useState<{ id: string; title: string }>();
   const historyRanks = useMemo(() => historyTrackRanks(player.history), [player.history]);
+  const mixedPlaylists = useMemo<MixedLibraryPlaylist[]>(() => {
+    const own: Omit<Extract<MixedLibraryPlaylist, { kind: 'own' }>, 'originalIndex'>[] = regular.map(playlist => ({
+      kind: 'own', key: `own:${playlist.id}`, id: playlist.id, title: playlist.title,
+      trackIds: playlist.trackIds, addedAt: playlist.event.created_at, playlist,
+    }));
+    const saved: Omit<Extract<MixedLibraryPlaylist, { kind: 'saved' }>, 'originalIndex'>[] = (savedPlaylists.data ?? []).map(item => ({
+      kind: 'saved', key: `saved:${item.id}`, id: item.id, title: item.title,
+      trackIds: item.trackIds, addedAt: item.addedAt, saved: item,
+    }));
+    const collab: Omit<Extract<MixedLibraryPlaylist, { kind: 'collab' }>, 'originalIndex'>[] = (collaborativePlaylists.data ?? []).map(playlist => ({
+      kind: 'collab', key: `collab:${playlist.ownerPubkey}:${playlist.id}`, id: playlist.id, title: playlist.title,
+      trackIds: playlist.trackIds, addedAt: playlist.createdAt, playlist,
+    }));
+    return [...own, ...saved, ...collab].map((item, originalIndex) => ({ ...item, originalIndex }));
+  }, [regular, savedPlaylists.data, collaborativePlaylists.data]);
 
   const playlistFilterOptions = useMemo(() => {
     const options: { value: string; label: string }[] = [
@@ -120,25 +140,26 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     return options;
   }, [libraryOrg.tags]);
   const activeFilter = playlistFilterOptions.some(option => option.value === playlistFilter) ? playlistFilter : 'all';
-  const sortedRegular = [...regular.filter(playlist => {
+  const sortedPlaylists = [...mixedPlaylists.filter(item => {
     if (activeFilter === 'all') return true;
-    if (activeFilter === 'pinned') return libraryOrg.pinnedPlaylists.has(playlist.id);
-    const details = libraryOrg.organization.playlists[playlist.id];
+    if (item.kind !== 'own') return false;
+    if (activeFilter === 'pinned') return libraryOrg.pinnedPlaylists.has(item.id);
+    const details = libraryOrg.organization.playlists[item.id];
     if (activeFilter.startsWith('tag:')) return !!details?.tags.some(tag => tag === activeFilter.slice('tag:'.length));
     return true;
   })].sort((a, b) => {
-    const aPinned = libraryOrg.pinnedPlaylists.has(a.id);
-    const bPinned = libraryOrg.pinnedPlaylists.has(b.id);
+    const aPinned = a.kind === 'own' && libraryOrg.pinnedPlaylists.has(a.id);
+    const bPinned = b.kind === 'own' && libraryOrg.pinnedPlaylists.has(b.id);
     if (aPinned !== bPinned) return aPinned ? -1 : 1;
-    if (playlistSort === 'az') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || a.id.localeCompare(b.id);
+    if (playlistSort === 'az') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || a.id.localeCompare(b.id) || a.originalIndex - b.originalIndex;
     if (playlistSort === 'played') {
       const aRank = playlistPlayedRank(a.trackIds, historyRanks);
       const bRank = playlistPlayedRank(b.trackIds, historyRanks);
       if (aRank !== bRank) return aRank - bRank;
-      return b.event.created_at - a.event.created_at;
+      return b.addedAt - a.addedAt || a.originalIndex - b.originalIndex;
     }
-    if (playlistSort === 'original') return 0;
-    return b.event.created_at - a.event.created_at;
+    if (playlistSort === 'original') return a.originalIndex - b.originalIndex;
+    return b.addedAt - a.addedAt || a.originalIndex - b.originalIndex;
   });
 
   return (
@@ -211,7 +232,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </div>}
         </div>
 
-        {regular.length > 0 && <div className="space-y-1.5 px-3 pb-2">
+        {mixedPlaylists.length > 0 && <div className="space-y-1.5 px-3 pb-2">
           <div className="flex items-center gap-1.5">
             <Filter className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <Select value={activeFilter} onValueChange={setPlaylistFilter}>
@@ -256,17 +277,19 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <AudiobookLibraryItem books={savedAudiobooks} favoriteCount={audiobookLibrary.favoriteBooks.length} collectionCount={audiobookLibrary.collections.length} onNavigate={onNavigate} />
               <PodcastLibraryItem favorites={podcastFavorites.data} onNavigate={onNavigate} />
               {isLoading && <p className="px-3 py-2 text-sm text-muted-foreground">Loading…</p>}
-              {regular.length > 0 && sortedRegular.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">No playlists match this filter.</p>}
-              {sortedRegular.map(playlist => <PlaylistLibraryItem
-                key={playlist.id}
-                playlist={playlist}
-                organization={libraryOrg.getPlaylistOrganization(playlist.id)}
-                pinned={libraryOrg.isPlaylistPinned(playlist.id)}
-                onOrganize={() => setOrganizingPlaylist({ id: playlist.id, title: playlist.title })}
-                onNavigate={onNavigate}
-              />)}
-              {(savedPlaylists.data ?? []).map(saved => <SavedPlaylistLibraryItem key={saved.id} saved={saved} onNavigate={onNavigate} />)}
-              {(collaborativePlaylists.data ?? []).map(playlist => <CollaborativePlaylistLibraryItem key={`${playlist.ownerPubkey}:${playlist.id}`} playlist={playlist} onNavigate={onNavigate} />)}
+              {mixedPlaylists.length > 0 && sortedPlaylists.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">No playlists match this filter.</p>}
+              {sortedPlaylists.map(item => {
+                if (item.kind === 'own') return <PlaylistLibraryItem
+                  key={item.key}
+                  playlist={item.playlist}
+                  organization={libraryOrg.getPlaylistOrganization(item.id)}
+                  pinned={libraryOrg.isPlaylistPinned(item.id)}
+                  onOrganize={() => setOrganizingPlaylist({ id: item.id, title: item.title })}
+                  onNavigate={onNavigate}
+                />;
+                if (item.kind === 'saved') return <SavedPlaylistLibraryItem key={item.key} saved={item.saved} onNavigate={onNavigate} />;
+                return <CollaborativePlaylistLibraryItem key={item.key} playlist={item.playlist} onNavigate={onNavigate} />;
+              })}
             </>}
           </div>
         </ScrollArea>

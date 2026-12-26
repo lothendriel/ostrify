@@ -28,6 +28,8 @@ export interface SavedPlaylist {
   title: string;
   trackIds: string[];
   image?: string;
+  /** When the listener added this reference to their library. */
+  addedAt: number;
   /** False when the owner's playlist can no longer be found (for example, deleted). */
   available: boolean;
 }
@@ -100,6 +102,7 @@ export function useSavedPlaylists(enabled = true, sessionScope?: string) {
           title: title || "Unavailable playlist",
           trackIds: ownerTrackRefs(owner),
           image: owner?.tags.find(([name]) => name === "image")?.[1],
+          addedAt: reference.event.created_at,
           // A missing, private, or non-public owner playlist reads as unavailable, not as empty.
           available: !!owner && !!parsePublicMusicPlaylist(owner),
         };
