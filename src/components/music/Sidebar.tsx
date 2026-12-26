@@ -211,6 +211,34 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </div>}
         </div>
 
+        {regular.length > 0 && <div className="space-y-1.5 px-3 pb-2">
+          <div className="flex items-center gap-1.5">
+            <Filter className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Select value={activeFilter} onValueChange={setPlaylistFilter}>
+              <SelectTrigger className="h-8 min-w-0 flex-1 text-xs" aria-label="Filter playlists">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {playlistFilterOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <ArrowUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Select value={playlistSort} onValueChange={value => setPlaylistSort(value as PlaylistSort)}>
+              <SelectTrigger className="h-8 min-w-0 flex-1 text-xs" aria-label="Sort playlists">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="recent">Recently added</SelectItem>
+                <SelectItem value="played">Recently played</SelectItem>
+                <SelectItem value="az">A–Z</SelectItem>
+                <SelectItem value="original">Original order</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>}
+
         <ScrollArea type="always" className="flex-1 min-h-0 w-full px-2 pb-2 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:w-full [&_[data-slot=scroll-area-viewport]>div]:min-w-0">
           <div className="w-full min-w-0 space-y-1 [&>*]:min-w-0">
             <RadioFavoritesLibraryItem onNavigate={onNavigate} />
@@ -228,33 +256,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <AudiobookLibraryItem books={savedAudiobooks} favoriteCount={audiobookLibrary.favoriteBooks.length} collectionCount={audiobookLibrary.collections.length} onNavigate={onNavigate} />
               <PodcastLibraryItem favorites={podcastFavorites.data} onNavigate={onNavigate} />
               {isLoading && <p className="px-3 py-2 text-sm text-muted-foreground">Loading…</p>}
-              {regular.length > 0 && <div className="space-y-1.5 px-1 pb-1">
-                <div className="flex items-center gap-1.5">
-                  <Filter className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <Select value={activeFilter} onValueChange={setPlaylistFilter}>
-                    <SelectTrigger className="h-8 min-w-0 flex-1 text-xs" aria-label="Filter playlists">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {playlistFilterOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <ArrowUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <Select value={playlistSort} onValueChange={value => setPlaylistSort(value as PlaylistSort)}>
-                    <SelectTrigger className="h-8 min-w-0 flex-1 text-xs" aria-label="Sort playlists">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="recent">Recently added</SelectItem>
-                      <SelectItem value="played">Recently played</SelectItem>
-                      <SelectItem value="az">A–Z</SelectItem>
-                      <SelectItem value="original">Original order</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>}
               {regular.length > 0 && sortedRegular.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">No playlists match this filter.</p>}
               {sortedRegular.map(playlist => <PlaylistLibraryItem
                 key={playlist.id}
