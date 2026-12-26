@@ -307,6 +307,11 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
     applyStatus('starting');
 
     const canContinueStart = () => isStatus('starting') && !controller.signal.aborted;
+    // Stop, or hiding the tab, can cancel a start that cannot be interrupted, such as a wallet prompt.
+    // Return to the start form instead of leaving the control stuck on "starting".
+    const cancelStart = () => {
+      if (isStatus('starting')) applyStatus('idle');
+    };
 
     try {
       const params = await resolveLnurlPay(currentRecipient.source, controller.signal, {
@@ -314,7 +319,10 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
       });
       const validationError = validateStreamAmount(amountSats, params);
       if (validationError) throw new Error(validationError);
-      if (!canContinueStart()) return;
+      if (!canContinueStart()) {
+        cancelStart();
+        return;
+      }
 
       if (method.kind === 'webln') {
         const { wallet, status: walletStatus } = getBrowserWallet();
@@ -322,7 +330,10 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
           throw new Error('A browser Lightning wallet is not available.');
         }
         await withTimeout(wallet.enable(), WALLET_ENABLE_TIMEOUT_MS, 'Your Lightning wallet did not respond.');
-        if (!canContinueStart()) return;
+        if (!canContinueStart()) {
+          cancelStart();
+          return;
+        }
       }
 
       const id = newSessionId();
@@ -349,7 +360,7 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
     } catch (caught) {
       if (!mountedRef.current) return;
       if (controller.signal.aborted) {
-        if (isStatus('starting')) applyStatus('idle');
+        cancelStart();
         return;
       }
       if (!isStatus('starting')) return;
