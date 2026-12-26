@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { NostrLoginProvider } from '@nostrify/react/login';
 import NostrProvider from '@/components/NostrProvider';
 import { AppProvider } from '@/components/AppProvider';
+import { NWCProvider } from '@/contexts/NWCContext';
 import { AppConfig } from '@/contexts/AppContext';
 
 interface TestAppProps {
@@ -51,9 +52,11 @@ export function TestApp({ children }: TestAppProps) {
         <AppProvider storageKey='test-app-config' defaultConfig={defaultConfig}>
           <QueryClientProvider client={queryClient}>
             <NostrProvider>
-              <BrowserRouter>
-                {children}
-              </BrowserRouter>
+              <NWCProvider>
+                <BrowserRouter>
+                  {children}
+                </BrowserRouter>
+              </NWCProvider>
             </NostrProvider>
           </QueryClientProvider>
         </AppProvider>

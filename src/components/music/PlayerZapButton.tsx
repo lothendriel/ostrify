@@ -1,18 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNostr } from "@nostrify/react";
 import type { NostrEvent } from "@nostrify/nostrify";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Zap } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Copy, ExternalLink, Wallet, Zap } from "lucide-react";
 import { nip19, verifyEvent } from "nostr-tools";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useToast } from "@/hooks/useToast";
 import { useInvoiceSettled } from "@/hooks/useInvoiceSettled";
 import { useInvoiceExpired } from "@/hooks/useInvoiceExpired";
-import { assertInvoiceAmount, invoiceExpiresAt } from "@/lib/bolt11";
+import { usePaymentMethod } from "@/hooks/usePaymentMethod";
+import { useOptionalNWC } from "@/hooks/useNWCContext";
+import type { NWCConnection } from "@/hooks/useNWC";
+import { assertInvoiceAmount, invoiceExpiresAt, verifyPaymentPreimage } from "@/lib/bolt11";
+import {
+  getBrowserWallet,
+  withTimeout,
+  WALLET_ENABLE_TIMEOUT_MS,
+  WALLET_PAYMENT_TIMEOUT_MS,
+  type WalletStatus,
+} from "@/lib/browserWallet";
 import { InvoiceCommitmentMismatch, requestLnurlInvoice } from "@/lib/lnurlInvoice";
 import { lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
 import type { Track } from "@/lib/music";
@@ -31,35 +38,6 @@ const AMOUNTS = [21, 100, 500, 1000];
 const ARTIST_ZAP_MESSAGE = "I was listening to your audio on Ostrify. Love it!";
 const PROFILE_TIP_MESSAGE = "Thanks for the music! Tipped from your Ostrify profile.";
 
-type BrowserLightningWallet = {
-  enable: () => Promise<void>;
-  sendPayment: (paymentRequest: string) => Promise<{ preimage: string }>;
-  isSidecar?: boolean;
-};
-
-type WalletStatus = "not-found" | "unsupported" | "available" | "sidecar";
-
-function getBrowserWallet(): { status: WalletStatus; wallet?: BrowserLightningWallet } {
-  const provider = (window as Window & { webln?: Partial<BrowserLightningWallet> }).webln;
-  if (!provider) return { status: "not-found" };
-  if (typeof provider.enable !== "function" || typeof provider.sendPayment !== "function") return { status: "unsupported" };
-  return { status: provider.isSidecar === true ? "sidecar" : "available", wallet: provider as BrowserLightningWallet };
-}
-
-/** A wallet extension that never answers must not lock the dialog open forever. */
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error(message)), ms);
-    promise.then(
-      (value) => { window.clearTimeout(timer); resolve(value); },
-      (error: unknown) => { window.clearTimeout(timer); reject(error); },
-    );
-  });
-}
-
-const WALLET_ENABLE_TIMEOUT_MS = 30_000;
-const WALLET_PAYMENT_TIMEOUT_MS = 180_000;
-
 type Recipient = { pubkey: string; name: string; role: "Artist" | "Publisher" | "Member"; source: LnurlSource; params: LnurlPayParams };
 type ReceiptWatch = { invoice: string; provider: string; recipient: string; requestId: string; relays: string[]; since: number };
 
@@ -76,31 +54,6 @@ function matchesReceipt(event: NostrEvent, watch: ReceiptWatch): boolean {
   } catch {
     return false;
   }
-}
-
-/** Resolve each advertised pointer independently, so an invalid lud06 doesn't mask a working lud16. */
-function usePaymentMethod(pubkey: string | undefined) {
-  const author = useAuthor(pubkey);
-  const metadata = author.data?.metadata;
-  const query = useQuery({
-    queryKey: ["player-payment-method", pubkey, metadata?.lud16, metadata?.lud06],
-    enabled: !!pubkey && !!(metadata?.lud16 || metadata?.lud06),
-    queryFn: async ({ signal }) => {
-      for (const source of [{ lud16: metadata?.lud16 }, { lud06: metadata?.lud06 }]) {
-        if (!source.lud16 && !source.lud06) continue;
-        try {
-          const params = await resolveLnurlPay(source, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
-          if (params.maxSendable >= Math.max(1000, Math.ceil(params.minSendable / 1000) * 1000) && params.metadata) return { source, params };
-        } catch {
-          if (signal.aborted) throw signal.reason;
-        }
-      }
-      return null;
-    },
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
-  return { author, query };
 }
 
 /** A Wavlake artist page: the same payment rules as a Wavlake track, without a track. */
@@ -138,6 +91,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const queryClient = useQueryClient();
   const { config } = useAppContext();
   const { toast } = useToast();
+  const nwc = useOptionalNWC();
+  const nwcConnections = nwc?.connections ?? [];
 
   /** Celebrate a confirmed payment for this invoice. The shared celebration ignores repeats. */
   const confirmPayment = useCallback((invoice: string) => {
@@ -428,7 +383,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       paymentRequested = true;
       const result = await withTimeout(browserWallet.sendPayment(invoice), WALLET_PAYMENT_TIMEOUT_MS, "Your Lightning wallet did not confirm in time.");
       // The wallet has already paid by now, so report success even if the dialog moved on.
-      if (!result || typeof result.preimage !== "string" || !/^[0-9a-f]{64}$/i.test(result.preimage) || bytesToHex(sha256(hexToBytes(result.preimage))) !== decoded.paymentHash) {
+      if (!result || !verifyPaymentPreimage(result.preimage, decoded.paymentHash)) {
         throw new Error("The wallet did not return a valid payment confirmation.");
       }
       paymentPending.current = false;
@@ -442,6 +397,36 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       toast({
         title: paymentRequested ? "Payment not confirmed" : walletRequested ? "Could not connect to your Lightning wallet" : "This invoice cannot be paid",
         description: paymentRequested ? "Check your wallet’s history before trying again to avoid paying twice." : error instanceof Error ? error.message : "You can still pay the invoice manually.",
+        variant: "destructive",
+      });
+    } finally {
+      paymentPending.current = false;
+      setIsPaying(false);
+    }
+  };
+
+  const payWithNwc = async (connection: NWCConnection) => {
+    if (!invoice || paymentPending.current || !nwc) return;
+    const session = dialogSession.current;
+    let paymentRequested = false;
+    paymentPending.current = true;
+    setIsPaying(true);
+    try {
+      // Check again immediately before handing an untrusted invoice to a wallet.
+      const decoded = assertInvoiceAmount(invoice, Number(amount) * 1000);
+      if (!decoded.paymentHash || !/^[0-9a-f]{64}$/i.test(decoded.paymentHash)) throw new Error("This invoice has no valid payment hash.");
+      paymentRequested = true;
+      await nwc.sendPayment(connection, invoice, Number(amount) * 1000);
+      paymentPending.current = false;
+      confirmPayment(invoice);
+      if (session === dialogSession.current) close(false);
+      toast({ title: "Payment sent", description: `${connection.alias} confirmed the payment.` });
+    } catch (error) {
+      if (session !== dialogSession.current && !paymentRequested) return;
+      if (paymentRequested && session === dialogSession.current) setPaymentUncertain(true);
+      toast({
+        title: paymentRequested ? "Payment not confirmed" : "This invoice cannot be paid",
+        description: paymentRequested ? "Check your wallet’s history before trying again to avoid paying twice." : error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -481,6 +466,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground" role="status" aria-live="polite">
           <p className="font-medium text-foreground">{walletStatus === "sidecar" ? "Sidecar wallet detected" : walletStatus === "available" ? "Browser Lightning wallet detected" : walletStatus === "unsupported" ? "Browser wallet detected, but it does not support payments" : "No browser Lightning wallet detected"}</p>
           <p className="mt-1">{hasBrowserWallet ? "Ostrify can request a payment; your wallet may ask for approval." : "Unlock your wallet extension and check its site access. You can still pay an invoice manually."}</p>
+          {nwcConnections.length > 0 && <p className="mt-1">Connected NWC wallet{nwcConnections.length === 1 ? "" : "s"}: {nwcConnections.map((connection) => connection.alias).join(", ")}.</p>}
           {!hasBrowserWallet && <button type="button" className="mt-2 font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => setWalletStatus(getBrowserWallet().status)}>Check again</button>}
         </div>
         {invoice && expired ? <div className="space-y-4">
@@ -496,6 +482,18 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           <div className="mx-auto w-fit rounded-lg bg-white p-3"><QRCodeCanvas value={`lightning:${invoice}`} size={220} className="block size-52 max-w-full" /></div>
           <div className="space-y-2"><Label htmlFor="player-zap-invoice">Lightning invoice</Label><div className="flex gap-2"><Input id="player-zap-invoice" value={invoice} readOnly className="min-w-0 font-mono text-xs" onClick={(event) => event.currentTarget.select()} /><Button type="button" variant="outline" size="icon" onClick={() => void copyInvoice()} aria-label="Copy Lightning invoice">{copied ? <Check className="size-4" /> : <Copy className="size-4" />}</Button></div></div>
           {hasBrowserWallet && <Button type="button" className="w-full" onClick={() => void payWithBrowserWallet()} disabled={isPaying || paymentUncertain || isCreating}><Zap className="size-4" /> {isPaying ? "Waiting for wallet…" : walletStatus === "sidecar" ? "Pay with Sidecar" : "Pay with browser wallet"}</Button>}
+          {nwcConnections.map((connection) => (
+            <Button
+              key={connection.connectionString}
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => void payWithNwc(connection)}
+              disabled={isPaying || paymentUncertain || isCreating}
+            >
+              <Wallet className="size-4" /> {isPaying ? "Waiting for wallet…" : `Pay with ${connection.alias}`}
+            </Button>
+          ))}
           <Button type="button" variant={hasBrowserWallet ? "outline" : "default"} className="w-full" onClick={() => { window.location.href = `lightning:${invoice}`; }} disabled={isPaying || paymentUncertain}><ExternalLink className="size-4" /> Open Lightning wallet</Button>
           <p className="text-center text-xs text-muted-foreground">{paymentUncertain ? "Payment status is unknown. Check your wallet’s history before paying again." : receiptWatch && receiptWatch.relays.length > 0 ? "Waiting for a zap receipt. Some providers or relays may not deliver one; check your wallet if it doesn’t arrive." : "Payment is completed in your wallet. Ostrify cannot automatically confirm a manual payment."}</p>
           <Button type="button" variant="outline" className="w-full" onClick={() => close(false)} disabled={isPaying}>Done</Button>

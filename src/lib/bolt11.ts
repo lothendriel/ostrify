@@ -16,7 +16,7 @@
  */
 import { bech32 } from '@scure/base';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 
 /** A decoded BOLT11 invoice. Only the fields we need are surfaced. */
 export interface DecodedInvoice {
@@ -278,4 +278,14 @@ export function invoiceCommitsTo(decoded: DecodedInvoice, candidates: string[]):
   return candidates.some(
     (candidate) => bytesToHex(sha256(encoder.encode(candidate))) === decoded.descriptionHash,
   );
+}
+
+/**
+ * Check that a wallet's payment preimage really belongs to an invoice's payment hash.
+ * A wallet confirmation without a matching preimage does not prove this invoice was paid.
+ */
+export function verifyPaymentPreimage(preimage: unknown, paymentHash: string | undefined): boolean {
+  if (typeof preimage !== 'string' || !/^[0-9a-f]{64}$/i.test(preimage)) return false;
+  if (!paymentHash || !/^[0-9a-f]{64}$/i.test(paymentHash)) return false;
+  return bytesToHex(sha256(hexToBytes(preimage))) === paymentHash.toLowerCase();
 }
