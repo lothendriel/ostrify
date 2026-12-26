@@ -83,23 +83,37 @@ function isUncertainPaymentError(error: unknown): boolean {
     || message.includes('check your wallet');
 }
 
-/** Check whether relays have received a newer NIP-53 revision saying the stream ended. */
+/** Stream events that publishers replace with an ended revision: NIP-53 live events and NIP-94 live activities. */
+const LIVE_EVENT_KINDS = [30311, 1053];
+
+/** Whether a stream event explicitly says the stream has ended. Any other or missing status means it may still be live. */
+function revisionSaysEnded(event: NostrToolsEvent): boolean {
+  const status = event.tags.find(([name]) => name === 'status')?.[1]?.trim().toLowerCase();
+  return status === 'ended';
+}
+
+/**
+ * Check whether the stream event, or a newer revision of it on the relays, says the stream has ended.
+ *
+ * NIP-53 (kind 30311) and NIP-94 (kind 1053) streams are both published again with the same `d` tag
+ * when they end. An event without a `d` tag has no revisions to look up, so it counts as still live.
+ */
 async function streamHasEnded(nostr: NPool, event: NostrToolsEvent, signal: AbortSignal): Promise<boolean> {
-  if (event.kind !== 30311) return false;
+  if (!LIVE_EVENT_KINDS.includes(event.kind)) return false;
+  if (revisionSaysEnded(event)) return true;
   const identifier = event.tags.find(([name]) => name === 'd')?.[1];
   if (!identifier) return false;
   try {
     const querySignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     const events = await nostr.query(
-      [{ kinds: [30311], authors: [event.pubkey], '#d': [identifier], limit: 5 }],
+      [{ kinds: [event.kind], authors: [event.pubkey], '#d': [identifier], limit: 5 }],
       { signal: querySignal },
     );
     const latest = events
       .filter((candidate) => verifyEvent(candidate))
       .sort((a, b) => b.created_at - a.created_at)[0];
     if (!latest) return false;
-    const status = latest.tags.find(([name]) => name === 'status')?.[1]?.trim().toLowerCase();
-    return status === 'ended';
+    return revisionSaysEnded(latest);
   } catch (error) {
     if (signal.aborted) throw error;
     return false;
@@ -265,6 +279,11 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
       setError('This stream is not live.');
       return;
     }
+    // NIP-94 streams are treated as live until an ended revision says otherwise, so check the event itself.
+    if (currentStream.event && revisionSaysEnded(currentStream.event)) {
+      setError('This stream has ended.');
+      return;
+    }
     if (!currentRecipient) {
       setError('The creator has no Lightning address available.');
       return;
@@ -370,7 +389,7 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
     const shouldContinue = () => activeSessionIdRef.current === sessionId && statusRef.current === 'active' && !controller.signal.aborted && !stopRequestedRef.current;
 
     try {
-      if (currentStream.event && currentStream.event.kind === 30311) {
+      if (currentStream.event) {
         const ended = await streamHasEnded(currentNostr, currentStream.event, controller.signal);
         if (ended) {
           if (activeSessionIdRef.current === sessionId) stop('This stream has ended. Streaming sats stopped.');
