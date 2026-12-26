@@ -14,6 +14,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { NostrLoginProvider, useNostrLogin } from '@nostrify/react/login';
 import { accountStorageKey } from '@/lib/utils';
 import { AppProvider } from '@/components/AppProvider';
+import { NWCProvider } from '@/contexts/NWCContext';
 import { AppConfig } from '@/contexts/AppContext';
 import { APP_RELAYS } from '@/lib/appRelays';
 import { ServiceWorkerUpdateNotice } from '@/components/ServiceWorkerUpdateNotice';
@@ -85,22 +86,24 @@ function AccountApp() {
         <NostrProvider>
           <NostrSync />
           <RelayAuthPrompt />
-          <TooltipProvider>
-            <Toaster />
-            <ZapCelebrationLayer />
-            <ServiceWorkerUpdateNotice />
-            <AudiobookSyncProvider>
-              <RadioFavoritesSyncProvider>
-                <PartyRoomSyncProvider>
-                <Suspense>
-                  <PublicPageCacheSync>
-                    <AppRouter />
-                  </PublicPageCacheSync>
-                </Suspense>
-                </PartyRoomSyncProvider>
-              </RadioFavoritesSyncProvider>
-            </AudiobookSyncProvider>
-          </TooltipProvider>
+          <NWCProvider>
+            <TooltipProvider>
+              <Toaster />
+              <ZapCelebrationLayer />
+              <ServiceWorkerUpdateNotice />
+              <AudiobookSyncProvider>
+                <RadioFavoritesSyncProvider>
+                  <PartyRoomSyncProvider>
+                    <Suspense>
+                      <PublicPageCacheSync>
+                        <AppRouter />
+                      </PublicPageCacheSync>
+                    </Suspense>
+                  </PartyRoomSyncProvider>
+                </RadioFavoritesSyncProvider>
+              </AudiobookSyncProvider>
+            </TooltipProvider>
+          </NWCProvider>
         </NostrProvider>
       </QueryClientProvider>
     </AppProvider>
