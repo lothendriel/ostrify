@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
@@ -196,23 +196,51 @@ function TipRow({ tip }: { tip: StreamTipRecord }) {
   );
 }
 
+type StreamSatsSession = {
+  sats: ReturnType<typeof useStreamSats>;
+  recipient: ReturnType<typeof useStreamSatsRecipient>;
+};
+
+const StreamSatsSessionContext = createContext<StreamSatsSession | null>(null);
+
+/**
+ * Holds the streaming sats session for the open stream above the video player, so switching to
+ * the audio-only player (which unmounts the video card) does not stop a running session.
+ */
+export function StreamSatsProvider({ stream, ended, children }: {
+  stream: TunestrStream | null;
+  ended?: boolean;
+  children: ReactNode;
+}) {
+  const recipient = useStreamSatsRecipient(stream);
+  const sats = useStreamSats({ stream, recipient, ended });
+  return (
+    <StreamSatsSessionContext.Provider value={{ sats, recipient }}>
+      {children}
+    </StreamSatsSessionContext.Provider>
+  );
+}
+
+function useStreamSatsSession(): StreamSatsSession {
+  const session = useContext(StreamSatsSessionContext);
+  if (!session) throw new Error("StreamSatsControl must be rendered within StreamSatsProvider");
+  return session;
+}
+
 /**
  * Per-minute tipping control for a live stream with a verified creator event.
  * A connected NWC wallet or browser WebLN wallet can be chosen for the session.
  * While a session runs, its minimized form is a slim bar rendered into the element
  * the player passes as `barContainer`, so the dialog can be put away while watching.
  */
-export function StreamSatsControl({ stream, minimized, barContainer, ended }: {
+export function StreamSatsControl({ stream, minimized, barContainer }: {
   stream: TunestrStream;
   minimized: boolean;
   /** Element in the player card that the minimized session bar is rendered into. */
   barContainer?: HTMLElement | null;
-  /** The player saw the stream's video end. */
-  ended?: boolean;
 }) {
   const nwc = useNWC();
-  const recipient = useStreamSatsRecipient(stream);
-  const sats = useStreamSats({ stream, recipient, ended });
+  const { sats, recipient } = useStreamSatsSession();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("21");
   const [selectedIdentity, setSelectedIdentity] = useState("");
@@ -378,7 +406,17 @@ export function StreamSatsControl({ stream, minimized, barContainer, ended }: {
 
           {running && session ? (
             <div className="space-y-4">
-              <div className="space-y-3 rounded-lg border bg-muted/30 p-4" role="status" aria-live="polite">
+              {/* Announce state changes only: the countdown changes every second and stays out of the live region. */}
+              <p className="sr-only" role="status" aria-live="polite">
+                {sats.status === "error"
+                  ? "Streaming sats paused"
+                  : active && sats.paying
+                    ? `Paying ${session.amountSats.toLocaleString()} sats`
+                    : active && sats.tabHidden
+                      ? "Streaming sats paused while this tab is hidden"
+                      : `Streaming sats ${statusLabel(sats.status).toLowerCase()}`}
+              </p>
+              <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-2xl font-semibold tabular-nums">
@@ -411,17 +449,17 @@ export function StreamSatsControl({ stream, minimized, barContainer, ended }: {
                   </div>
                 </div>
                 {active && sats.tabHidden && (
-                  <p role="status" className="text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Payments pause while this tab is hidden. The countdown restarts when the tab is visible again.
                   </p>
                 )}
                 {sats.status === "paused" && (
-                  <p role="status" className="text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Streaming is paused. Resume to restart the one-minute countdown.
                   </p>
                 )}
                 {sats.status === "active" && sats.paying && (
-                  <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
                     Creating an invoice and paying {session.amountSats.toLocaleString()} sats…
                   </p>

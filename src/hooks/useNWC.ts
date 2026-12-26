@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useNostrLogin } from '@nostrify/react/login';
-import { NWCClient, Nip47WalletError } from '@getalby/sdk/nwc';
+import type { NWCClient } from '@getalby/sdk/nwc';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/useToast';
 import { assertInvoiceAmount, verifyPaymentPreimage } from '@/lib/bolt11';
@@ -31,8 +31,46 @@ function isConnection(value: StoredConnection | null | undefined): value is NWCC
     && value.isConnected === true;
 }
 
-function createClient(connectionString: string): NWCClient {
-  return new NWCClient({ nostrWalletConnectUrl: connectionString, requireSecret: true });
+type NwcModule = typeof import('@getalby/sdk/nwc');
+type WalletErrorClass = NwcModule['Nip47WalletError'];
+
+let nwcModulePromise: Promise<NwcModule> | null = null;
+
+/** Load the NWC SDK on first use so its code stays out of the initial app bundle. */
+function loadNwcModule(): Promise<NwcModule> {
+  if (!nwcModulePromise) {
+    nwcModulePromise = import('@getalby/sdk/nwc').catch((error) => {
+      nwcModulePromise = null;
+      throw error;
+    });
+  }
+  return nwcModulePromise;
+}
+
+function createClient(sdk: NwcModule, connectionString: string): NWCClient {
+  return new sdk.NWCClient({ nostrWalletConnectUrl: connectionString, requireSecret: true });
+}
+
+function walletErrorCode(error: unknown, WalletError: WalletErrorClass | undefined): string | undefined {
+  if (!WalletError || !(error instanceof WalletError)) return undefined;
+  const code: unknown = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/** Reject relay URLs that the app's content security policy would block anyway. */
+function insecureRelayError(relayUrls: string[]): string | null {
+  for (const relay of relayUrls) {
+    let protocol: string;
+    try {
+      protocol = new URL(relay).protocol;
+    } catch {
+      return `The connection string has an invalid relay URL: ${relay}`;
+    }
+    if (protocol !== 'wss:') {
+      return 'The connection string’s relay must use wss://. Ask your wallet for a connection with a secure relay.';
+    }
+  }
+  return null;
 }
 
 export class NWCPaymentError extends Error {
@@ -49,17 +87,18 @@ export class NWCPaymentError extends Error {
   }
 }
 
-function paymentOutcomeUncertain(error: unknown, requestSent: boolean): boolean {
+function paymentOutcomeUncertain(error: unknown, requestSent: boolean, WalletError: WalletErrorClass | undefined): boolean {
   if (!requestSent) return false;
   // A NIP-47 error reply is the wallet answering that the payment did not go through.
   // PAYMENT_PENDING, a timeout, or a lost or unreadable reply leaves the outcome open.
-  if (error instanceof Nip47WalletError) return error.code === 'PAYMENT_PENDING';
+  const code = walletErrorCode(error, WalletError);
+  if (code !== undefined) return code === 'PAYMENT_PENDING';
   return true;
 }
 
-function paymentErrorMessage(error: unknown): string {
+function paymentErrorMessage(error: unknown, WalletError: WalletErrorClass | undefined): string {
   // A pending payment is not a failure: the wallet may still complete it.
-  if (error instanceof Nip47WalletError && error.code === 'PAYMENT_PENDING') {
+  if (walletErrorCode(error, WalletError) === 'PAYMENT_PENDING') {
     return 'The wallet is still processing this payment.';
   }
   const raw = error instanceof Error ? error.message.trim() : '';
@@ -117,14 +156,32 @@ export function useNWCInternal() {
       return false;
     }
 
+    let sdk: NwcModule;
     try {
-      NWCClient.parseWalletConnectUrl(connectionString, true);
+      sdk = await loadNwcModule();
+    } catch {
+      toast({
+        title: 'Connection failed',
+        description: 'Could not load the wallet library. Check your connection and try again.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+
+    let parsed: ReturnType<NwcModule['NWCClient']['parseWalletConnectUrl']>;
+    try {
+      parsed = sdk.NWCClient.parseWalletConnectUrl(connectionString, true);
     } catch (error) {
       toast({
         title: 'Invalid NWC URI',
         description: error instanceof Error ? error.message : 'Please check the connection string and try again.',
         variant: 'destructive',
       });
+      return false;
+    }
+    const relayError = insecureRelayError(parsed.relayUrls);
+    if (relayError) {
+      toast({ title: 'Invalid NWC URI', description: relayError, variant: 'destructive' });
       return false;
     }
 
@@ -135,7 +192,7 @@ export function useNWCInternal() {
 
     let client: NWCClient | undefined;
     try {
-      client = createClient(connectionString);
+      client = createClient(sdk, connectionString);
       let info: { alias?: string; methods?: string[]; network?: string; pubkey?: string; color?: string } | undefined;
       try {
         info = await withTimeout(
@@ -146,7 +203,7 @@ export function useNWCInternal() {
       } catch (error) {
         // NIP-47 get_info is optional. A wallet that explicitly does not implement it can
         // still pay invoices, so accept it and let payment report any other limitation.
-        if (!(error instanceof Nip47WalletError && error.code === 'NOT_IMPLEMENTED')) throw error;
+        if (walletErrorCode(error, sdk.Nip47WalletError) !== 'NOT_IMPLEMENTED') throw error;
       }
       if (Array.isArray(info?.methods) && !info.methods.includes('pay_invoice')) {
         throw new Error('This wallet connection does not allow paying invoices. Create a new connection with the pay_invoice permission.');
@@ -198,8 +255,20 @@ export function useNWCInternal() {
 
     let client: NWCClient | undefined;
     let requestSent = false;
+    let walletError: WalletErrorClass | undefined;
     try {
-      client = createClient(connection.connectionString);
+      let sdk: NwcModule;
+      try {
+        sdk = await loadNwcModule();
+      } catch (loadError) {
+        throw new NWCPaymentError('Could not load the wallet library. Check your connection and try again.', {
+          cause: loadError,
+          requestSent: false,
+          uncertain: false,
+        });
+      }
+      walletError = sdk.Nip47WalletError;
+      client = createClient(sdk, connection.connectionString);
       requestSent = true;
       const response = await withTimeout(
         client.payInvoice({ invoice }),
@@ -211,10 +280,11 @@ export function useNWCInternal() {
       }
       return { preimage: response.preimage };
     } catch (error) {
-      throw new NWCPaymentError(paymentErrorMessage(error), {
+      if (error instanceof NWCPaymentError) throw error;
+      throw new NWCPaymentError(paymentErrorMessage(error, walletError), {
         cause: error,
         requestSent,
-        uncertain: paymentOutcomeUncertain(error, requestSent),
+        uncertain: paymentOutcomeUncertain(error, requestSent, walletError),
       });
     } finally {
       try { client?.close(); } catch { /* The payment result is already known. */ }

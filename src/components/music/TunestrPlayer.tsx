@@ -6,7 +6,7 @@ import { ExternalLink, Headphones, Maximize2, Minus, PictureInPicture2, ShieldAl
 import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
 import { parseN94Stream, parseTunestrStreamEvent, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
-import { StreamSatsControl } from '@/components/music/StreamSatsControl';
+import { StreamSatsControl, StreamSatsProvider } from '@/components/music/StreamSatsControl';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { accountStorageKey, cn } from '@/lib/utils';
@@ -251,7 +251,6 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
     onPlaybackChange={savePlayback}
     onAnalyticsState={playing => playing ? videoAnalyticsRef.current?.onPlaying() : videoAnalyticsRef.current?.onStopped()}
     onStreamEnded={() => setStreamEnded(true)}
-    ended={streamEnded}
     onAudioOnly={startAudioOnly}
     onSizeChange={setSize}
     onDock={() => { setMinimized(false); setDocked(true); }}
@@ -275,10 +274,14 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
     setDocked(false);
   };
 
-  return <TunestrPlayerContext.Provider value={{ openStream: openVideo, openOdysee: openVideo, setContentPane, expanded: !!stream && !docked && !audioOnly, audioOnly, returnToVideo, stream, playback }}>
-    {children}
-    {contentPane ? createPortal(player, contentPane) : player}
-  </TunestrPlayerContext.Provider>;
+  const satsStream = stream && stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) ? stream : null;
+
+  return <StreamSatsProvider stream={satsStream} ended={streamEnded}>
+    <TunestrPlayerContext.Provider value={{ openStream: openVideo, openOdysee: openVideo, setContentPane, expanded: !!stream && !docked && !audioOnly, audioOnly, returnToVideo, stream, playback }}>
+      {children}
+      {contentPane ? createPortal(player, contentPane) : player}
+    </TunestrPlayerContext.Provider>
+  </StreamSatsProvider>;
 }
 
 function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onStreamEnded, onAudioOnly }: { stream: TunestrStream; initialPosition: number; initialPlaying: boolean; onPlaybackChange: (position: number, playing: boolean) => void; onAnalyticsState: (playing: boolean) => void; onStreamEnded?: () => void; onAudioOnly?: (stream: TunestrStream) => void }) {
@@ -441,7 +444,7 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
   </div>;
 }
 
-function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onStreamEnded, ended, onAudioOnly, onSizeChange, onDock, onMinimize, onUnminimize, onRestore, onClose }: {
+function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onStreamEnded, onAudioOnly, onSizeChange, onDock, onMinimize, onUnminimize, onRestore, onClose }: {
   stream: VideoStream;
   docked: boolean;
   minimized: boolean;
@@ -451,7 +454,6 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
   onPlaybackChange: (position: number, playing: boolean) => void;
   onAnalyticsState: (playing: boolean) => void;
   onStreamEnded: () => void;
-  ended: boolean;
   onAudioOnly: (stream: TunestrStream) => void;
   onSizeChange: (size: PlayerSize) => void;
   onDock: () => void;
@@ -505,7 +507,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
           <div className="flex shrink-0 items-center gap-1">
             {!minimized && supportsAudioOnly(stream) && <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" title="Play this stream’s audio in the player bar" onClick={() => onAudioOnly(stream)}><Headphones aria-hidden="true" className="size-4" /><span>Audio</span></Button>}
             {!minimized && stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <PlayerZapButton key={stream.event.id} track={{ ...stream.track, artistPubkey: undefined, pubkey: stream.event.pubkey }} video className="size-9 text-primary" />}
-            {stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <StreamSatsControl stream={stream} minimized={minimized} barContainer={satsBar} ended={ended} />}
+            {stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <StreamSatsControl stream={stream} minimized={minimized} barContainer={satsBar} />}
             {!minimized && <div role="group" aria-label="Player size" className="flex items-center rounded-lg border border-border/70 bg-background/60 p-0.5">
               {(['small', 'medium', 'large'] as const).map(option => <button
                 key={option}

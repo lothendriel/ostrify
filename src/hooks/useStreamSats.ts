@@ -29,6 +29,7 @@ import {
   validateStreamAmount,
 } from '@/lib/streamSats';
 import { verifyPaymentPreimage } from '@/lib/bolt11';
+import { acquireStreamSatsLock, type StreamSatsLock } from '@/lib/streamSatsLock';
 
 export type StreamSatsStatus = 'idle' | 'starting' | 'active' | 'paused' | 'error';
 
@@ -156,6 +157,7 @@ export function useStreamSats({ stream, recipient, ended: streamEnded = false }:
   const stopRequestedRef = useRef(false);
   const stopMessageRef = useRef<string | undefined>(undefined);
   const prepAbortRef = useRef<AbortController | null>(null);
+  const lockRef = useRef<StreamSatsLock | null>(null);
   const mountedRef = useRef(true);
   const lastTickRef = useRef(0);
   const isStatus = useCallback((expected: StreamSatsStatus) => statusRef.current === expected, []);
@@ -176,8 +178,14 @@ export function useStreamSats({ stream, recipient, ended: streamEnded = false }:
     if (mountedRef.current) setStatus(next);
   }, []);
 
+  const releaseLock = useCallback(() => {
+    lockRef.current?.release();
+    lockRef.current = null;
+  }, []);
+
   const finalizeStop = useCallback((message?: string) => {
     const current = sessionRef.current;
+    releaseLock();
     if (!mountedRef.current) {
       activeSessionIdRef.current = null;
       sessionRef.current = null;
@@ -210,7 +218,7 @@ export function useStreamSats({ stream, recipient, ended: streamEnded = false }:
         description: `${current.paidSats.toLocaleString()} sats tipped in ${current.paidCount} ${current.paidCount === 1 ? 'payment' : 'payments'}.`,
       });
     }
-  }, [toast]);
+  }, [releaseLock, toast]);
 
   const stop = useCallback((message?: string) => {
     if (statusRef.current === 'idle' && !sessionRef.current) return;
@@ -320,13 +328,39 @@ export function useStreamSats({ stream, recipient, ended: streamEnded = false }:
     // Only a start that is still the current one may touch the status: a stop followed by a new
     // start replaces the controller, and the cancelled start must not reset the newer one.
     const isCurrentStart = () => prepAbortRef.current === controller;
+    let startLock: StreamSatsLock | null = null;
+    const releaseStartLock = () => {
+      if (startLock && lockRef.current === startLock) releaseLock();
+    };
     // Stop, or hiding the tab, can cancel a start that cannot be interrupted, such as a wallet prompt.
     // Return to the start form instead of leaving the control stuck on "starting".
     const cancelStart = () => {
+      releaseStartLock();
       if (isCurrentStart() && isStatus('starting')) applyStatus('idle');
     };
 
     try {
+      // A browser-wide lock keeps a second tab from starting another session for the same stream.
+      const lock = await acquireStreamSatsLock(currentStream.id, () => {
+        if (statusRef.current !== 'idle' || sessionRef.current) {
+          stop('Another tab started streaming sats for this stream.');
+        }
+      });
+      if (!lock) {
+        if (isCurrentStart() && isStatus('starting')) {
+          setError('Streaming sats is already running in another tab for this stream.');
+          applyStatus('idle');
+        }
+        return;
+      }
+      if (!isCurrentStart() || !canContinueStart()) {
+        lock.release();
+        cancelStart();
+        return;
+      }
+      startLock = lock;
+      lockRef.current = lock;
+
       const params = await resolveLnurlPay(currentRecipient.source, controller.signal, {
         shouldContinue: canContinueStart,
       });
@@ -371,6 +405,7 @@ export function useStreamSats({ stream, recipient, ended: streamEnded = false }:
       }
       applyStatus('active');
     } catch (caught) {
+      releaseStartLock();
       if (!mountedRef.current) return;
       if (!isCurrentStart()) return;
       if (controller.signal.aborted) {
@@ -582,6 +617,8 @@ export function useStreamSats({ stream, recipient, ended: streamEnded = false }:
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      lockRef.current?.release();
+      lockRef.current = null;
       activeSessionIdRef.current = null;
       stopRequestedRef.current = false;
       stopMessageRef.current = undefined;

@@ -9,8 +9,9 @@ const alertVariants = cva(
     variants: {
       variant: {
         default: "bg-card text-card-foreground",
+        // Fixed red steps keep destructive text at WCAG AA contrast on the card background of every palette.
         destructive:
-          "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 [&>svg]:text-current",
+          "bg-card text-red-600 dark:text-red-300 *:data-[slot=alert-description]:text-current [&>svg]:text-current",
       },
     },
     defaultVariants: {
