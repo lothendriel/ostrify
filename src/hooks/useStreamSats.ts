@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNostrLogin } from '@nostrify/react/login';
 import { useNostr } from '@nostrify/react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Nip47WalletError } from '@getalby/sdk/nwc';
 import { verifyEvent, type Event as NostrToolsEvent } from 'nostr-tools';
 import type { NPool } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -75,6 +76,9 @@ function newSessionId(): string {
 }
 
 function isUncertainPaymentError(error: unknown): boolean {
+  // The wallet said it is still processing the payment, so it may settle after the request has failed here.
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (cause instanceof Nip47WalletError && cause.code === 'PAYMENT_PENDING') return true;
   const message = error instanceof Error ? error.message.toLowerCase() : '';
   return message.includes('timed out')
     || message.includes('did not respond')

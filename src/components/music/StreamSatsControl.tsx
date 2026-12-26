@@ -278,19 +278,15 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
                   <div>
                     <p className="text-xs text-muted-foreground">Next payment</p>
                     <p className="font-medium tabular-nums">
-                      {sats.status === "starting"
-                        ? "Preparing…"
-                        : sats.status === "error"
-                          ? "Paused"
-                          : sats.status === "paused"
-                            ? "Paused"
-                            : sats.tabHidden
-                              ? "Tab hidden"
-                              : sats.paying
-                                ? "Paying…"
-                                : remainingMs <= 0
-                                  ? "Due now"
-                                  : formatRemaining(remainingMs)}
+                      {sats.status === "error" || sats.status === "paused"
+                        ? "Paused"
+                        : sats.tabHidden
+                          ? "Tab hidden"
+                          : sats.paying
+                            ? "Paying…"
+                            : remainingMs <= 0
+                              ? "Due now"
+                              : formatRemaining(remainingMs)}
                     </p>
                   </div>
                   <div>
@@ -303,11 +299,6 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
                     </p>
                   </div>
                 </div>
-                {sats.status === "starting" && (
-                  <p role="status" className="text-xs text-muted-foreground">
-                    Resolving the creator’s Lightning address and checking your wallet…
-                  </p>
-                )}
                 {active && sats.tabHidden && (
                   <p role="status" className="text-xs text-muted-foreground">
                     Payments pause while this tab is hidden. The countdown restarts when the tab is visible again.
@@ -383,7 +374,7 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
                 <Loader2 aria-hidden="true" className="size-5 animate-spin text-primary" />
                 <p className="text-sm font-medium">Starting streaming sats…</p>
                 <p className="text-xs text-muted-foreground">
-                  Checking {recipient?.name ?? "the creator"}’s Lightning address and preparing your wallet. No payment is made until the first minute is up.
+                  Resolving {recipient?.name ?? "the creator"}’s Lightning address and preparing your payment method. No payment is made until the first minute is up.
                 </p>
               </div>
               <Button type="button" variant="outline" className="w-full" onClick={() => sats.stop()}>
@@ -498,7 +489,7 @@ export function StreamSatsControl({ stream, minimized }: { stream: TunestrStream
               <div className="space-y-3 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
                 <p>
                   The creator is paid once per minute while the stream is live. The first payment happens after one
-                  minute; payments pause when this tab is hidden or the stream ends, and stop if a payment fails.
+                  minute. Payments pause while this tab is hidden, and stop when the stream ends or a payment fails.
                 </p>
                 <p>
                   Your wallet enforces the connection’s permissions and spending budget. Closing or reloading the page

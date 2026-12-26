@@ -36,6 +36,10 @@ function createClient(connectionString: string): NWCClient {
 }
 
 function paymentErrorMessage(error: unknown): string {
+  // A pending payment is not a failure: the wallet may still complete it.
+  if (error instanceof Nip47WalletError && error.code === 'PAYMENT_PENDING') {
+    return 'The wallet is still processing this payment.';
+  }
   const raw = error instanceof Error ? error.message.trim() : '';
   const lower = raw.toLowerCase();
   if (lower.includes('insufficient') || lower.includes('balance')) {
