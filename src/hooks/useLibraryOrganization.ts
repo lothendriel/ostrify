@@ -14,7 +14,7 @@ function withId(ids: string[], id: string, present: boolean): string[] {
 }
 
 /**
- * Account-scoped pins, playlist folders, and playlist tags stored only in this browser.
+ * Account-scoped pins and playlist tags stored only in this browser.
  * Kept local so existing kind 30003 bookmark sets stay fully compatible with other clients.
  */
 export function useLibraryOrganization() {
@@ -51,14 +51,6 @@ export function useLibraryOrganization() {
   const pinnedPlaylists = useMemo(() => new Set(organization.pinnedPlaylists), [organization.pinnedPlaylists]);
   const pinnedAlbums = useMemo(() => new Set(organization.pinnedAlbums), [organization.pinnedAlbums]);
 
-  const folders = useMemo(() => {
-    const names = new Set<string>();
-    for (const details of Object.values(organization.playlists)) {
-      if (details.folder) names.add(details.folder);
-    }
-    return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
-  }, [organization.playlists]);
-
   const tags = useMemo(() => {
     const names = new Set<string>();
     for (const details of Object.values(organization.playlists)) {
@@ -89,12 +81,11 @@ export function useLibraryOrganization() {
 
   const getPlaylistOrganization = useCallback((id: string): PlaylistOrganization => {
     const details = organization.playlists[id];
-    return { folder: details?.folder, tags: details?.tags ?? [] };
+    return { tags: details?.tags ?? [] };
   }, [organization.playlists]);
 
   const setPlaylistOrganization = useCallback((id: string, details: PlaylistOrganization) => {
     if (!id) return;
-    const folder = details.folder?.trim().slice(0, 40) || undefined;
     const seen = new Set<string>();
     const cleanedTags: string[] = [];
     for (const raw of details.tags) {
@@ -108,8 +99,8 @@ export function useLibraryOrganization() {
     }
     update(current => {
       const playlists = { ...current.playlists };
-      if (!folder && cleanedTags.length === 0) delete playlists[id];
-      else playlists[id] = folder ? { folder, tags: cleanedTags } : { tags: cleanedTags };
+      if (cleanedTags.length === 0) delete playlists[id];
+      else playlists[id] = { tags: cleanedTags };
       return { ...current, playlists };
     });
   }, [update]);
@@ -128,7 +119,6 @@ export function useLibraryOrganization() {
     organization,
     pinnedPlaylists,
     pinnedAlbums,
-    folders,
     tags,
     isPlaylistPinned: (id: string) => pinnedPlaylists.has(id),
     isAlbumPinned: (id: string) => pinnedAlbums.has(id),

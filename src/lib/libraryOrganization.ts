@@ -8,7 +8,6 @@ export const LIBRARY_ORGANIZATION_EVENT = 'ostrify-library-organization-update';
 export type CollectionSort = 'recent' | 'played' | 'az' | 'original';
 
 export interface PlaylistOrganization {
-  folder?: string;
   tags: string[];
 }
 
@@ -32,12 +31,6 @@ function cleanId(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed && trimmed.length <= 240 ? trimmed : undefined;
-}
-
-function cleanFolder(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim().slice(0, 40);
-  return trimmed || undefined;
 }
 
 function cleanTag(value: unknown): string | undefined {
@@ -83,10 +76,9 @@ function parseOrganization(value: unknown): LibraryOrganization {
     for (const [rawId, rawDetails] of Object.entries(value.playlists)) {
       const id = cleanId(rawId);
       if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype' || !isRecord(rawDetails)) continue;
-      const folder = cleanFolder(rawDetails.folder);
       const tags = cleanTags(rawDetails.tags);
-      if (!folder && tags.length === 0) continue;
-      playlists[id] = folder ? { folder, tags } : { tags };
+      if (tags.length === 0) continue;
+      playlists[id] = { tags };
     }
   }
   return {
