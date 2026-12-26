@@ -38,7 +38,7 @@ export function hashTrackIds(ids: readonly string[]): string {
   return `${ids.length}:${bytesToHex(sha256(new TextEncoder().encode(encoded)))}`;
 }
 
-export function useTracksByIds(ids: string[] | undefined, enabled = true, additionalRelays: string[] = [], sessionScope?: string) {
+export function useTracksByIds(ids: string[] | undefined, enabled = true, additionalRelays: string[] = [], sessionScope?: string, staleTime?: number) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const key = hashTrackIds(ids ?? []);
@@ -150,7 +150,7 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
       return { tracks, unavailable: ids.length - tracks.length };
     },
     enabled: enabled && !!ids?.length,
-    staleTime: sessionScope ? Infinity : 0,
+    staleTime: staleTime ?? (sessionScope ? Infinity : 0),
     refetchOnMount: sessionScope ? false : true,
     refetchOnWindowFocus: sessionScope ? false : undefined,
   });

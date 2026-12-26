@@ -14,6 +14,8 @@ export interface ParsedLyrics {
 
 /** Lyrics larger than this are ignored to keep the browser responsive. */
 export const MAX_LYRICS_LENGTH = 200_000;
+/** A lyrics or transcript download is cut off beyond this many bytes, before it is decoded. */
+export const MAX_LYRICS_BYTES = 1_000_000;
 
 const LRC_STAMP = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const CUE_TIME = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/;

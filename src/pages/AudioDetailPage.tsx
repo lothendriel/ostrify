@@ -27,7 +27,8 @@ import { fetchWavlakeTrack, wavlakeTrackUrl } from "@/hooks/useWavlake";
 import { AUDIO_EXT_RE, fountainShowGuid, formatDuration, sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { DROPS_MUSIC_RELAY } from "@/lib/sources";
-import { decodeAudioDetailFallback } from "@/lib/audioDetail";
+import { decodeAudioDetailFallback, formatPlaybackTimestamp, parseAudioStart } from "@/lib/audioDetail";
+import { playTrackFrom } from "@/lib/queue";
 import { fetchRadioStationDetails, RADIO_STATION_ID } from "@/lib/radio";
 
 function resolveTuneStrId(id: string): string {
@@ -142,6 +143,9 @@ function sourceHref(track: Track, bookId?: string): string | undefined {
 
 export default function AudioDetailPage() {
   const [searchParams] = useSearchParams();
+  // `?t=` links (for example from a lyrics search) point at a moment in the audio. Opening the
+  // page only shows that moment; nothing plays until the user asks.
+  const requestedStart = parseAudioStart(searchParams.get("t"));
   const compressedFallback = useMemo(() => decodeAudioDetailFallback(searchParams.get("fallback")), [searchParams]);
   const radioIdParam = searchParams.get("radio");
   const legacyRadioId = /^radio-browser:([\da-f-]{36})$/i.exec(searchParams.get("track") ?? "")?.[1];
@@ -310,6 +314,12 @@ export default function AudioDetailPage() {
   const track = wavlakeDetailQuery.data ?? trackWithPodcastShow;
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
+  const isLiveRadio = track.source === "radio-browser";
+  // A start position plays this track from that moment. The rest of the queue is kept, as with Play.
+  const playFrom = (seconds: number) => {
+    if (isLiveRadio) player.playStation(track);
+    else playTrackFrom(player, track, seconds);
+  };
   const source = sourceLabel(track);
   const externalSource = sourceHref(track, book?.catalogId);
   const bookLink = librivoxChapter?.isBookLink || gutenbergChapter?.isBookLink;
@@ -358,7 +368,8 @@ export default function AudioDetailPage() {
     <PageStatusBadge issues={pageIssues} onRetry={() => radioStation.refetch()} isRetrying={radioStation.isFetching} />
 
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" className="rounded-full" onClick={() => isCurrent ? player.togglePlay() : track.source === 'radio-browser' ? player.playStation(track) : player.playTrack(track)}><span className="mr-2">{isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}</span>{isPlaying ? "Pause" : "Play"}</Button>
+      <Button type="button" className="rounded-full" onClick={() => isCurrent ? player.togglePlay() : isLiveRadio ? player.playStation(track) : player.playTrack(track)}><span className="mr-2">{isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}</span>{isPlaying ? "Pause" : "Play"}</Button>
+      {requestedStart !== undefined && !isLiveRadio && <Button type="button" variant="outline" className="rounded-full" onClick={() => playFrom(requestedStart)}><span className="mr-2"><Play className="size-4 fill-current" aria-hidden="true" /></span>Play from {formatPlaybackTimestamp(requestedStart)}</Button>}
       {track.source === "radio-browser" && <RadioFavoriteButton track={track} station={radioStation.data?.station} className="size-10" iconClassName="size-5" />}
       {track.kind === "music" && track.source !== "tunestr" && track.source !== "radio-browser" && <LikeButton trackId={track.id} />}
       {track.kind === "podcast" && <PodcastEpisodeSaveButton track={track} showLabel />}
@@ -381,8 +392,8 @@ export default function AudioDetailPage() {
       <p className="text-xs leading-relaxed text-muted-foreground">Streams may be offline, region-restricted, or incompatible with your browser.</p>
     </section>}
     {lyrics.data && <section aria-labelledby="lyrics-heading" className="max-w-2xl space-y-3 rounded-2xl border border-border/60 bg-card/60 p-5 sm:p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="lyrics-heading" className="text-xl font-bold">Lyrics</h2>{lyrics.data.synced && <p className="text-xs text-muted-foreground">{isCurrent ? "Follows playback. Select a line to jump to it." : "Synced lyrics. Play the track to follow along."}</p>}</div>
-      <SyncedLyrics lyrics={lyrics.data} position={isCurrent ? player.progress : 0} onSeek={player.seek} canSeek={isCurrent && !player.videoActive} />
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="lyrics-heading" className="text-xl font-bold">Lyrics</h2>{lyrics.data.synced && <p className="text-xs text-muted-foreground">{isCurrent ? "Follows playback. Select a line to jump to it." : requestedStart !== undefined ? "Showing the line this link points to. Select a line to play from it." : "Synced lyrics. Select a line to play from it."}</p>}</div>
+      <SyncedLyrics lyrics={lyrics.data} position={isCurrent ? player.progress : requestedStart ?? 0} onSeek={playFrom} canSeek={!player.videoActive} />
     </section>}
     {track.topics.length > 0 && <section aria-label="Audio tags" className="flex flex-wrap gap-2">{track.topics.slice(0, 12).map(topic => <span key={topic} className="rounded-full bg-secondary px-3 py-1 text-xs text-muted-foreground">{topic.startsWith("#") ? topic : `#${topic}`}</span>)}</section>}
     {track.kind === "podcast" && <section className="rounded-xl border border-border/60 p-4"><h2 className="font-semibold">Podcast episode</h2><p className="mt-1 text-sm text-muted-foreground">Explore the show for more episodes.</p>{fountainGuid && <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">View podcast show</Link>}{podcastIndexShowId && <Link to={`/podcasts?source=directory&show=${encodeURIComponent(podcastIndexShowId)}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">View podcast show</Link>}{!fountainGuid && !podcastIndexShowId && (/^[0-9a-f]{64}$/i.test(track.pubkey) ? <Link to={`/podcasts/show/${track.pubkey.toLowerCase()}`} className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">View podcast show</Link> : <Link to="/podcasts" className="mt-2 inline-block text-sm font-semibold text-primary hover:underline">Browse podcasts</Link>)}</section>}

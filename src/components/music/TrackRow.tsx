@@ -10,6 +10,7 @@ import { streamCollectionFor } from "@/hooks/useTunestrStreams";
 import { AddToPlaylistMenu } from "./AddToPlaylistMenu";
 import { ArtistLink } from "./ArtistLink";
 import { QueueActionsMenu } from "./QueueActionsMenu";
+import { HighlightText } from "@/components/search/HighlightText";
 import { Link } from "react-router-dom";
 import { audioDetailPath } from "@/lib/audioDetail";
 
@@ -37,13 +38,16 @@ interface TrackRowProps {
   markers?: ReactNode;
   /** Called when the row is clicked or starts being dragged. */
   onActivate?: () => void;
+  /** Search terms to mark in the title. */
+  highlightTerms?: string[];
 }
 
-export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, removeLabel = "Remove from playlist", onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction, markers, onActivate }: TrackRowProps) {
+export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, removeLabel = "Remove from playlist", onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction, markers, onActivate, highlightTerms }: TrackRowProps) {
   const player = usePlayer();
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
   const isLocal = isLocalTrack(track);
+  const title = highlightTerms?.length ? <HighlightText text={track.title} terms={highlightTerms} /> : track.title;
 
   const handlePlay = () => {
     onActivate?.();
@@ -97,8 +101,8 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             {isLocal
-              ? <span className={cn("block min-w-0 truncate font-medium", isCurrent && "text-primary")} title={track.title}>{track.title}</span>
-              : <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("block min-w-0 truncate font-medium hover:underline focus-visible:underline", isCurrent && "text-primary")} title={`View details for ${track.title}`}>{track.title}</Link>}
+              ? <span className={cn("block min-w-0 truncate font-medium", isCurrent && "text-primary")} title={track.title}>{title}</span>
+              : <Link to={audioDetailPath(track)} onClick={event => event.stopPropagation()} className={cn("block min-w-0 truncate font-medium hover:underline focus-visible:underline", isCurrent && "text-primary")} title={`View details for ${track.title}`}>{title}</Link>}
             {markers}
           </div>
           <div className="truncate text-sm text-muted-foreground">

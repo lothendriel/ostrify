@@ -2,6 +2,26 @@ import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from
 import { sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 
+/**
+ * The `?t=` start time of an audio link, in whole seconds. Anything that is not a finite,
+ * non-negative number (missing, blank, negative, `Infinity`, `NaN`) is ignored.
+ */
+export function parseAudioStart(value: string | null): number | undefined {
+  if (!value?.trim()) return undefined;
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds < 0) return undefined;
+  return Math.floor(seconds);
+}
+
+/** A start time for display, as `m:ss` or `h:mm:ss`. */
+export function formatPlaybackTimestamp(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = (total % 60).toString().padStart(2, "0");
+  return hours > 0 ? `${hours}:${minutes.toString().padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
+}
+
 /** Create a source-agnostic route with a safe metadata fallback if a source is offline. */
 const MAX_PACKED_AUDIO_DETAIL_LENGTH = 12000;
 
