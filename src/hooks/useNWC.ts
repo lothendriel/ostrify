@@ -35,6 +35,28 @@ function createClient(connectionString: string): NWCClient {
   return new NWCClient({ nostrWalletConnectUrl: connectionString, requireSecret: true });
 }
 
+export class NWCPaymentError extends Error {
+  /** Whether the payment request was sent to the wallet. When it was, the payment may have gone through. */
+  readonly requestSent: boolean;
+  /** Whether the outcome is unknown: the wallet may still have paid even though no confirmation arrived. */
+  readonly uncertain: boolean;
+
+  constructor(message: string, options: { cause: unknown; requestSent: boolean; uncertain: boolean }) {
+    super(message, { cause: options.cause });
+    this.name = 'NWCPaymentError';
+    this.requestSent = options.requestSent;
+    this.uncertain = options.uncertain;
+  }
+}
+
+function paymentOutcomeUncertain(error: unknown, requestSent: boolean): boolean {
+  if (!requestSent) return false;
+  // A NIP-47 error reply is the wallet answering that the payment did not go through.
+  // PAYMENT_PENDING, a timeout, or a lost or unreadable reply leaves the outcome open.
+  if (error instanceof Nip47WalletError) return error.code === 'PAYMENT_PENDING';
+  return true;
+}
+
 function paymentErrorMessage(error: unknown): string {
   // A pending payment is not a failure: the wallet may still complete it.
   if (error instanceof Nip47WalletError && error.code === 'PAYMENT_PENDING') {
@@ -175,8 +197,10 @@ export function useNWCInternal() {
     }
 
     let client: NWCClient | undefined;
+    let requestSent = false;
     try {
       client = createClient(connection.connectionString);
+      requestSent = true;
       const response = await withTimeout(
         client.payInvoice({ invoice }),
         NWC_PAYMENT_TIMEOUT_MS,
@@ -187,7 +211,11 @@ export function useNWCInternal() {
       }
       return { preimage: response.preimage };
     } catch (error) {
-      throw new Error(paymentErrorMessage(error), { cause: error });
+      throw new NWCPaymentError(paymentErrorMessage(error), {
+        cause: error,
+        requestSent,
+        uncertain: paymentOutcomeUncertain(error, requestSent),
+      });
     } finally {
       try { client?.close(); } catch { /* The payment result is already known. */ }
     }

@@ -11,7 +11,7 @@ import { useInvoiceSettled } from "@/hooks/useInvoiceSettled";
 import { useInvoiceExpired } from "@/hooks/useInvoiceExpired";
 import { usePaymentMethod } from "@/hooks/usePaymentMethod";
 import { useOptionalNWC } from "@/hooks/useNWCContext";
-import type { NWCConnection } from "@/hooks/useNWC";
+import { NWCPaymentError, type NWCConnection } from "@/hooks/useNWC";
 import { assertInvoiceAmount, invoiceExpiresAt, verifyPaymentPreimage } from "@/lib/bolt11";
 import {
   getBrowserWallet,
@@ -34,6 +34,15 @@ import { QRCodeCanvas } from "@/components/ui/qrcode";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const HEX_KEY = /^[0-9a-f]{64}$/i;
+const DOUBLE_PAY_WARNING = "Check your wallet’s history before trying again to avoid paying twice.";
+
+/** Describe a failed payment: the wallet's own message, plus a warning when the outcome is unknown. */
+function paymentFailureDescription(error: unknown, uncertain: boolean, fallback: string): string {
+  const detail = error instanceof Error ? error.message.trim() : "";
+  if (!uncertain) return detail || fallback;
+  if (/check your wallet/i.test(detail)) return detail;
+  return detail ? `${detail} ${DOUBLE_PAY_WARNING}` : DOUBLE_PAY_WARNING;
+}
 const AMOUNTS = [21, 100, 500, 1000];
 const ARTIST_ZAP_MESSAGE = "I was listening to your audio on Ostrify. Love it!";
 const PROFILE_TIP_MESSAGE = "Thanks for the music! Tipped from your Ostrify profile.";
@@ -396,7 +405,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       if (paymentRequested && session === dialogSession.current) setPaymentUncertain(true);
       toast({
         title: paymentRequested ? "Payment not confirmed" : walletRequested ? "Could not connect to your Lightning wallet" : "This invoice cannot be paid",
-        description: paymentRequested ? "Check your wallet’s history before trying again to avoid paying twice." : error instanceof Error ? error.message : "You can still pay the invoice manually.",
+        description: paymentFailureDescription(error, paymentRequested, "You can still pay the invoice manually."),
         variant: "destructive",
       });
     } finally {
@@ -408,25 +417,27 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const payWithNwc = async (connection: NWCConnection) => {
     if (!invoice || paymentPending.current || !nwc) return;
     const session = dialogSession.current;
-    let paymentRequested = false;
     paymentPending.current = true;
     setIsPaying(true);
     try {
       // Check again immediately before handing an untrusted invoice to a wallet.
       const decoded = assertInvoiceAmount(invoice, Number(amount) * 1000);
       if (!decoded.paymentHash || !/^[0-9a-f]{64}$/i.test(decoded.paymentHash)) throw new Error("This invoice has no valid payment hash.");
-      paymentRequested = true;
       await nwc.sendPayment(connection, invoice, Number(amount) * 1000);
       paymentPending.current = false;
       confirmPayment(invoice);
       if (session === dialogSession.current) close(false);
       toast({ title: "Payment sent", description: `${connection.alias} confirmed the payment.` });
     } catch (error) {
-      if (session !== dialogSession.current && !paymentRequested) return;
-      if (paymentRequested && session === dialogSession.current) setPaymentUncertain(true);
+      // The wallet reports whether the payment request was sent, so a rejected invoice or an
+      // unreadable connection string is not mistaken for a payment that may have gone through.
+      const sent = error instanceof NWCPaymentError && error.requestSent;
+      const uncertain = error instanceof NWCPaymentError && error.uncertain;
+      if (session !== dialogSession.current && !sent) return;
+      if (uncertain && session === dialogSession.current) setPaymentUncertain(true);
       toast({
-        title: paymentRequested ? "Payment not confirmed" : "This invoice cannot be paid",
-        description: paymentRequested ? "Check your wallet’s history before trying again to avoid paying twice." : error instanceof Error ? error.message : "Please try again.",
+        title: uncertain ? "Payment not confirmed" : sent ? "Payment failed" : "This invoice cannot be paid",
+        description: paymentFailureDescription(error, uncertain, "Please try again."),
         variant: "destructive",
       });
     } finally {

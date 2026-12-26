@@ -110,23 +110,16 @@ function StreamSatsBar({ sats, onExpand }: { sats: ReturnType<typeof useStreamSa
       )}
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-        <span
-          className={cn(
-            "flex items-center gap-1.5 font-medium",
-            status === "active" && "text-primary",
-            (status === "paused" || status === "starting") && "text-amber-700 dark:text-amber-300",
-            status === "error" && "text-destructive",
-          )}
-        >
+        <span className="flex items-center gap-1.5 font-medium">
           {status === "active" && (
-            <span aria-hidden="true" className="relative flex size-2 shrink-0">
+            <span aria-hidden="true" className="relative flex size-2 shrink-0 text-primary">
               <span className="absolute inline-flex size-full rounded-full bg-current opacity-60 motion-safe:animate-ping" />
               <span className="relative inline-flex size-2 rounded-full bg-current" />
             </span>
           )}
-          {status === "starting" && <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />}
-          {status === "paused" && <Pause aria-hidden="true" className="size-3.5 shrink-0" />}
-          {status === "error" && <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />}
+          {status === "starting" && <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin text-amber-700 dark:text-amber-300" />}
+          {status === "paused" && <Pause aria-hidden="true" className="size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />}
+          {status === "error" && <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />}
           {status === "active" ? <span className="sr-only">Active</span> : statusLabel(status)}
         </span>
         {session && (
@@ -198,7 +191,7 @@ function TipRow({ tip }: { tip: StreamTipRecord }) {
         <span className="tabular-nums">{time}</span>
         {tip.note && <span className="truncate" title={tip.note}>{tip.note}</span>}
       </span>
-      <span className={cn("shrink-0 font-medium tabular-nums", tip.status !== "paid" && "text-destructive")}>{label}</span>
+      <span className="shrink-0 font-medium tabular-nums">{label}</span>
     </li>
   );
 }
@@ -209,15 +202,17 @@ function TipRow({ tip }: { tip: StreamTipRecord }) {
  * While a session runs, its minimized form is a slim bar rendered into the element
  * the player passes as `barContainer`, so the dialog can be put away while watching.
  */
-export function StreamSatsControl({ stream, minimized, barContainer }: {
+export function StreamSatsControl({ stream, minimized, barContainer, ended }: {
   stream: TunestrStream;
   minimized: boolean;
   /** Element in the player card that the minimized session bar is rendered into. */
   barContainer?: HTMLElement | null;
+  /** The player saw the stream's video end. */
+  ended?: boolean;
 }) {
   const nwc = useNWC();
   const recipient = useStreamSatsRecipient(stream);
-  const sats = useStreamSats({ stream, recipient });
+  const sats = useStreamSats({ stream, recipient, ended });
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("21");
   const [selectedIdentity, setSelectedIdentity] = useState("");
@@ -320,13 +315,15 @@ export function StreamSatsControl({ stream, minimized, barContainer }: {
         "h-9 shrink-0 rounded-full",
         running && session
           ? cn(
+            // The label stays in the normal text colour so it keeps its contrast on the tinted pill;
+            // the border and the status icon carry the colour.
             "gap-1.5 px-2.5 text-xs font-semibold",
-            sats.status === "active" && "border-primary/50 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
-            (sats.status === "paused" || sats.status === "starting") && "border-amber-500/50 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 hover:text-amber-700 dark:text-amber-300 dark:hover:text-amber-300",
-            sats.status === "error" && "border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive",
+            sats.status === "active" && "border-primary/50 bg-primary/10 hover:bg-primary/15",
+            (sats.status === "paused" || sats.status === "starting") && "border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/15",
+            sats.status === "error" && "border-destructive/50 bg-destructive/10 hover:bg-destructive/15",
           )
           : sats.status === "starting"
-            ? "size-9 gap-1.5 border-amber-500/50 bg-amber-500/10 p-0 text-amber-700 hover:bg-amber-500/15 hover:text-amber-700 dark:text-amber-300 dark:hover:text-amber-300"
+            ? "size-9 gap-1.5 border-amber-500/50 bg-amber-500/10 p-0 hover:bg-amber-500/15"
             : "size-9 gap-1.5 p-0 text-muted-foreground hover:text-foreground",
       )}
       aria-label={triggerLabel}
@@ -336,20 +333,20 @@ export function StreamSatsControl({ stream, minimized, barContainer }: {
       {running && session ? (
         <>
           {sats.status === "active" && (
-            <span aria-hidden="true" className="relative flex size-2 shrink-0">
+            <span aria-hidden="true" className="relative flex size-2 shrink-0 text-primary">
               <span className="absolute inline-flex size-full rounded-full bg-current opacity-60 motion-safe:animate-ping" />
               <span className="relative inline-flex size-2 rounded-full bg-current" />
             </span>
           )}
-          {sats.status === "starting" && <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />}
-          {sats.status === "paused" && <Pause aria-hidden="true" className="size-3.5 shrink-0" />}
-          {sats.status === "error" && <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />}
+          {sats.status === "starting" && <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin text-amber-700 dark:text-amber-300" />}
+          {sats.status === "paused" && <Pause aria-hidden="true" className="size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />}
+          {sats.status === "error" && <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />}
           <span className="tabular-nums">{minimized ? session.amountSats : `${session.amountSats}/min`}</span>
           {sats.paying && !minimized && <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />}
         </>
       ) : sats.status === "starting" ? (
         <>
-          <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+          <Loader2 aria-hidden="true" className="size-4 animate-spin text-amber-700 dark:text-amber-300" />
           <span className="sr-only">Starting streaming sats</span>
         </>
       ) : (

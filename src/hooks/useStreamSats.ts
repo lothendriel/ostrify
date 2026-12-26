@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNostrLogin } from '@nostrify/react/login';
 import { useNostr } from '@nostrify/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Nip47WalletError } from '@getalby/sdk/nwc';
 import { verifyEvent, type Event as NostrToolsEvent } from 'nostr-tools';
 import type { NPool } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNWC } from '@/hooks/useNWCContext';
+import { NWCPaymentError } from '@/hooks/useNWC';
 import { usePaymentMethod, type PaymentRecipient } from '@/hooks/usePaymentMethod';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useToast } from '@/hooks/useToast';
@@ -64,6 +64,8 @@ export interface StreamSatsSummary {
 interface UseStreamSatsOptions {
   stream: TunestrStream | null;
   recipient?: PaymentRecipient;
+  /** The player saw the stream's video end. */
+  ended?: boolean;
 }
 
 const MISSED_TIP_TOLERANCE_MS = 45_000;
@@ -76,9 +78,10 @@ function newSessionId(): string {
 }
 
 function isUncertainPaymentError(error: unknown): boolean {
-  // The wallet said it is still processing the payment, so it may settle after the request has failed here.
-  const cause = error instanceof Error ? error.cause : undefined;
-  if (cause instanceof Nip47WalletError && cause.code === 'PAYMENT_PENDING') return true;
+  // A connected NWC wallet classifies its own failures: a wallet reply means the payment failed,
+  // while a timeout, a pending payment or a lost reply leaves the outcome open.
+  if (error instanceof NWCPaymentError) return error.uncertain;
+  // Browser wallets report through plain errors, so fall back to their wording.
   const message = error instanceof Error ? error.message.toLowerCase() : '';
   return message.includes('timed out')
     || message.includes('did not respond')
@@ -96,17 +99,20 @@ function revisionSaysEnded(event: NostrToolsEvent): boolean {
   return status === 'ended';
 }
 
+/** What the relays say about a stream: `unknown` means the check could not reach them. */
+type StreamEndState = 'live' | 'ended' | 'unknown';
+
 /**
  * Check whether the stream event, or a newer revision of it on the relays, says the stream has ended.
  *
  * NIP-53 (kind 30311) and NIP-94 (kind 1053) streams are both published again with the same `d` tag
  * when they end. An event without a `d` tag has no revisions to look up, so it counts as still live.
  */
-async function streamHasEnded(nostr: NPool, event: NostrToolsEvent, signal: AbortSignal): Promise<boolean> {
-  if (!LIVE_EVENT_KINDS.includes(event.kind)) return false;
-  if (revisionSaysEnded(event)) return true;
+async function streamEndState(nostr: NPool, event: NostrToolsEvent, signal: AbortSignal): Promise<StreamEndState> {
+  if (!LIVE_EVENT_KINDS.includes(event.kind)) return 'live';
+  if (revisionSaysEnded(event)) return 'ended';
   const identifier = event.tags.find(([name]) => name === 'd')?.[1];
-  if (!identifier) return false;
+  if (!identifier) return 'live';
   try {
     const querySignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     const events = await nostr.query(
@@ -116,15 +122,15 @@ async function streamHasEnded(nostr: NPool, event: NostrToolsEvent, signal: Abor
     const latest = events
       .filter((candidate) => verifyEvent(candidate))
       .sort((a, b) => b.created_at - a.created_at)[0];
-    if (!latest) return false;
-    return revisionSaysEnded(latest);
+    if (!latest) return 'live';
+    return revisionSaysEnded(latest) ? 'ended' : 'live';
   } catch (error) {
     if (signal.aborted) throw error;
-    return false;
+    return 'unknown';
   }
 }
 
-export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
+export function useStreamSats({ stream, recipient, ended: streamEnded = false }: UseStreamSatsOptions) {
   const { user } = useCurrentUser();
   const { logins } = useNostrLogin();
   const { nostr } = useNostr();
@@ -160,9 +166,9 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
   // Only a local nsec can sign a NIP-57 zap request every minute without prompting the user.
   const canSignSilently = logins[0]?.type === 'nsec';
 
-  const latestRef = useRef({ stream, recipient, user, canSignSilently, relays, nwc, nostr });
+  const latestRef = useRef({ stream, recipient, user, canSignSilently, relays, nwc, nostr, streamEnded });
   useEffect(() => {
-    latestRef.current = { stream, recipient, user, canSignSilently, relays, nwc, nostr };
+    latestRef.current = { stream, recipient, user, canSignSilently, relays, nwc, nostr, streamEnded };
   });
 
   const applyStatus = useCallback((next: StreamSatsStatus) => {
@@ -284,7 +290,7 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
       return;
     }
     // NIP-94 streams are treated as live until an ended revision says otherwise, so check the event itself.
-    if (currentStream.event && revisionSaysEnded(currentStream.event)) {
+    if (latestRef.current.streamEnded || (currentStream.event && revisionSaysEnded(currentStream.event))) {
       setError('This stream has ended.');
       return;
     }
@@ -311,10 +317,13 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
     applyStatus('starting');
 
     const canContinueStart = () => isStatus('starting') && !controller.signal.aborted;
+    // Only a start that is still the current one may touch the status: a stop followed by a new
+    // start replaces the controller, and the cancelled start must not reset the newer one.
+    const isCurrentStart = () => prepAbortRef.current === controller;
     // Stop, or hiding the tab, can cancel a start that cannot be interrupted, such as a wallet prompt.
     // Return to the start form instead of leaving the control stuck on "starting".
     const cancelStart = () => {
-      if (isStatus('starting')) applyStatus('idle');
+      if (isCurrentStart() && isStatus('starting')) applyStatus('idle');
     };
 
     try {
@@ -363,6 +372,7 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
       applyStatus('active');
     } catch (caught) {
       if (!mountedRef.current) return;
+      if (!isCurrentStart()) return;
       if (controller.signal.aborted) {
         cancelStart();
         return;
@@ -382,7 +392,11 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
     if (!currentSession || !sessionId || statusRef.current !== 'active' || inFlightRef.current) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
-    const { stream: currentStream, recipient: currentRecipient, user: currentUser, canSignSilently: silentSigner, relays: currentRelays, nwc: currentNwc, nostr: currentNostr } = latestRef.current;
+    const { stream: currentStream, recipient: currentRecipient, user: currentUser, canSignSilently: silentSigner, relays: currentRelays, nwc: currentNwc, nostr: currentNostr, streamEnded: currentStreamEnded } = latestRef.current;
+    if (currentStreamEnded) {
+      stop('This stream has ended. Streaming sats stopped.');
+      return;
+    }
     if (!currentStream || !currentStream.isLive) {
       stop('This stream is no longer live. Streaming sats stopped.');
       return;
@@ -405,9 +419,14 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
 
     try {
       if (currentStream.event) {
-        const ended = await streamHasEnded(currentNostr, currentStream.event, controller.signal);
-        if (ended) {
+        const endState = await streamEndState(currentNostr, currentStream.event, controller.signal);
+        if (endState === 'ended') {
           if (activeSessionIdRef.current === sessionId) stop('This stream has ended. Streaming sats stopped.');
+          return;
+        }
+        if (endState === 'unknown') {
+          // Without a relay answer the stream may already be over, so pause instead of tipping.
+          pauseWithError(sessionId, 'Could not confirm this stream is still live. Streaming sats paused.');
           return;
         }
         if (!isStillActive()) return;
@@ -552,6 +571,12 @@ export function useStreamSats({ stream, recipient }: UseStreamSatsOptions) {
       stop('This stream is no longer live. Streaming sats stopped.');
     }
   }, [streamLive, stop]);
+
+  useEffect(() => {
+    if (streamEnded && statusRef.current !== 'idle') {
+      stop('This stream has ended. Streaming sats stopped.');
+    }
+  }, [streamEnded, stop]);
 
   useEffect(() => {
     mountedRef.current = true;

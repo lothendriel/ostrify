@@ -145,6 +145,7 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
   const previousLocation = useRef(location);
   const [saved] = useState(() => restoreVideoPlayer(owner));
   const [stream, setStream] = useState<VideoStream | null>(saved?.stream ?? null);
+  const [streamEnded, setStreamEnded] = useState(false);
   const [audioOnly, setAudioOnly] = useState(false);
   const [playback, setPlayback] = useState<'playing' | 'paused' | 'unknown'>('unknown');
   const audioPlayer = useContext(PlayerContext);
@@ -249,13 +250,15 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
     initialPlaying={saved?.stream.id === stream.id && restored ? saved.playing : true}
     onPlaybackChange={savePlayback}
     onAnalyticsState={playing => playing ? videoAnalyticsRef.current?.onPlaying() : videoAnalyticsRef.current?.onStopped()}
+    onStreamEnded={() => setStreamEnded(true)}
+    ended={streamEnded}
     onAudioOnly={startAudioOnly}
     onSizeChange={setSize}
     onDock={() => { setMinimized(false); setDocked(true); }}
     onMinimize={() => { setDocked(true); setMinimized(true); }}
     onUnminimize={() => setMinimized(false)}
     onRestore={() => { setMinimized(false); setDocked(false); }}
-    onClose={() => { saveVideoPlayer(owner, null); setVideoActive?.(false); setAudioOnly(false); setPlayback('unknown'); setMinimized(false); setDocked(true); setStream(null); }}
+    onClose={() => { saveVideoPlayer(owner, null); setVideoActive?.(false); setAudioOnly(false); setPlayback('unknown'); setMinimized(false); setDocked(true); setStreamEnded(false); setStream(null); }}
   />;
 
   const openVideo = (nextStream: VideoStream) => {
@@ -265,6 +268,7 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
     setRestored(false);
     playbackRef.current = { position: 0, playing: true };
     setPlayback('unknown');
+    setStreamEnded(false);
     setStream(nextStream);
     setMinimized(false);
     setSize('small');
@@ -277,7 +281,7 @@ function TunestrPlayerSession({ children, owner }: { children: ReactNode; owner:
   </TunestrPlayerContext.Provider>;
 }
 
-function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onAudioOnly }: { stream: TunestrStream; initialPosition: number; initialPlaying: boolean; onPlaybackChange: (position: number, playing: boolean) => void; onAnalyticsState: (playing: boolean) => void; onAudioOnly?: (stream: TunestrStream) => void }) {
+function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onStreamEnded, onAudioOnly }: { stream: TunestrStream; initialPosition: number; initialPlaying: boolean; onPlaybackChange: (position: number, playing: boolean) => void; onAnalyticsState: (playing: boolean) => void; onStreamEnded?: () => void; onAudioOnly?: (stream: TunestrStream) => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -422,7 +426,7 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
       onSeeking={() => onAnalyticsState(false)}
       onSeeked={event => { if (!event.currentTarget.paused && event.currentTarget.readyState >= 3) onAnalyticsState(true); }}
       onPause={event => { onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); }}
-      onEnded={event => { onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); }}
+      onEnded={event => { onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); onStreamEnded?.(); }}
       onError={event => { setLoading(false); onAnalyticsState(false); onPlaybackChange(stream.isLive ? 0 : event.currentTarget.currentTime, false); setError('This video could not be loaded. Check the source or try again.'); }} />
     {error || autoplayBlocked
       ? <div role="status" className="absolute inset-x-3 bottom-14 rounded-lg bg-black/80 p-3 text-sm text-white">{error || 'Press play to resume this video.'}</div>
@@ -437,7 +441,7 @@ function TunestrVideoSurface({ stream, initialPosition, initialPlaying, onPlayba
   </div>;
 }
 
-function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onAudioOnly, onSizeChange, onDock, onMinimize, onUnminimize, onRestore, onClose }: {
+function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, initialPlaying, onPlaybackChange, onAnalyticsState, onStreamEnded, ended, onAudioOnly, onSizeChange, onDock, onMinimize, onUnminimize, onRestore, onClose }: {
   stream: VideoStream;
   docked: boolean;
   minimized: boolean;
@@ -446,6 +450,8 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
   initialPlaying: boolean;
   onPlaybackChange: (position: number, playing: boolean) => void;
   onAnalyticsState: (playing: boolean) => void;
+  onStreamEnded: () => void;
+  ended: boolean;
   onAudioOnly: (stream: TunestrStream) => void;
   onSizeChange: (size: PlayerSize) => void;
   onDock: () => void;
@@ -499,7 +505,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
           <div className="flex shrink-0 items-center gap-1">
             {!minimized && supportsAudioOnly(stream) && <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 px-3" title="Play this stream’s audio in the player bar" onClick={() => onAudioOnly(stream)}><Headphones aria-hidden="true" className="size-4" /><span>Audio</span></Button>}
             {!minimized && stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <PlayerZapButton key={stream.event.id} track={{ ...stream.track, artistPubkey: undefined, pubkey: stream.event.pubkey }} video className="size-9 text-primary" />}
-            {stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <StreamSatsControl stream={stream} minimized={minimized} barContainer={satsBar} />}
+            {stream.format !== 'odysee' && stream.event && verifyEvent(stream.event) && <StreamSatsControl stream={stream} minimized={minimized} barContainer={satsBar} ended={ended} />}
             {!minimized && <div role="group" aria-label="Player size" className="flex items-center rounded-lg border border-border/70 bg-background/60 p-0.5">
               {(['small', 'medium', 'large'] as const).map(option => <button
                 key={option}
@@ -523,8 +529,8 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
           {stream.format === 'odysee' && odysee
             ? <iframe src={odysee.embed} title={`${stream.title} — Odysee player`} sandbox="allow-scripts allow-same-origin allow-presentation" referrerPolicy="no-referrer" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen className="aspect-video w-full border-0 bg-black" />
             : stream.format === 'n94' && stream.event && stream.variant
-              ? <Suspense fallback={<div role="status" className="aspect-video w-full bg-black" aria-label="Loading TuneStr player" />}><N94StreamPlayer key={stream.id} event={stream.event} variant={stream.variant} initialPlaying={initialPlaying} onPlaybackChange={onPlaybackChange} onAnalyticsState={onAnalyticsState} /></Suspense>
-              : stream.format !== 'odysee' ? <TunestrVideoSurface stream={stream} initialPosition={initialPosition} initialPlaying={initialPlaying} onPlaybackChange={onPlaybackChange} onAnalyticsState={onAnalyticsState} onAudioOnly={supportsAudioOnly(stream) ? onAudioOnly : undefined} /> : null}
+              ? <Suspense fallback={<div role="status" className="aspect-video w-full bg-black" aria-label="Loading TuneStr player" />}><N94StreamPlayer key={stream.id} event={stream.event} variant={stream.variant} initialPlaying={initialPlaying} onPlaybackChange={onPlaybackChange} onAnalyticsState={onAnalyticsState} onStreamEnded={onStreamEnded} /></Suspense>
+              : stream.format !== 'odysee' ? <TunestrVideoSurface stream={stream} initialPosition={initialPosition} initialPlaying={initialPlaying} onPlaybackChange={onPlaybackChange} onAnalyticsState={onAnalyticsState} onStreamEnded={onStreamEnded} onAudioOnly={supportsAudioOnly(stream) ? onAudioOnly : undefined} /> : null}
         </div>
         {!minimized && usesExternalEmbed && <p className="shrink-0 px-4 py-2 text-xs text-muted-foreground">This embedded video has its own volume controls. Ostrify’s global volume cannot adjust or mute it.</p>}
         {!minimized && hasEmbeddedPlayer && sourceUrl && (!docked || stream.format === 'odysee') && <div className="shrink-0 px-4 py-2"><a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline">{stream.format === 'odysee' ? 'Open on Odysee' : 'Open stream source'}</a></div>}

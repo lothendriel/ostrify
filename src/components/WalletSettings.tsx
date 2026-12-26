@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, Globe2, Loader2, Plus, Trash2, Wallet } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Globe2, Loader2, Plus, Trash2, Wallet } from "lucide-react";
 import { useNWC } from "@/hooks/useNWCContext";
 import { getBrowserWallet, hasUsableBrowserWallet, type WalletStatus } from "@/lib/browserWallet";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Textarea } from "@/components/ui/textarea";
 
 function walletStatusLabel(status: WalletStatus): string {
   if (status === "available") return "Ready";
@@ -20,6 +20,7 @@ function walletStatusLabel(status: WalletStatus): string {
 export function WalletSettings() {
   const nwc = useNWC();
   const [connectionUri, setConnectionUri] = useState("");
+  const [showUri, setShowUri] = useState(false);
   const [alias, setAlias] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [browserStatus, setBrowserStatus] = useState<WalletStatus>(() => {
@@ -50,6 +51,7 @@ export function WalletSettings() {
       const added = await nwc.addConnection(connectionUri, alias);
       if (added) {
         setConnectionUri("");
+        setShowUri(false);
         setAlias("");
       }
     } finally {
@@ -137,17 +139,33 @@ export function WalletSettings() {
                       </p>
                     </div>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                    aria-label={`Disconnect ${connection.alias}`}
-                    title={`Disconnect ${connection.alias}`}
-                    onClick={() => nwc.removeConnection(connection.connectionString)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                        aria-label={`Disconnect ${connection.alias}`}
+                        title={`Disconnect ${connection.alias}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Disconnect {connection.alias}?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          Ostrify removes this connection string from this browser and stops using it for streaming sats and
+                          zaps. Revoke the connection in your wallet too if you no longer trust this browser.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Keep wallet</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => nwc.removeConnection(connection.connectionString)}>Disconnect</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 </div>
               );
             })}
@@ -173,18 +191,34 @@ export function WalletSettings() {
         </div>
         <div className="space-y-2">
           <Label htmlFor="nwc-uri">NWC connection string</Label>
-          <Textarea
-            id="nwc-uri"
-            value={connectionUri}
-            onChange={(event) => setConnectionUri(event.target.value)}
-            placeholder="nostr+walletconnect://…"
-            rows={3}
-            className="font-mono text-xs"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={connecting}
-            aria-describedby="nwc-uri-description"
-          />
+          {/* The connection string contains a secret, so it stays masked until the user asks to see it. */}
+          <div className="flex gap-2">
+            <Input
+              id="nwc-uri"
+              type={showUri ? "text" : "password"}
+              value={connectionUri}
+              onChange={(event) => setConnectionUri(event.target.value)}
+              placeholder="nostr+walletconnect://…"
+              className="min-w-0 font-mono text-xs"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={connecting}
+              aria-describedby="nwc-uri-description"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="shrink-0"
+              aria-label={showUri ? "Hide NWC connection string" : "Show NWC connection string"}
+              aria-pressed={showUri}
+              title={showUri ? "Hide connection string" : "Show connection string"}
+              onClick={() => setShowUri((shown) => !shown)}
+              disabled={connecting}
+            >
+              {showUri ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </Button>
+          </div>
           <p id="nwc-uri-description" className="text-xs text-muted-foreground">
             Create a connection in your wallet’s Nostr Wallet Connect settings and paste it here. The connection
             includes a secret: it is stored only in this browser for this account. Choose a connection that allows
