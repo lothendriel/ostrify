@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNostr } from "@nostrify/react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useQueryClient } from "@tanstack/react-query";
@@ -113,8 +113,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const { mutateAsync: publishNote } = useNostrPublish();
   const publishNoteRef = useRef(publishNote);
   const currentUserRef = useRef(user);
-  useEffect(() => { publishNoteRef.current = publishNote; }, [publishNote]);
-  useEffect(() => { currentUserRef.current = user; }, [user]);
+  useLayoutEffect(() => { publishNoteRef.current = publishNote; currentUserRef.current = user; });
   const nwc = useOptionalNWC();
   const nwcConnections = nwc?.connections ?? [];
   const boostNoteDraft = useRef<BoostNoteDraft | null>(null);
@@ -300,7 +299,6 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       setCopied(false);
       setPaymentUncertain(false);
       setLockedRecipient(null);
-      setBoostMessage("");
       boostNoteDraft.current = null;
       setIsCreating(false);
       setRetryNote(null);
@@ -466,6 +464,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       }
       paymentPending.current = false;
       confirmPayment(invoice);
+      setBoostMessage("");
       if (session === dialogSession.current) close(false);
       toast({ title: "Payment sent", description: "Your Lightning wallet confirmed the payment." });
     } catch (error) {
@@ -495,6 +494,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       await nwc.sendPayment(connection, invoice, Number(amount) * 1000);
       paymentPending.current = false;
       confirmPayment(invoice);
+      setBoostMessage("");
       if (session === dialogSession.current) close(false);
       toast({ title: "Payment sent", description: `${connection.alias} confirmed the payment.` });
     } catch (error) {
@@ -538,15 +538,21 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const paramsKnown = !!recipient.params.callback;
   const canAttachZap = !!(user && recipient.params.allowsNostr && recipient.params.nostrPubkey && HEX_KEY.test(recipient.params.nostrPubkey) && HEX_KEY.test(recipient.pubkey));
   const canAttachComment = paramsKnown && recipient.params.commentAllowed > 0 && recipient.params.commentAllowed >= message.length;
+  const attachmentHint = canAttachZap
+    ? "Included in your public Nostr zap request."
+    : canAttachComment
+      ? "Sent to the recipient’s Lightning provider as a payment comment."
+      : paramsKnown
+        ? "This provider does not advertise support for the full message; the payment can still be made without it."
+        : "Your message is attached to the payment when the recipient’s Lightning provider supports it.";
+  const publicPostHint = isBoostagram && !!message
+    ? user
+      ? " After payment is confirmed, your message, the amount and a link to this episode or show are posted publicly on Nostr."
+      : " Log in before continuing to also post your message, the amount and a link publicly on Nostr after payment."
+    : "";
   const messageHint = !message
-    ? "Add a message for the host to send a boostagram."
-    : `${canAttachZap
-      ? "Included in your public Nostr zap request."
-      : canAttachComment
-        ? "Sent to the recipient’s Lightning provider as a payment comment."
-        : paramsKnown
-          ? "This provider does not advertise support for the full message; the payment can still be made without it."
-          : "Your message is attached to the payment when the recipient’s Lightning provider supports it."}${user ? " After payment is confirmed, it is also posted publicly on Nostr." : " Log in to publish it publicly on Nostr after payment."}`;
+    ? isBoostagram ? "Add a message for the host to send a boostagram." : attachmentHint
+    : `${attachmentHint}${publicPostHint}`;
   const actionLabel = isBoostagram ? "Boost" : "Zap";
   return <>
     <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size={showLabel ? "default" : "icon"} className={cn(!showLabel && "size-8 shrink-0 rounded-full", "text-muted-foreground hover:text-foreground", showLabel && "gap-2", className)} aria-label={`${actionLabel} ${recipient.name}`} ref={triggerRef} onClick={() => { setLockedRecipient(recipient); setOpen(true); }}><Zap className={cn("size-4 fill-yellow-400 text-yellow-400", iconClassName)} />{showLabel && <span>{actionLabel}</span>}</Button></TooltipTrigger><TooltipContent>{isBoostagram ? "Send a boostagram" : `Zap ${recipient.role.toLowerCase()}`}</TooltipContent></Tooltip>
@@ -554,7 +560,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-sm", video && "z-[80]")}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-primary" /> {isBoostagram ? "Send a boostagram" : `Support ${recipient.role.toLowerCase()}`}</DialogTitle>
-          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : zapEvent?.kind === 30003 ? "For their playlist on Ostrify" : profileKey || wavlakeArtist ? "For their music on Ostrify" : track?.title ? `For “${track.title}”` : feedLightning ? `For “${feedLightning.name}”` : "For their podcast"}</DialogDescription>
+          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : zapEvent?.kind === 30003 ? "For their playlist on Ostrify" : isBoostagram && (profileKey || wavlakeArtist) ? "For their podcast on Ostrify" : profileKey || wavlakeArtist ? "For their music on Ostrify" : track?.title ? `For “${track.title}”` : feedLightning ? `For “${feedLightning.name}”` : "For their podcast"}</DialogDescription>
         </DialogHeader>
         <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground" role="status" aria-live="polite">
           <p className="font-medium text-foreground">{walletStatus === "sidecar" ? "Sidecar wallet detected" : walletStatus === "available" ? "Browser Lightning wallet detected" : walletStatus === "unsupported" ? "Browser wallet detected, but it does not support payments" : "No browser Lightning wallet detected"}</p>
@@ -570,7 +576,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           <Button type="button" variant="outline" className="w-full" onClick={() => close(false)}>Done</Button>
         </div> : invoice ? <div className="space-y-4">
           <p className="text-center text-lg font-semibold">{amount} sats</p>
-          <p className="text-center text-xs text-muted-foreground">{message ? (noteSent ? "The payment request included your message. The recipient’s service controls how it is displayed." : "This payment provider does not support attaching the full message.") : "No message was included with this payment."}</p>
+          <p className="text-center text-xs text-muted-foreground">{message ? (noteSent ? "The payment request included your message. The recipient’s service controls how it is displayed." : "This payment provider does not support attaching the full message.") : "No message was included with this payment."}{publicPostHint}</p>
           {expiresAt !== null && <p className="text-center text-xs text-muted-foreground">Invoice expires at {new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.</p>}
           <div className="mx-auto w-fit rounded-lg bg-white p-3"><QRCodeCanvas value={`lightning:${invoice}`} size={220} className="block size-52 max-w-full" /></div>
           <div className="space-y-2"><Label htmlFor="player-zap-invoice">Lightning invoice</Label><div className="flex gap-2"><Input id="player-zap-invoice" value={invoice} readOnly className="min-w-0 font-mono text-xs" onClick={(event) => event.currentTarget.select()} /><Button type="button" variant="outline" size="icon" onClick={() => void copyInvoice()} aria-label="Copy Lightning invoice">{copied ? <Check className="size-4" /> : <Copy className="size-4" />}</Button></div></div>

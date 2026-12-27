@@ -53,12 +53,13 @@ export function buildBoostagramNote({ message, sats, recipientPubkey, viewerPubk
   const itemGuid = cleanPodcastGuid(episodeGuid) ?? cleanPodcastGuid(track?.episodeGuid);
   const link = resolveBoostUrl(url) ?? (track ? resolveBoostUrl(audioDetailPath(track)) : undefined);
   const referenced = event ?? track?.event;
+  const verifiedEvent = referenced && verifyEvent(referenced) ? referenced : undefined;
   const hexKey = (value: string | undefined): string | undefined => value && HEX_KEY.test(value) ? value.toLowerCase() : undefined;
   const viewer = hexKey(viewerPubkey);
   const mentionPubkey = [
     hexKey(track?.artistPubkey),
     hexKey(pubkey),
-    hexKey(referenced?.pubkey),
+    hexKey(verifiedEvent?.pubkey),
     hexKey(track?.pubkey),
     hexKey(recipientPubkey),
   ].find(candidate => candidate && candidate !== viewer);
@@ -74,12 +75,12 @@ export function buildBoostagramNote({ message, sats, recipientPubkey, viewerPubk
     tags.push(['i', `podcast:guid:${feedGuid}`, ...(!itemGuid && link ? [link] : [])]);
   }
 
-  if (referenced && verifyEvent(referenced)) {
-    const identifier = referenced.tags.find(([name]) => name === 'd')?.[1];
-    if (referenced.kind >= 30000 && referenced.kind < 40000 && identifier) {
-      tags.push(['q', `${referenced.kind}:${referenced.pubkey}:${identifier}`, '', referenced.pubkey]);
+  if (verifiedEvent) {
+    const identifier = verifiedEvent.tags.find(([name]) => name === 'd')?.[1];
+    if (verifiedEvent.kind >= 30000 && verifiedEvent.kind < 40000 && identifier) {
+      tags.push(['q', `${verifiedEvent.kind}:${verifiedEvent.pubkey}:${identifier}`, '']);
     } else {
-      tags.push(['q', referenced.id, '', referenced.pubkey]);
+      tags.push(['q', verifiedEvent.id, '', verifiedEvent.pubkey]);
     }
   }
 
@@ -90,7 +91,7 @@ export function buildBoostagramNote({ message, sats, recipientPubkey, viewerPubk
     tagged.add(mentionPubkey);
   }
   const recipient = hexKey(recipientPubkey);
-  if (recipient && !tagged.has(recipient)) tags.push(['p', recipient]);
+  if (recipient && recipient !== viewer && !tagged.has(recipient)) tags.push(['p', recipient]);
   if (amount) tags.push(['amount', String(amount * 1000)]);
   if (link) tags.push(['r', link]);
 
