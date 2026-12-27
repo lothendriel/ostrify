@@ -8,6 +8,7 @@ import { ArtistLink } from "./ArtistLink";
 import { QueueActionsMenu } from "./QueueActionsMenu";
 import { AddToPlaylistMenu } from "./AddToPlaylistMenu";
 import { LikeButton, PodcastEpisodeSaveButton } from "./LikeButton";
+import { PlayerZapButton } from "./PlayerZapButton";
 import { audioDetailPath } from "@/lib/audioDetail";
 
 interface TrackCardProps {
@@ -66,6 +67,7 @@ export function TrackCard({ track, showPlaylistAction = false, showLikeAction = 
           {isLocal ? <span>{track.artist || "Local file"}</span> : fountainGuid ? <Link to={`/podcasts/fountain/${encodeURIComponent(fountainGuid)}`} onClick={event => event.stopPropagation()} className="hover:text-foreground hover:underline focus-visible:underline">{track.artist || "Fountain show"}</Link> : <ArtistLink pubkey={track.pubkey} artistId={track.artistId} artistPubkey={track.artistPubkey} podcastIndexFeedId={track.source === 'podcast-index' && track.kind === 'music' ? track.podcastIndexFeedId : undefined} fallbackName={track.artist} isUnverifiedArtist={!!track.event && !!track.artist} />}
         </div>
         {!isLocal && showLikeAction && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} size={18} /> : <LikeButton trackId={track.id} size={18} />)}
+        {!isLocal && track.source !== 'librivox' && track.source !== 'gutenberg' && track.source !== 'radio-browser' && <PlayerZapButton track={track} className="size-7" iconClassName="size-4" />}
         {!isLocal && showPlaylistAction && <AddToPlaylistMenu trackId={track.id} />}
         {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}
       </div>

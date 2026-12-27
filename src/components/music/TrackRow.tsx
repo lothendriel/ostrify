@@ -10,6 +10,7 @@ import { streamCollectionFor } from "@/hooks/useTunestrStreams";
 import { AddToPlaylistMenu } from "./AddToPlaylistMenu";
 import { ArtistLink } from "./ArtistLink";
 import { QueueActionsMenu } from "./QueueActionsMenu";
+import { PlayerZapButton } from "./PlayerZapButton";
 import { HighlightText } from "@/components/search/HighlightText";
 import { Link } from "react-router-dom";
 import { audioDetailPath } from "@/lib/audioDetail";
@@ -126,6 +127,7 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
         </div>}
         <div className="flex items-center">
           {!isLocal && track.source !== 'librivox' && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} /> : <LikeButton trackId={track.id} collection={streamCollectionFor(track)} />)}
+          {!isLocal && track.source !== 'librivox' && track.source !== 'gutenberg' && track.source !== 'radio-browser' && <PlayerZapButton track={track} className="size-8" iconClassName="size-4" />}
           <div className="flex items-center">
             {!isLocal && track.source !== 'librivox' && track.source !== 'tunestr' && <AddToPlaylistMenu trackId={track.id} />}
             {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}

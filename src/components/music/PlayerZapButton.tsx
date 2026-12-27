@@ -10,6 +10,8 @@ import { useToast } from "@/hooks/useToast";
 import { useInvoiceSettled } from "@/hooks/useInvoiceSettled";
 import { useInvoiceExpired } from "@/hooks/useInvoiceExpired";
 import { usePaymentMethod } from "@/hooks/usePaymentMethod";
+import { useStreamRecipient } from "@/hooks/useStreamRecipient";
+import { isAuthorizedStreamRecipient, isStreamEvent } from "@/lib/streamRecipients";
 import { useOptionalNWC } from "@/hooks/useNWCContext";
 import { NWCPaymentError, type NWCConnection } from "@/hooks/useNWC";
 import { assertInvoiceAmount, invoiceExpiresAt, verifyPaymentPreimage } from "@/lib/bolt11";
@@ -47,7 +49,7 @@ const AMOUNTS = [21, 100, 500, 1000];
 const ARTIST_ZAP_MESSAGE = "I was listening to your audio on Ostrify. Love it!";
 const PROFILE_TIP_MESSAGE = "Thanks for the music! Tipped from your Ostrify profile.";
 
-type Recipient = { pubkey: string; name: string; role: "Artist" | "Publisher" | "Member"; source: LnurlSource; params: LnurlPayParams };
+type Recipient = { pubkey: string; name: string; role: "Artist" | "Publisher" | "Member" | "Host"; source: LnurlSource; params: LnurlPayParams };
 type ReceiptWatch = { invoice: string; provider: string; recipient: string; requestId: string; relays: string[]; since: number };
 
 /** Only the recipient's advertised provider can report this exact invoice/request. */
@@ -148,17 +150,26 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     role: chosen.role,
     ...method,
   } : undefined;
+  // Streams may be published by a service account while a tagged participant (host) owns the Lightning address.
+  const streamRecipientData = useStreamRecipient(track?.event).recipient;
+  const streamRecipient: Recipient | undefined = streamRecipientData && HEX_KEY.test(streamRecipientData.pubkey) ? {
+    pubkey: streamRecipientData.pubkey.toLowerCase(),
+    name: streamRecipientData.name,
+    role: "Host",
+    source: streamRecipientData.source,
+    params: streamRecipientData.params,
+  } : undefined;
   // Feed value blocks give a Lightning address with no Nostr identity; use it only when no Nostr recipient was found.
-  const feedAddress = feedLightning?.lightningAddress ?? (track?.source === "fountain" ? track.lightningAddress : undefined);
+  const feedAddress = feedLightning?.lightningAddress ?? track?.lightningAddress;
   const feedName = feedLightning ? feedLightning.name : track?.artist;
-  const feedRecipient: Recipient | undefined = !availableRecipient && feedAddress ? {
+  const feedRecipient: Recipient | undefined = !availableRecipient && !streamRecipient && feedAddress ? {
     pubkey: "",
     name: feedName || "Podcast host",
     role: "Publisher",
     source: { lud16: feedAddress },
     params: { callback: "", minSendable: 0, maxSendable: 0, metadata: "", commentAllowed: 0, allowsNostr: false },
   } : undefined;
-  const recipient = lockedRecipient ?? wavlakeRecipient ?? availableRecipient ?? feedRecipient;
+  const recipient = lockedRecipient ?? wavlakeRecipient ?? availableRecipient ?? streamRecipient ?? feedRecipient;
   const hasBrowserWallet = walletStatus === "available" || walletStatus === "sidecar";
   const expired = useInvoiceExpired(expiresAt);
 
@@ -304,7 +315,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           // need this too: without the `e` tag the receipt counts as a profile tip, and the artist's
           // dashboard shows the track with no zaps. The author check below keeps it to the artist's own event.
           const event = chatEvent ?? zapEvent ?? track?.event;
-          if (event && event.pubkey === recipient.pubkey && verifyEvent(event)) {
+          if (event && verifyEvent(event) && (event.pubkey === recipient.pubkey || (isStreamEvent(event) && isAuthorizedStreamRecipient(recipient.pubkey, event)))) {
             tags.push(["e", event.id], ["k", String(event.kind)]);
             const identifier = event.tags.find(([name]) => name === "d")?.[1];
             if (event.kind >= 30000 && event.kind < 40000 && identifier) tags.push(["a", `${event.kind}:${event.pubkey}:${identifier}`]);
