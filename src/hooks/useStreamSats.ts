@@ -7,7 +7,8 @@ import type { NPool } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNWC } from '@/hooks/useNWCContext';
 import { NWCPaymentError } from '@/hooks/useNWC';
-import { usePaymentMethod, type PaymentRecipient } from '@/hooks/usePaymentMethod';
+import { type PaymentRecipient } from '@/hooks/usePaymentMethod';
+import { useStreamRecipient } from '@/hooks/useStreamRecipient';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useToast } from '@/hooks/useToast';
 import type { TunestrStream } from '@/hooks/useTunestrStreams';
@@ -70,7 +71,6 @@ interface UseStreamSatsOptions {
 }
 
 const MISSED_TIP_TOLERANCE_MS = 45_000;
-const HEX_KEY = /^[0-9a-f]{64}$/i;
 
 function newSessionId(): string {
   const cryptoApi = globalThis.crypto;
@@ -648,20 +648,5 @@ export function useStreamSats({ stream, recipient, ended: streamEnded = false }:
 }
 
 export function useStreamSatsRecipient(stream: TunestrStream | null): PaymentRecipient | undefined {
-  const event = stream?.event;
-  const validEvent = useMemo(() => {
-    if (!event) return undefined;
-    return verifyEvent(event) ? event : undefined;
-  }, [event]);
-  const method = usePaymentMethod(validEvent?.pubkey);
-  const metadata = method.author.data?.metadata;
-  if (!validEvent || !method.query.data || !metadata) return undefined;
-  const pubkey = validEvent.pubkey.toLowerCase();
-  if (!HEX_KEY.test(pubkey)) return undefined;
-  return {
-    pubkey,
-    name: metadata.display_name || metadata.name || pubkey.slice(0, 12),
-    source: method.query.data.source,
-    params: method.query.data.params,
-  };
+  return useStreamRecipient(stream?.event).recipient;
 }

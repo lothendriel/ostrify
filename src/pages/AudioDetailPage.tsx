@@ -228,6 +228,7 @@ export default function AudioDetailPage() {
     podcastIndexFallback?.episodeId ? undefined : podcastIndexFallback?.feedUrl,
     podcastIndexFallback?.title,
     !!podcastIndexFallback?.feedUrl && !podcastIndexFallback.episodeId,
+    podcastIndexShow.data?.lightningAddress,
   );
   const podcastIndexEpisode = useQuery({
     queryKey: ["podcast-index", "episode-detail", podcastIndexFallback?.episodeId ?? 0],

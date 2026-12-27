@@ -4,6 +4,7 @@ import type { PaymentRecipient } from '@/hooks/usePaymentMethod';
 import type { LnurlPayParams } from '@/lib/lnurlPay';
 import { lnurlToUrl, resolveLnurlPay } from '@/lib/lnurlPay';
 import { InvoiceCommitmentMismatch, requestLnurlInvoice, type LnurlInvoice } from '@/lib/lnurlInvoice';
+import { isAuthorizedStreamRecipient, isStreamEvent, isVerifiedStreamEvent } from '@/lib/streamRecipients';
 
 export const STREAM_INTERVAL_MS = 60_000;
 export const STREAM_MESSAGE = 'Streaming sats on your live stream on Ostrify.';
@@ -84,8 +85,9 @@ export async function requestStreamTipInvoice({
   let lnurl: string | undefined;
 
   const eventMatchesRecipient = !!event
-    && event.pubkey.toLowerCase() === recipientPubkey
-    && verifyEvent(event);
+    && verifyEvent(event)
+    && (event.pubkey.toLowerCase() === recipientPubkey
+      || (isStreamEvent(event) && isVerifiedStreamEvent(event) && isAuthorizedStreamRecipient(recipientPubkey, event)));
   const canZap = canAttachZap
     && !!user
     && params.allowsNostr

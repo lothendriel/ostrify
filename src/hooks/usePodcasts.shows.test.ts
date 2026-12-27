@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPodcastIndexMusicShow, parsePodcastIndexShow, splitPodcastIndexShows, type PodcastShow } from './usePodcasts';
+import { isPodcastIndexMusicShow, mainLightningAddress, parsePodcastIndexLightningAddress, parsePodcastIndexShow, splitPodcastIndexShows, type PodcastShow } from './usePodcasts';
 
 const feed = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: 424242,
@@ -71,5 +71,49 @@ describe('Podcast Index feed medium', () => {
     expect(podcasts.map(show => show.title)).toEqual(['Show one', 'Show two']);
     expect(music.map(show => show.title)).toEqual(['Album one', 'Album two']);
     expect(music.map(show => show.feedId)).toEqual([2, 4]);
+  });
+});
+
+describe('Podcasting 2.0 Lightning value parsing', () => {
+  it('picks the largest non-fee lnaddress and ignores fee destinations', () => {
+    const value = {
+      model: { name: 'value', type: 'lightning' },
+      destinations: [
+        { name: 'podcaster', type: 'node', address: '03abc', split: 100 },
+        { name: 'Podcastindex.org', type: 'lnaddress', address: 'podcastindex@getalby.com', fee: true, split: 50 },
+        { name: 'Host', type: 'lnaddress', address: 'host@example.com', split: 90 },
+        { name: 'Guest', type: 'lnaddress', address: 'guest@example.com', split: 10 },
+      ],
+    };
+    expect(parsePodcastIndexLightningAddress(value)).toBe('host@example.com');
+  });
+
+  it('accepts a JSON string and string fee flags', () => {
+    const value = JSON.stringify({
+      destinations: [
+        { type: 'lnaddress', address: 'fee@example.com', fee: 'true', split: 100 },
+        { type: 'lnaddress', address: 'creator@example.com', fee: 'false', split: 10 },
+      ],
+    });
+    expect(parsePodcastIndexLightningAddress(value)).toBe('creator@example.com');
+  });
+
+  it('ignores keysend nodes, invalid addresses, non-lightning models, and fee-only values', () => {
+    expect(parsePodcastIndexLightningAddress({ destinations: [{ type: 'node', address: '03abc', split: 100 }] })).toBeUndefined();
+    expect(parsePodcastIndexLightningAddress({ destinations: [{ type: 'lnaddress', address: 'not-an-email', split: 100 }] })).toBeUndefined();
+    expect(parsePodcastIndexLightningAddress({ model: { type: 'keysend' }, destinations: [{ type: 'lnaddress', address: 'creator@example.com', split: 100 }] })).toBeUndefined();
+    expect(parsePodcastIndexLightningAddress({ destinations: [{ type: 'lnaddress', address: 'fee@example.com', fee: true, split: 1 }] })).toBeUndefined();
+  });
+
+  it('skips fee recipients in RSS podcast:value blocks', () => {
+    const xml = `<rss xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel><podcast:value type="lightning">
+      <podcast:valueRecipient name="Fee" type="lnaddress" address="podcastindex@getalby.com" split="100" fee="true" />
+      <podcast:valueRecipient name="Host" type="lnaddress" address="host@example.com" split="90" />
+      <podcast:valueRecipient name="Node" type="node" address="03abc" split="200" />
+    </podcast:value></channel></rss>`;
+    const document = new DOMParser().parseFromString(xml, 'application/xml');
+    const channel = document.querySelector('channel');
+    expect(channel).not.toBeNull();
+    expect(mainLightningAddress(channel!)).toBe('host@example.com');
   });
 });

@@ -36,6 +36,8 @@ export interface PodcastShow {
   feedUrl?: string;
   /** Podcast Index feed medium. Music feeds are releases, not podcast shows. */
   medium?: PodcastIndexMedium;
+  /** Main Lightning address from the feed's Podcasting 2.0 value block. */
+  lightningAddress?: string;
   event?: NostrEvent;
 }
 
@@ -61,6 +63,7 @@ export function parsePodcastIndexShow(value: unknown): PodcastShow | null {
     feedUrl: sanitizeUrl(text(value.url)),
     episodeCount: typeof value.episodeCount === "number" ? value.episodeCount : undefined,
     medium: feedMedium(value),
+    lightningAddress: parsePodcastIndexLightningAddress(value.value),
     source: "podcast-index",
   };
 }
@@ -98,6 +101,50 @@ const PODCAST_TOPICS = [
 
 const FOUNTAIN_API = (import.meta.env.VITE_FOUNTAIN_API_URL ?? "/api/fountain").replace(/\/$/, "");
 const PODCAST_INDEX_WORKER = (import.meta.env.VITE_PODCAST_INDEX_WORKER_URL ?? "https://ostrify.lothendriel.workers.dev").replace(/\/$/, "");
+const LIGHTNING_ADDRESS_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
+
+/** Podcasting 2.0 fee flags may arrive as booleans, numbers, or strings depending on the feed. */
+function isFeeRecipient(value: unknown): boolean {
+  if (value === true || value === 1) return true;
+  if (typeof value !== "string") return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === "true" || normalized === "1";
+}
+
+/**
+ * Pick the main Lightning address from a Podcast Index `value` block or RSS-style
+ * `valueRecipients` list. Only non-fee lnaddress recipients are usable for LNURL
+ * zap payments; keysend nodes are ignored. The recipient with the largest split wins.
+ */
+export function parsePodcastIndexLightningAddress(value: unknown): string | undefined {
+  let data = value;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!isRecord(data)) return undefined;
+  const model = isRecord(data.model) ? data.model : undefined;
+  const modelType = text(model?.type)?.toLowerCase();
+  if (modelType && modelType !== "lightning") return undefined;
+  const destinations = Array.isArray(data.destinations)
+    ? data.destinations
+    : Array.isArray(data.valueRecipients)
+      ? data.valueRecipients
+      : [];
+  const candidates = destinations.flatMap((destination): { address: string; split: number }[] => {
+    if (!isRecord(destination)) return [];
+    if (isFeeRecipient(destination.fee)) return [];
+    if (text(destination.type)?.toLowerCase() !== "lnaddress") return [];
+    const address = text(destination.address);
+    const rawSplit = destination.split;
+    const split = typeof rawSplit === "number" ? rawSplit : typeof rawSplit === "string" ? Number(rawSplit) : 0;
+    return address && LIGHTNING_ADDRESS_RE.test(address) && Number.isFinite(split) && split > 0 ? [{ address, split }] : [];
+  }).sort((left, right) => right.split - left.split);
+  return candidates[0]?.address;
+}
 
 export interface PodcastIndexMusicRelease {
   feedId: number;
@@ -112,6 +159,7 @@ export interface PodcastIndexMusicRelease {
   feedUrl?: string;
   guid?: string;
   newestItemAt?: number;
+  lightningAddress?: string;
 }
 
 function parseMusicRelease(value: unknown): PodcastIndexMusicRelease | null {
@@ -119,7 +167,7 @@ function parseMusicRelease(value: unknown): PodcastIndexMusicRelease | null {
   const title = text(value.title);
   if (!title) return null;
   const genres = isRecord(value.categories) ? Object.values(value.categories).flatMap(category => typeof category === 'string' && category.trim() ? [category.trim().slice(0, 100)] : []).slice(0, 12) : [];
-  return { feedId: value.id, title, artist: text(value.author) ?? text(value.ownerName), image: sanitizeUrl(text(value.artwork)) ?? sanitizeUrl(text(value.image)), trackCount: typeof value.episodeCount === 'number' && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined, description: text(value.description)?.slice(0, 4000), website: sanitizeUrl(text(value.link)), genres, language: text(value.language)?.slice(0, 40), feedUrl: sanitizeUrl(text(value.url)), guid: text(value.podcastGuid)?.slice(0, 128), newestItemAt: typeof value.newestItemPubdate === 'number' && Number.isFinite(value.newestItemPubdate) && value.newestItemPubdate > 0 ? value.newestItemPubdate : undefined };
+  return { feedId: value.id, title, artist: text(value.author) ?? text(value.ownerName), image: sanitizeUrl(text(value.artwork)) ?? sanitizeUrl(text(value.image)), trackCount: typeof value.episodeCount === 'number' && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined, description: text(value.description)?.slice(0, 4000), website: sanitizeUrl(text(value.link)), genres, language: text(value.language)?.slice(0, 40), feedUrl: sanitizeUrl(text(value.url)), guid: text(value.podcastGuid)?.slice(0, 128), newestItemAt: typeof value.newestItemPubdate === 'number' && Number.isFinite(value.newestItemPubdate) && value.newestItemPubdate > 0 ? value.newestItemPubdate : undefined, lightningAddress: parsePodcastIndexLightningAddress(value.value) };
 }
 
 /** A bounded sample of music feeds, or music-specific feed search results. */
@@ -180,7 +228,7 @@ export function usePodcastIndexHomeMusic(enabled: boolean, sessionScope?: string
             const title = text(item.title);
             const url = sanitizeUrl(text(item.enclosureUrl));
             if (!title || !url) return [];
-            return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(item.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) && item.datePublished > 0 ? item.datePublished : 0 }];
+            return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(item.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, lightningAddress: parsePodcastIndexLightningAddress(item.value) ?? release.lightningAddress, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) && item.datePublished > 0 ? item.datePublished : 0 }];
           }).slice(0, HOME_MUSIC_TRACKS_PER_FEED);
       }));
       if (signal.aborted) throw signal.reason;
@@ -213,7 +261,7 @@ export async function fetchMusicFeedTracks(release: PodcastIndexMusicRelease, si
     const title = text(item.title);
     const url = sanitizeUrl(text(item.enclosureUrl));
     if (!title || !url) return [];
-    return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(item.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) && item.datePublished > 0 ? item.datePublished : 0 }];
+    return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(item.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, lightningAddress: parsePodcastIndexLightningAddress(item.value) ?? release.lightningAddress, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) && item.datePublished > 0 ? item.datePublished : 0 }];
   }).slice(0, limit);
 }
 
@@ -310,7 +358,7 @@ export async function searchPodcastIndexMusicFeed(term: string, release: Podcast
     const title = text(item.title);
     const url = sanitizeUrl(text(item.enclosureUrl));
     if (!title || !url || !title.toLocaleLowerCase().includes(normalized)) return [];
-    return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(item.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) ? item.datePublished : 0 }];
+    return [{ id: `podcast-index:episode:id:${item.id}`, podcastIndexEpisodeId: item.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(item.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(item.image)) ?? sanitizeUrl(text(item.feedImage)) ?? release.image, lightningAddress: parsePodcastIndexLightningAddress(item.value) ?? release.lightningAddress, pubkey: '', duration: typeof item.duration === 'number' && Number.isFinite(item.duration) && item.duration > 0 ? item.duration : undefined, kind: 'music', topics: ['music', ...(release.genres ?? [])], createdAt: typeof item.datePublished === 'number' && Number.isFinite(item.datePublished) ? item.datePublished : 0 }];
   });
 }
 
@@ -381,7 +429,7 @@ export function usePodcastIndexMusicTracks(release: PodcastIndexMusicRelease | u
         const url = sanitizeUrl(text(value.enclosureUrl));
         const title = text(value.title);
         if (!url || !title) return [];
-        return [{ id: `podcast-index:episode:id:${value.id}`, podcastIndexEpisodeId: value.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(value.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? release.image, pubkey: '', duration: typeof value.duration === 'number' && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined, trackNumber: typeof value.episode === 'number' && Number.isFinite(value.episode) && value.episode > 0 ? value.episode : undefined, kind: 'music', topics: ['music'], createdAt: typeof value.datePublished === 'number' && Number.isFinite(value.datePublished) ? value.datePublished : 0 }];
+        return [{ id: `podcast-index:episode:id:${value.id}`, podcastIndexEpisodeId: value.id, podcastIndexFeedId: release.feedId, source: 'podcast-index', url, title, transcriptUrl: sanitizeUrl(text(value.transcriptUrl)), artist: release.artist, album: release.title, image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? release.image, lightningAddress: parsePodcastIndexLightningAddress(value.value) ?? release.lightningAddress, pubkey: '', duration: typeof value.duration === 'number' && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined, trackNumber: typeof value.episode === 'number' && Number.isFinite(value.episode) && value.episode > 0 ? value.episode : undefined, kind: 'music', topics: ['music'], createdAt: typeof value.datePublished === 'number' && Number.isFinite(value.datePublished) ? value.datePublished : 0 }];
       }).sort((a, b) => a.trackNumber !== undefined && b.trackNumber !== undefined ? a.trackNumber - b.trackNumber : a.trackNumber !== undefined ? -1 : b.trackNumber !== undefined ? 1 : 0);
       return { tracks, credits };
     },
@@ -1741,19 +1789,19 @@ function rssElement(parent: Document | Element, localName: string): Element | nu
   return parent.getElementsByTagNameNS("*", localName).item(0);
 }
 
-const LIGHTNING_ADDRESS_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
-
 /**
  * Podcasting 2.0 `<podcast:value>` (value4value). Only the main payee is used:
- * the `lnaddress` recipient with the largest split. Node (keysend) recipients
- * are intentionally ignored.
+ * the non-fee `lnaddress` recipient with the largest split. Node (keysend)
+ * recipients and fee-only addresses are intentionally ignored.
  */
 export function mainLightningAddress(channel: Element): string | undefined {
   // Match by local name: the podcast namespace URI differs across feeds in the wild.
   const valueBlock = Array.from(channel.children).find(element => element.localName === "value" && element.getAttribute("type") === "lightning");
   if (!valueBlock) return undefined;
   const candidates = Array.from(valueBlock.children)
-    .filter(element => element.localName === "valueRecipient" && element.getAttribute("type") === "lnaddress")
+    .filter(element => element.localName === "valueRecipient"
+      && (element.getAttribute("type") ?? "").trim().toLowerCase() === "lnaddress"
+      && !isFeeRecipient(element.getAttribute("fee")))
     .map(element => ({ address: element.getAttribute("address")?.trim() ?? "", split: Number(element.getAttribute("split") ?? "0") }))
     .filter(({ address, split }) => LIGHTNING_ADDRESS_RE.test(address) && Number.isFinite(split) && split > 0)
     .sort((a, b) => b.split - a.split);
@@ -1782,7 +1830,7 @@ export function parseFountainRss(xml: string, show: PodcastShow): Track[] {
       id: fountainEpisodeId ? `fountain:episode:id:${fountainEpisodeId}` : `fountain-rss:${show.feedGuid ?? show.id}:${encodeURIComponent(guid)}`,
       source: "fountain" as const,
       showId: show.feedGuid ? `fountain:show:id:${show.feedGuid}` : undefined,
-      lightningAddress,
+      lightningAddress: mainLightningAddress(item) ?? lightningAddress,
       url: enclosure,
       title,
       artist: show.title,
@@ -1851,6 +1899,7 @@ async function fetchPodcastIndexEpisodesForFeed(show: PodcastShow, signal: Abort
 
   const feedId = typeof feed.id === "number" && Number.isInteger(feed.id) && feed.id > 0 ? feed.id : undefined;
   if (!feedId) return null;
+  const feedLightning = parsePodcastIndexLightningAddress(feed.value);
   const episodeEndpoint = `${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${feedId}`;
   const episodesResponse = await fetch(episodeEndpoint, { signal });
   if (!episodesResponse.ok) throw podcastIndexError(episodesResponse, "Loading Podcast Index episodes");
@@ -1873,6 +1922,7 @@ async function fetchPodcastIndexEpisodesForFeed(show: PodcastShow, signal: Abort
       title,
       artist: text(value.feedTitle) ?? show.title,
       image: sanitizeUrl(text(value.image) ?? text(value.feedImage) ?? show.image),
+      lightningAddress: parsePodcastIndexLightningAddress(value.value) ?? feedLightning,
       pubkey: "",
       duration: typeof value.duration === "number" && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined,
       kind: "podcast",
@@ -2288,12 +2338,17 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
   const publishedAt = typeof value.datePublished === "number" && Number.isFinite(value.datePublished) ? value.datePublished : 0;
   const feedId = typeof value.feedId === 'number' && Number.isSafeInteger(value.feedId) && value.feedId > 0 && value.feedId <= 999999999999 ? value.feedId : undefined;
   let musicRelease: PodcastIndexMusicRelease | null = null;
+  let feedLightning: string | undefined;
   if (feedId) {
     try {
       const feedResponse = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/podcasts/byfeedid?id=${feedId}`, { signal });
       if (feedResponse.ok) {
         const feedData: unknown = await feedResponse.json();
-        if (isRecord(feedData)) musicRelease = parseMusicRelease(feedData.feed);
+        if (isRecord(feedData)) {
+          musicRelease = parseMusicRelease(feedData.feed);
+          const feed = isRecord(feedData.feed) ? feedData.feed : undefined;
+          feedLightning = parsePodcastIndexLightningAddress(feed?.value);
+        }
       }
     } catch (error) {
       if (signal.aborted) throw error;
@@ -2312,6 +2367,7 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
     artist: musicRelease?.artist ?? text(value.feedTitle) ?? text(showTitle),
     album: musicRelease?.title,
     image: sanitizeUrl(text(value.image)) ?? sanitizeUrl(text(value.feedImage)) ?? musicRelease?.image,
+    lightningAddress: parsePodcastIndexLightningAddress(value.value) ?? feedLightning,
     pubkey: "",
     duration: typeof value.duration === "number" && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined,
     kind: musicRelease ? "music" : "podcast",
@@ -2320,9 +2376,9 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
   };
 }
 
-export function usePodcastIndexEpisodes(feedId: number | undefined, feedUrl?: string, showTitle?: string, enabled = true) {
+export function usePodcastIndexEpisodes(feedId: number | undefined, feedUrl?: string, showTitle?: string, enabled = true, lightningAddress?: string) {
   const hasFeed = enabled && ((feedId !== undefined && Number.isInteger(feedId) && feedId > 0) || !!feedUrl);
-  return useQuery({
+  const query = useQuery({
     queryKey: ["podcast-index", "episodes", feedId ?? feedUrl ?? "", showTitle ?? ""],
     enabled: hasFeed,
     staleTime: 5 * 60 * 1000,
@@ -2351,6 +2407,7 @@ export function usePodcastIndexEpisodes(feedId: number | undefined, feedUrl?: st
           title,
           artist: text(value.feedTitle) ?? text(showTitle),
           image: sanitizeUrl(text(value.image) ?? text(value.feedImage)),
+          lightningAddress: parsePodcastIndexLightningAddress(value.value),
           pubkey: "",
           duration,
           kind: "podcast",
@@ -2360,6 +2417,26 @@ export function usePodcastIndexEpisodes(feedId: number | undefined, feedUrl?: st
       }).filter((track): track is Track => !!track).sort((a, b) => b.createdAt - a.createdAt);
     },
   });
+  const feedLightning = useQuery({
+    queryKey: ["podcast-index", "feed-id", feedId ?? 0],
+    enabled: hasFeed && !!feedId && !lightningAddress,
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }): Promise<string | undefined> => {
+      if (!feedId) return undefined;
+      const response = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/podcasts/byfeedid?id=${feedId}`, { signal });
+      if (!response.ok) throw podcastIndexError(response, "Loading podcast details");
+      const data: unknown = await response.json();
+      if (!isRecord(data) || !isRecord(data.feed)) return undefined;
+      return parsePodcastIndexLightningAddress(data.feed.value);
+    },
+  });
+  const resolvedLightning = lightningAddress ?? feedLightning.data;
+  const data = useMemo(
+    () => query.data && resolvedLightning ? query.data.map(track => track.lightningAddress ? track : { ...track, lightningAddress: resolvedLightning }) : query.data,
+    [query.data, resolvedLightning],
+  );
+  return { ...query, data };
 }
 
 export function usePodcastIndexFeed(feedUrl: string | undefined) {
@@ -2385,6 +2462,7 @@ export function usePodcastIndexFeed(feedUrl: string | undefined) {
         publisher: text(value.author) ?? text(value.ownerName),
         image: sanitizeUrl(text(value.artwork) ?? text(value.image)),
         description: text(value.description),
+        lightningAddress: parsePodcastIndexLightningAddress(value.value),
         source: "podcast-index",
       };
     },
@@ -2448,6 +2526,7 @@ export function usePodcastIndexEpisodeSearch(term: string) {
             title,
             artist: text(value.feedTitle) ?? text(feed.title),
             image: sanitizeUrl(text(value.image) ?? text(value.feedImage) ?? text(feed.image)),
+            lightningAddress: parsePodcastIndexLightningAddress(value.value) ?? parsePodcastIndexLightningAddress(feed.value),
             pubkey: "",
             duration: typeof value.duration === "number" && Number.isFinite(value.duration) && value.duration > 0 ? value.duration : undefined,
             kind: "podcast",

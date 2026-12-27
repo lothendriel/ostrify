@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+import type { PaymentRecipient } from "@/hooks/usePaymentMethod";
+import { extractStreamCandidates, isAuthorizedStreamRecipient } from "@/lib/streamRecipients";
 import { buildBolt11, sha256Hex } from "@/test/bolt11Fixture";
 
 const ARTIST_SECRET = generateSecretKey();
@@ -27,6 +29,7 @@ const PAY_REQUEST = {
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   celebratePayment: vi.fn(),
+  streamRecipient: undefined as PaymentRecipient | undefined,
 }));
 
 vi.mock("@/hooks/useCurrentUser", () => ({
@@ -40,6 +43,7 @@ vi.mock("@/hooks/useAppContext", () => ({
 }));
 vi.mock("@/hooks/useToast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock("@/hooks/useWavlake", () => ({ useWavlakeLightningAddress: () => ({ data: undefined, isLoading: false }) }));
+vi.mock("@/hooks/useStreamRecipient", () => ({ useStreamRecipient: () => ({ recipient: mocks.streamRecipient, isLoading: false }) }));
 vi.mock("@/lib/zapCelebration", () => ({ celebratePayment: mocks.celebratePayment }));
 vi.mock("@/components/ui/qrcode", () => ({ QRCodeCanvas: () => null }));
 vi.mock("@nostrify/react", () => ({
@@ -56,15 +60,17 @@ function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 }
 
-function renderZap() {
+function renderElement(element: React.ReactNode) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <PlayerZapButton profilePubkey={ARTIST} />
-      </TooltipProvider>
+      <TooltipProvider>{element}</TooltipProvider>
     </QueryClientProvider>,
   );
+}
+
+function renderZap() {
+  return renderElement(<PlayerZapButton profilePubkey={ARTIST} />);
 }
 
 function invoiceFor(amount: number, descriptionHash: string, expiry = 3600): string {
@@ -81,6 +87,7 @@ async function openDialog() {
 beforeEach(() => {
   mocks.toast.mockClear();
   mocks.celebratePayment.mockClear();
+  mocks.streamRecipient = undefined;
 });
 
 afterEach(() => {
@@ -199,5 +206,193 @@ describe("PlayerZapButton", () => {
     // Let the rejected request settle; a closed dialog must not show an error.
     await act(async () => {});
     expect(mocks.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Could not create payment invoice" }));
+  });
+  it("shows the Lightning button for feed-only Lightning addresses without a Nostr identity", async () => {
+    renderElement(<PlayerZapButton feedLightning={{ name: "Podcast Host", lightningAddress: "host@example.com" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Zap Podcast Host" }));
+    expect(await screen.findByText(/For “Podcast Host”/)).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+  });
+
+  it("shows the Lightning button for a podcast episode with a feed Lightning address", async () => {
+    renderElement(<PlayerZapButton track={{
+      id: "podcast-index:episode:id:1",
+      title: "Episode one",
+      artist: "Podcast Host",
+      source: "podcast-index",
+      lightningAddress: "host@example.com",
+      url: "https://example.com/episode.mp3",
+      pubkey: "",
+      kind: "podcast",
+      topics: ["podcast"],
+      createdAt: 1,
+    }} />);
+    expect(await screen.findByRole("button", { name: "Zap Podcast Host" })).toBeInTheDocument();
+  });
+
+  it("uses a tagged stream host's Lightning recipient when the event author has none", async () => {
+    const hostSecret = generateSecretKey();
+    const host = getPublicKey(hostSecret);
+    const stream = finalizeEvent({
+      kind: 30311,
+      content: "",
+      created_at: 1,
+      tags: [["d", "glass-radio"], ["p", host, "", "host"]],
+    }, generateSecretKey());
+    mocks.streamRecipient = {
+      pubkey: host,
+      name: "Glass Radio",
+      source: { lud16: "artist@pay.example" },
+      params: PAY_REQUEST,
+    };
+    renderElement(<PlayerZapButton track={{
+      id: stream.id,
+      title: "Glass Radio",
+      source: "tunestr",
+      url: "https://example.com/live.m3u8",
+      pubkey: "",
+      kind: "music",
+      topics: ["radio"],
+      createdAt: stream.created_at,
+      event: stream,
+    }} />);
+    expect(await screen.findByRole("button", { name: "Zap Glass Radio" })).toBeInTheDocument();
+  });
+
+  it("attaches a verified stream event only for an authorized stream host", async () => {
+    const serviceSecret = generateSecretKey();
+    const hostSecret = generateSecretKey();
+    const host = getPublicKey(hostSecret);
+    const stream = finalizeEvent({
+      kind: 30311,
+      content: "",
+      created_at: 1,
+      tags: [["d", "glass-radio"], ["p", host, "", "host"]],
+    }, serviceSecret);
+    mocks.streamRecipient = {
+      pubkey: host,
+      name: "Glass Radio",
+      source: { lud16: "artist@pay.example" },
+      params: PAY_REQUEST,
+    };
+    const callbackUrls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === WELL_KNOWN) return jsonResponse(PAY_REQUEST);
+      callbackUrls.push(url);
+      return jsonResponse({ pr: invoiceFor(100, sha256Hex(METADATA)) });
+    }));
+    renderElement(<PlayerZapButton track={{
+      id: stream.id,
+      title: "Glass Radio",
+      source: "tunestr",
+      url: "https://example.com/live.m3u8",
+      pubkey: "",
+      kind: "music",
+      topics: ["radio"],
+      createdAt: stream.created_at,
+      event: stream,
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Zap Glass Radio" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Continue with 100 sats/ }));
+    await waitFor(() => expect(callbackUrls.length).toBeGreaterThan(0));
+    const nostr = new URL(callbackUrls[0]).searchParams.get("nostr");
+    expect(nostr).not.toBeNull();
+    const request = JSON.parse(nostr!) as { tags: string[][] };
+    expect(request.tags).toContainEqual(["e", stream.id]);
+    expect(request.tags).toContainEqual(["a", `30311:${stream.pubkey}:glass-radio`]);
+  });
+
+  it("omits stream event tags for role-less p tags and tampered events", async () => {
+    const cases: Array<{ make: () => { event: ReturnType<typeof finalizeEvent>; recipient: string } }> = [
+      {
+        make: () => {
+          const recipient = getPublicKey(generateSecretKey());
+          const event = finalizeEvent({
+            kind: 30311,
+            content: "",
+            created_at: 1,
+            tags: [["d", "show"], ["p", recipient]],
+          }, generateSecretKey());
+          return { event, recipient };
+        },
+      },
+      {
+        make: () => {
+          const recipient = getPublicKey(generateSecretKey());
+          const event = finalizeEvent({
+            kind: 30311,
+            content: "",
+            created_at: 1,
+            tags: [["d", "show"], ["p", recipient, "", "host"]],
+          }, generateSecretKey());
+          return { event: { ...JSON.parse(JSON.stringify(event)), id: "0".repeat(64) } as ReturnType<typeof finalizeEvent>, recipient };
+        },
+      },
+    ];
+    for (const item of cases) {
+      const { event, recipient } = item.make();
+      mocks.streamRecipient = {
+        pubkey: recipient,
+        name: "Stream",
+        source: { lud16: "artist@pay.example" },
+        params: PAY_REQUEST,
+      };
+      const callbackUrls: string[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse(PAY_REQUEST);
+        callbackUrls.push(url);
+        return jsonResponse({ pr: invoiceFor(100, sha256Hex(METADATA)) });
+      }));
+      const { unmount } = renderElement(<PlayerZapButton track={{
+        id: event.id,
+        title: "Stream",
+        source: "tunestr",
+        url: "https://example.com/live.m3u8",
+        pubkey: "",
+        kind: "music",
+        topics: ["radio"],
+        createdAt: event.created_at,
+        event,
+      }} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Zap Stream" }));
+      fireEvent.click(await screen.findByRole("button", { name: /Continue with 100 sats/ }));
+      await waitFor(() => expect(callbackUrls.length).toBeGreaterThan(0));
+      const nostr = new URL(callbackUrls[0]).searchParams.get("nostr");
+      expect(nostr).not.toBeNull();
+      const request = JSON.parse(nostr!) as { tags: string[][] };
+      expect(request.tags.some(([name]) => name === "e" || name === "k" || name === "a")).toBe(false);
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("orders stream candidates and only trusts the author or explicit-role participants", () => {
+    const authorSecret = generateSecretKey();
+    const author = getPublicKey(authorSecret);
+    const host = getPublicKey(generateSecretKey());
+    const guest = getPublicKey(generateSecretKey());
+    const other = getPublicKey(generateSecretKey());
+    const stream = finalizeEvent({
+      kind: 30311,
+      content: "",
+      created_at: 1,
+      tags: [
+        ["d", "show"],
+        ["p", other],
+        ["p", guest, "", "guest"],
+        ["p", host, "", "host"],
+        ["p", author, "", "host"],
+      ],
+    }, authorSecret);
+    expect(author).toBe(stream.pubkey);
+    expect(extractStreamCandidates(stream).map(candidate => candidate.pubkey)).toEqual([author, host, guest, other]);
+    expect(isAuthorizedStreamRecipient(author, stream)).toBe(true);
+    expect(isAuthorizedStreamRecipient(host, stream)).toBe(true);
+    expect(isAuthorizedStreamRecipient(guest, stream)).toBe(true);
+    expect(isAuthorizedStreamRecipient(other, stream)).toBe(false);
+    const tampered = { ...JSON.parse(JSON.stringify(stream)), id: "0".repeat(64) } as typeof stream;
+    expect(isAuthorizedStreamRecipient(host, tampered)).toBe(false);
   });
 });
