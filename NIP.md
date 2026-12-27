@@ -123,6 +123,10 @@ For manually imported episodes, Ostrify adds an `i` tag `ostrify:rss:sha256:<hex
 
 ## Events published
 
+### Podcast boostagrams
+
+Podcast episodes and shows that have a Lightning recipient (a Nostr artist/publisher zap address or a Podcasting 2.0 feed value block `lnaddress`) offer a **Boost** action with a custom boostagram message. With a Nostr recipient whose LNURL-pay endpoint supports NIP-57, the message is the content of the signed kind `9734` zap request. Otherwise the message is sent as a LUD-12 `comment` only when the endpoint advertises a `commentAllowed` limit that fits it. If the provider supports neither, the payment is still offered without the message and the dialog says so. No separate kind `1` boostagram note is published and no keysend TLV is sent. Only the main non-fee `lnaddress` recipient is paid.
+
 ### Saved podcasts — NIP-51 favorite podcasts (kind `10054`)
 
 The public favorite-podcasts list retains NIP-51 `p` and `url` show references. Ostrify adds `ostrify-show` and `ostrify-episode` tags for its own library. Episode tags use `["ostrify-episode", id, title, show, image, feedId, podcastIndexEpisodeId, source, audioUrl, showId, pubkey, duration, createdAt, mimeType]`; optional fields may be empty. The original seven-field Podcast Index tags remain supported. Nostr event IDs, Fountain episode IDs, RSS-derived IDs, and Podcast Index IDs are stored as episode IDs. The sanitized HTTPS audio URL and metadata provide a playable fallback when an episode cannot be resolved from its original source; media URLs may expire or stop working. These tags are public, and other clients may not understand them. Saving does not download audio. Existing podcast entries in Liked Songs are not migrated or removed automatically.

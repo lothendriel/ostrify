@@ -209,9 +209,53 @@ describe("PlayerZapButton", () => {
   });
   it("shows the Lightning button for feed-only Lightning addresses without a Nostr identity", async () => {
     renderElement(<PlayerZapButton feedLightning={{ name: "Podcast Host", lightningAddress: "host@example.com" }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Zap Podcast Host" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Podcast Host" }));
     expect(await screen.findByText(/For “Podcast Host”/)).toBeInTheDocument();
     expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+  });
+
+  it("sends a custom boostagram message as a comment when the Lightning address supports comments", async () => {
+    const callbackUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse({ ...PAY_REQUEST, allowsNostr: false, commentAllowed: 200 });
+        callbackUrls.push(url);
+        return jsonResponse({ pr: invoiceFor(100, sha256Hex(METADATA)) });
+      }),
+    );
+    renderElement(<PlayerZapButton feedLightning={{ name: "Podcast Host", lightningAddress: "artist@pay.example" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Podcast Host" }));
+    fireEvent.change(await screen.findByLabelText("Boostagram message"), { target: { value: "Great episode!" } });
+    fireEvent.click(screen.getByRole("button", { name: /Continue with 100 sats/ }));
+
+    expect(await screen.findByLabelText("Lightning invoice")).toBeInTheDocument();
+    expect(callbackUrls).toHaveLength(1);
+    expect(new URL(callbackUrls[0]).searchParams.get("comment")).toBe("Great episode!");
+    expect(new URL(callbackUrls[0]).searchParams.get("nostr")).toBeNull();
+  });
+
+  it("includes a custom boostagram message in the signed zap request", async () => {
+    const callbackUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse(PAY_REQUEST);
+        callbackUrls.push(url);
+        return jsonResponse({ pr: invoiceFor(100, sha256Hex(METADATA)) });
+      }),
+    );
+    renderElement(<PlayerZapButton profilePubkey={ARTIST} boost />);
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Artist" }));
+    fireEvent.change(await screen.findByLabelText("Boostagram message"), { target: { value: "Loving the show!" } });
+    fireEvent.click(screen.getByRole("button", { name: /Continue with 100 sats/ }));
+
+    expect(await screen.findByLabelText("Lightning invoice")).toBeInTheDocument();
+    const nostr = new URL(callbackUrls[0]).searchParams.get("nostr");
+    expect(nostr).not.toBeNull();
+    expect((JSON.parse(nostr!) as { content: string }).content).toBe("Loving the show!");
   });
 
   it("shows the Lightning button for a podcast episode with a feed Lightning address", async () => {
@@ -227,7 +271,7 @@ describe("PlayerZapButton", () => {
       topics: ["podcast"],
       createdAt: 1,
     }} />);
-    expect(await screen.findByRole("button", { name: "Zap Podcast Host" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Boost Podcast Host" })).toBeInTheDocument();
   });
 
   it("uses a tagged stream host's Lightning recipient when the event author has none", async () => {

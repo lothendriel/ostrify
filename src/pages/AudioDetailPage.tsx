@@ -376,7 +376,7 @@ export default function AudioDetailPage() {
       {track.kind === "podcast" && <PodcastEpisodeSaveButton track={track} showLabel />}
       <ShareTrackButton track={shareTrack} />
       {track.kind !== "audiobook" && track.source !== "tunestr" && track.source !== "radio-browser" && <QueueActionsMenu track={track} />}
-      {track.source !== "radio-browser" && <PlayerZapButton key={track.id} track={track} className="size-10 rounded-full border border-border hover:bg-accent" iconClassName="size-4" />}
+      {track.source !== "radio-browser" && <PlayerZapButton key={track.id} track={track} showLabel={track.kind === "podcast"} className={track.kind === "podcast" ? "rounded-full border border-border hover:bg-accent" : "size-10 rounded-full border border-border hover:bg-accent"} iconClassName="size-4" />}
       {track.source !== "librivox" && track.source !== "gutenberg" && track.source !== "tunestr" && track.source !== "radio-browser" && <AddToPlaylistMenu trackId={track.id} />}
       {externalSource && <a href={externalSource} target="_blank" rel="noreferrer" className="rounded-full border border-border px-4 py-2 text-sm font-medium hover:bg-accent">View original source</a>}
     </div>
