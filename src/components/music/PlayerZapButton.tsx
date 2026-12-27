@@ -133,6 +133,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       recipientPubkey: draft.recipientPubkey,
       viewerPubkey: draft.userPubkey,
       pubkey: draft.context?.pubkey,
+      title: draft.context?.title,
+      subtitle: draft.context?.subtitle,
       podcastGuid: draft.context?.podcastGuid,
       episodeGuid: draft.context?.episodeGuid,
       url: draft.context?.url,
@@ -547,8 +549,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         : "Your message is attached to the payment when the recipient’s Lightning provider supports it.";
   const publicPostHint = isBoostagram && !!message
     ? user
-      ? " After payment is confirmed, your message, the amount and a link to this episode or show are posted publicly on Nostr."
-      : " Log in before continuing to also post your message, the amount and a link publicly on Nostr after payment."
+      ? " After payment is confirmed, your message, the amount, the episode or show details and a link are posted publicly on Nostr."
+      : " Log in before continuing to also post your message, the amount, the episode or show details and a link publicly on Nostr after payment."
     : "";
   const messageHint = !message
     ? isBoostagram ? "Add a message for the host to send a boostagram." : attachmentHint
