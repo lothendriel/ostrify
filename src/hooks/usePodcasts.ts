@@ -2135,7 +2135,7 @@ export function useFountainPodcastShows(enabled = true) {
   return { ...query, data, hasNextPage: query.hasNextPage ?? false, lookupFailures, fountainLookupFailureSummary, retryFountainShowLookups, isRetryingFountainLookups: isRetryingLookups, isResolvingFountainShows };
 }
 
-export function usePodcastFavorites() {
+export function usePodcastFavorites(enabled = true) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
@@ -2146,7 +2146,7 @@ export function usePodcastFavorites() {
   useLibraryRevision(user?.pubkey ?? '', PODCAST_FAVORITES_KIND, 'favorite-podcasts');
   const query = useQuery({
     queryKey,
-    enabled: !!user && !!readRelayKey,
+    enabled: enabled && !!user && !!readRelayKey,
     staleTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,

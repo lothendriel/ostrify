@@ -37,9 +37,11 @@ interface TrackListProps {
   startIndex?: number;
   /** Hide the built-in pager when the caller renders its own. */
   hidePagination?: boolean;
+  /** Search terms to mark in each row's title. */
+  highlightTerms?: string[];
 }
 
-export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, removeLabel, emptyMessage, onReorder, bulkSelect = true, selectionLabel = 'tracks', hasMore = false, isLoadingMore = false, onLoadMore, page: controlledPage, onPageChange, pageSize = TRACKS_PER_PAGE, alwaysShowPagination = false, renderTrailingAction, renderRowMarkers, onRowFocus, startIndex = 0, hidePagination = false }: TrackListProps) {
+export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, removeLabel, emptyMessage, onReorder, bulkSelect = true, selectionLabel = 'tracks', hasMore = false, isLoadingMore = false, onLoadMore, page: controlledPage, onPageChange, pageSize = TRACKS_PER_PAGE, alwaysShowPagination = false, renderTrailingAction, renderRowMarkers, onRowFocus, startIndex = 0, hidePagination = false, highlightTerms }: TrackListProps) {
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const tracksKey = tracks.map(track => track.id).join('|');
@@ -153,6 +155,7 @@ export function TrackList({ tracks, isLoading, onCreatePlaylist, onRemove, remov
              draggable={!!onReorder}
              trailingAction={renderTrailingAction?.(track)}
              markers={renderRowMarkers?.(track)}
+            highlightTerms={highlightTerms}
              onActivate={onRowFocus ? () => onRowFocus(track) : undefined}
              onMoveUp={onReorder && index > 0 ? () => reorder(index, index - 1) : undefined}
             onMoveDown={onReorder && index < tracks.length - 1 ? () => reorder(index, index + 1) : undefined}

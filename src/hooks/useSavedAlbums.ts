@@ -12,7 +12,7 @@ import { getUserDataReadRelays } from '@/lib/appRelays';
 
 const KIND = 30003;
 
-export function useSavedAlbums() {
+export function useSavedAlbums(enabled = true) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
@@ -25,7 +25,7 @@ export function useSavedAlbums() {
 
   const query = useQuery({
     queryKey,
-    enabled: !!user && !!relayKey,
+    enabled: enabled && !!user && !!relayKey,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
@@ -43,7 +43,7 @@ export function useSavedAlbums() {
   });
 
   useEffect(() => {
-    if (!user || !relayKey) return;
+    if (!enabled || !user || !relayKey) return;
     const refresh = () => { void client.invalidateQueries({ queryKey: ['saved-wavlake-albums', user.pubkey] }); };
     window.addEventListener('focus', refresh);
     window.addEventListener('ostrify-profile-privacy', refresh);
@@ -51,7 +51,7 @@ export function useSavedAlbums() {
       window.removeEventListener('focus', refresh);
       window.removeEventListener('ostrify-profile-privacy', refresh);
     };
-  }, [client, relayKey, user]);
+  }, [client, enabled, relayKey, user]);
 
   const saveAlbums = useMutation({
     mutationFn: async (transform: (albums: SavedAlbum[]) => SavedAlbum[]) => {

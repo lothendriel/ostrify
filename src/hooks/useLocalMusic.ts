@@ -9,11 +9,11 @@ import {
 } from "@/lib/localMusic";
 
 /** Subscribe to the browser-local music library, loading it from IndexedDB on first use. */
-export function useLocalMusicLibrary(): LocalLibrarySnapshot {
+export function useLocalMusicLibrary(enabled = true): LocalLibrarySnapshot {
   const snapshot = useSyncExternalStore(subscribeLocalLibrary, getLocalLibrarySnapshot, getLocalLibrarySnapshot);
   useEffect(() => {
-    void ensureLocalLibraryLoaded();
-  }, []);
+    if (enabled) void ensureLocalLibraryLoaded();
+  }, [enabled]);
   return snapshot;
 }
 
