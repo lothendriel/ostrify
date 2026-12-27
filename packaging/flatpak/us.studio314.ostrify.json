@@ -1,0 +1,62 @@
+{
+  "app-id": "us.studio314.ostrify",
+  "branch": "stable",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "command": "us.studio314.ostrify",
+  "finish-args": [
+    "--share=network",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc",
+    "--device=dri",
+    "--socket=pulseaudio"
+  ],
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.rust-stable"
+  ],
+  "build-options": {
+    "append-path": "/usr/lib/sdk/rust-stable/bin",
+    "env": {
+      "CARGO_HOME": "/run/build/ostrify/cargo"
+    }
+  },
+  "modules": [
+    {
+      "name": "ostrify",
+      "buildsystem": "simple",
+      "sources": [
+        "cargo-sources.json",
+        {
+          "type": "file",
+          "path": "us.studio314.ostrify.desktop"
+        },
+        {
+          "type": "file",
+          "path": "us.studio314.ostrify.metainfo.xml"
+        },
+        {
+          "type": "dir",
+          "path": "../../src-tauri",
+          "dest": "src-tauri",
+          "skip": [
+            "target",
+            "gen"
+          ]
+        }
+      ],
+      "build-commands": [
+        "cargo build --release --locked --offline --manifest-path=src-tauri/Cargo.toml",
+        "install -Dm755 src-tauri/target/release/ostrify-desktop /app/bin/us.studio314.ostrify",
+        "install -Dm644 us.studio314.ostrify.desktop /app/share/applications/us.studio314.ostrify.desktop",
+        "install -Dm644 us.studio314.ostrify.metainfo.xml /app/share/metainfo/us.studio314.ostrify.metainfo.xml",
+        "install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/us.studio314.ostrify.png",
+        "install -Dm644 src-tauri/icons/64x64.png /app/share/icons/hicolor/64x64/apps/us.studio314.ostrify.png",
+        "install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/us.studio314.ostrify.png",
+        "install -Dm644 src-tauri/icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/us.studio314.ostrify.png",
+        "install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/us.studio314.ostrify.png"
+      ]
+    }
+  ]
+}

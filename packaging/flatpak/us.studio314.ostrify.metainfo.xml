@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>us.studio314.ostrify</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <launchable type="desktop-id">us.studio314.ostrify.desktop</launchable>
+  <name>Ostrify</name>
+  <summary>Music &amp; Podcasts on Nostr</summary>
+  <developer id="us.studio314">
+    <name>Studio314</name>
+  </developer>
+  <description>
+    <p>
+      A Spotify-style player for music and podcasts published on the Nostr network.
+      Like songs, build playlists, and listen freely.
+    </p>
+  </description>
+  <url type="homepage">https://ostrify.studio314.us/</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-27">
+      <description>
+        <p>First Linux desktop release.</p>
+      </description>
+    </release>
+  </releases>
+</component>
