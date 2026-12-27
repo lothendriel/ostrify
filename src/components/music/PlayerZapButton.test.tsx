@@ -3,9 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import type { PaymentRecipient } from "@/hooks/usePaymentMethod";
 import { extractStreamCandidates, isAuthorizedStreamRecipient } from "@/lib/streamRecipients";
-import { buildBolt11, sha256Hex } from "@/test/bolt11Fixture";
+import { buildBolt11, hexToBytes, sha256Hex } from "@/test/bolt11Fixture";
 
 const ARTIST_SECRET = generateSecretKey();
 const ARTIST = getPublicKey(ARTIST_SECRET);
@@ -29,6 +31,8 @@ const PAY_REQUEST = {
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   celebratePayment: vi.fn(),
+  publishNote: vi.fn(),
+  settled: undefined as { onSettled: (invoice: string) => void } | undefined,
   streamRecipient: undefined as PaymentRecipient | undefined,
 }));
 
@@ -42,6 +46,10 @@ vi.mock("@/hooks/useAppContext", () => ({
   useAppContext: () => ({ config: { relayMetadata: { relays: [{ url: "wss://relay.example", read: true, write: true }] } } }),
 }));
 vi.mock("@/hooks/useToast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
+vi.mock("@/hooks/useNostrPublish", () => ({ useNostrPublish: () => ({ mutateAsync: mocks.publishNote }) }));
+vi.mock("@/hooks/useInvoiceSettled", () => ({
+  useInvoiceSettled: (options: { onSettled: (invoice: string) => void }) => { mocks.settled = options; },
+}));
 vi.mock("@/hooks/useWavlake", () => ({ useWavlakeLightningAddress: () => ({ data: undefined, isLoading: false }) }));
 vi.mock("@/hooks/useStreamRecipient", () => ({ useStreamRecipient: () => ({ recipient: mocks.streamRecipient, isLoading: false }) }));
 vi.mock("@/lib/zapCelebration", () => ({ celebratePayment: mocks.celebratePayment }));
@@ -73,9 +81,12 @@ function renderZap() {
   return renderElement(<PlayerZapButton profilePubkey={ARTIST} />);
 }
 
-function invoiceFor(amount: number, descriptionHash: string, expiry = 3600): string {
+const PREIMAGE = "11".repeat(32);
+const PREIMAGE_HASH = bytesToHex(sha256(hexToBytes(PREIMAGE)));
+
+function invoiceFor(amount: number, descriptionHash: string, expiry = 3600, paymentHash = sha256Hex("payment-preimage")): string {
   // 1u = 100 sats = 100,000 msat
-  return buildBolt11({ hrp: `lnbc${amount / 100}u`, expiry, descriptionHash, paymentHash: sha256Hex("payment-preimage") });
+  return buildBolt11({ hrp: `lnbc${amount / 100}u`, expiry, descriptionHash, paymentHash });
 }
 
 async function openDialog() {
@@ -87,6 +98,9 @@ async function openDialog() {
 beforeEach(() => {
   mocks.toast.mockClear();
   mocks.celebratePayment.mockClear();
+  mocks.publishNote.mockReset();
+  mocks.publishNote.mockResolvedValue({});
+  mocks.settled = undefined;
   mocks.streamRecipient = undefined;
 });
 
@@ -256,6 +270,172 @@ describe("PlayerZapButton", () => {
     const nostr = new URL(callbackUrls[0]).searchParams.get("nostr");
     expect(nostr).not.toBeNull();
     expect((JSON.parse(nostr!) as { content: string }).content).toBe("Loving the show!");
+  });
+
+  it("publishes a public boostagram note only after a confirmed payment", async () => {
+    const invoice = invoiceFor(100, sha256Hex(METADATA), 3600, PREIMAGE_HASH);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse({ ...PAY_REQUEST, allowsNostr: false });
+        return jsonResponse({ pr: invoice });
+      }),
+    );
+    (window as Window & { webln?: unknown }).webln = {
+      enable: vi.fn(async () => {}),
+      sendPayment: vi.fn(async () => ({ preimage: PREIMAGE })),
+    };
+    renderElement(<PlayerZapButton track={{
+      id: "podcast-index:episode:id:42",
+      title: "Episode forty-two",
+      artist: "Podcast Host",
+      source: "podcast-index",
+      lightningAddress: "artist@pay.example",
+      url: "https://example.com/episode.mp3",
+      pubkey: "",
+      kind: "podcast",
+      topics: ["podcast"],
+      createdAt: 1,
+      podcastGuid: "feed-1",
+      episodeGuid: "episode-1",
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Podcast Host" }));
+    fireEvent.change(await screen.findByLabelText("Boostagram message"), { target: { value: "Great show!" } });
+    fireEvent.click(screen.getByRole("button", { name: /Continue with 100 sats/ }));
+
+    expect(await screen.findByLabelText("Lightning invoice")).toHaveValue(invoice);
+    expect(mocks.publishNote).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Pay with browser wallet/ }));
+    await waitFor(() => expect(mocks.publishNote).toHaveBeenCalledTimes(1));
+    const note = mocks.publishNote.mock.calls[0]?.[0] as { kind: number; content: string; tags: string[][] };
+    const link = note.tags.find(([name]) => name === "r")?.[1];
+    expect(note.kind).toBe(1);
+    expect(link).toMatch(/^https:\/\/ostrify\.studio314\.us\/audio\?/);
+    expect(note.content).toBe(`Great show!\n\n${link}`);
+    expect(note.tags).toContainEqual(["k", "podcast:item:guid"]);
+    expect(note.tags).toContainEqual(["i", "podcast:item:guid:episode-1", link]);
+    expect(note.tags).toContainEqual(["k", "podcast:guid"]);
+    expect(note.tags).toContainEqual(["i", "podcast:guid:feed-1"]);
+    expect(note.tags).toContainEqual(["t", "boostagram"]);
+    expect(note.tags).toContainEqual(["t", "value4value"]);
+    expect(note.tags).toContainEqual(["amount", "100000"]);
+    expect(note.tags.some(([name]) => name === "p")).toBe(false);
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Boostagram posted" }));
+  });
+
+  it("publishes at most one public boostagram note per confirmed invoice", async () => {
+    const invoice = invoiceFor(100, sha256Hex(METADATA));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse({ ...PAY_REQUEST, allowsNostr: false, commentAllowed: 200 });
+        return jsonResponse({ pr: invoice, verifyUrl: "https://pay.example/verify/1" });
+      }),
+    );
+    renderElement(<PlayerZapButton track={{
+      id: "podcast-index:episode:id:43",
+      title: "Episode forty-three",
+      artist: "Podcast Host",
+      source: "podcast-index",
+      lightningAddress: "artist@pay.example",
+      url: "https://example.com/episode-43.mp3",
+      pubkey: "",
+      kind: "podcast",
+      topics: ["podcast"],
+      createdAt: 1,
+      podcastGuid: "feed-2",
+      episodeGuid: "episode-2",
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Podcast Host" }));
+    fireEvent.change(await screen.findByLabelText("Boostagram message"), { target: { value: "Keep it up!" } });
+    fireEvent.click(screen.getByRole("button", { name: /Continue with 100 sats/ }));
+    expect(await screen.findByLabelText("Lightning invoice")).toHaveValue(invoice);
+    expect(mocks.publishNote).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(mocks.settled).toBeDefined());
+    act(() => {
+      mocks.settled?.onSettled(invoice);
+      mocks.settled?.onSettled(invoice);
+    });
+    await waitFor(() => expect(mocks.publishNote).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(mocks.publishNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not publish a public note for an empty boostagram message", async () => {
+    const invoice = invoiceFor(100, sha256Hex(METADATA));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse({ ...PAY_REQUEST, allowsNostr: false });
+        return jsonResponse({ pr: invoice, verifyUrl: "https://pay.example/verify/2" });
+      }),
+    );
+    renderElement(<PlayerZapButton track={{
+      id: "podcast-index:episode:id:44",
+      title: "Episode forty-four",
+      artist: "Podcast Host",
+      source: "podcast-index",
+      lightningAddress: "artist@pay.example",
+      url: "https://example.com/episode-44.mp3",
+      pubkey: "",
+      kind: "podcast",
+      topics: ["podcast"],
+      createdAt: 1,
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Podcast Host" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Continue with 100 sats/ }));
+    expect(await screen.findByLabelText("Lightning invoice")).toHaveValue(invoice);
+
+    await waitFor(() => expect(mocks.settled).toBeDefined());
+    act(() => mocks.settled?.onSettled(invoice));
+    await waitFor(() => expect(mocks.celebratePayment).toHaveBeenCalledWith(expect.objectContaining({ key: invoice })));
+    expect(mocks.publishNote).not.toHaveBeenCalled();
+  });
+
+  it("keeps a confirmed payment successful when the public boostagram post fails", async () => {
+    mocks.publishNote.mockRejectedValue(new Error("relay offline"));
+    const invoice = invoiceFor(100, sha256Hex(METADATA));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse({ ...PAY_REQUEST, allowsNostr: false, commentAllowed: 200 });
+        return jsonResponse({ pr: invoice, verifyUrl: "https://pay.example/verify/3" });
+      }),
+    );
+    renderElement(<PlayerZapButton track={{
+      id: "podcast-index:episode:id:45",
+      title: "Episode forty-five",
+      artist: "Podcast Host",
+      source: "podcast-index",
+      lightningAddress: "artist@pay.example",
+      url: "https://example.com/episode-45.mp3",
+      pubkey: "",
+      kind: "podcast",
+      topics: ["podcast"],
+      createdAt: 1,
+      podcastGuid: "feed-3",
+      episodeGuid: "episode-3",
+    }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Podcast Host" }));
+    fireEvent.change(await screen.findByLabelText("Boostagram message"), { target: { value: "Still paid" } });
+    fireEvent.click(screen.getByRole("button", { name: /Continue with 100 sats/ }));
+    expect(await screen.findByLabelText("Lightning invoice")).toHaveValue(invoice);
+
+    await waitFor(() => expect(mocks.settled).toBeDefined());
+    act(() => mocks.settled?.onSettled(invoice));
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Payment received" }));
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Boostagram post not published",
+      description: "Your payment went through, but the post failed: relay offline",
+    })));
+    const failureToast = mocks.toast.mock.calls.map(([value]) => value as { title?: string; variant?: string }).find(value => value?.title === "Boostagram post not published");
+    expect(failureToast?.variant).not.toBe("destructive");
   });
 
   it("shows the Lightning button for a podcast episode with a feed Lightning address", async () => {

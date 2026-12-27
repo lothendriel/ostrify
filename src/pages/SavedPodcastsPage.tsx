@@ -12,6 +12,7 @@ import { TrackArtwork } from '@/components/music/TrackArtwork';
 import { LibrarySyncStatus } from '@/components/music/CollectionHeader';
 import { QueueCollectionActions } from '@/components/music/QueueCollectionActions';
 import { sanitizeUrl } from '@/lib/sanitize';
+import { cleanPodcastGuid } from '@/lib/music';
 
 function SavedShowCard({ show, onRemove, pending }: { show: PodcastFavorite; onRemove: () => void; pending: boolean }) {
   const rssDetails = usePodcastIndexFeed(show.source === 'podcast-index' ? show.feedUrl : undefined);
@@ -22,7 +23,7 @@ function SavedShowCard({ show, onRemove, pending }: { show: PodcastFavorite; onR
   const subtitle = fountainDetails.data?.publisher ?? rssDetails.data?.publisher ?? show.publisher;
   const lightningAddress = rssDetails.data?.lightningAddress ?? fountainDetails.data?.lightningAddress ?? fountainEpisodes.data?.find(track => track.lightningAddress)?.lightningAddress;
   const to = show.source === 'nostr' && show.pubkey && /^[0-9a-f]{64}$/i.test(show.pubkey) ? `/podcasts/show/${show.pubkey.toLowerCase()}` : show.source === 'fountain' && show.feedGuid ? `/podcasts/fountain/${encodeURIComponent(show.feedGuid)}` : `/podcasts?source=directory&show=${encodeURIComponent(show.id)}`;
-  return <article className="ostrify-audio-card group min-w-0 rounded-xl p-3"><Link to={to} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><div className="relative mb-3"><TrackArtwork track={{ id: show.id, title, image, kind: 'podcast' }} className="aspect-square w-full" rounded="rounded-lg" /><span className="ostrify-card-label">Podcast show</span></div><h3 className="truncate font-semibold group-hover:underline">{title}</h3><p className="mt-1 truncate text-sm text-muted-foreground">{subtitle ?? 'Podcast'}</p></Link><div className="mt-2 flex items-center gap-1">{lightningAddress && <PlayerZapButton feedLightning={{ name: title, lightningAddress }} className="size-9" iconClassName="size-4" />}<Button type="button" variant="ghost" size="sm" aria-label={`Remove ${show.title} from saved podcasts`} disabled={pending} onClick={onRemove}><Trash2 className="size-4" /> Remove</Button></div></article>;
+  return <article className="ostrify-audio-card group min-w-0 rounded-xl p-3"><Link to={to} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><div className="relative mb-3"><TrackArtwork track={{ id: show.id, title, image, kind: 'podcast' }} className="aspect-square w-full" rounded="rounded-lg" /><span className="ostrify-card-label">Podcast show</span></div><h3 className="truncate font-semibold group-hover:underline">{title}</h3><p className="mt-1 truncate text-sm text-muted-foreground">{subtitle ?? 'Podcast'}</p></Link><div className="mt-2 flex items-center gap-1">{lightningAddress && <PlayerZapButton feedLightning={{ name: title, lightningAddress }} boostagram={{ url: to, podcastGuid: fountainDetails.data?.feedGuid ?? rssDetails.data?.feedGuid ?? show.feedGuid }} className="size-9" iconClassName="size-4" />}<Button type="button" variant="ghost" size="sm" aria-label={`Remove ${show.title} from saved podcasts`} disabled={pending} onClick={onRemove}><Trash2 className="size-4" /> Remove</Button></div></article>;
 }
 
 export default function SavedPodcastsPage() {
@@ -37,8 +38,9 @@ export default function SavedPodcastsPage() {
   usePodcastIndexFeed(shows[0]?.source === 'podcast-index' && !shows[0].feedId ? shows[0].feedUrl : undefined);
   const tracksById = new Map((episodes.data?.tracks ?? []).map(track => [track.id, track]));
   const getPlayableTrack = (item: PodcastFavorite) => {
-    const track = tracksById.get(item.id) ?? podcastFavoriteTrack(item);
-    return track ? { ...track, kind: 'podcast' as const, artist: track.artist ?? item.publisher, image: track.image ?? item.image, showId: track.showId ?? item.showId } : undefined;
+    const fallback = podcastFavoriteTrack(item);
+    const track = tracksById.get(item.id) ?? fallback;
+    return track ? { ...track, kind: 'podcast' as const, artist: track.artist ?? item.publisher, image: track.image ?? item.image, showId: track.showId ?? item.showId, podcastGuid: track.podcastGuid ?? fallback?.podcastGuid ?? cleanPodcastGuid(item.feedGuid), episodeGuid: track.episodeGuid ?? fallback?.episodeGuid ?? cleanPodcastGuid(item.episodeGuid) } : undefined;
   };
   const playable = savedEpisodes.flatMap(item => {
     const track = getPlayableTrack(item);

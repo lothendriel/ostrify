@@ -24,7 +24,7 @@ import { useLibriVoxBook } from "@/hooks/useLibriVox";
 import { useGutenbergAudiobook } from "@/hooks/useGutenbergAudiobooks";
 import { fetchPodcastIndexEpisodes, fountainTrackUrl, useFountainRssEpisodes, useFountainShow, usePodcastIndexEpisodes, usePodcastIndexFeed } from "@/hooks/usePodcasts";
 import { fetchWavlakeTrack, wavlakeTrackUrl } from "@/hooks/useWavlake";
-import { AUDIO_EXT_RE, fountainShowGuid, formatDuration, sanitizeAudioFallbacks, type Track } from "@/lib/music";
+import { AUDIO_EXT_RE, cleanPodcastGuid, fountainShowGuid, formatDuration, sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { DROPS_MUSIC_RELAY } from "@/lib/sources";
 import { decodeAudioDetailFallback, formatPlaybackTimestamp, parseAudioStart } from "@/lib/audioDetail";
@@ -190,6 +190,8 @@ export default function AudioDetailPage() {
       podcastIndexFeedId: source === 'podcast-index' && kind === 'music' && /^[1-9]\d{0,11}$/.test(searchParams.get('podcastIndexFeedId') ?? '') ? Number(searchParams.get('podcastIndexFeedId')) : undefined,
       artistPubkey: /^[0-9a-f]{64}$/i.test(searchParams.get("artistPubkey") ?? "") ? searchParams.get("artistPubkey")!.toLowerCase() : undefined,
       showId: searchParams.get("showId")?.slice(0, 256) || undefined,
+      podcastGuid: cleanPodcastGuid(searchParams.get("podcastGuid") ?? undefined),
+      episodeGuid: cleanPodcastGuid(searchParams.get("episodeGuid") ?? undefined),
       url,
       fallbackUrls: sanitizeAudioFallbacks(searchParams.getAll("audioFallback"), url),
       mimeType: source === "radio-browser" && searchParams.get("mimeType") === "application/vnd.apple.mpegurl" ? "application/vnd.apple.mpegurl" : undefined,

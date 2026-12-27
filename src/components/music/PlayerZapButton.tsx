@@ -14,7 +14,9 @@ import { useStreamRecipient } from "@/hooks/useStreamRecipient";
 import { isAuthorizedStreamRecipient, isStreamEvent } from "@/lib/streamRecipients";
 import { useOptionalNWC } from "@/hooks/useNWCContext";
 import { NWCPaymentError, type NWCConnection } from "@/hooks/useNWC";
+import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { assertInvoiceAmount, invoiceExpiresAt, verifyPaymentPreimage } from "@/lib/bolt11";
+import { buildBoostagramNote, type BoostagramContext } from "@/lib/boostagram";
 import {
   getBrowserWallet,
   withTimeout,
@@ -53,6 +55,7 @@ const PROFILE_TIP_MESSAGE = "Thanks for the music! Tipped from your Ostrify prof
 
 type Recipient = { pubkey: string; name: string; role: "Artist" | "Publisher" | "Member" | "Host"; source: LnurlSource; params: LnurlPayParams };
 type ReceiptWatch = { invoice: string; provider: string; recipient: string; requestId: string; relays: string[]; since: number };
+type BoostNoteDraft = { invoice: string; message: string; sats: number; recipientPubkey?: string; track?: Track | null; context?: BoostagramContext; userPubkey: string };
 
 /** Only the recipient's advertised provider can report this exact invoice/request. */
 function matchesReceipt(event: NostrEvent, watch: ReceiptWatch): boolean {
@@ -77,7 +80,7 @@ export interface WavlakeArtistTip {
   nostrPubkey?: string;
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, zapEvent, tipMessage, boost = false, showLabel = false, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** A Nostr event (e.g. a playlist) the zap should reference with e/a tags. */ zapEvent?: NostrEvent; /** Custom tip message; defaults to the profile tip message. */ tipMessage?: string; /** Open as a Podcasting 2.0 boostagram with a custom message. Podcast tracks and feed Lightning recipients enable this automatically. */ boost?: boolean; /** Show a text label beside the icon. */ showLabel?: boolean; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, zapEvent, tipMessage, boost = false, boostagram, showLabel = false, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** A Nostr event (e.g. a playlist) the zap should reference with e/a tags. */ zapEvent?: NostrEvent; /** Custom tip message; defaults to the profile tip message. */ tipMessage?: string; /** Open as a Podcasting 2.0 boostagram with a custom message. Podcast tracks and feed Lightning recipients enable this automatically. */ boost?: boolean; /** Podcast episode/show references for the public boostagram note when there is no track. */ boostagram?: BoostagramContext; /** Show a text label beside the icon. */ showLabel?: boolean; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
   const fixedMessage = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : tipMessage ?? (profilePubkey || wavlakeArtist ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE);
   const isBoostagram = boost || !!feedLightning || track?.kind === "podcast";
   const [open, setOpen] = useState(false);
@@ -107,14 +110,44 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const queryClient = useQueryClient();
   const { config } = useAppContext();
   const { toast } = useToast();
+  const { mutateAsync: publishNote } = useNostrPublish();
+  const publishNoteRef = useRef(publishNote);
+  const currentUserRef = useRef(user);
+  useEffect(() => { publishNoteRef.current = publishNote; }, [publishNote]);
+  useEffect(() => { currentUserRef.current = user; }, [user]);
   const nwc = useOptionalNWC();
   const nwcConnections = nwc?.connections ?? [];
+  const boostNoteDraft = useRef<BoostNoteDraft | null>(null);
 
   /** Celebrate a confirmed payment for this invoice. The shared celebration ignores repeats. */
   const confirmPayment = useCallback((invoice: string) => {
     if (invoiceSats.current?.invoice !== invoice) return;
     celebratePayment({ key: invoice, sats: invoiceSats.current.sats, origin: triggerRef.current?.getBoundingClientRect() });
-  }, []);
+
+    const draft = boostNoteDraft.current;
+    if (!draft || draft.invoice !== invoice) return;
+    boostNoteDraft.current = null;
+    if (currentUserRef.current?.pubkey !== draft.userPubkey) return;
+    const note = buildBoostagramNote({
+      message: draft.message,
+      sats: draft.sats,
+      recipientPubkey: draft.recipientPubkey,
+      podcastGuid: draft.context?.podcastGuid,
+      episodeGuid: draft.context?.episodeGuid,
+      url: draft.context?.url,
+      event: draft.context?.event,
+      track: draft.track,
+    });
+    if (!note) return;
+    void publishNoteRef.current({ kind: 1, content: note.content, tags: note.tags }).then(() => {
+      toast({ title: "Boostagram posted", description: "Your message was published to Nostr." });
+    }).catch((error: unknown) => {
+      toast({
+        title: "Boostagram post not published",
+        description: error instanceof Error ? `Your payment went through, but the post failed: ${error.message}` : "Your payment went through, but the public post was not published.",
+      });
+    });
+  }, [toast]);
 
   // Wavlake tracks: Wavlake's Nostr key can belong to an unrelated account, so pay the artist's
   // Wavlake wallet and never the Nostr key. Other tracks keep the Nostr artist/publisher lookup.
@@ -266,6 +299,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       setPaymentUncertain(false);
       setLockedRecipient(null);
       setBoostMessage("");
+      boostNoteDraft.current = null;
       setIsCreating(false);
       setRetryNote(null);
     }
@@ -371,6 +405,16 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       if (session === dialogSession.current) {
         setInvoice(result.pr);
         invoiceSats.current = { invoice: result.pr, sats };
+        const noteUser = currentUserRef.current;
+        boostNoteDraft.current = isBoostagram && message && noteUser ? {
+          invoice: result.pr,
+          message,
+          sats,
+          recipientPubkey: recipient.pubkey || undefined,
+          track,
+          context: boostagram,
+          userPubkey: noteUser.pubkey,
+        } : null;
         setExpiresAt(invoiceExpiresAt(result.decoded));
         setVerifyUrl(result.verifyUrl ?? null);
         setNoteSent(result.attachedNote);
@@ -494,13 +538,13 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const canAttachComment = paramsKnown && recipient.params.commentAllowed > 0 && recipient.params.commentAllowed >= message.length;
   const messageHint = !message
     ? "Add a message for the host to send a boostagram."
-    : canAttachZap
+    : `${canAttachZap
       ? "Included in your public Nostr zap request."
       : canAttachComment
         ? "Sent to the recipient’s Lightning provider as a payment comment."
         : paramsKnown
           ? "This provider does not advertise support for the full message; the payment can still be made without it."
-          : "Your message is attached to the payment when the recipient’s Lightning provider supports it.";
+          : "Your message is attached to the payment when the recipient’s Lightning provider supports it."}${user ? " After payment is confirmed, it is also posted publicly on Nostr." : " Log in to publish it publicly on Nostr after payment."}`;
   const actionLabel = isBoostagram ? "Boost" : "Zap";
   return <>
     <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size={showLabel ? "default" : "icon"} className={cn(!showLabel && "size-8 shrink-0 rounded-full", "text-muted-foreground hover:text-foreground", showLabel && "gap-2", className)} aria-label={`${actionLabel} ${recipient.name}`} ref={triggerRef} onClick={() => { setLockedRecipient(recipient); setOpen(true); }}><Zap className={cn("size-4 fill-yellow-400 text-yellow-400", iconClassName)} />{showLabel && <span>{actionLabel}</span>}</Button></TooltipTrigger><TooltipContent>{isBoostagram ? "Send a boostagram" : `Zap ${recipient.role.toLowerCase()}`}</TooltipContent></Tooltip>
