@@ -373,7 +373,7 @@ describe("PlayerZapButton", () => {
     }} />);
     fireEvent.click(await screen.findByRole("button", { name: "Boost Artist" }));
     fireEvent.change(await screen.findByLabelText("Boostagram message"), { target: { value: "Great show!" } });
-    expect(screen.getByText(/your message, the amount and a link to this episode or show are posted publicly on Nostr/i)).toBeInTheDocument();
+    expect(screen.getByText(/your message, the amount, the episode or show details and a link are posted publicly on Nostr/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Continue with 100 sats/ }));
 
     expect(await screen.findByLabelText("Lightning invoice")).toHaveValue(invoice);
@@ -385,7 +385,7 @@ describe("PlayerZapButton", () => {
     const link = note.tags.find(([name]) => name === "r")?.[1];
     expect(note.kind).toBe(1);
     expect(link).toMatch(/^https:\/\/ostrify\.studio314\.us\/audio\?/);
-    expect(note.content).toBe(`Great show!\n\nBoosted nostr:${nip19.npubEncode(ARTIST)} with 100 sats\n\n${link}`);
+    expect(note.content).toBe(`⚡ Just boosted 100 sats ⚡ via Ostrify\n\n> Great show!\n\n🎙️ Episode forty-two • Podcast Host\n👤 nostr:${nip19.npubEncode(ARTIST)}\n\n${link}`);
     expect(note.tags).toContainEqual(["k", "podcast:item:guid"]);
     expect(note.tags).toContainEqual(["i", "podcast:item:guid:episode-1", link]);
     expect(note.tags).toContainEqual(["k", "podcast:guid"]);
@@ -616,7 +616,8 @@ describe("PlayerZapButton", () => {
     await waitFor(() => expect(mocks.publishNote).toHaveBeenCalledTimes(1));
     const note = mocks.publishNote.mock.calls[0]?.[0] as { content: string };
     expect(note.content).toContain("Via NWC");
-    expect(note.content).toContain("Boosted 100 sats");
+    expect(note.content).toContain("Just boosted 100 sats");
+    expect(note.content).toContain("🎙️ Episode forty-two • Podcast Host");
   });
 
   it("publishes a public boostagram note after a zap receipt confirms payment", async () => {
@@ -857,15 +858,34 @@ describe("PlayerZapButton", () => {
 describe("buildBoostagramNote", () => {
   it("does not mention or tag the viewer on a self-boost", () => {
     const note = buildBoostagramNote({ message: "Self boost", sats: 100, recipientPubkey: ARTIST, viewerPubkey: ARTIST });
-    expect(note?.content).toBe("Self boost\n\nBoosted 100 sats");
+    expect(note?.content).toBe("⚡ Just boosted 100 sats ⚡ via Ostrify\n\n> Self boost");
     expect(note?.tags.some(([name]) => name === "p")).toBe(false);
+  });
+
+  it("formats a quoted boostagram with the show title, publisher, mention and link", () => {
+    const note = buildBoostagramNote({
+      message: "Line one\nLine two",
+      sats: 121,
+      title: "The Grass is Turning Green Again",
+      subtitle: "Good Health",
+      pubkey: ARTIST,
+      url: "/podcasts/fountain/feed-1",
+    });
+    expect(note?.content).toBe([
+      "⚡ Just boosted 121 sats ⚡ via Ostrify",
+      "> Line one\n> Line two",
+      `🎙️ The Grass is Turning Green Again • Good Health\n👤 nostr:${nip19.npubEncode(ARTIST)}`,
+      "https://ostrify.studio314.us/podcasts/fountain/feed-1",
+    ].join("\n\n"));
+    expect(note?.tags).toContainEqual(["p", ARTIST]);
+    expect(note?.tags).toContainEqual(["r", "https://ostrify.studio314.us/podcasts/fountain/feed-1"]);
   });
 
   it("omits unsafe URLs and tampered events", () => {
     const valid = finalizeEvent({ kind: 1, content: "", created_at: 1, tags: [] }, generateSecretKey());
     const tampered = { ...JSON.parse(JSON.stringify(valid)), id: "0".repeat(64) } as NostrEvent;
     const note = buildBoostagramNote({ message: "Hi", sats: 100, url: "javascript:alert(1)", event: tampered });
-    expect(note?.content).toBe("Hi\n\nBoosted 100 sats");
+    expect(note?.content).toBe("⚡ Just boosted 100 sats ⚡ via Ostrify\n\n> Hi");
     expect(note?.tags.some(([name]) => name === "q" || name === "r" || name === "p")).toBe(false);
   });
 

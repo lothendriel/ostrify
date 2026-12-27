@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-27
 
+- Boostagram posts now use a clearer Ostrify layout: a `⚡ Just boosted X sats ⚡ via Ostrify` headline, a quoted message, the boosted episode or show title and publisher when known, an automatic creator mention when known, and a link. The underlying tags, payment rules and one-post-per-invoice guarantee are unchanged.
 - Podcast episodes and shows with a Lightning address now offer **Boost**: send sats with a custom boostagram message. The message travels in your signed Nostr zap request when the recipient supports zaps, or as a Lightning payment comment when the recipient’s LNURL-pay endpoint advertises comments. If the provider supports neither, the payment can still be made and the dialog says the message cannot be attached. After a signed-in listener’s payment is confirmed, a non-empty message is also published publicly on Nostr as a kind `1` boostagram note with `boostagram`/`value4value` tags, the tip amount in sats, an automatic mention of the artist or podcast show when its Nostr identity is known, and podcast/episode references when known. Episode pages show a labeled Boost button, and the podcast zap buttons open the boostagram dialog.
 
 ## Updates — 2026-12-25
