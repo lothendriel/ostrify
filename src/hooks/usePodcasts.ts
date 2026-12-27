@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNostr } from "@nostrify/react";
 import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { NostrEvent, NostrFilter, NPool } from "@nostrify/nostrify";
-import { eventToTrack, fountainShowGuid, parsePodcastEpisodeTrack, type Track } from "@/lib/music";
+import { cleanPodcastGuid, eventToTrack, fountainShowGuid, parsePodcastEpisodeTrack, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { HttpStatusError } from "@/lib/httpErrors";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -61,6 +61,7 @@ export function parsePodcastIndexShow(value: unknown): PodcastShow | null {
     description: text(value.description),
     publisher: text(value.author) ?? text(value.ownerName),
     feedUrl: sanitizeUrl(text(value.url)),
+    feedGuid: cleanPodcastGuid(text(value.podcastGuid)),
     episodeCount: typeof value.episodeCount === "number" ? value.episodeCount : undefined,
     medium: feedMedium(value),
     lightningAddress: parsePodcastIndexLightningAddress(value.value),
@@ -680,7 +681,7 @@ const FOUNTAIN_LOOKUP_CACHE_TTL_MS = 30 * 60 * 1000;
 const FOUNTAIN_LOOKUP_MISS_TTL_MS = 2 * 60 * 1000;
 const FOUNTAIN_LOOKUP_CACHE_MAX_ENTRIES = 500;
 const NOSTR_NOTE_KIND = 1;
-const NOSTR_PODCAST_SHOW_KIND = 10154;
+export const NOSTR_PODCAST_SHOW_KIND = 10154;
 const NOSTR_PODCAST_EPISODE_KIND = 54;
 const FOUNTAIN_REFERENCE_SCAN_PAGE = 120;
 const PODCAST_FAVORITES_KIND = 10054;
@@ -695,6 +696,7 @@ export interface PodcastFavorite {
   feedId?: number;
   feedUrl?: string;
   feedGuid?: string;
+  episodeGuid?: string;
   pubkey?: string;
   identity?: string;
   episode?: boolean;
@@ -722,6 +724,8 @@ export function podcastEpisodeFavorite(track: Track): PodcastFavorite {
     episode: true,
     episodeId,
     feedId: feedMatch ? Number(feedMatch[1]) : undefined,
+    feedGuid: cleanPodcastGuid(track.podcastGuid),
+    episodeGuid: cleanPodcastGuid(track.episodeGuid),
     audioUrl: sanitizeUrl(track.url),
     showId: track.showId,
     pubkey: /^[0-9a-f]{64}$/i.test(track.pubkey) ? track.pubkey.toLowerCase() : undefined,
@@ -740,6 +744,8 @@ export function podcastFavoriteTrack(favorite: PodcastFavorite): Track | undefin
     source: favorite.source === 'nostr' ? undefined : favorite.source,
     podcastIndexEpisodeId: favorite.episodeId,
     showId: favorite.showId ?? (favorite.feedId ? `podcast-index:${favorite.feedId}` : undefined),
+    podcastGuid: cleanPodcastGuid(favorite.feedGuid),
+    episodeGuid: cleanPodcastGuid(favorite.episodeGuid),
     url,
     title: favorite.title,
     artist: favorite.publisher,
@@ -791,14 +797,14 @@ export function parsePodcastFavorites(event: NostrEvent | undefined): PodcastFav
       favorites.set(id, { id, source: "podcast-index", feedId, feedUrl, title: data?.title ?? legacyTitle ?? feedUrl, publisher: data?.publisher ?? legacyPublisher ?? undefined, image: data?.image ?? legacyImage });
     }
   }
-  for (const [name, id, title, publisher, image, feedId, episodeId, source, audioUrl, showId, pubkey, duration, createdAt, mimeType] of event.tags) {
+  for (const [name, id, title, publisher, image, feedId, episodeId, source, audioUrl, showId, pubkey, duration, createdAt, mimeType, feedGuid, episodeGuid] of event.tags) {
     if (name !== "ostrify-episode" || !id || id.length > 4096) continue;
     const parsedEpisodeId = episodeId && /^\d{1,12}$/.test(episodeId) && Number(episodeId) > 0 ? Number(episodeId) : undefined;
     const parsedSource = source === 'nostr' || source === 'fountain' || source === 'podcast-index' ? source : parsedEpisodeId ? 'podcast-index' : undefined;
     if (!parsedSource) continue;
     const parsedDuration = Number(duration);
     const parsedCreatedAt = Number(createdAt);
-    favorites.set(id, { id, source: parsedSource, title: text(title) ?? (parsedEpisodeId ? `Episode ${parsedEpisodeId}` : 'Podcast episode'), publisher: text(publisher), image: sanitizeUrl(image), feedId: feedId && /^\d{1,12}$/.test(feedId) ? Number(feedId) : undefined, episode: true, episodeId: parsedEpisodeId, audioUrl: sanitizeUrl(audioUrl), showId: text(showId), pubkey: pubkey && /^[0-9a-f]{64}$/i.test(pubkey) ? pubkey.toLowerCase() : undefined, duration: duration && Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : undefined, createdAt: createdAt && Number.isFinite(parsedCreatedAt) && parsedCreatedAt > 0 ? parsedCreatedAt : undefined, mimeType: text(mimeType) });
+    favorites.set(id, { id, source: parsedSource, title: text(title) ?? (parsedEpisodeId ? `Episode ${parsedEpisodeId}` : 'Podcast episode'), publisher: text(publisher), image: sanitizeUrl(image), feedId: feedId && /^\d{1,12}$/.test(feedId) ? Number(feedId) : undefined, feedGuid: cleanPodcastGuid(text(feedGuid)), episodeGuid: cleanPodcastGuid(text(episodeGuid)), episode: true, episodeId: parsedEpisodeId, audioUrl: sanitizeUrl(audioUrl), showId: text(showId), pubkey: pubkey && /^[0-9a-f]{64}$/i.test(pubkey) ? pubkey.toLowerCase() : undefined, duration: duration && Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : undefined, createdAt: createdAt && Number.isFinite(parsedCreatedAt) && parsedCreatedAt > 0 ? parsedCreatedAt : undefined, mimeType: text(mimeType) });
   }
   for (const [name, id, title, publisher, image, identity, feedId] of event.tags) {
     if (name !== "ostrify-show" || !id) continue;
@@ -1830,6 +1836,8 @@ export function parseFountainRss(xml: string, show: PodcastShow): Track[] {
       id: fountainEpisodeId ? `fountain:episode:id:${fountainEpisodeId}` : `fountain-rss:${show.feedGuid ?? show.id}:${encodeURIComponent(guid)}`,
       source: "fountain" as const,
       showId: show.feedGuid ? `fountain:show:id:${show.feedGuid}` : undefined,
+      podcastGuid: cleanPodcastGuid(show.feedGuid),
+      episodeGuid: cleanPodcastGuid(guid),
       lightningAddress: mainLightningAddress(item) ?? lightningAddress,
       url: enclosure,
       title,
@@ -1899,6 +1907,7 @@ async function fetchPodcastIndexEpisodesForFeed(show: PodcastShow, signal: Abort
 
   const feedId = typeof feed.id === "number" && Number.isInteger(feed.id) && feed.id > 0 ? feed.id : undefined;
   if (!feedId) return null;
+  const feedGuid = cleanPodcastGuid(text(feed.podcastGuid) ?? show.feedGuid);
   const feedLightning = parsePodcastIndexLightningAddress(feed.value);
   const episodeEndpoint = `${PODCAST_INDEX_WORKER}/api/podcast-index/episodes/byfeedid?id=${feedId}`;
   const episodesResponse = await fetch(episodeEndpoint, { signal });
@@ -1917,6 +1926,8 @@ async function fetchPodcastIndexEpisodesForFeed(show: PodcastShow, signal: Abort
       id: episodeId ? `podcast-index:episode:id:${episodeId}` : `podcast-index:${exactFeedUrl}:${publishedAt}:${title}`,
       source: "podcast-index",
       showId: feedId ? `podcast-index:${feedId}` : `fountain:show:id:${show.feedGuid ?? show.id}`,
+      podcastGuid: feedGuid,
+      episodeGuid: cleanPodcastGuid(text(value.guid)),
       podcastIndexEpisodeId: episodeId,
       url: enclosure,
       title,
@@ -2295,7 +2306,7 @@ export function usePodcastFavoriteActions() {
         for (const favorite of next) {
           if (favorite.source === "nostr" && favorite.pubkey) tags.push(["p", favorite.pubkey]);
           else if (favorite.source === "podcast-index" && favorite.feedUrl && !favorite.episode) tags.push(["url", favorite.feedUrl]);
-          if (favorite.episode) tags.push(["ostrify-episode", favorite.id, favorite.title.slice(0, 300), favorite.publisher?.slice(0, 200) ?? "", sanitizeUrl(favorite.image) ?? "", favorite.feedId ? String(favorite.feedId) : "", favorite.episodeId ? String(favorite.episodeId) : "", favorite.source, sanitizeUrl(favorite.audioUrl) ?? "", favorite.showId ?? "", favorite.pubkey ?? "", favorite.duration ? String(favorite.duration) : "", favorite.createdAt ? String(favorite.createdAt) : "", favorite.mimeType ?? ""]);
+          if (favorite.episode) tags.push(["ostrify-episode", favorite.id, favorite.title.slice(0, 300), favorite.publisher?.slice(0, 200) ?? "", sanitizeUrl(favorite.image) ?? "", favorite.feedId ? String(favorite.feedId) : "", favorite.episodeId ? String(favorite.episodeId) : "", favorite.source, sanitizeUrl(favorite.audioUrl) ?? "", favorite.showId ?? "", favorite.pubkey ?? "", favorite.duration ? String(favorite.duration) : "", favorite.createdAt ? String(favorite.createdAt) : "", favorite.mimeType ?? "", favorite.feedGuid ?? "", favorite.episodeGuid ?? ""]);
           else tags.push(["ostrify-show", favorite.id, favorite.title.slice(0, 300), favorite.publisher?.slice(0, 200) ?? "", favorite.image ?? "", favorite.identity ?? (favorite.source === "nostr" ? `nostr:${favorite.pubkey ?? ""}` : favorite.source === "fountain" ? `fountain:${favorite.feedGuid ?? ""}` : favorite.feedUrl ?? ""), favorite.feedId ? String(favorite.feedId) : ""]);
         }
         tags.unshift(["d", "favorite-podcasts"]);
@@ -2339,6 +2350,7 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
   const feedId = typeof value.feedId === 'number' && Number.isSafeInteger(value.feedId) && value.feedId > 0 && value.feedId <= 999999999999 ? value.feedId : undefined;
   let musicRelease: PodcastIndexMusicRelease | null = null;
   let feedLightning: string | undefined;
+  let feedGuid: string | undefined;
   if (feedId) {
     try {
       const feedResponse = await fetch(`${PODCAST_INDEX_WORKER}/api/podcast-index/podcasts/byfeedid?id=${feedId}`, { signal });
@@ -2348,6 +2360,7 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
           musicRelease = parseMusicRelease(feedData.feed);
           const feed = isRecord(feedData.feed) ? feedData.feed : undefined;
           feedLightning = parsePodcastIndexLightningAddress(feed?.value);
+          feedGuid = cleanPodcastGuid(text(feed?.podcastGuid));
         }
       }
     } catch (error) {
@@ -2359,6 +2372,8 @@ export async function fetchPodcastIndexEpisodes(episodeId: number, signal: Abort
     id: `podcast-index:episode:id:${episodeId}`,
     source: "podcast-index",
     showId: !musicRelease && feedId ? `podcast-index:${feedId}` : undefined,
+    podcastGuid: feedGuid,
+    episodeGuid: cleanPodcastGuid(text(value.guid)),
     podcastIndexEpisodeId: episodeId,
     podcastIndexFeedId: musicRelease ? feedId : undefined,
     url: enclosure,
@@ -2402,6 +2417,8 @@ export function usePodcastIndexEpisodes(feedId: number | undefined, feedUrl?: st
           id: `podcast-index:episode:id:${String(value.id ?? `${feedId ?? feedUrl}-${publishedAt}-${title}`)}`,
           source: "podcast-index",
           showId: feedId ? `podcast-index:${feedId}` : undefined,
+          podcastGuid: cleanPodcastGuid(text(value.feedGuid) ?? text(value.podcastGuid)),
+          episodeGuid: cleanPodcastGuid(text(value.guid)),
           podcastIndexEpisodeId: typeof value.id === "number" && Number.isInteger(value.id) ? value.id : undefined,
           url: enclosure,
           title,
@@ -2464,6 +2481,7 @@ export function usePodcastIndexFeed(feedUrl: string | undefined) {
         description: text(value.description),
         lightningAddress: parsePodcastIndexLightningAddress(value.value),
         source: "podcast-index",
+        feedGuid: cleanPodcastGuid(text(value.podcastGuid)),
       };
     },
   });
@@ -2522,6 +2540,8 @@ export function usePodcastIndexEpisodeSearch(term: string) {
             source: "podcast-index",
             podcastIndexEpisodeId: id,
             showId: `podcast-index:${feedId}`,
+            podcastGuid: cleanPodcastGuid(text(feed.podcastGuid)),
+            episodeGuid: cleanPodcastGuid(text(value.guid)),
             url: enclosure,
             title,
             artist: text(value.feedTitle) ?? text(feed.title),

@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-27
+
+- Podcast episodes and shows with a Lightning address now offer **Boost**: send sats with a custom boostagram message. The message travels in your signed Nostr zap request when the recipient supports zaps, or as a Lightning payment comment when the recipient’s LNURL-pay endpoint advertises comments. If the provider supports neither, the payment can still be made and the dialog says the message cannot be attached. After a signed-in listener’s payment is confirmed, a non-empty message is also published publicly on Nostr as a kind `1` boostagram note with `boostagram`/`value4value` tags, the tip amount in sats, an automatic mention of the artist or podcast show when its Nostr identity is known, and podcast/episode references when known. Episode pages show a labeled Boost button, and the podcast zap buttons open the boostagram dialog.
+
 ## Updates — 2026-12-25
 
 - Party room “listening now” shows every listener again, including you. Each page counts its own heartbeat instead of relying on a relay echo, and a member whose encrypted Worker connection falls back to Nostr is answered over Nostr while live-channel listeners mirror their beats there, so mixed connections still show everyone as they come and go. Mirrored beats are marked so live-channel listeners stop signing extra Nostr heartbeats for each other once a fallback listener leaves.

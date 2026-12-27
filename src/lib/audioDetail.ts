@@ -1,5 +1,5 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
-import { sanitizeAudioFallbacks, type Track } from "@/lib/music";
+import { cleanPodcastGuid, sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 
 /**
@@ -71,6 +71,8 @@ export function decodeAudioDetailFallback(value: string | null): Track | undefin
       artistId: typeof candidate.artistId === "string" ? candidate.artistId.slice(0, 100) : undefined,
       artistPubkey: typeof candidate.artistPubkey === "string" && /^[0-9a-f]{64}$/i.test(candidate.artistPubkey) ? candidate.artistPubkey.toLowerCase() : undefined,
       showId: typeof candidate.showId === "string" ? candidate.showId.slice(0, 256) : undefined,
+      podcastGuid: cleanPodcastGuid(candidate.podcastGuid),
+      episodeGuid: cleanPodcastGuid(candidate.episodeGuid),
       podcastIndexEpisodeId: Number.isInteger(candidate.podcastIndexEpisodeId) ? candidate.podcastIndexEpisodeId : undefined,
       podcastIndexFeedId: candidate.source === 'podcast-index' && kind === 'music' && typeof candidate.podcastIndexFeedId === 'number' && Number.isSafeInteger(candidate.podcastIndexFeedId) && candidate.podcastIndexFeedId > 0 && candidate.podcastIndexFeedId <= 999999999999 ? candidate.podcastIndexFeedId : undefined,
       url,
@@ -96,7 +98,7 @@ export function decodeAudioDetailFallback(value: string | null): Track | undefin
   }
 }
 
-export function audioDetailPath(track: Pick<Track, "id" | "url" | "title" | "artist" | "pubkey" | "artistId" | "artistPubkey" | "podcastIndexFeedId" | "album" | "showId" | "image" | "duration" | "kind" | "source" | "topics" | "createdAt" | "eventKind" | "event" | "fallbackUrls">): string {
+export function audioDetailPath(track: Pick<Track, "id" | "url" | "title" | "artist" | "pubkey" | "artistId" | "artistPubkey" | "podcastIndexFeedId" | "album" | "showId" | "podcastGuid" | "episodeGuid" | "image" | "duration" | "kind" | "source" | "topics" | "createdAt" | "eventKind" | "event" | "fallbackUrls">): string {
   const params = new URLSearchParams({ track: track.id.slice(0, 2048) });
   const url = sanitizeUrl(track.url);
   if (url && url.length <= 2048) params.set("url", url);
@@ -111,6 +113,10 @@ export function audioDetailPath(track: Pick<Track, "id" | "url" | "title" | "art
   if (track.artistPubkey && /^[0-9a-f]{64}$/i.test(track.artistPubkey)) params.set("artistPubkey", track.artistPubkey);
   if (track.album) params.set("album", track.album.slice(0, 300));
   if (track.showId && track.showId.length <= 256) params.set("showId", track.showId);
+  const podcastGuid = cleanPodcastGuid(track.podcastGuid);
+  if (podcastGuid) params.set("podcastGuid", podcastGuid);
+  const episodeGuid = cleanPodcastGuid(track.episodeGuid);
+  if (episodeGuid) params.set("episodeGuid", episodeGuid);
   if (/^[0-9a-f]{64}$/i.test(track.pubkey)) params.set("pubkey", track.pubkey.toLowerCase());
   const image = sanitizeUrl(track.image);
   if (image && image.length <= 2048) params.set("image", image);

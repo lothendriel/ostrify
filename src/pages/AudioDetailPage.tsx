@@ -24,7 +24,7 @@ import { useLibriVoxBook } from "@/hooks/useLibriVox";
 import { useGutenbergAudiobook } from "@/hooks/useGutenbergAudiobooks";
 import { fetchPodcastIndexEpisodes, fountainTrackUrl, useFountainRssEpisodes, useFountainShow, usePodcastIndexEpisodes, usePodcastIndexFeed } from "@/hooks/usePodcasts";
 import { fetchWavlakeTrack, wavlakeTrackUrl } from "@/hooks/useWavlake";
-import { AUDIO_EXT_RE, fountainShowGuid, formatDuration, sanitizeAudioFallbacks, type Track } from "@/lib/music";
+import { AUDIO_EXT_RE, cleanPodcastGuid, fountainShowGuid, formatDuration, sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { DROPS_MUSIC_RELAY } from "@/lib/sources";
 import { decodeAudioDetailFallback, formatPlaybackTimestamp, parseAudioStart } from "@/lib/audioDetail";
@@ -190,6 +190,8 @@ export default function AudioDetailPage() {
       podcastIndexFeedId: source === 'podcast-index' && kind === 'music' && /^[1-9]\d{0,11}$/.test(searchParams.get('podcastIndexFeedId') ?? '') ? Number(searchParams.get('podcastIndexFeedId')) : undefined,
       artistPubkey: /^[0-9a-f]{64}$/i.test(searchParams.get("artistPubkey") ?? "") ? searchParams.get("artistPubkey")!.toLowerCase() : undefined,
       showId: searchParams.get("showId")?.slice(0, 256) || undefined,
+      podcastGuid: cleanPodcastGuid(searchParams.get("podcastGuid") ?? undefined),
+      episodeGuid: cleanPodcastGuid(searchParams.get("episodeGuid") ?? undefined),
       url,
       fallbackUrls: sanitizeAudioFallbacks(searchParams.getAll("audioFallback"), url),
       mimeType: source === "radio-browser" && searchParams.get("mimeType") === "application/vnd.apple.mpegurl" ? "application/vnd.apple.mpegurl" : undefined,
@@ -376,7 +378,7 @@ export default function AudioDetailPage() {
       {track.kind === "podcast" && <PodcastEpisodeSaveButton track={track} showLabel />}
       <ShareTrackButton track={shareTrack} />
       {track.kind !== "audiobook" && track.source !== "tunestr" && track.source !== "radio-browser" && <QueueActionsMenu track={track} />}
-      {track.source !== "radio-browser" && <PlayerZapButton key={track.id} track={track} className="size-10 rounded-full border border-border hover:bg-accent" iconClassName="size-4" />}
+      {track.source !== "radio-browser" && <PlayerZapButton key={track.id} track={track} showLabel={track.kind === "podcast"} className={track.kind === "podcast" ? "rounded-full border border-border hover:bg-accent" : "size-10 rounded-full border border-border hover:bg-accent"} iconClassName="size-4" />}
       {track.source !== "librivox" && track.source !== "gutenberg" && track.source !== "tunestr" && track.source !== "radio-browser" && <AddToPlaylistMenu trackId={track.id} />}
       {externalSource && <a href={externalSource} target="_blank" rel="noreferrer" className="rounded-full border border-border px-4 py-2 text-sm font-medium hover:bg-accent">View original source</a>}
     </div>

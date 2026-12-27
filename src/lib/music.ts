@@ -3,6 +3,12 @@ import { isAudiobookEvent } from "@/lib/audiobooks";
 import { nip19 } from "nostr-tools";
 import { sanitizeUrl } from "./sanitize";
 
+/** Return a Podcasting 2.0 GUID if it is a single whitespace-free token. */
+export function cleanPodcastGuid(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length <= 512 && !/\s/.test(trimmed) ? trimmed : undefined;
+}
+
 /** A universal playable audio item (music track or podcast episode). */
 export function fountainShowGuid(showId: string | undefined): string | undefined {
   const guid = showId?.startsWith("fountain:show:id:") ? showId.slice("fountain:show:id:".length) : undefined;
@@ -27,6 +33,10 @@ export interface Track {
   lightningAddress?: string;
   /** Stable catalog or Nostr coordinate of the parent podcast show. */
   showId?: string;
+  /** Podcasting 2.0 feed GUID for the parent show, when known. */
+  podcastGuid?: string;
+  /** Podcasting 2.0 item GUID for this episode, when known. */
+  episodeGuid?: string;
   /** Podcast Index episode identifier for restoring saved directory episodes. */
   podcastIndexEpisodeId?: number;
   /** Source music feed used by Tuniverse's feed-based artist profile. */
