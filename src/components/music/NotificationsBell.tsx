@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
-import { Bell, Disc3, Radio, ShieldAlert, Trash2, UserRoundPlus, X, Zap } from 'lucide-react';
+import { AlertCircle, Bell, Disc3, Radio, ShieldAlert, Trash2, UserRoundPlus, X, Zap } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
@@ -505,6 +505,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
       ? `${releaseCoverage.wavlake.total - releaseCoverage.wavlake.covered} more Wavlake artist${releaseCoverage.wavlake.total - releaseCoverage.wavlake.covered === 1 ? '' : 's'}`
       : '',
   ].filter(Boolean);
+  const hasNotifications = store.notifications.length > 0;
   return <section className="flex h-full min-w-0 flex-col overflow-hidden bg-card md:rounded-lg md:border md:border-border/70" aria-label="Ostrify notifications">
     <SheetHeader className="shrink-0 border-b border-border/70 px-4 py-4">
       <div className="flex items-center justify-between gap-2">
@@ -524,9 +525,18 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
       {!user ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Sign in for notifications</p><p className="mt-1 text-sm text-muted-foreground">Ostrify notifications will appear here.</p></div>
         : !relayKey ? <div className="py-10 text-center"><Bell className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">Notifications unavailable</p><p className="mt-1 text-sm text-muted-foreground">Enable a read relay to check for Ostrify updates.</p></div>
           : followQuery.isLoading || extrasQuery.isLoading ? <div className="space-y-3" aria-label="Loading notifications"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div>
-            : checkError ? <div role="alert" className="py-8 text-center"><p className="font-semibold">Could not check for new notifications</p><p className="mt-1 text-sm text-muted-foreground">{store.notifications.length > 0 ? 'Your saved notifications are still available below.' : 'Some updates could not be checked. Try again in a moment.'}</p><Button type="button" variant="link" disabled={checking} onClick={retryChecks}>{checking ? 'Checking…' : 'Try again'}</Button>{store.notifications.length > 0 && <div className="mt-4 space-y-3">{store.notifications.map(notification => <NotificationRow key={notification.id} notification={notification} close={onClose} />)}</div>}</div>
-              : store.notifications.length > 0 ? <div className="space-y-3">{store.notifications.map(notification => <NotificationRow key={notification.id} notification={notification} close={onClose} />)}</div>
-                : <div className="py-10 text-center"><UserRoundPlus className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">You’re all caught up</p><p className="mt-1 text-sm text-muted-foreground">{isModerator ? 'New follows, zaps, party rooms, releases and moderation updates will show up here.' : 'New follows, zaps, party rooms and releases will show up here.'}</p></div>}
+            : <>
+                {checkError && <div role="alert" className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="text-sm font-medium">Couldn’t check for new notifications</p>
+                    <p className="text-xs text-muted-foreground">{hasNotifications ? 'Showing saved notifications. Some newer updates may be missing.' : 'Some updates could not be checked. Try again in a moment.'}</p>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" disabled={checking} onClick={retryChecks}>{checking ? 'Checking…' : 'Try again'}</Button>
+                </div>}
+                {hasNotifications ? <div className={`space-y-3 ${checkError ? 'mt-3' : ''}`}>{store.notifications.map(notification => <NotificationRow key={notification.id} notification={notification} close={onClose} />)}</div>
+                  : !checkError && <div className="py-10 text-center"><UserRoundPlus className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-semibold">You’re all caught up</p><p className="mt-1 text-sm text-muted-foreground">{isModerator ? 'New follows, zaps, party rooms, releases and moderation updates will show up here.' : 'New follows, zaps, party rooms and releases will show up here.'}</p></div>}
+              </>}
     </ScrollArea>
   </section>;
 }
