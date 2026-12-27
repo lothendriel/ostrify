@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { PaymentRecipient } from "@/hooks/usePaymentMethod";
@@ -293,14 +293,14 @@ describe("PlayerZapButton", () => {
       source: "podcast-index",
       lightningAddress: "artist@pay.example",
       url: "https://example.com/episode.mp3",
-      pubkey: "",
+      pubkey: ARTIST,
       kind: "podcast",
       topics: ["podcast"],
       createdAt: 1,
       podcastGuid: "feed-1",
       episodeGuid: "episode-1",
     }} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Boost Podcast Host" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Boost Artist" }));
     fireEvent.change(await screen.findByLabelText("Boostagram message"), { target: { value: "Great show!" } });
     fireEvent.click(screen.getByRole("button", { name: /Continue with 100 sats/ }));
 
@@ -313,7 +313,7 @@ describe("PlayerZapButton", () => {
     const link = note.tags.find(([name]) => name === "r")?.[1];
     expect(note.kind).toBe(1);
     expect(link).toMatch(/^https:\/\/ostrify\.studio314\.us\/audio\?/);
-    expect(note.content).toBe(`Great show!\n\n${link}`);
+    expect(note.content).toBe(`Great show!\n\nBoosted nostr:${nip19.npubEncode(ARTIST)} with 100 sats\n\n${link}`);
     expect(note.tags).toContainEqual(["k", "podcast:item:guid"]);
     expect(note.tags).toContainEqual(["i", "podcast:item:guid:episode-1", link]);
     expect(note.tags).toContainEqual(["k", "podcast:guid"]);
@@ -321,7 +321,7 @@ describe("PlayerZapButton", () => {
     expect(note.tags).toContainEqual(["t", "boostagram"]);
     expect(note.tags).toContainEqual(["t", "value4value"]);
     expect(note.tags).toContainEqual(["amount", "100000"]);
-    expect(note.tags.some(([name]) => name === "p")).toBe(false);
+    expect(note.tags).toContainEqual(["p", ARTIST]);
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Boostagram posted" }));
   });
 

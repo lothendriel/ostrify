@@ -132,6 +132,8 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       message: draft.message,
       sats: draft.sats,
       recipientPubkey: draft.recipientPubkey,
+      viewerPubkey: draft.userPubkey,
+      pubkey: draft.context?.pubkey,
       podcastGuid: draft.context?.podcastGuid,
       episodeGuid: draft.context?.episodeGuid,
       url: draft.context?.url,
