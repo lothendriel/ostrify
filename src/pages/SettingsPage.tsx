@@ -1,7 +1,8 @@
 import { useSeoMeta } from "@unhead/react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Smartphone, ShieldCheck } from "lucide-react";
+import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Smartphone, ShieldCheck, Wallet } from "lucide-react";
 import { DeviceListPanel } from "@/components/music/DeviceListPanel";
+import { WalletSettings } from "@/components/WalletSettings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { getUserRelayUrls } from "@/lib/appRelays";
@@ -52,14 +53,17 @@ const SettingsPage = () => {
     ...(user && privacy.isError ? [{ label: "Could not load your Ostrify privacy preferences" }] : []),
     ...(user && privacy.isPartial && !privacy.isLoading ? [{ label: "Some read relays did not finish; your profile settings may be incomplete or out of date" }] : []),
   ];
+  const requestedTab = searchParams.get('tab');
+  const initialTab = requestedTab === 'relays' || requestedTab === 'wallet' ? requestedTab : 'privacy';
 
   return (
     <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
       <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-      <Tabs key={searchParams.get('tab') === 'relays' ? 'relays' : 'privacy'} defaultValue={searchParams.get('tab') === 'relays' ? 'relays' : 'privacy'} className="space-y-6">
-        <TabsList className="grid w-full max-w-md grid-cols-2">
+      <Tabs key={initialTab} defaultValue={initialTab} className="space-y-6">
+        <TabsList className="grid w-full max-w-md grid-cols-3">
           <TabsTrigger value="privacy">Privacy</TabsTrigger>
           <TabsTrigger value="relays">Relays</TabsTrigger>
+          <TabsTrigger value="wallet">Wallet</TabsTrigger>
         </TabsList>
         <TabsContent value="relays" className="mt-0 space-y-6">
       <CollapsibleSectionControls ids={RELAY_SECTION_IDS} />
@@ -138,6 +142,22 @@ const SettingsPage = () => {
         </CardContent>
       </Card>
 
+        </TabsContent>
+        <TabsContent value="wallet" className="mt-0 space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Wallet className="size-5 text-primary" aria-hidden="true" />
+            Lightning wallets
+          </CardTitle>
+          <CardDescription>
+            Connect a Nostr Wallet Connect (NIP-47) wallet for streaming sats and choose how you pay for zaps. Browser WebLN wallets continue to work for manual zaps without any setup here.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <WalletSettings />
+        </CardContent>
+      </Card>
         </TabsContent>
         <TabsContent value="privacy" className="mt-0 space-y-6">
       <Card className="relative overflow-hidden">

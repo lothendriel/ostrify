@@ -34,8 +34,10 @@ import { QueuePanelButton } from "./QueuePanel";
 import { ShareTrackButton } from "./ShareTrackButton";
 import { audioDetailPath } from "@/lib/audioDetail";
 import { PlayerZapButton } from "./PlayerZapButton";
+import { StreamSatsControl } from "./StreamSatsControl";
 import { RadioFavoriteButton } from "./NowPlaying";
 import { useTunestrPlayer } from "@/lib/tunestrPlayerContext";
+import { verifyEvent } from "nostr-tools";
 
 function SeasonalPlayIcon() {
   // Follows the active seasonal look, so a purchased or previewed Halloween theme shows the pumpkin too.
@@ -69,6 +71,9 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
   const isValentines = useActiveSeason() === "valentines";
   const isDnd = useDndTheme();
   const { current } = player;
+  const audioOnlyStream = tunestrPlayer.audioOnly && tunestrPlayer.stream && tunestrPlayer.stream.format !== 'odysee'
+    ? tunestrPlayer.stream
+    : null;
   const isRadio = current?.source === 'radio-browser';
   const isLocal = isLocalTrack(current);
   const canGoNext = !isRadio && !!current && (player.index < player.queue.length - 1 || player.repeat === "all" || (player.shuffle && player.queue.length > 1));
@@ -121,6 +126,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           )}
         </div>
         {current && !isLocal && <PlayerZapButton key={current.id} track={current} />}
+        {audioOnlyStream?.event && verifyEvent(audioOnlyStream.event) && <StreamSatsControl stream={audioOnlyStream} minimized={false} />}
         {tunestrPlayer.audioOnly && <Button type="button" variant="outline" size="sm" onClick={tunestrPlayer.returnToVideo} aria-label="Back to video" title="Return to the live video player" className="h-8 shrink-0 gap-1 px-2"><Video className="size-4" /><span>Back to video</span></Button>}
         <div className="flex shrink-0 items-center gap-0.5 sm:hidden">
           {current && !isLocal && !isRadio && current.kind === "music" && current.source !== "tunestr" && (
