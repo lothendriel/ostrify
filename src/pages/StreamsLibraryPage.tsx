@@ -5,7 +5,7 @@ import { LoginArea } from '@/components/auth/LoginArea';
 import { LikeButton } from '@/components/music/LikeButton';
 import { ShareTrackButton } from '@/components/music/ShareTrackButton';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
-import { verifyEvent } from 'nostr-tools';
+import { useVerifiedEvent } from '@/hooks/useVerifiedEvent';
 import { LibrarySyncStatus } from '@/components/music/CollectionHeader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
@@ -98,12 +98,13 @@ function OtherHostEntries({ streams }: { streams: TunestrStream[] }) {
 
 function SavedStreamCard({ stream, onOpen }: { stream: TunestrStream; onOpen: (stream: TunestrStream) => void }) {
   const image = sanitizeUrl(stream.image);
+  const verifiedEvent = useVerifiedEvent(stream.event);
   return <article className="overflow-hidden rounded-xl border border-border/70 bg-secondary/30">
     <button type="button" className="group relative block aspect-video w-full bg-black/80 text-white focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onOpen(stream)} aria-label={`${stream.isLive ? 'Watch live stream' : 'Watch recording'}: ${stream.title}`}>
       {image ? <img src={image} alt="" loading="lazy" className="size-full object-cover transition group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center"><Video className="size-10" /></span>}
       <span className="absolute right-3 top-3 rounded-full bg-black/70 px-2 py-1 text-xs font-bold">{stream.isLive ? 'Live' : 'Recording'}</span>
       <span className="absolute bottom-3 left-3 inline-flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-sm font-semibold"><Video className="size-4" /> Watch in Ostrify</span>
     </button>
-    <div className="flex items-start justify-between gap-2 p-4"><div className="min-w-0"><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}</div><div className="flex shrink-0 items-center gap-1"><LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />{stream.event && verifyEvent(stream.event) && <PlayerZapButton track={stream.track} className="size-9" iconClassName="size-4" />}<ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
+    <div className="flex items-start justify-between gap-2 p-4"><div className="min-w-0"><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}</div><div className="flex shrink-0 items-center gap-1"><LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />{verifiedEvent && <PlayerZapButton track={stream.track} className="size-9" iconClassName="size-4" />}<ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
   </article>;
 }

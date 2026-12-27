@@ -3,7 +3,7 @@ import { useSeoMeta } from '@unhead/react';
 import { Heart, Mic, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { podcastFavoriteTrack, useFountainShow, usePodcastFavoriteActions, usePodcastFavorites, usePodcastIndexFeed, type PodcastFavorite } from '@/hooks/usePodcasts';
+import { podcastFavoriteTrack, useFountainRssEpisodes, useFountainShow, usePodcastFavoriteActions, usePodcastFavorites, usePodcastIndexFeed, type PodcastFavorite } from '@/hooks/usePodcasts';
 import { useTracksByIds } from '@/hooks/useTracksByIds';
 import { usePlayer } from '@/hooks/usePlayer';
 import { QueueActionsMenu } from '@/components/music/QueueActionsMenu';
@@ -16,10 +16,11 @@ import { sanitizeUrl } from '@/lib/sanitize';
 function SavedShowCard({ show, onRemove, pending }: { show: PodcastFavorite; onRemove: () => void; pending: boolean }) {
   const rssDetails = usePodcastIndexFeed(show.source === 'podcast-index' ? show.feedUrl : undefined);
   const fountainDetails = useFountainShow(show.source === 'fountain' ? show.feedGuid : undefined);
+  const fountainEpisodes = useFountainRssEpisodes(fountainDetails.data);
   const title = fountainDetails.data?.title ?? rssDetails.data?.title ?? show.title;
   const image = sanitizeUrl(fountainDetails.data?.image) ?? sanitizeUrl(rssDetails.data?.image) ?? sanitizeUrl(show.image);
   const subtitle = fountainDetails.data?.publisher ?? rssDetails.data?.publisher ?? show.publisher;
-  const lightningAddress = rssDetails.data?.lightningAddress ?? fountainDetails.data?.lightningAddress;
+  const lightningAddress = rssDetails.data?.lightningAddress ?? fountainDetails.data?.lightningAddress ?? fountainEpisodes.data?.find(track => track.lightningAddress)?.lightningAddress;
   const to = show.source === 'nostr' && show.pubkey && /^[0-9a-f]{64}$/i.test(show.pubkey) ? `/podcasts/show/${show.pubkey.toLowerCase()}` : show.source === 'fountain' && show.feedGuid ? `/podcasts/fountain/${encodeURIComponent(show.feedGuid)}` : `/podcasts?source=directory&show=${encodeURIComponent(show.id)}`;
   return <article className="ostrify-audio-card group min-w-0 rounded-xl p-3"><Link to={to} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><div className="relative mb-3"><TrackArtwork track={{ id: show.id, title, image, kind: 'podcast' }} className="aspect-square w-full" rounded="rounded-lg" /><span className="ostrify-card-label">Podcast show</span></div><h3 className="truncate font-semibold group-hover:underline">{title}</h3><p className="mt-1 truncate text-sm text-muted-foreground">{subtitle ?? 'Podcast'}</p></Link><div className="mt-2 flex items-center gap-1">{lightningAddress && <PlayerZapButton feedLightning={{ name: title, lightningAddress }} className="size-9" iconClassName="size-4" />}<Button type="button" variant="ghost" size="sm" aria-label={`Remove ${show.title} from saved podcasts`} disabled={pending} onClick={onRemove}><Trash2 className="size-4" /> Remove</Button></div></article>;
 }

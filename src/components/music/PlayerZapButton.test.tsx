@@ -209,7 +209,9 @@ describe("PlayerZapButton", () => {
   });
   it("shows the Lightning button for feed-only Lightning addresses without a Nostr identity", async () => {
     renderElement(<PlayerZapButton feedLightning={{ name: "Podcast Host", lightningAddress: "host@example.com" }} />);
-    expect(await screen.findByRole("button", { name: "Zap Podcast Host" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Zap Podcast Host" }));
+    expect(await screen.findByText(/For “Podcast Host”/)).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
   });
 
   it("shows the Lightning button for a podcast episode with a feed Lightning address", async () => {
@@ -299,6 +301,71 @@ describe("PlayerZapButton", () => {
     const request = JSON.parse(nostr!) as { tags: string[][] };
     expect(request.tags).toContainEqual(["e", stream.id]);
     expect(request.tags).toContainEqual(["a", `30311:${stream.pubkey}:glass-radio`]);
+  });
+
+  it("omits stream event tags for role-less p tags and tampered events", async () => {
+    const cases: Array<{ make: () => { event: ReturnType<typeof finalizeEvent>; recipient: string } }> = [
+      {
+        make: () => {
+          const recipient = getPublicKey(generateSecretKey());
+          const event = finalizeEvent({
+            kind: 30311,
+            content: "",
+            created_at: 1,
+            tags: [["d", "show"], ["p", recipient]],
+          }, generateSecretKey());
+          return { event, recipient };
+        },
+      },
+      {
+        make: () => {
+          const recipient = getPublicKey(generateSecretKey());
+          const event = finalizeEvent({
+            kind: 30311,
+            content: "",
+            created_at: 1,
+            tags: [["d", "show"], ["p", recipient, "", "host"]],
+          }, generateSecretKey());
+          return { event: { ...JSON.parse(JSON.stringify(event)), id: "0".repeat(64) } as ReturnType<typeof finalizeEvent>, recipient };
+        },
+      },
+    ];
+    for (const item of cases) {
+      const { event, recipient } = item.make();
+      mocks.streamRecipient = {
+        pubkey: recipient,
+        name: "Stream",
+        source: { lud16: "artist@pay.example" },
+        params: PAY_REQUEST,
+      };
+      const callbackUrls: string[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === WELL_KNOWN) return jsonResponse(PAY_REQUEST);
+        callbackUrls.push(url);
+        return jsonResponse({ pr: invoiceFor(100, sha256Hex(METADATA)) });
+      }));
+      const { unmount } = renderElement(<PlayerZapButton track={{
+        id: event.id,
+        title: "Stream",
+        source: "tunestr",
+        url: "https://example.com/live.m3u8",
+        pubkey: "",
+        kind: "music",
+        topics: ["radio"],
+        createdAt: event.created_at,
+        event,
+      }} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Zap Stream" }));
+      fireEvent.click(await screen.findByRole("button", { name: /Continue with 100 sats/ }));
+      await waitFor(() => expect(callbackUrls.length).toBeGreaterThan(0));
+      const nostr = new URL(callbackUrls[0]).searchParams.get("nostr");
+      expect(nostr).not.toBeNull();
+      const request = JSON.parse(nostr!) as { tags: string[][] };
+      expect(request.tags.some(([name]) => name === "e" || name === "k" || name === "a")).toBe(false);
+      unmount();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("orders stream candidates and only trusts the author or explicit-role participants", () => {
