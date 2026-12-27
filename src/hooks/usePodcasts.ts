@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNostr } from "@nostrify/react";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { NostrEvent, NostrFilter, NPool } from "@nostrify/nostrify";
 import { eventToTrack, fountainShowGuid, parsePodcastEpisodeTrack, type Track } from "@/lib/music";
 import { sanitizeUrl } from "@/lib/sanitize";
@@ -935,6 +935,10 @@ interface FountainShowProgress {
   isResolving: boolean;
 }
 
+/** What a lookup shows before any progress is saved. Shared, so treat it as read-only. */
+const EMPTY_EPISODE_PROGRESS: FountainEpisodeProgress = { tracks: [], failures: [], isResolving: false };
+const EMPTY_SHOW_PROGRESS: FountainShowProgress = { shows: [], failures: [], isResolving: false };
+
 function normalizeFountainFailure(value: unknown): FountainLookupFailure {
   if (!isRecord(value) || typeof value.category !== "string") return { category: "unknown" };
   const categories: FountainFailureCategory[] = ["timeout", "network", "rate-limit", "server", "http", "response", "unknown"];
@@ -977,9 +981,11 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
   const relayKey = podcastReadRelays(config).join('|');
   const queryKey = homeSessionQueryKey(sessionUserScope, ["podcast-episodes", limit, fountainLimit, FOUNTAIN_API, relayKey]);
   const progressKey = homeSessionQueryKey(sessionUserScope, ["podcast-episode-fountain-progress", limit, fountainLimit, FOUNTAIN_API, relayKey]);
-  const progressQuery = useQuery<FountainEpisodeProgress>({ queryKey: progressKey, enabled: false, initialData: { tracks: [], failures: [], isResolving: false } });
-  const progressTracks = (Array.isArray(progressQuery.data.tracks) ? progressQuery.data.tracks : []).filter((track): track is Track => !!track && typeof track === "object" && "url" in track);
-  const fountainFailures = (Array.isArray(progressQuery.data.failures) ? progressQuery.data.failures : []).map(normalizeFountainEpisodeLookupFailure).filter((item): item is FountainEpisodeLookupFailure => !!item);
+  // Shows the progress another query saves; `skipToken` marks it as a query that never fetches itself.
+  const progressQuery = useQuery<FountainEpisodeProgress>({ queryKey: progressKey, queryFn: skipToken, initialData: EMPTY_EPISODE_PROGRESS });
+  const progress = progressQuery.data ?? EMPTY_EPISODE_PROGRESS;
+  const progressTracks = (Array.isArray(progress.tracks) ? progress.tracks : []).filter((track): track is Track => !!track && typeof track === "object" && "url" in track);
+  const fountainFailures = (Array.isArray(progress.failures) ? progress.failures : []).map(normalizeFountainEpisodeLookupFailure).filter((item): item is FountainEpisodeLookupFailure => !!item);
 
   const homeCacheKey = `${limit}:${fountainLimit}:${relayKey}`;
   const query = useQuery<Track[]>({
@@ -1123,7 +1129,7 @@ export function usePodcastEpisodes(limit = 80, fountainLimit = 10, enabled = tru
     }
   };
   const fountainLookupFailureSummary = summarizeFountainFailures(fountainFailures.map(item => item.failure));
-  const isResolvingFountainReferences = progressQuery.data.isResolving && progressTracks.some(track => track.source === "fountain");
+  const isResolvingFountainReferences = progress.isResolving && progressTracks.some(track => track.source === "fountain");
   const mergedTracks = new Map<string, Track>();
   for (const track of query.data ?? []) mergedTracks.set(track.url, track);
   for (const track of progressTracks) mergedTracks.set(track.url, track);
@@ -1947,9 +1953,11 @@ export function useFountainPodcastShows(enabled = true) {
   };
   const queryKey = ["podcast-shows", "fountain"] as const;
   const progressKey = ["podcast-shows", "fountain", "progress"] as const;
-  const progressQuery = useQuery<FountainShowProgress>({ queryKey: progressKey, enabled: false, initialData: { shows: [], failures: [], isResolving: false } });
-  const progressShows = Array.isArray(progressQuery.data.shows) ? progressQuery.data.shows : [];
-  const progressFailures = Array.isArray(progressQuery.data.failures) ? progressQuery.data.failures.map(normalizeFountainShowLookupFailure).filter((item): item is FountainShowLookupFailure => !!item) : [];
+  // Shows the progress another query saves; `skipToken` marks it as a query that never fetches itself.
+  const progressQuery = useQuery<FountainShowProgress>({ queryKey: progressKey, queryFn: skipToken, initialData: EMPTY_SHOW_PROGRESS });
+  const progress = progressQuery.data ?? EMPTY_SHOW_PROGRESS;
+  const progressShows = Array.isArray(progress.shows) ? progress.shows : [];
+  const progressFailures = Array.isArray(progress.failures) ? progress.failures.map(normalizeFountainShowLookupFailure).filter((item): item is FountainShowLookupFailure => !!item) : [];
   const query = useInfiniteQuery({
     queryKey,
     enabled,
@@ -2131,7 +2139,7 @@ export function useFountainPodcastShows(enabled = true) {
   for (const page of query.data?.pages ?? []) for (const show of page.shows) showMap.set(show.id, show);
   for (const show of progressShows) showMap.set(show.id, show);
   const data = [...showMap.values()].sort((a, b) => a.title.localeCompare(b.title));
-  const isResolvingFountainShows = progressQuery.data.isResolving;
+  const isResolvingFountainShows = progress.isResolving;
   return { ...query, data, hasNextPage: query.hasNextPage ?? false, lookupFailures, fountainLookupFailureSummary, retryFountainShowLookups, isRetryingFountainLookups: isRetryingLookups, isResolvingFountainShows };
 }
 
