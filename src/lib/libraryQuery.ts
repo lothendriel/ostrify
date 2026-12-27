@@ -1,6 +1,6 @@
 import { NSet, type NPool, type NostrEvent, type NostrFilter } from '@nostrify/nostrify';
 import { verifyEvent } from 'nostr-tools';
-import { useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { skipToken, useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { isRelayCoolingDown, recordRelayOutcome } from '@/lib/relayHealth';
 
 const LIBRARY_EOSE_GRACE_MS = 3000;
@@ -32,9 +32,12 @@ function coverageKey(queryKey: QueryKey): QueryKey {
   return ['library-read-coverage', ...queryKey];
 }
 
-/** Subscribe to the coverage of a library query without changing its data shape. */
+/**
+ * Subscribe to the coverage of a library query without changing its data shape.
+ * The data comes from `saveLibraryCoverage`; `skipToken` marks the query as one that never fetches.
+ */
 export function useLibraryCoverage(queryKey: QueryKey): LibraryCoverage | undefined {
-  return useQuery<LibraryCoverage>({ queryKey: coverageKey(queryKey), enabled: false, staleTime: Infinity }).data;
+  return useQuery<LibraryCoverage>({ queryKey: coverageKey(queryKey), queryFn: skipToken, staleTime: Infinity }).data;
 }
 
 /**
@@ -182,9 +185,12 @@ export async function withLibraryWrite<T>(pubkey: string, kind: number, identifi
   }
 }
 
-/** Keep the revision cache observed for as long as its library view is mounted. */
+/**
+ * Keep the revision cache observed for as long as its library view is mounted.
+ * Only displays what `reconcileLibraryEvent` saves; `skipToken` marks the query as one that never fetches.
+ */
 export function useLibraryRevision(pubkey: string, kind: number, identifier: string): NostrEvent | undefined {
-  return useQuery<NostrEvent>({ queryKey: ['library-read-event', coordinate(pubkey, kind, identifier)], enabled: false, staleTime: Infinity }).data;
+  return useQuery<NostrEvent>({ queryKey: ['library-read-event', coordinate(pubkey, kind, identifier)], queryFn: skipToken, staleTime: Infinity }).data;
 }
 
 function matchesCoordinate(event: NostrEvent, pubkey: string, kind: number, identifier: string): boolean {

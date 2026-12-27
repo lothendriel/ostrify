@@ -1,5 +1,5 @@
 import { useNostr } from '@nostrify/react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { getUserDataReadRelays } from '@/lib/appRelays';
@@ -153,9 +153,10 @@ export function useFriendStatuses(pubkeys: string[], refetchInterval: number | f
   const checkRelays = relaysForStatusCheck(readRelays, friendRelayUrls);
   const queryKey = ['friend-statuses', user?.pubkey ?? '', authorsKey, checkRelays.join('|')];
   const coverage = useLibraryCoverage(queryKey);
+  // Written by the status query below; `skipToken` marks it as a query that never fetches itself.
   const activityOrder = useQuery<Record<string, FriendActivityOrder>>({
     queryKey: ['friend-activity-order', user?.pubkey ?? ''],
-    enabled: false,
+    queryFn: skipToken,
     staleTime: Infinity,
   }).data;
   const query = useQuery({
