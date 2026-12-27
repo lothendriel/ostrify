@@ -34,6 +34,9 @@ fn open_in_browser<R: Runtime>(app: &AppHandle<R>, url: &str) {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod file_chooser;
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -50,7 +53,7 @@ pub fn run() {
 
             // The window is created here rather than in tauri.conf.json because
             // the link handling below can only be attached in code.
-            WebviewWindowBuilder::new(
+            let window = WebviewWindowBuilder::new(
                 app,
                 "main",
                 WebviewUrl::External(APP_URL.parse().expect("APP_URL is a valid URL")),
@@ -61,6 +64,7 @@ pub fn run() {
             // The site's dark background, so the window is not white while the
             // page loads.
             .background_color(tauri::webview::Color::from((0x12, 0x12, 0x12)))
+            .initialization_script(file_chooser::HINT_SCRIPT)
             .menu(menu)
             .on_menu_event(move |window, event| {
                 if event.id() == &reload_id {
@@ -93,6 +97,7 @@ pub fn run() {
                 let _ = window.set_title(&title);
             })
             .build()?;
+            file_chooser::install(&window);
             Ok(())
         })
         .run(tauri::generate_context!())

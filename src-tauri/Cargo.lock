@@ -2203,11 +2203,16 @@ dependencies = [
 
 [[package]]
 name = "ostrify-desktop"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
+ "gio",
+ "glib",
+ "gtk",
+ "javascriptcore-rs",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "webkit2gtk",
 ]
 
 [[package]]

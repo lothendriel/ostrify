@@ -1,6 +1,6 @@
 [package]
 name = "ostrify-desktop"
-version = "1.0.0"
+version = "1.0.1"
 description = "Desktop shell that opens the live Ostrify web app in a native window"
 authors = ["Studio314"]
 license = ""
@@ -20,3 +20,12 @@ tauri-build = { version = "2.8.1", features = [] }
 [dependencies]
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-opener = "2"
+
+# Same versions as the ones Tauri already builds with, so no new code is added
+# to the packages. See `src/file_chooser.rs` for why the shell needs them.
+[target.'cfg(target_os = "linux")'.dependencies]
+glib = "0.22"
+gtk = "0.19"
+gio = "0.22"
+javascriptcore-rs = "2"
+webkit2gtk = "3.1"

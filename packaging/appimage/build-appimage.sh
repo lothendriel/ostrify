@@ -21,7 +21,7 @@ if [[ -z "$(command -v node)" || -z "$(command -v cargo)" ]]; then
 fi
 
 node_bin="$(dirname "$(readlink -f "$(command -v node)")")"
-cargo_bin="$(dirname "$(command -v cargo)")"
+cargo_bin="$(dirname "$(readlink -f "$(command -v cargo)")")"
 
 if ! podman image exists "$image"; then
   podman build -q -t "$image" "$here"
@@ -29,14 +29,19 @@ fi
 
 podman rm -f "$name" >/dev/null 2>&1 || true
 
+# Some systems keep the home folder at a real path and expose it through a
+# shortcut (for example /home/user pointing into /var/home/user). The project
+# is addressed by its real path, so the container mounts the real one.
+home="$(readlink -f "$HOME")"
+
 # SELinux separation is disabled for this container so it may run the Node and
 # Cargo programs kept in the home folder. The alternative would be relabelling
 # every file in the home folder.
 podman run -d --name "$name" --security-opt label=disable --user root \
-  -e HOME="$HOME" -v "$HOME:$HOME:rw" "$image" sleep infinity >/dev/null
+  -e HOME="$home" -v "$home:$home:rw" "$image" sleep infinity >/dev/null
 
 podman exec "$name" bash -c "
-  export HOME='$HOME'
+  export HOME='$home'
   export PATH='$cargo_bin:$node_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   cd '$root' && npx tauri build --bundles appimage --ci
 "
