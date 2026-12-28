@@ -299,31 +299,53 @@ function podcastIndexEdgeCache(): Cache {
   return (caches as unknown as { default: Cache }).default;
 }
 
-/** Seconds since a cached Podcast Index answer was stored; copies without the stamp count as old. */
-function podcastIndexAgeSeconds(response: Response): number {
-  const storedAt = Number(response.headers.get("X-Podcast-Index-Stored-At"));
-  return Number.isFinite(storedAt) && storedAt > 0 ? Date.now() / 1000 - storedAt : Infinity;
+/** A stored Podcast Index answer: the upstream text and the second it was read. */
+interface PodcastIndexCacheEntry {
+  storedAt: number;
+  text: string;
 }
 
-/** A stored copy of a Podcast Index answer, stamped as read `ageSeconds` ago. */
+/** A cached answer as kept in the edge cache, stamped as read `ageSeconds` ago. */
 function podcastIndexStoredCopy(text: string, ageSeconds: number): Response {
-  return new Response(text, {
+  const entry: PodcastIndexCacheEntry = {
+    storedAt: Math.floor(Date.now() / 1000) - Math.max(0, Math.round(ageSeconds)),
+    text,
+  };
+  return new Response(JSON.stringify(entry), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": `public, max-age=${PODCAST_INDEX_STALE_SECONDS}`,
-      "X-Podcast-Index-Stored-At": String(Math.floor(Date.now() / 1000) - Math.max(0, Math.round(ageSeconds))),
     },
   });
 }
 
-/** Same headers as jsonResponse, for a body that is already serialized JSON. */
-function jsonTextResponse(text: string, status: number, maxAgeSeconds = 14400): Response {
+/** Reads a cached answer and its age; one stored in an older format counts as old but is still usable. */
+function readPodcastIndexStoredCopy(raw: string): { text: string; ageSeconds: number } {
+  try {
+    const entry = JSON.parse(raw) as Partial<PodcastIndexCacheEntry>;
+    if (typeof entry.text === "string" && typeof entry.storedAt === "number" && Number.isFinite(entry.storedAt)) {
+      return { text: entry.text, ageSeconds: Date.now() / 1000 - entry.storedAt };
+    }
+  } catch {
+    // Not the stored format.
+  }
+  return { text: raw, ageSeconds: Infinity };
+}
+
+/**
+ * Same headers as jsonResponse, for a body that is already serialized JSON.
+ * `X-Ostrify-Cache` tells where the answer came from: the edge copy (fresh),
+ * an older edge copy served while Podcast Index was unavailable (stale), or
+ * Podcast Index itself (miss).
+ */
+function jsonTextResponse(text: string, status: number, maxAgeSeconds = 14400, cacheStatus = "miss"): Response {
   return new Response(text, {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
       "Cache-Control": status === 200 ? `public, max-age=${maxAgeSeconds}, stale-while-revalidate=3600` : "no-store",
+      "X-Ostrify-Cache": cacheStatus,
     },
   });
 }
@@ -779,21 +801,6 @@ export default {
       }
     }
 
-    if (url.pathname === "/api/podcast-index/cache-probe") {
-      // TEMP probe: reports whether the Cache API stores an entry across requests.
-      const key = new Request(`${PODCAST_INDEX_CACHE_ORIGIN}/__cache/probe?x=${url.searchParams.get("x") ?? "1"}`);
-      const op = url.searchParams.get("op") ?? "putget";
-      let putOutcome = "skipped";
-      if (op !== "get") {
-        putOutcome = await podcastIndexEdgeCache().put(key, new Response(`probe-${Date.now()}`, { headers: { "Content-Type": "text/plain", "Cache-Control": "public, max-age=600" } }))
-          .then(() => "resolved")
-          .catch((error) => `rejected: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      const matched = await podcastIndexEdgeCache().match(key);
-      const matchedText = matched ? await matched.text() : null;
-      return jsonResponse({ host: url.host, op, hasCaches: typeof caches !== "undefined", putOutcome, matched: matchedText }, 200);
-    }
-
     if (url.pathname.startsWith("/api/podcast-index/")) {
       if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
       const route = url.pathname.slice("/api/podcast-index/".length);
@@ -839,10 +846,11 @@ export default {
         // credentials, under our own address so the edge cache stores it.
         // Cache hits don't count against the rate limit: they don't spend Podcast Index quota.
         const cacheKey = new Request(`${PODCAST_INDEX_CACHE_ORIGIN}/__cache/podcast-index/${route}?${upstream.searchParams.toString()}`);
-        const cached = await podcastIndexEdgeCache().match(cacheKey);
-        if (cached) {
-          staleText = await cached.text();
-          if (podcastIndexAgeSeconds(cached) < PODCAST_INDEX_CACHE_SECONDS) return jsonTextResponse(staleText, 200);
+        const cachedRaw = await podcastIndexEdgeCache().match(cacheKey).then((response) => response?.text());
+        if (cachedRaw !== undefined) {
+          const cached = readPodcastIndexStoredCopy(cachedRaw);
+          staleText = cached.text;
+          if (cached.ageSeconds < PODCAST_INDEX_CACHE_SECONDS) return jsonTextResponse(staleText, 200, 14400, "fresh");
         }
         // A copy older than the fresh window still answers when Podcast Index
         // cannot be reached or is throttling; cache it in the client briefly so
@@ -853,7 +861,7 @@ export default {
           if (staleText === undefined) return undefined;
           const held = podcastIndexStoredCopy(staleText, PODCAST_INDEX_CACHE_SECONDS - PODCAST_INDEX_STALE_COOLDOWN_SECONDS);
           await podcastIndexEdgeCache().put(cacheKey, held).catch(() => undefined);
-          return jsonTextResponse(staleText, 200, 60);
+          return jsonTextResponse(staleText, 200, 60, "stale");
         };
         if (env.PODCAST_INDEX_RATE_LIMITER) {
           const { success } = await env.PODCAST_INDEX_RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });

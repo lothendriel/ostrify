@@ -461,12 +461,14 @@ describe("/api/podcast-index/*", () => {
     }
 
     function storedCopy(body: string, ageSeconds: number): Response {
-      return new Response(body, {
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "X-Podcast-Index-Stored-At": String(Math.floor(Date.now() / 1000) - ageSeconds),
-        },
+      return new Response(JSON.stringify({ storedAt: Math.floor(Date.now() / 1000) - ageSeconds, text: body }), {
+        headers: { "Content-Type": "application/json; charset=utf-8" },
       });
+    }
+
+    async function storedEntry(response: Response | undefined): Promise<{ storedAt: number; text: string } | undefined> {
+      const raw = response ? await response.clone().text() : "";
+      return raw ? JSON.parse(raw) as { storedAt: number; text: string } : undefined;
     }
 
     it("answers a fresh cached search without asking Podcast Index", async () => {
@@ -479,6 +481,7 @@ describe("/api/podcast-index/*", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(ARCHIVE));
       expect(response.headers.get("cache-control")).toContain("max-age=14400");
+      expect(response.headers.get("X-Ostrify-Cache")).toBe("fresh");
       expect(upstreamFetch).not.toHaveBeenCalled();
     });
 
@@ -497,10 +500,13 @@ describe("/api/podcast-index/*", () => {
 
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(FRESH));
+      expect(response.headers.get("X-Ostrify-Cache")).toBe("miss");
       expect(upstreamFetch).toHaveBeenCalledTimes(2);
       const stored = store.get(CACHE_KEY);
-      expect(stored?.headers.get("X-Podcast-Index-Stored-At")).toBeTruthy();
       expect(stored?.headers.get("cache-control")).toContain("max-age=86400");
+      const entry = await storedEntry(stored);
+      expect(entry?.text).toBe(FRESH);
+      expect(Math.floor(Date.now() / 1000) - (entry?.storedAt ?? 0)).toBeLessThanOrEqual(1);
     });
 
     it("asks Podcast Index again only after the fresh window", async () => {
@@ -515,8 +521,9 @@ describe("/api/podcast-index/*", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(FRESH));
       expect(upstreamFetch).toHaveBeenCalledTimes(1);
-      const stored = store.get(CACHE_KEY);
-      expect(Math.floor(Date.now() / 1000) - Number(stored?.headers.get("X-Podcast-Index-Stored-At"))).toBeLessThanOrEqual(1);
+      const entry = await storedEntry(store.get(CACHE_KEY));
+      expect(entry?.text).toBe(FRESH);
+      expect(Math.floor(Date.now() / 1000) - (entry?.storedAt ?? 0)).toBeLessThanOrEqual(1);
     });
 
     it("answers with the older copy when Podcast Index keeps throttling", async () => {
@@ -533,14 +540,17 @@ describe("/api/podcast-index/*", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(ARCHIVE));
       expect(response.headers.get("cache-control")).toContain("max-age=60");
+      expect(response.headers.get("X-Ostrify-Cache")).toBe("stale");
       expect(upstreamFetch).toHaveBeenCalledTimes(3);
       // Held as fresh at the edge for the cooldown, so the next request does not ask again.
-      const held = store.get(CACHE_KEY);
-      const age = Math.floor(Date.now() / 1000) - Number(held?.headers.get("X-Podcast-Index-Stored-At"));
+      const held = await storedEntry(store.get(CACHE_KEY));
+      expect(held?.text).toBe(ARCHIVE);
+      const age = Math.floor(Date.now() / 1000) - (held?.storedAt ?? 0);
       expect(age).toBeGreaterThanOrEqual(14400 - 301);
       expect(age).toBeLessThanOrEqual(14400 - 299);
       const again = await worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
       expect(again.status).toBe(200);
+      expect(again.headers.get("X-Ostrify-Cache")).toBe("fresh");
       expect(upstreamFetch).toHaveBeenCalledTimes(3);
     });
 
