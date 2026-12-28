@@ -482,7 +482,7 @@ function TunestrVideoPlayer({ stream, docked, minimized, size, initialPosition, 
       className={cn(
         '!z-[60] !max-w-none !gap-0 !overflow-hidden !border-border/80 !bg-card !p-0',
         docked
-          ? cn('!fixed !left-auto !top-auto !right-3 !bottom-[calc(7.5rem+env(safe-area-inset-bottom))] !translate-x-0 !translate-y-0 !rounded-2xl !shadow-2xl sm:!right-5 sm:!bottom-[calc(6.5rem+env(safe-area-inset-bottom))]', minimized ? '!w-[min(240px,calc(100vw-1.5rem))]' : widths[size])
+          ? cn('!fixed !left-auto !top-auto !right-3 !bottom-[calc(var(--mobile-chrome)+0.5rem)] !translate-x-0 !translate-y-0 !rounded-2xl !shadow-2xl sm:!right-5', minimized ? '!w-[min(240px,calc(100vw-1.5rem))]' : widths[size])
           : '!absolute !inset-0 !h-full !w-full !translate-x-0 !translate-y-0 !rounded-none !border-0 !shadow-none',
       )}
       showPortal={false}

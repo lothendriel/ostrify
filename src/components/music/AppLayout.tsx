@@ -2,7 +2,7 @@ import { HostRoomSharing, HostSharingBanner } from "@/components/music/HostRoomS
 import { MemberFollowingBanner, MemberRoomFollowing } from "@/components/music/MemberRoomFollowing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, Play, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Play, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
 import { nip19, verifyEvent } from 'nostr-tools';
 import { useAuthor } from '@/hooks/useAuthor';
@@ -18,11 +18,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PlayerZapButton } from './PlayerZapButton';
 import { usePreviousLocation } from "@/lib/navigationHistoryContext";
-import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { LoginArea } from "@/components/auth/LoginArea";
 import { Sidebar } from "./Sidebar";
+import { MobileBottomNav } from "./MobileBottomNav";
 import { PlayerBar } from "./PlayerBar";
 import { NowPlaying } from "./NowPlaying";
 import { QueuePanel } from "./QueuePanel";
@@ -775,7 +775,6 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
 }
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement === document.documentElement);
   const { toast } = useToast();
@@ -806,9 +805,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     setListeningLocation(null);
   }
   const nowPlayingOpen = listeningLocation === locationKey && !expanded;
-  // Mobile sheets clear the player bar, except while the room is open on phones (the bar is hidden then).
-  // These sheets only render below md, where the bar is hidden while the room is open.
-  const sheetBottom = nowPlayingOpen ? 'bottom-0' : 'bottom-28';
+  // Mobile sheets clear the player bar and bottom navigation, except while the room is open on phones (both are hidden then).
+  // These sheets only render below md, where the bottom chrome is hidden while the room is open.
+  const sheetBottom = nowPlayingOpen ? 'bottom-0' : 'bottom-[var(--mobile-chrome)]';
   const friendsPageOpen = pathname === '/friends';
   const { user } = useCurrentUser();
   const accountScope = `${homeSessionScope}:${user?.pubkey ?? 'public'}`;
@@ -873,21 +872,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {/* Top bar */}
           <header className="ostrify-header relative z-10 flex h-auto shrink-0 flex-col gap-1 border-b px-3 py-2 sm:h-16 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-5 sm:py-0">
             <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1 sm:gap-2">
-              {/* Mobile menu */}
-              <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-                <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="shrink-0 md:hidden" aria-label="Open menu">
-                    <Menu className="size-5" />
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="left" className="p-0 w-72 bg-sidebar">
-                  <SheetTitle className="sr-only">Navigation</SheetTitle>
-                  <SheetDescription className="sr-only">
-                    Browse Ostrify and your library
-                  </SheetDescription>
-                  <Sidebar onNavigate={() => setMobileOpen(false)} />
-                </SheetContent>
-              </Sheet>
               <Button type="button" variant="ghost" size="icon" aria-label="Back" title="Back" onClick={() => previousTo ? navigate(-1) : navigate("/", { replace: true })} className="hidden size-10 shrink-0 rounded-full bg-secondary text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary sm:flex">
                 <ArrowLeft className="size-5" />
               </Button>
@@ -982,6 +966,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
         <PlayerBar onQueueToggle={() => togglePanel('queue')} queueOpen={activePanel === 'queue'} nowPlayingOpen={nowPlayingOpen} videoExpanded={expanded} onNowPlayingToggle={() => setListeningLocation(nowPlayingOpen ? null : locationKey)} />
       </div>
+      {!nowPlayingOpen && <MobileBottomNav />}
     </div>
     </DeviceLinkHost>
   );

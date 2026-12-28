@@ -252,6 +252,8 @@
   --shell-glow-green: hsl(147 66% 57% / 0.13);
   --shell-panel: hsl(259 48% 96%);
   --shell-edge: hsl(263 35% 76% / 0.55);
+  /* Player bar + mobile tab bar + safe area. Responsive values below match the player bar and nav breakpoints. */
+  --mobile-chrome: calc(7rem + 4rem + env(safe-area-inset-bottom));
 
   --accent: hsl(141 73% 32%);
   --accent-foreground: hsl(0 0% 100%);
@@ -277,6 +279,20 @@
   --sidebar-accent-foreground: hsl(255 18% 12%);
   --sidebar-border: hsl(255 16% 87%);
   --sidebar-ring: hsl(141 73% 32%);
+}
+
+@media (min-width: 40rem) {
+  :root {
+    /* From sm the player bar is h-24 while the tab bar remains visible below md. */
+    --mobile-chrome: calc(6rem + 4rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (min-width: 48rem) {
+  :root {
+    /* From md the tab bar is hidden, leaving only the player bar. */
+    --mobile-chrome: calc(6rem + env(safe-area-inset-bottom));
+  }
 }
 
 .dark {
@@ -1355,6 +1371,11 @@
 
   .ostrify-player [data-slot="slider-range"] {
     background: linear-gradient(90deg, var(--brand-violet), var(--primary));
+  }
+
+  .ostrify-mobile-nav {
+    background: linear-gradient(180deg, var(--shell-panel), var(--card) 85%);
+    border-color: var(--shell-edge);
   }
 
   .ostrify-audio-card {
