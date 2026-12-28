@@ -779,6 +779,18 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/cache-probe") {
+      // TEMP probe: reports whether the Cache API stores an entry for this invocation.
+      const key = new Request(`${PODCAST_INDEX_CACHE_ORIGIN}/__cache/probe?x=${url.searchParams.get("x") ?? "1"}`);
+      const value = `probe-${Date.now()}`;
+      const putOutcome = await podcastIndexEdgeCache().put(key, new Response(value, { headers: { "Content-Type": "text/plain", "Cache-Control": "public, max-age=600" } }))
+        .then(() => "resolved")
+        .catch((error) => `rejected: ${error instanceof Error ? error.message : String(error)}`);
+      const matched = await podcastIndexEdgeCache().match(key);
+      const matchedText = matched ? await matched.text() : null;
+      return jsonResponse({ host: url.host, hasCaches: typeof caches !== "undefined", putOutcome, matched: matchedText, value }, 200);
+    }
+
     if (url.pathname.startsWith("/api/podcast-index/")) {
       if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
       const route = url.pathname.slice("/api/podcast-index/".length);
