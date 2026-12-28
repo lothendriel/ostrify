@@ -54,8 +54,8 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 ## Installing
 
 ```sh
-chmod +x Ostrify_1.1.0_amd64.AppImage && ./Ostrify_1.1.0_amd64.AppImage
-flatpak install --user Ostrify-flatpak-x86_64-1.1.0.flatpak && flatpak run us.studio314.ostrify
+chmod +x Ostrify_1.1.1_amd64.AppImage && ./Ostrify_1.1.1_amd64.AppImage
+flatpak install --user Ostrify-flatpak-x86_64-1.1.1.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built

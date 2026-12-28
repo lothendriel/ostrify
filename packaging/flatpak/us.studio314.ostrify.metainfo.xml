@@ -17,6 +17,11 @@
   <url type="homepage">https://ostrify.studio314.us/</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.1" date="2026-12-27">
+      <description>
+        <p>Saving a download, such as the account key backup, opens one save dialog. Earlier it could open two, or none that could be reached, so the file was never saved.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-27">
       <description>
         <p>The Linux app now shows the site in the Chromium browser engine, the engine of the desktop browsers the site is made for, so local tracks no longer freeze the app.</p>

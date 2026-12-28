@@ -12,7 +12,6 @@
 const {
   app,
   BrowserWindow,
-  dialog,
   Menu,
   Notification,
   screen,
@@ -183,22 +182,20 @@ function buildMenu() {
 }
 
 /// Asks where a download goes, the way a browser does.
+///
+/// The engine shows the one save dialog itself, once this event is over. A
+/// dialog opened from inside the event would hold the event open, and the
+/// engine, finding no save path yet, would open a second dialog of its own.
 function handleDownloads() {
-  session.defaultSession.on('will-download', (event, item, webContents) => {
-    const window = BrowserWindow.fromWebContents(webContents);
-    const { canceled, filePath } = dialog.showSaveDialogSync(window, {
+  session.defaultSession.on('will-download', (_event, item) => {
+    item.setSaveDialogOptions({
       title: 'Save File',
       defaultPath: path.join(app.getPath('downloads'), item.getFilename()),
     });
-    if (canceled || !filePath) {
-      item.cancel();
-      return;
-    }
-    item.setSavePath(filePath);
     item.once('done', (_event, state) => {
       if (state === 'completed') {
-        new Notification({ title: 'Ostrify', body: `Saved ${path.basename(filePath)}` }).show();
-      } else {
+        new Notification({ title: 'Ostrify', body: `Saved ${path.basename(item.getSavePath())}` }).show();
+      } else if (state !== 'cancelled') {
         console.error(`Download of ${item.getFilename()} ended (${state}): ${item.getLastError()}`);
       }
     });
