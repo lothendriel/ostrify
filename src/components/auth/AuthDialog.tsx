@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { QRCodeCanvas } from '@/components/ui/qrcode';
 import { toast } from '@/hooks/useToast';
 import {
   useLoginActions,
@@ -63,6 +64,16 @@ const connectStatusLabel = (status: NostrConnectStatus | null): string => {
   }
 };
 
+/** Status line under the nostrconnect QR code. The first sign of life from the signer is the connect acknowledgement, so there is no distinct "scanned" phase. */
+const connectQrLabel = (status: NostrConnectStatus | null): string => {
+  switch (status) {
+    case 'getting-public-key':
+      return 'Signer connected. Getting your public key…';
+    default:
+      return 'Scan with your signer app, then approve the connection.';
+  }
+};
+
 /** Check if running on an actual mobile device (not just a small screen). */
 function isMobileDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -106,16 +117,17 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
   const [isExtensionLoggingIn, setIsExtensionLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState('');
 
-  // Nostrconnect ("Open signer app") state. No QR code is shown — the URI is
-  // launched directly on the device and the app listens for the handshake.
+  // Nostrconnect state. The Bunker tab shows the session URI as a QR code that
+  // a signer app on another device scans, and "Open signer app" launches the
+  // same URI on this device. Either way the app listens for the handshake.
   const [nostrConnectParams, setNostrConnectParams] = useState<NostrConnectParams | null>(null);
   const [nostrConnectUri, setNostrConnectUri] = useState('');
   const [connectError, setConnectError] = useState<string | null>(null);
   // Progress status for the nostrconnect handshake. `null` means the user
   // hasn't launched the signer yet (or they canceled).
   const [connectStatus, setConnectStatus] = useState<NostrConnectStatus | null>(null);
-  // Whether the user has launched the signer app. Until then we show the
-  // login form; once launched we swap in the progress view.
+  // Whether the user has launched the signer app on this device. Until then
+  // we show the login form; once launched we swap in the progress view.
   const [hasOpenedSigner, setHasOpenedSigner] = useState(false);
 
   const login = useLoginActions();
@@ -171,11 +183,13 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
   }, [isOpen]);
 
   // Generate a nostrconnect session and return its URI. The listening effect
-  // (keyed on the params) handles the handshake once params are set.
+  // (keyed on the params) handles the handshake once params are set. `name` is
+  // what the signer app shows when it asks its owner to approve the connection.
   const generateConnectSession = useCallback((): string => {
     const relayUrls = login.getRelayUrls();
     const params = generateNostrConnectParams(relayUrls);
     const uri = generateNostrConnectURI(params, {
+      name: 'Ostrify',
       callback: isMobileDevice() ? `${window.location.origin}/remoteloginsuccess` : undefined,
     });
     setNostrConnectParams(params);
@@ -223,6 +237,9 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
         if (error instanceof Error && error.name === 'AbortError') return;
         if (controller.signal.aborted) return;
         console.error('Nostrconnect failed:', error);
+        // Leave the progress view too, otherwise the spinner stays up and
+        // hides the error behind it.
+        setHasOpenedSigner(false);
         setConnectStatus(null);
         setConnectError(error instanceof Error ? error.message : String(error));
       }
@@ -234,18 +251,23 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
     // to cancel the in-flight subscription.
   }, [nostrConnectParams]);
 
-  const handleConnectRetry = useCallback(() => {
+  // Cancel the in-flight handshake and discard its session. On the Bunker tab
+  // a fresh QR code replaces it right away, so "Try again" and "Cancel" land
+  // back on a live code instead of an empty tab. The state updates below are
+  // batched, so the listening effect only ever sees the new session.
+  const handleConnectRetry = () => {
     abortControllerRef.current?.abort();
     setNostrConnectParams(null);
     setNostrConnectUri('');
     setConnectError(null);
     setConnectStatus(null);
     setHasOpenedSigner(false);
-  }, []);
+    if (tab === 'bunker') generateConnectSession();
+  };
 
-  // Launch a remote signer app via nostrconnect. Generates the session (if
-  // needed) and navigates to the URI; the listening effect handles the
-  // handshake. No QR code is shown.
+  // Launch a signer app installed on this device. It reuses the session the
+  // QR code shows (creating one only if the tab was never shown) and
+  // navigates to the URI; the listening effect handles the handshake.
   const handleOpenSignerApp = () => {
     setLoginError('');
     setHasOpenedSigner(true);
@@ -450,10 +472,13 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  // Switching tabs clears any error left over from the previous method.
+  // Switching tabs clears any error left over from the previous method. The
+  // Bunker tab needs a nostrconnect session for its QR code, so open one the
+  // first time it is shown; later visits reuse it until the dialog closes.
   const selectTab = (next: LoginTab) => {
     setTab(next);
     setLoginError('');
+    if (next === 'bunker' && !nostrConnectUri) generateConnectSession();
   };
 
   // Once the user launches the signer app we replace the login form with a
@@ -519,16 +544,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                   ))}
                 </div>
 
-                {connectError && (
-                  <div className="flex flex-col items-center space-y-3 py-4">
-                    <p className="text-sm text-destructive text-center">{connectError}</p>
-                    <Button variant="outline" onClick={handleConnectRetry} className="rounded-xl">
-                      Try again
-                    </Button>
-                  </div>
-                )}
-
-                {!connectError && tab === 'extension' && (
+                {tab === 'extension' && (
                   <div className="space-y-4">
                     <p className="text-sm leading-relaxed text-muted-foreground">
                       Recommended for web: sign in using a NIP-07 Nostr browser extension (Alby, nos2x, Flamingo). Your private key never touches this page.
@@ -555,11 +571,58 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                   </div>
                 )}
 
-                {!connectError && tab === 'bunker' && (
+                {tab === 'bunker' && (
                   <div className="space-y-4">
                     <p className="text-sm leading-relaxed text-muted-foreground">
-                      Connect with a remote signer such as Amber or nsec.app using its bunker:// URI. Each signature is approved in your signer app.
+                      Connect a remote signer such as Amber or nsec.app by scanning the code below. Each signature is approved in your signer app.
                     </p>
+
+                    {/* Scanning the code makes the signer answer the handshake the
+                        listening effect is already waiting on. Error correction is
+                        kept low: a nostrconnect URI is long, and a screen never
+                        damages the code, so fewer modules make it easier to scan.
+                        The bitmap is 2x its displayed size so it stays sharp on
+                        high-DPI screens. */}
+                    {connectError ? (
+                      <div className="flex flex-col items-center gap-3 py-4">
+                        <p className="text-sm text-destructive text-center" role="alert">{connectError}</p>
+                        <Button variant="outline" onClick={handleConnectRetry} className="rounded-xl">
+                          Try again
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-3">
+                        <div
+                          role="img"
+                          aria-label="QR code that connects a remote signer app to Ostrify"
+                          className="rounded-xl bg-white p-3"
+                        >
+                          <QRCodeCanvas value={nostrConnectUri} size={416} level="L" className="block size-52 max-w-full" />
+                        </div>
+                        <p className="text-sm text-muted-foreground text-center" role="status" aria-live="polite">
+                          {connectStatus === 'getting-public-key' && (
+                            <Loader2 className="mr-1.5 inline-block size-3.5 animate-spin align-[-3px]" aria-hidden="true" />
+                          )}
+                          {connectQrLabel(connectStatus)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleOpenSignerApp}
+                          disabled={isLoggingIn}
+                          className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50"
+                        >
+                          <ExternalLink className="size-4" />
+                          Open signer app on this device instead
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-3">
+                      <div className="h-px flex-1 bg-border" />
+                      <span className="text-xs text-muted-foreground">or paste a bunker:// URI</span>
+                      <div className="h-px flex-1 bg-border" />
+                    </div>
+
                     <form
                       onSubmit={(event) => {
                         event.preventDefault();
@@ -594,19 +657,10 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                         )}
                       </Button>
                     </form>
-                    <button
-                      type="button"
-                      onClick={handleOpenSignerApp}
-                      disabled={isLoggingIn}
-                      className="mx-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50"
-                    >
-                      <ExternalLink className="size-4" />
-                      Open signer app instead
-                    </button>
                   </div>
                 )}
 
-                {!connectError && tab === 'key' && (
+                {tab === 'key' && (
                   <NsecLoginForm
                     loginInput={loginInput}
                     setLoginInput={setLoginInput}
@@ -619,7 +673,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
                   />
                 )}
 
-                {!connectError && tab === 'new' && (
+                {tab === 'new' && (
                   <div className="space-y-4">
                     <p className="text-sm leading-relaxed text-muted-foreground">
                       New to Nostr? Create a fresh account in this browser. You'll download your secret key and can add a profile before you start listening.
