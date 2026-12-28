@@ -1,33 +1,47 @@
 {
   "app-id": "us.studio314.ostrify",
   "branch": "stable",
-  "runtime": "org.gnome.Platform",
-  "runtime-version": "51",
-  "sdk": "org.gnome.Sdk",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "25.08",
+  "base": "org.electronjs.Electron2.BaseApp",
+  "base-version": "25.08",
+  "sdk": "org.freedesktop.Sdk",
   "command": "us.studio314.ostrify",
   "finish-args": [
     "--share=network",
     "--socket=wayland",
-    "--socket=fallback-x11",
+    "--socket=x11",
     "--share=ipc",
     "--device=dri",
-    "--socket=pulseaudio"
+    "--socket=pulseaudio",
+    "--filesystem=xdg-download",
+    "--talk-name=org.freedesktop.portal.FileChooser",
+    "--talk-name=org.freedesktop.Notifications"
   ],
-  "sdk-extensions": [
-    "org.freedesktop.Sdk.Extension.rust-stable"
-  ],
-  "build-options": {
-    "append-path": "/usr/lib/sdk/rust-stable/bin",
-    "env": {
-      "CARGO_HOME": "/run/build/ostrify/cargo"
-    }
-  },
   "modules": [
+    {
+      "name": "electron",
+      "buildsystem": "simple",
+      "sources": [
+        {
+          "type": "dir",
+          "path": "../../desktop/node_modules/electron/dist",
+          "dest": "electron"
+        }
+      ],
+      "build-commands": [
+        "cp -a electron/. /app/electron/",
+        "chmod 755 /app/electron/electron /app/electron/chrome-sandbox"
+      ]
+    },
     {
       "name": "ostrify",
       "buildsystem": "simple",
       "sources": [
-        "cargo-sources.json",
+        {
+          "type": "file",
+          "path": "us.studio314.ostrify"
+        },
         {
           "type": "file",
           "path": "us.studio314.ostrify.desktop"
@@ -38,24 +52,23 @@
         },
         {
           "type": "dir",
-          "path": "../../src-tauri",
-          "dest": "src-tauri",
+          "path": "../../desktop",
           "skip": [
-            "target",
-            "gen"
+            "node_modules"
           ]
         }
       ],
       "build-commands": [
-        "cargo build --release --locked --offline --manifest-path=src-tauri/Cargo.toml",
-        "install -Dm755 src-tauri/target/release/ostrify-desktop /app/bin/us.studio314.ostrify",
+        "install -Dm755 us.studio314.ostrify /app/bin/us.studio314.ostrify",
+        "install -d /app/ostrify",
+        "install -Dm644 main.js package.json /app/ostrify/",
         "install -Dm644 us.studio314.ostrify.desktop /app/share/applications/us.studio314.ostrify.desktop",
         "install -Dm644 us.studio314.ostrify.metainfo.xml /app/share/metainfo/us.studio314.ostrify.metainfo.xml",
-        "install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/us.studio314.ostrify.png",
-        "install -Dm644 src-tauri/icons/64x64.png /app/share/icons/hicolor/64x64/apps/us.studio314.ostrify.png",
-        "install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/us.studio314.ostrify.png",
-        "install -Dm644 src-tauri/icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/us.studio314.ostrify.png",
-        "install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/us.studio314.ostrify.png"
+        "install -Dm644 icons/32x32.png /app/share/icons/hicolor/32x32/apps/us.studio314.ostrify.png",
+        "install -Dm644 icons/64x64.png /app/share/icons/hicolor/64x64/apps/us.studio314.ostrify.png",
+        "install -Dm644 icons/128x128.png /app/share/icons/hicolor/128x128/apps/us.studio314.ostrify.png",
+        "install -Dm644 icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/us.studio314.ostrify.png",
+        "install -Dm644 icons/icon.png /app/share/icons/hicolor/512x512/apps/us.studio314.ostrify.png"
       ]
     }
   ]

@@ -26,7 +26,7 @@ export default defineConfig(() => ({
       // Linux package sources and build output. Flatpak build folders link to
       // system folders, which must not be searched for tests.
       '**/packaging/**',
-      '**/src-tauri/**',
+      '**/desktop/**',
     ],
     onConsoleLog(log) {
       return !log.includes("React Router Future Flag Warning");

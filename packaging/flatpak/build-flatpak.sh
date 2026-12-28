@@ -4,19 +4,23 @@
 #
 # One-time setup:
 #   flatpak install --user flathub org.flatpak.Builder
-#   flatpak install --user flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
-#     org.freedesktop.Sdk.Extension.rust-stable//26.08
+#   flatpak install --user flathub org.freedesktop.Platform//25.08 \
+#     org.freedesktop.Sdk//25.08 org.electronjs.Electron2.BaseApp//25.08
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 app_id="us.studio314.ostrify"
 
-version="$(node -p "require('$root/src-tauri/tauri.conf.json').version")"
+version="$(node -p "require('$root/desktop/package.json').version")"
 
-# Flatpak build sandboxes have no network access, so the Rust crates are
-# downloaded from the list generated here.
-node "$here/vendor-cargo.mjs"
+# The Electron runtime comes from its npm package, which checks the download
+# against the published checksums. The Builder cannot unpack the package's own
+# download correctly (it drops the folders inside), so the build takes the
+# runtime from the folder that the AppImage build uses as well.
+cd "$root/desktop"
+npm ci --no-audit --no-fund
+(cd node_modules/electron && node install.js)
 
 # flatpak-builder comes from the Flatpak Builder app, so no system packages
 # are needed.
@@ -34,3 +38,5 @@ flatpak build-bundle \
   "$here/repo" \
   "$root/packaging/dist/Ostrify-flatpak-x86_64-$version.flatpak" \
   "$app_id" stable
+
+echo "Built packaging/dist/Ostrify-flatpak-x86_64-$version.flatpak"

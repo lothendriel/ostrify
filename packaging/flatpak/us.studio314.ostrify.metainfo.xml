@@ -17,6 +17,21 @@
   <url type="homepage">https://ostrify.studio314.us/</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-27">
+      <description>
+        <p>The Linux app now shows the site in the Chromium browser engine, the engine of the desktop browsers the site is made for, so local tracks no longer freeze the app.</p>
+        <p>The window remembers its position and size, and the menu has full-screen, zoom and navigation commands.</p>
+        <p>A message reports when a download has been saved.</p>
+      </description>
+    </release>
+    <release version="1.0.2" date="2026-12-27">
+      <description>
+        <p>The AppImage now brings its own audio and video components, so it plays media on every Linux distribution.</p>
+        <p>Playback can start without a click on the page, so the queue and a resumed session work as in other players.</p>
+        <p>Downloads, such as the account key backup, ask where to save the file.</p>
+        <p>Local tracks that the engine fails to load are loaded once more before they are reported as not playable.</p>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-12-27">
       <description>
         <p>Add folder now selects a folder instead of files.</p>

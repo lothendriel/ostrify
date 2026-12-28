@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts the shell inside the sandbox helper that the Electron base app
+# provides, so the page's processes stay sandboxed within the Flatpak.
+#
+# On a Wayland session the window is shown the native way, as other Flatpaks
+# are. Set ELECTRON_OZONE_PLATFORM_HINT=x11 to use the X11 path instead.
+export ELECTRON_OZONE_PLATFORM_HINT="${ELECTRON_OZONE_PLATFORM_HINT:-auto}"
+exec zypak-wrapper.sh /app/electron/electron /app/ostrify "$@"
