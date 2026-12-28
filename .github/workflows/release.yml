@@ -1,0 +1,63 @@
+name: Release
+
+# Builds the three desktop packages when a version tag is pushed, and uploads
+# them to the matching GitHub Release. This mirrors the manual build steps in
+# packaging/README.md so a release is no longer tied to one machine.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Wine (the Windows build stamps the .exe through it)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine wine64
+
+      - name: Install Flatpak and the build runtimes
+        run: |
+          sudo apt-get install -y --no-install-recommends flatpak
+          flatpak --user remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub \
+            org.flatpak.Builder \
+            org.freedesktop.Platform//25.08 \
+            org.freedesktop.Sdk//25.08 \
+            org.electronjs.Electron2.BaseApp//25.08
+
+      - name: Build the AppImage
+        run: packaging/appimage/build-appimage.sh
+
+      - name: Build the Windows installer
+        run: packaging/windows/build-windows.sh
+
+      - name: Build the Flatpak bundle
+        run: packaging/flatpak/build-flatpak.sh
+
+      - name: Upload the packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            packaging/dist/Ostrify_*_amd64.AppImage \
+            packaging/dist/Ostrify_*_x64-setup.exe \
+            packaging/dist/Ostrify-flatpak-x86_64-*.flatpak
