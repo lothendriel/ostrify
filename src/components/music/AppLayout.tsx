@@ -930,7 +930,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
         </aside>}
         {isMobile && <div className={`fixed inset-x-0 top-0 z-40 h-dvh transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
-          <div className="mx-auto h-full w-full max-w-xl overflow-hidden border border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+          <div className="h-full w-full overflow-hidden border border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
             {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} online={friendsLive.online} onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'queue' && <QueuePanel open onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
@@ -941,7 +941,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           aria-hidden={visiblePanel !== 'chat'}
           inert={visiblePanel !== 'chat'}
           className={isMobile
-            ? `fixed inset-x-0 top-0 z-40 h-dvh mx-auto w-full max-w-xl overflow-hidden border border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
+            ? `fixed inset-x-0 top-0 z-40 h-dvh w-full overflow-hidden border border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
 : `h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ${visiblePanel === 'chat' ? 'w-72 opacity-100 xl:w-80' : 'w-0 opacity-0'}`} 
         >
           <CommunityChatPanel key={user.pubkey} user={user} open={visiblePanel === 'chat'} onClose={() => setActivePanel(null)} onNavigate={path => {
