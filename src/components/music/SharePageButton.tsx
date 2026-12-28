@@ -9,10 +9,11 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { nip19 } from 'nostr-tools';
+import { useShareMention } from '@/hooks/useShareMention';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 
-export function SharePageButton({ title, pagePath, externalUrl, siteName: externalSiteName, pageType, referenceTags = [] }: {
+export function SharePageButton({ title, pagePath, externalUrl, siteName: externalSiteName, pageType, referenceTags = [], mentionPubkey, mentionName }: {
   title: string;
   /** Ostrify path to share. Ignored when `externalUrl` is set. */
   pagePath?: string;
@@ -22,6 +23,10 @@ export function SharePageButton({ title, pagePath, externalUrl, siteName: extern
   siteName?: string;
   pageType: 'artist' | 'album' | 'podcast show' | 'video' | 'stats';
   referenceTags?: string[][];
+  /** Nostr account of the page's artist, publisher, or podcast show, so the share can @-mention them. */
+  mentionPubkey?: string;
+  /** Label used for the mention when the account's profile name is not available. */
+  mentionName?: string;
 }) {
   const { user } = useCurrentUser();
   const { mutateAsync: publish, isPending } = useNostrPublish();
@@ -29,6 +34,7 @@ export function SharePageButton({ title, pagePath, externalUrl, siteName: extern
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [mentions, setMentions] = useState<MentionMap>(new Map());
+  const mention = useShareMention(mentionPubkey, mentionName);
   const pageUrl = externalUrl !== undefined
     ? sanitizeUrl(externalUrl)
     : (() => {
@@ -39,8 +45,15 @@ export function SharePageButton({ title, pagePath, externalUrl, siteName: extern
   const siteName = externalUrl !== undefined ? externalSiteName ?? new URL(pageUrl).hostname.replace(/^www\./, '') : 'Ostrify';
 
   const openShareDialog = () => {
-    setMessage(`Check out ${title} on ${siteName}.\n\n${pageUrl}`);
-    setMentions(new Map());
+    const intro = mention
+      ? pageType === 'artist'
+        ? `Check out ${mention.display} on ${siteName}.`
+        : pageType === 'stats'
+          ? `Check out ${mention.display}’s stats on ${siteName}.`
+          : `Check out ${title} by ${mention.display} on ${siteName}.`
+      : `Check out ${title} on ${siteName}.`;
+    setMessage(`${intro}\n\n${pageUrl}`);
+    setMentions(mention ? new Map([[mention.display, mention.pubkey]]) : new Map());
     setOpen(true);
   };
 

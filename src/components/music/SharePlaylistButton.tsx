@@ -11,6 +11,7 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
+import { useShareMention } from '@/hooks/useShareMention';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 
@@ -44,13 +45,20 @@ export function SharePlaylistButton({ playlist, curatorName, className, variant 
   const isOwn = !!user && user.pubkey === playlist.pubkey;
   const artworkUrl = sanitizeUrl(playlist.image);
   const pageUrl = `${PUBLIC_APP_ORIGIN}/ostrify-playlist/${nip19.npubEncode(playlist.pubkey)}?d=${encodeURIComponent(playlist.id)}`;
-  const curatorLabel = isOwn ? 'my' : curatorName ? `${curatorName}’s` : 'a';
   const disabledReason = playlist.isListed ? undefined : 'Private playlists have no public link. Make it public to share it.';
+  const curatorMention = useShareMention(playlist.pubkey, curatorName);
 
   const openShareDialog = () => {
-    const credit = isOwn || !curatorName ? '' : ` by ${curatorName}`;
-    setMessage(`Check out ${curatorLabel} playlist “${playlist.title.slice(0, 160)}”${credit} on Ostrify.\n\n${pageUrl}`);
-    setMentions(new Map());
+    const title = playlist.title.slice(0, 160);
+    const intro = curatorMention
+      ? `Check out ${curatorMention.display}’s playlist “${title}” on Ostrify.`
+      : isOwn
+        ? `Check out my playlist “${title}” on Ostrify.`
+        : curatorName
+          ? `Check out ${curatorName}’s playlist “${title}” on Ostrify.`
+          : `Check out a playlist “${title}” on Ostrify.`;
+    setMessage(`${intro}\n\n${pageUrl}`);
+    setMentions(curatorMention ? new Map([[curatorMention.display, curatorMention.pubkey]]) : new Map());
     setIncludeArtwork(true);
     setArtworkFailed(false);
     setOpen(true);

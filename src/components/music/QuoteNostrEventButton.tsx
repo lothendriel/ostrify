@@ -10,6 +10,7 @@ import { resolveMentions, type MentionMap } from '@/lib/mentions';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
+import { useShareMention } from '@/hooks/useShareMention';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 
@@ -52,6 +53,7 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [mentions, setMentions] = useState<MentionMap>(new Map());
+  const authorMention = useShareMention(event.pubkey);
 
   if (!user) return null;
 
@@ -62,8 +64,11 @@ export function QuoteNostrEventButton({ event, title, pageType }: {
   const label = shortTitle(title, `this ${pageType}`);
 
   const openShareDialog = () => {
-    setMentions(new Map());
-    setMessage(`Check out this ${pageType} on Ostrify: ${label}\n\n${pageUrl}`);
+    const intro = authorMention
+      ? `Check out this ${pageType} by ${authorMention.display} on Ostrify: ${label}`
+      : `Check out this ${pageType} on Ostrify: ${label}`;
+    setMentions(authorMention ? new Map([[authorMention.display, authorMention.pubkey]]) : new Map());
+    setMessage(`${intro}\n\n${pageUrl}`);
     setOpen(true);
   };
 
