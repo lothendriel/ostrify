@@ -2,7 +2,7 @@ import { HostRoomSharing, HostSharingBanner } from "@/components/music/HostRoomS
 import { MemberFollowingBanner, MemberRoomFollowing } from "@/components/music/MemberRoomFollowing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Menu, Play, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Home, Maximize, Minimize, Play, RefreshCw, MessageCircle, Reply, Send, SmilePlus, X } from "lucide-react";
 import { useNostr } from '@nostrify/react';
 import { nip19, verifyEvent } from 'nostr-tools';
 import { useAuthor } from '@/hooks/useAuthor';
@@ -18,11 +18,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PlayerZapButton } from './PlayerZapButton';
 import { usePreviousLocation } from "@/lib/navigationHistoryContext";
-import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { LoginArea } from "@/components/auth/LoginArea";
 import { Sidebar } from "./Sidebar";
+import { MobileBottomNav } from "./MobileBottomNav";
 import { PlayerBar } from "./PlayerBar";
 import { NowPlaying } from "./NowPlaying";
 import { QueuePanel } from "./QueuePanel";
@@ -706,7 +706,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <div className="flex items-start justify-between gap-2 border-b border-border/70 px-4 py-4">
+    <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border/70 px-4 py-4">
       <div>
         <h2 className="flex items-center gap-2 font-semibold"><MessageCircle className="size-5 text-primary" /> Ostrify Chat</h2>
         <p className="mt-1 hidden text-sm text-muted-foreground md:block">Public Nostr community</p>
@@ -724,7 +724,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
       {messages.length === 0 ? <p className="text-sm text-muted-foreground">{waiting ? 'Loading recent messages…' : 'No messages found on responding relays yet.'}</p> : [...messages].reverse().filter(message => showHidden || !hiddenMessages.has(message.id)).map(message => <ChatMessage key={message.id} message={message} name={authorProfiles[message.pubkey]?.name} picture={authorProfiles[message.pubkey]?.picture} own={message.pubkey === user.pubkey} reactions={reactions.filter(reaction => reaction.tags.filter(tag => tag[0] === 'e').at(-1)?.[1] === message.id)} userPubkey={user.pubkey} onReact={(target, emoji) => void react(target, emoji)} onReply={target => { setReplyTo(target); setNotice(''); }} onOpenLink={openLink} pending={pendingReaction !== null} chatRelays={chatRelays} quote={quoteFor(message)} hidden={hiddenMessages.get(message.id)} moderator={canModerate ? { canModerate, moderating, onHide: target => { setHideTarget(target); setHideReason(''); }, onRestore: target => void restore(target) } : undefined} />)}
       <div ref={messagesEndRef} />
     </div></ScrollArea>
-    <div className="space-y-2 border-t border-border/70 p-4">
+    <div className="shrink-0 space-y-2 border-t border-border/70 p-4">
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {linkStatus && <p role="status" className="text-sm text-muted-foreground">{linkStatus.text}{linkStatus.href && <> <a href={linkStatus.href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">Open original link in a new tab</a></>}</p>}
       {replyTo && <div className="flex items-start justify-between gap-2 rounded-md border-l-2 border-primary bg-secondary px-3 py-2 text-xs">
@@ -775,7 +775,6 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
 }
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement === document.documentElement);
   const { toast } = useToast();
@@ -798,6 +797,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [homeSessionScope] = useState(() => crypto.randomUUID());
   const previousHomeAccount = useRef<string | undefined>(undefined);
   const [activePanel, setActivePanel] = useState<'friends' | 'queue' | 'notifications' | 'chat' | null>(null);
+  const mobilePanelsRef = useRef<HTMLDivElement>(null);
+  const mobileChatRef = useRef<HTMLDivElement>(null);
   const [listeningLocation, setListeningLocation] = useState<string | null>(null);
   const { pathname, key: locationKey } = useLocation();
   const [previousLocationKey, setPreviousLocationKey] = useState(locationKey);
@@ -806,9 +807,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     setListeningLocation(null);
   }
   const nowPlayingOpen = listeningLocation === locationKey && !expanded;
-  // Mobile sheets clear the player bar, except while the room is open on phones (the bar is hidden then).
-  // These sheets only render below md, where the bar is hidden while the room is open.
-  const sheetBottom = nowPlayingOpen ? 'bottom-0' : 'bottom-28';
   const friendsPageOpen = pathname === '/friends';
   const { user } = useCurrentUser();
   const accountScope = `${homeSessionScope}:${user?.pubkey ?? 'public'}`;
@@ -840,13 +838,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
   const visiblePanel = activePanel === 'chat' && !user ? null : activePanel;
   const shouldMountChat = !!user && chatOpenedFor === user.pubkey;
+  useEffect(() => {
+    if (!isMobile || !visiblePanel) return;
+    const container = visiblePanel === 'chat' ? mobileChatRef.current : mobilePanelsRef.current;
+    container?.querySelector<HTMLButtonElement>('button[aria-label^="Close"]')?.focus();
+  }, [isMobile, visiblePanel]);
   const { hidden: hiddenChatMessages } = useChatModeration();
   const chatUnread = useChatUnread(user?.pubkey, visiblePanel === 'chat', hiddenChatMessages);
   const chatLabel = `Ostrify Chat${chatUnread > 0 ? `, ${chatUnread > 9 ? '9+' : chatUnread} unread` : ''}`;
 
   return (
     <DeviceLinkHost>
-    <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground">
+    <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground" data-listening-room-open={nowPlayingOpen ? 'true' : undefined}>
       <div className="flex-1 flex min-h-0 gap-0 md:gap-2 md:p-2">
         {/* Desktop sidebar */}
         <aside className={`relative z-20 hidden h-full min-h-0 shrink-0 md:flex ${sidebarCollapsed ? 'w-0' : 'w-64'} motion-safe:transition-[width] motion-safe:duration-300`}>
@@ -873,21 +876,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {/* Top bar */}
           <header className="ostrify-header relative z-10 flex h-auto shrink-0 flex-col gap-1 border-b px-3 py-2 sm:h-16 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-5 sm:py-0">
             <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1 sm:gap-2">
-              {/* Mobile menu */}
-              <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-                <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="shrink-0 md:hidden" aria-label="Open menu">
-                    <Menu className="size-5" />
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="left" className="p-0 w-72 bg-sidebar">
-                  <SheetTitle className="sr-only">Navigation</SheetTitle>
-                  <SheetDescription className="sr-only">
-                    Browse Ostrify and your library
-                  </SheetDescription>
-                  <Sidebar onNavigate={() => setMobileOpen(false)} />
-                </SheetContent>
-              </Sheet>
               <Button type="button" variant="ghost" size="icon" aria-label="Back" title="Back" onClick={() => previousTo ? navigate(-1) : navigate("/", { replace: true })} className="hidden size-10 shrink-0 rounded-full bg-secondary text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary sm:flex">
                 <ArrowLeft className="size-5" />
               </Button>
@@ -948,9 +936,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
 
         </aside>}
-        {isMobile && visiblePanel && <button type="button" className={`fixed inset-x-0 top-0 z-30 bg-black/45 backdrop-blur-[1px] ${sheetBottom}`} aria-label="Close open panel" onClick={() => setActivePanel(null)} />}
-        {isMobile && <div className={`fixed inset-x-0 z-40 ${sheetBottom} transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
-          <div className="mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)]">
+        {isMobile && <div ref={mobilePanelsRef} className={`fixed inset-x-0 top-0 z-40 h-dvh transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
+          <div className="h-full w-full overflow-hidden border border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
             {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} online={friendsLive.online} onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'queue' && <QueuePanel open onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
@@ -958,10 +945,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>}
         {shouldMountChat && user && <div
+          ref={mobileChatRef}
           aria-hidden={visiblePanel !== 'chat'}
           inert={visiblePanel !== 'chat'}
           className={isMobile
-            ? `fixed inset-x-0 z-40 ${sheetBottom} mx-auto h-[min(84dvh,46rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
+            ? `fixed inset-x-0 top-0 z-40 h-dvh w-full overflow-hidden border border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
 : `h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ${visiblePanel === 'chat' ? 'w-72 opacity-100 xl:w-80' : 'w-0 opacity-0'}`} 
         >
           <CommunityChatPanel key={user.pubkey} user={user} open={visiblePanel === 'chat'} onClose={() => setActivePanel(null)} onNavigate={path => {
@@ -982,6 +970,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
         <PlayerBar onQueueToggle={() => togglePanel('queue')} queueOpen={activePanel === 'queue'} nowPlayingOpen={nowPlayingOpen} videoExpanded={expanded} onNowPlayingToggle={() => setListeningLocation(nowPlayingOpen ? null : locationKey)} />
       </div>
+      {!nowPlayingOpen && <MobileBottomNav />}
     </div>
     </DeviceLinkHost>
   );

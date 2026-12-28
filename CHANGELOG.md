@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-28
+
+- On phones, the player bar is now a single compact row showing artwork, track information, like/save, play/pause, unmute, audio-only stream controls and playback errors. Seeking, skipping, shuffle, repeat, queue, audiobook controls, zap, radio favorites and sharing remain available in the Listening Room, and the full player bar is unchanged on desktop.
+- Phones now have a bottom navigation bar for Home, Search, Library, Rooms and More. The More sheet opens the full sidebar so every destination stays reachable.
+- Chat, queue, notifications and friends activity panels fill the full height of the screen on phones, with their headers and close buttons kept clear of the top and bottom safe areas.
+
 ## Updates — 2026-12-27
 
 - Boostagram posts now use a clearer Ostrify layout: a `⚡ Just boosted X sats ⚡ via Ostrify` headline, a quoted message, the boosted episode or show title and publisher when known, an automatic creator mention when known, and a link. The underlying tags, payment rules and one-post-per-invoice guarantee are unchanged.
