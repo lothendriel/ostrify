@@ -7,6 +7,8 @@ type DeviceSignalRooms = NonNullable<WorkerEnv["DEVICE_SIGNAL_ROOMS"]>;
 type MockEnvOptions = {
   assetResponse?: Response;
   audioShareAppOrigins?: string;
+  proxyAppOrigins?: string;
+  proxyAllowLocalDev?: string;
   shares?: Map<string, string>;
   deviceSignalAppOrigins?: string;
   deviceSignalRooms?: DeviceSignalRooms;
@@ -29,6 +31,8 @@ function mockEnv(options: MockEnvOptions = {}) {
     ASSETS: { fetch: assetsFetch },
     AUDIO_SHARE_LINKS: { get, put },
     AUDIO_SHARE_APP_ORIGINS: options.audioShareAppOrigins ?? APP_ORIGIN,
+    PROXY_APP_ORIGINS: options.proxyAppOrigins ?? APP_ORIGIN,
+    ...(options.proxyAllowLocalDev !== undefined ? { PROXY_ALLOW_LOCAL_DEV: options.proxyAllowLocalDev } : {}),
     ...(options.deviceSignalAppOrigins !== undefined ? { DEVICE_SIGNAL_APP_ORIGINS: options.deviceSignalAppOrigins } : {}),
     ...(options.deviceSignalRooms !== undefined ? { DEVICE_SIGNAL_ROOMS: options.deviceSignalRooms } : {}),
     ...(options.partySignalAppOrigins !== undefined ? { PARTY_SIGNAL_APP_ORIGINS: options.partySignalAppOrigins } : {}),
@@ -70,6 +74,8 @@ function proxyPath(target: string): string {
   const query = new URLSearchParams({ url: target });
   return `/api/proxy?${query.toString()}`;
 }
+
+const PROXY_RATE_LIMIT = 300;
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
@@ -302,8 +308,121 @@ describe("/api/proxy", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
     expect(response.headers.get("access-control-allow-methods")).toBe("GET, POST, OPTIONS");
     expect(response.headers.get("access-control-allow-headers")).toBe("Content-Type, Range");
-    expect(response.headers.get("access-control-expose-headers")).toBe("Content-Type, Content-Length, Content-Range, Accept-Ranges, Last-Modified, ETag");
+    expect(response.headers.get("access-control-expose-headers")).toBe("Content-Type, Content-Length, Content-Range, Accept-Ranges, Last-Modified, ETag, Retry-After");
     expect(response.headers.get("access-control-max-age")).toBe("86400");
+  });
+
+  it("answers an allowed-origin preflight with the matching origin", async () => {
+    const { env } = mockEnv();
+
+    const response = await worker.fetch(makeRequest("/api/proxy", {
+      method: "OPTIONS",
+      headers: { Origin: APP_ORIGIN },
+    }), env);
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe(APP_ORIGIN);
+    expect(response.headers.get("vary")).toBe("Origin");
+  });
+
+  it("rejects a disallowed browser origin before fetching or counting", async () => {
+    const { env, get, put } = mockEnv();
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3"), {
+      headers: { Origin: "https://untrusted.example" },
+    }), env);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "This app origin is not allowed to use the proxy" });
+    expect(response.headers.get("vary")).toBe("Origin");
+    expect(get).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("reflects an allowed browser origin on proxied responses", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv();
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3"), {
+      headers: { Origin: APP_ORIGIN },
+    }), env);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe(APP_ORIGIN);
+    expect(response.headers.get("vary")).toBe("Origin");
+  });
+
+  it.each([
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://[::1]:5173",
+  ])("allows loopback http origin %s when local development mode is enabled", async (origin) => {
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv({ proxyAllowLocalDev: "true" });
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3"), {
+      headers: { Origin: origin },
+    }), env);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(response.headers.get("vary")).toBe("Origin");
+  });
+
+  it("rejects loopback http origins when local development mode is disabled", async () => {
+    const { env, get, put } = mockEnv();
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3"), {
+      headers: { Origin: "http://localhost:5173" },
+    }), env);
+
+    expect(response.status).toBe(403);
+    expect(get).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "http://example.com",
+    "http://192.168.1.20:5173",
+    "http://localhost.example.com:5173",
+  ])("rejects non-loopback http origin %s even when local development mode is enabled", async (origin) => {
+    const { env, get, put } = mockEnv({ proxyAllowLocalDev: "true" });
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3"), {
+      headers: { Origin: origin },
+    }), env);
+
+    expect(response.status).toBe(403);
+    expect(get).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "TRUE",
+    "1",
+    " true",
+  ])("requires the local development flag to be exactly true, rejecting %j", async (flag) => {
+    const { env, get, put } = mockEnv({ proxyAllowLocalDev: flag });
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3"), {
+      headers: { Origin: "http://localhost:5173" },
+    }), env);
+
+    expect(response.status).toBe(403);
+    expect(get).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("rejects https loopback origins even when local development mode is enabled", async () => {
+    const { env, get, put } = mockEnv({ proxyAllowLocalDev: "true" });
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3"), {
+      headers: { Origin: "https://localhost:5173" },
+    }), env);
+
+    expect(response.status).toBe(403);
+    expect(get).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("rejects unsupported methods", async () => {
@@ -357,6 +476,19 @@ describe("/api/proxy", () => {
     expect(await response.text()).toBe("audio bytes");
   });
 
+  it("does not forward a rate-limit marker sent by an upstream response", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", {
+      headers: { "Content-Type": "audio/mpeg", "X-Ostrify-Proxy-Rate-Limited": "1" },
+    })));
+    const { env } = mockEnv();
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3")), env);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-ostrify-proxy-rate-limited")).toBeNull();
+  });
+
   it("returns 502 instead of following an unsafe redirect", async () => {
     vi.useFakeTimers();
     const upstreamFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/private" } }));
@@ -368,6 +500,86 @@ describe("/api/proxy", () => {
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "The requested resource is unavailable" });
     expect(upstreamFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rate limits a client after too many proxied requests", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv();
+
+    // Requests without CF-Connecting-IP all share the "unknown" bucket, so
+    // exhausting the budget takes exactly the limit's worth of calls.
+    let last: Response | undefined;
+    for (let attempt = 0; attempt < PROXY_RATE_LIMIT; attempt += 1) {
+      last = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3")), env);
+      expect(last.status).toBe(200);
+    }
+    const limited = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3")), env);
+
+    expect(last).toBeDefined();
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "Too many proxied requests. Please try again later." });
+    expect(limited.headers.get("retry-after")).toBe(String(60 * 60));
+    expect(limited.headers.get("x-ostrify-proxy-rate-limited")).toBe("1");
+    expect(limited.headers.get("access-control-expose-headers")).toContain("Retry-After");
+    expect(limited.headers.get("access-control-expose-headers")).toContain("X-Ostrify-Proxy-Rate-Limited");
+  });
+
+  it("keeps proxy budgets separate for different client addresses", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv();
+    const path = proxyPath("https://media.example.com/audio.mp3");
+
+    for (let attempt = 0; attempt < PROXY_RATE_LIMIT; attempt += 1) {
+      const response = await worker.fetch(makeRequest(path, { headers: { "CF-Connecting-IP": "203.0.113.10" } }), env);
+      expect(response.status).toBe(200);
+    }
+    const limited = await worker.fetch(makeRequest(path, { headers: { "CF-Connecting-IP": "203.0.113.10" } }), env);
+    const otherClient = await worker.fetch(makeRequest(path, { headers: { "CF-Connecting-IP": "203.0.113.11" } }), env);
+
+    expect(limited.status).toBe(429);
+    expect(otherClient.status).toBe(200);
+  });
+
+  it("reports the remaining wait time and resets after the window", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv();
+    const path = proxyPath("https://media.example.com/audio.mp3");
+    const headers = { "CF-Connecting-IP": "203.0.113.20" };
+
+    for (let attempt = 0; attempt < PROXY_RATE_LIMIT; attempt += 1) {
+      const response = await worker.fetch(makeRequest(path, { headers }), env);
+      expect(response.status).toBe(200);
+    }
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    const limited = await worker.fetch(makeRequest(path, { headers }), env);
+
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe(String(50 * 60));
+
+    await vi.advanceTimersByTimeAsync(50 * 60 * 1000);
+    const reset = await worker.fetch(makeRequest(path, { headers }), env);
+
+    expect(reset.status).toBe(200);
+  });
+
+  it("does not count preflight requests against the proxy rate limit", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv();
+
+    for (let attempt = 0; attempt < PROXY_RATE_LIMIT; attempt += 1) {
+      const preflight = await worker.fetch(makeRequest("/api/proxy", { method: "OPTIONS" }), env);
+      expect(preflight.status).toBe(204);
+    }
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3")), env);
+
+    expect(response.status).toBe(200);
   });
 });
 

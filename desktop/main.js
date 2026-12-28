@@ -12,6 +12,7 @@
 const {
   app,
   BrowserWindow,
+  dialog,
   Menu,
   Notification,
   screen,
@@ -21,6 +22,7 @@ const {
 } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const updater = require('./updater');
 
 /// The live Ostrify site.
 const APP_URL = 'https://ostrify.studio314.us/';
@@ -35,12 +37,12 @@ const APP_ORIGIN = new URL(START_URL).origin;
 const SYSTEM_SCHEMES = new Set(['mailto:', 'nostr:', 'bitcoin:', 'lightning:', 'magnet:']);
 
 /// What the page may use. "Copy" needs the clipboard, and video may go full
-/// screen.
+/// screen. The page never asks for the camera, the microphone, or Web MIDI, so
+/// those stay out: granting them here would hand the live site (and anything
+/// that ever hijacked it) silent access on the desktop shell.
 const PERMISSIONS = new Set([
   'clipboard-sanitized-write',
   'fullscreen',
-  'media',
-  'midi',
   'notifications',
   'pointerLock',
 ]);
@@ -198,6 +200,207 @@ function createTray() {
   tray.on('double-click', showWindow);
 }
 
+/// Settings kept beside the window state: the update preference and the
+/// version the user chose to skip.
+const SETTINGS_FILE = 'settings.json';
+
+function readSettings() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), SETTINGS_FILE), 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    // First start, or an unreadable file.
+    return {};
+  }
+}
+
+function writeSettings(next) {
+  try {
+    fs.writeFileSync(path.join(app.getPath('userData'), SETTINGS_FILE), JSON.stringify(next, null, 2));
+  } catch (error) {
+    console.error(`The settings could not be saved: ${error}`);
+  }
+}
+
+/// Where the newest release is read from. Overridable for testing only.
+const UPDATE_API_URL = process.env.OSTRIFY_UPDATE_API_URL || updater.RELEASES_API;
+let updateCheckRunning = false;
+
+/// Short release notes for each desktop version, so About works offline.
+const RELEASE_NOTES = {
+  '1.1.2': [
+    'Hide the window to the tray (closing the window hides it there); the tray icon shows it again, opens the site in the browser, or quits.',
+    'Check for updates: from the menu, or automatically when switched on; Windows and the AppImage download, verify and install a new release, the Flatpak opens the release page.',
+  ],
+  '1.1.1': [
+    'Saving a download, such as the account key backup, opens one save dialog.',
+  ],
+  '1.1.0': [
+    'The site now runs in the Chromium engine (Electron), so local tracks no longer freeze the app.',
+    'The window remembers its position and size; the menu has full-screen, zoom and navigation commands.',
+  ],
+  '1.0.2': [
+    'The AppImage brings its own audio and video components; playback can start without a click.',
+    'Downloads ask where to save the file.',
+  ],
+  '1.0.1': [
+    'Add folder selects a folder instead of files.',
+  ],
+  '1.0.0': [
+    'First Linux desktop release.',
+  ],
+};
+
+/// Shows the app version, engine versions and this version's release notes.
+async function showAbout() {
+  const version = app.getVersion();
+  const notes = RELEASE_NOTES[version] ?? [];
+  const detail = [
+    'A small desktop window for Ostrify that opens the live site at ostrify.studio314.us.',
+    '',
+    `Electron ${process.versions.electron} (Chromium ${process.versions.chrome})`,
+    ...(notes.length ? ['', `What's new in ${version}:`, ...notes.map((line) => `• ${line}`)] : []),
+  ].join('\n');
+  const { response } = await showMessage({
+    type: 'info',
+    title: 'About Ostrify',
+    message: `Ostrify ${version}`,
+    detail,
+    buttons: ['Release Notes Online', 'Close'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response === 0) {
+    shell.openExternal(`https://github.com/lothendriel/ostrify/releases/tag/v${version}`).catch((error) => {
+      console.error(`Failed to open the release notes: ${error}`);
+    });
+  }
+}
+
+function showMessage(options) {
+  return mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options);
+}
+
+async function showUpdateError(message, releasePage) {
+  const { response } = await showMessage({
+    type: 'error',
+    title: 'Ostrify Update',
+    message,
+    detail: releasePage ? 'You can download the new version from the release page yourself.' : undefined,
+    buttons: releasePage ? ['Open Release Page', 'Close'] : ['Close'],
+    defaultId: 0,
+    cancelId: releasePage ? 1 : 0,
+    noLink: true,
+  });
+  if (releasePage && response === 0) {
+    shell.openExternal(releasePage).catch((error) => console.error(`Failed to open the release page: ${error}`));
+  }
+}
+
+/// Downloads the release's package for this system, checks its SHA-256 and
+/// installs it, then quits so the new version starts.
+async function downloadAndInstall(release, latest) {
+  const name = updater.assetName(latest);
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const asset = assets.find((item) => item && item.name === name && typeof item.browser_download_url === 'string');
+  const page = typeof release.html_url === 'string' ? release.html_url : updater.RELEASE_PAGE;
+  if (!name || !asset) {
+    await showUpdateError(`Ostrify ${latest} does not include the package for this system (${name || 'unknown'}).`, page);
+    return;
+  }
+  const stopProgress = () => {
+    if (mainWindow) mainWindow.setProgressBar(-1);
+    if (tray) tray.setToolTip('Ostrify');
+  };
+  try {
+    const expected = await updater.expectedChecksum(release, name);
+    if (!expected) {
+      await showUpdateError(`Ostrify ${latest} does not publish a checksum for ${name}, so it was not installed.`, page);
+      return;
+    }
+    const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'ostrify-update-'));
+    const file = path.join(dir, name);
+    if (tray) tray.setToolTip(`Ostrify — downloading ${latest}…`);
+    await updater.downloadFile(asset.browser_download_url, file, (received, total) => {
+      if (mainWindow && total > 0) mainWindow.setProgressBar(Math.min(1, received / total));
+    });
+    const actual = await updater.sha256File(file);
+    if (actual !== expected) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      await showUpdateError(`The downloaded update for ${latest} did not match its published checksum, so it was not installed.`, page);
+      return;
+    }
+    if (process.platform === 'win32') updater.installWindows(file);
+    else updater.installAppImage(file, process.env.APPIMAGE);
+    stopProgress();
+    app.quit();
+  } catch (error) {
+    stopProgress();
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`The update to ${latest} could not be installed: ${message}`);
+    await showUpdateError(`The update could not be installed: ${message}`, page);
+  }
+}
+
+/// Shows what the release check found and offers to install it.
+async function promptForUpdate(release, latest) {
+  const installable = updater.assetName(latest) !== undefined;
+  const page = typeof release.html_url === 'string' ? release.html_url : updater.RELEASE_PAGE;
+  const buttons = installable ? ['Download & Install', 'Release Notes', 'Later'] : ['Open Release Page', 'Later'];
+  for (;;) {
+    const { response } = await showMessage({
+      type: 'info',
+      title: 'Ostrify Update',
+      message: `Ostrify ${latest} is available`,
+      detail: installable
+        ? `You have Ostrify ${app.getVersion()}. Download and install ${latest} now?`
+        : `You have Ostrify ${app.getVersion()}. This copy is managed by Flatpak, so install the new version from the release page.`,
+      buttons,
+      defaultId: 0,
+      cancelId: buttons.length - 1,
+      noLink: true,
+    });
+    if (installable && response === 0) {
+      await downloadAndInstall(release, latest);
+      return;
+    }
+    if ((installable && response === 1) || (!installable && response === 0)) {
+      shell.openExternal(page).catch((error) => console.error(`Failed to open the release page: ${error}`));
+      if (installable) continue;
+    }
+    writeSettings({ ...readSettings(), skippedVersion: latest });
+    return;
+  }
+}
+
+/// Asks GitHub for the newest release. Manual checks always report the
+/// result; automatic checks stay quiet unless a new version is found.
+async function checkForUpdates(manual) {
+  if (updateCheckRunning) return;
+  updateCheckRunning = true;
+  try {
+    const release = await updater.fetchLatestRelease(UPDATE_API_URL);
+    if (release.draft || release.prerelease) {
+      if (manual) await showMessage({ type: 'info', title: 'Ostrify Update', message: 'No new release has been published yet.', buttons: ['OK'], noLink: true });
+      return;
+    }
+    const latest = typeof release.tag_name === 'string' ? release.tag_name.replace(/^v/i, '') : '';
+    if (!updater.isNewer(latest, app.getVersion())) {
+      if (manual) await showMessage({ type: 'info', title: 'Ostrify Update', message: `Ostrify ${app.getVersion()} is up to date.`, buttons: ['OK'], noLink: true });
+      return;
+    }
+    if (!manual && readSettings().skippedVersion === latest) return;
+    await promptForUpdate(release, latest);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`Could not check for updates: ${message}`);
+    if (manual) await showMessage({ type: 'error', title: 'Ostrify Update', message: 'Could not check for updates.', detail: message, buttons: ['OK'], noLink: true });
+  } finally {
+    updateCheckRunning = false;
+  }
+}
+
 function buildMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -206,6 +409,18 @@ function buildMenu() {
         submenu: [
           { label: 'Open in Browser', click: openInBrowser },
           ...(tray ? [{ label: 'Hide to Tray', accelerator: 'CmdOrCtrl+Shift+H', click: hideToTray }] : []),
+          { type: 'separator' },
+          { label: 'Check for Updates…', click: () => { void checkForUpdates(true); } },
+          {
+            label: 'Check for Updates Automatically',
+            type: 'checkbox',
+            checked: readSettings().checkForUpdates === true,
+            click: (item) => {
+              writeSettings({ ...readSettings(), checkForUpdates: item.checked });
+            },
+          },
+          { type: 'separator' },
+          { label: 'About Ostrify', click: () => { void showAbout(); } },
           { type: 'separator' },
           { role: 'quit', label: 'Quit Ostrify' },
         ],
@@ -389,6 +604,11 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     buildMenu();
     createWindow();
+
+    // A quiet opt-in check soon after the window opens; "Check for Updates…" in the menu always works.
+    if (readSettings().checkForUpdates === true) {
+      setTimeout(() => { void checkForUpdates(false); }, 8000);
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

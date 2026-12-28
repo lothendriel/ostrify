@@ -29,6 +29,15 @@ changes.
 - Hides to the tray instead of quitting: closing the window keeps playback
   running, and the tray icon shows the window again, opens the site in the
   browser, or quits the app (also `Hide to Tray` in the app menu).
+- Shows `About Ostrify` in the app menu: the app version, the Electron and
+  Chromium versions, and the release notes for the installed version (kept
+  in `desktop/main.js` under `RELEASE_NOTES`, so a new version should add its
+  notes there too).
+- Checks GitHub for new releases (`Check for Updates…` in the app menu, or
+  the opt-in automatic check). On Windows and as an AppImage it downloads the
+  package, verifies its SHA-256 and installs it; in the Flatpak it points to
+  the release page. The checksum is read from the release's `SHA256SUMS.txt`
+  asset, or from the checksum lines in the release notes.
 
 ## Building
 
@@ -108,19 +117,26 @@ commit and run:
 
 ```sh
 version="$(node -p "require('./desktop/package.json').version")"
+(cd packaging/dist && sha256sum "Ostrify_${version}_amd64.AppImage" \
+  "Ostrify-flatpak-x86_64-${version}.flatpak" "Ostrify_${version}_x64-setup.exe" > SHA256SUMS.txt)
 git push
 gh release create "v$version" --target "$(git rev-parse HEAD)" \
   --title "Ostrify $version — Linux and Windows desktop app" \
   --notes-file release-notes.md \
   "packaging/dist/Ostrify_${version}_amd64.AppImage" \
   "packaging/dist/Ostrify-flatpak-x86_64-${version}.flatpak" \
-  "packaging/dist/Ostrify_${version}_x64-setup.exe"
+  "packaging/dist/Ostrify_${version}_x64-setup.exe" \
+  "packaging/dist/SHA256SUMS.txt"
 ```
 
-`gh release create` makes the tag and uploads the three files to the
-repository's Releases page; the notes file can include the SHA-256 checksums
-(`sha256sum` or `shasum -a 256` on the files). If the tag is pushed as well,
-the Release workflow will overwrite any files uploaded by hand.
+`gh release create` makes the tag and uploads the files to the repository's
+Releases page. The built-in updater in the shell reads the newest release,
+downloads the package for the system, checks it against `SHA256SUMS.txt`
+(or the checksum lines in the notes) and installs it on Windows and the
+AppImage; in the Flatpak it opens the release page. The updater only takes
+published (not draft, not prerelease) releases, and the tag must be
+`v<version>` (for example `v1.1.3`). If the tag is pushed as well, the
+Release workflow will overwrite any files uploaded by hand.
 
 `flatpak update` does not upgrade an app installed from a single-file bundle,
 so a new shell build means a new file for users to install.

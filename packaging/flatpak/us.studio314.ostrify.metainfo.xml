@@ -20,6 +20,8 @@
     <release version="1.1.2" date="2026-12-28">
       <description>
         <p>The window can be hidden to the tray, and closing the window hides it there instead of quitting, while playback keeps running. The tray icon shows the window again, opens the site in the browser, or quits the app.</p>
+        <p>Ostrify can check GitHub for new releases: on request from the menu, or automatically when switched on. On Windows and the AppImage it downloads the new version, checks its SHA-256 and installs it; the Flatpak opens the release page.</p>
+        <p>About Ostrify in the menu shows the app version, the engine version and the release notes for the installed version.</p>
       </description>
     </release>
     <release version="1.1.1" date="2026-12-27">

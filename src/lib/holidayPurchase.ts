@@ -1,5 +1,6 @@
 import { HOLIDAY_PRICE_USD } from '@/lib/colorThemes';
 import { corsProxyUrl } from '@/lib/corsProxy';
+import { proxyResponseError } from '@/lib/httpErrors';
 import { decodeBolt11, invoiceExpiresAt } from '@/lib/bolt11';
 import { requestLnurlInvoice } from '@/lib/lnurlInvoice';
 import { resolveLnurlPay } from '@/lib/lnurlPay';
@@ -27,14 +28,16 @@ const PURCHASE_REQUEST_TIMEOUT_MS = 15_000;
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const requestInit: RequestInit = { ...init, signal: AbortSignal.timeout(PURCHASE_REQUEST_TIMEOUT_MS) };
   let response: Response;
+  let usedProxy = false;
   try {
     response = await fetch(url, requestInit);
   } catch (error) {
     // A timeout means the service is slow, not blocked; retrying through the proxy would just wait again.
     if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('The payment service took too long to respond. Try again.', { cause: error });
+    usedProxy = true;
     response = await fetch(corsProxyUrl(url), requestInit);
   }
-  if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+  if (!response.ok) throw usedProxy ? proxyResponseError(response, `Request failed (${response.status}).`) : new Error(`Request failed (${response.status}).`);
   try {
     return (await response.json()) as T;
   } catch (error) {
