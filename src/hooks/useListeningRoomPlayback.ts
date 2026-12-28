@@ -21,7 +21,7 @@ import { REMOTE_SIGNER_BEAT_MS, useRemoteSigner } from "@/lib/remoteSigner";
 export interface RoomPlaybackPayload {
   /** False when the host stops sharing, closes the room, or leaves the page. */
   active: boolean;
-  /** roomTrackKey of the host's current music track. Empty when inactive. */
+  /** roomTrackKey of the host's current track. Empty when inactive. */
   trackKey: string;
   position: number;
   playing: boolean;
@@ -464,7 +464,7 @@ export function followStatus(following: boolean, feed: ReceivedRoomPlayback | un
   if (!feed.active) return { state: "stopped" };
   if (now - feed.receivedAt > playbackStaleMs(feed)) return { state: "stale" };
   const track = queue.find(item => roomTrackKey(item) === feed.trackKey);
-  if (!track || track.kind !== "music") return { state: "outside" };
+  if (!track) return { state: "outside" };
   return { state: "following", playing: feed.playing };
 }
 
@@ -498,7 +498,7 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
       // play, pause, track, and seek changes feel laggy. The cooldown still spaces out drift corrections.
       if (!fromUpdate && now - lastAction.current < MEMBER_ACTION_COOLDOWN_MS) return;
       const index = tracks.findIndex(item => roomTrackKey(item) === state.trackKey);
-      if (index < 0 || tracks[index].kind !== "music") return;
+      if (index < 0) return;
       const target = expectedPosition(state, now);
       if (roomTrackKey(current.current) !== state.trackKey) {
         current.cueQueue(tracks, index, target, state.playing);
@@ -535,7 +535,7 @@ export function useFollowRoomPlayback(room: ListeningRoom, feed: ReceivedRoomPla
     const index = state && state.active && now - state.receivedAt <= playbackStaleMs(state)
       ? tracks.findIndex(item => roomTrackKey(item) === state.trackKey)
       : -1;
-    if (state && index >= 0 && tracks[index].kind === "music") {
+    if (state && index >= 0) {
       current.cueQueue(tracks, index, expectedPosition(state, now), state.playing);
       playIntent.current = { trackKey: state.trackKey, playing: state.playing, at: now };
     } else {

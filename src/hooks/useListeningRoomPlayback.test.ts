@@ -44,7 +44,7 @@ vi.mock("@/lib/roomLiveChannel", () => ({
   subscribeLive: vi.fn(),
 }));
 
-import { MEMBER_PLAY_INTENT_MS, expectedPosition, useFollowRoomPlayback, usePublishRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
+import { MEMBER_PLAY_INTENT_MS, expectedPosition, followStatus, useFollowRoomPlayback, usePublishRoomPlayback, type ReceivedRoomPlayback } from "@/hooks/useListeningRoomPlayback";
 
 const HOST = "a".repeat(64);
 const ROOM = {
@@ -243,6 +243,56 @@ describe("useFollowRoomPlayback", () => {
     player.progress = 1;
     rerender({ state: feed({ playing: false, position: 10, receivedAt: Date.now(), sentAt: 102 }) });
     expect(player.seek).toHaveBeenCalledWith(10);
+  });
+});
+
+describe("podcast episodes in a room", () => {
+  const EPISODE: Track = {
+    id: "episode-1",
+    url: "https://example.com/episode.mp3",
+    title: "Episode",
+    pubkey: HOST,
+    kind: "podcast",
+    topics: [],
+    createdAt: 1,
+  };
+  const EPISODE_KEY = `${EPISODE.id}|${EPISODE.url}`;
+  const ROOM_WITH_EPISODE = {
+    ...ROOM,
+    details: { ...ROOM.details, track: EPISODE, queue: [EPISODE], members: [HOST] },
+  } as unknown as ListeningRoom;
+
+  function episodeFeed(overrides: Partial<ReceivedRoomPlayback> = {}): ReceivedRoomPlayback {
+    return { active: true, trackKey: EPISODE_KEY, position: 20, playing: true, sentAt: 100, receivedAt: Date.now(), ...overrides };
+  }
+
+  it("counts a podcast episode in the room queue as following", () => {
+    const now = Date.now();
+    expect(followStatus(true, episodeFeed(), [EPISODE], now)).toEqual({ state: "following", playing: true });
+    expect(followStatus(true, episodeFeed({ playing: false }), [EPISODE], now)).toEqual({ state: "following", playing: false });
+  });
+
+  it("pauses the member's podcast episode when the host pauses", () => {
+    const player = makePlayer();
+    player.current = EPISODE;
+    player.isPlaying = true;
+    mocks.player = player;
+    const { rerender } = renderHook(
+      ({ state }) => useFollowRoomPlayback(ROOM_WITH_EPISODE, state, true),
+      { initialProps: { state: episodeFeed({ playing: true }) } },
+    );
+    expect(player.togglePlay).not.toHaveBeenCalled();
+
+    rerender({ state: episodeFeed({ playing: false, sentAt: 101 }) });
+    expect(player.togglePlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("joins a podcast episode at the host's position", () => {
+    const player = makePlayer();
+    mocks.player = player;
+    const { result } = renderHook(() => useFollowRoomPlayback(ROOM_WITH_EPISODE, episodeFeed({ playing: false, position: 42 }), false));
+    act(() => result.current.join());
+    expect(player.cueQueue).toHaveBeenCalledWith([EPISODE], 0, 42, false);
   });
 });
 

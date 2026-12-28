@@ -71,7 +71,9 @@ function ActiveSharing({ room, onRoomPage }: { room: ListeningRoom; onRoomPage: 
   const listening = Object.entries(seen).some(([pubkey, entry]) =>
     pubkey !== room.host && room.details.members.includes(pubkey) && isPresenceFresh(entry, now));
 
-  usePublishRoomPlayback(room, player.current?.kind === "music" && !isLocalTrack(player.current), {
+  // Any track members can fetch is shared: music, podcast episodes and audiobooks alike. Local
+  // files only exist on this device, so they cannot be followed.
+  usePublishRoomPlayback(room, !!player.current && !isLocalTrack(player.current), {
     trackKey: roomTrackKey(player.current),
     playing: player.isPlaying,
     progress: player.progress,
