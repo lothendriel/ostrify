@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import type { Track } from '@/lib/music';
 import { audioDetailPath, encodeAudioDetailFallback } from '@/lib/audioDetail';
 import { radioSharePath } from '@/lib/radio';
+import { useShareMention, type ShareMention } from '@/hooks/useShareMention';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 const AUDIO_SHARE_API_URL = '/api/audio-shares';
@@ -140,8 +141,9 @@ async function createShortAudioLink(path: string): Promise<string | undefined> {
   }
 }
 
-function defaultMessage(track: Track): string {
-  const message = `I'm listening to ${track.title.slice(0, 500)} on Ostrify. Check it out!`;
+function defaultMessage(track: Track, mention?: ShareMention): string {
+  const credit = mention ? ` ${track.kind === 'podcast' ? 'from' : 'by'} ${mention.display}` : '';
+  const message = `I'm listening to ${track.title.slice(0, 500)}${credit} on Ostrify. Check it out!`;
   const detailUrl = audioDetailUrl(track)?.toString();
   return detailUrl ? `${message}\n\n${detailUrl}` : message;
 }
@@ -176,6 +178,10 @@ export function ShareTrackButton({ track, className, iconClassName, menuItem = f
   const [compressedFallback, setCompressedFallback] = useState<string | undefined>(undefined);
   const shortLinkRef = useRef<string | undefined>(undefined);
   const linkRequestIdRef = useRef(0);
+  // Mention the identified artist, or the publisher / podcast show account when there is no separate artist.
+  const artistMention = useShareMention(track?.artistPubkey, track?.artist);
+  const publisherMention = useShareMention(artistMention ? undefined : track?.pubkey, track?.artist);
+  const mention = artistMention ?? publisherMention;
 
   const openShareDialog = () => {
     if (!track) return;
@@ -188,8 +194,8 @@ export function ShareTrackButton({ track, className, iconClassName, menuItem = f
     setArtworkFailed(false);
     setLinkError(false);
     setIsPreparingLink(false);
-    setMessage(defaultMessage(track));
-    setMentions(new Map());
+    setMessage(defaultMessage(track, mention));
+    setMentions(mention ? new Map([[mention.display, mention.pubkey]]) : new Map());
     setOpen(true);
     // Radio Browser's stable station ID and TuneStr's stream event ID are already compact, so they
     // do not need the short-link service. The service only accepts /audio paths, so a /stream link

@@ -198,7 +198,7 @@ export default function ArtistDashboardPage() {
           <Button asChild size="sm" variant="secondary"><Link to={`/${nip19.npubEncode(pubkey)}`}>{isSelf ? "View your profile" : "Open profile"}</Link></Button>
           {isSelf && <Button asChild size="sm" variant="secondary"><Link to="/my-uploads">My uploads</Link></Button>}
           {isSelf && <Button asChild size="sm" variant="secondary"><Link to="/my-audiobooks">My audiobooks</Link></Button>}
-          {dashboardPath && <SharePageButton title={`${displayName}’s stats`} pagePath={dashboardPath} pageType="stats" referenceTags={[["p", pubkey]]} />}
+          {dashboardPath && <SharePageButton title={`${displayName}’s stats`} pagePath={dashboardPath} pageType="stats" referenceTags={[["p", pubkey]]} mentionPubkey={pubkey} mentionName={displayName} />}
         </div>
       </div>
       <p className="relative mt-5 border-t border-white/10 pt-3 text-xs text-white/60">
