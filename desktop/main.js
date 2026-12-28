@@ -228,6 +228,10 @@ let updateCheckRunning = false;
 
 /// Short release notes for each desktop version, so About works offline.
 const RELEASE_NOTES = {
+  '1.1.3': [
+    'The shell no longer grants the page camera, microphone, or Web MIDI access.',
+    'The desktop login dialog opens on the Bunker sign-in, since browser extensions cannot answer inside the shell.',
+  ],
   '1.1.2': [
     'Hide the window to the tray (closing the window hides it there); the tray icon shows it again, opens the site in the browser, or quits.',
     'Check for updates: from the menu, or automatically when switched on; Windows and the AppImage download, verify and install a new release, the Flatpak opens the release page.',

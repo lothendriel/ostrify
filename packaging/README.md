@@ -21,6 +21,8 @@ changes.
 
 - Opens the live site. The page gets nothing from the shell: no bridge to the
   computer, so the site's own security rules stay exactly as they are.
+- Denies the page camera, microphone, and Web MIDI access; the site's HTTP
+  headers also close those capabilities along with location, payment and USB.
 - Keeps other web addresses out of the window: links to other sites, and links
   that open a new window, go to the default browser instead.
 - Asks where each download is saved, and reports when the file has been saved.
@@ -80,14 +82,14 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 Linux:
 
 ```sh
-chmod +x Ostrify_1.1.2_amd64.AppImage && ./Ostrify_1.1.2_amd64.AppImage
-flatpak install --user Ostrify-flatpak-x86_64-1.1.2.flatpak && flatpak run us.studio314.ostrify
+chmod +x Ostrify_1.1.3_amd64.AppImage && ./Ostrify_1.1.3_amd64.AppImage
+flatpak install --user Ostrify-flatpak-x86_64-1.1.3.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built
 on, which comes from Flathub.
 
-Windows: run `Ostrify_1.1.2_x64-setup.exe`. It installs for the current user
+Windows: run `Ostrify_1.1.3_x64-setup.exe`. It installs for the current user
 only (no administrator password), lets you choose the folder, and adds a Start
 Menu entry and a desktop shortcut.
 
