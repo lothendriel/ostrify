@@ -536,7 +536,7 @@ function CommunityChatPanel({ user, onClose, onNavigate, open }: { user: ChatUse
   };
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const authors = [...new Set(messages.map(message => message.pubkey))].sort();
-  const authorProfiles = useCommunityChatProfiles(authors, nostr);
+  const authorProfiles = useCommunityChatProfiles(authors, nostr, chatRelays);
   // People already in the chat come first, so a short query still finds them when relay search misses.
   const chatMentionCandidates: MentionCandidate[] = mentionQuery ? authors.flatMap(pubkey => {
     if (pubkey === user.pubkey) return [];

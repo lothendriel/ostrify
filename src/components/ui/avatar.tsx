@@ -54,6 +54,7 @@ function AvatarImage({
       data-slot="avatar-image"
       className={cn("aspect-square size-full", className)}
       src={src}
+      referrerPolicy="no-referrer"
       onLoadingStatusChange={handleLoadingStatusChange}
       {...props}
     />
