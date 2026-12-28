@@ -22,17 +22,20 @@ cd "$root/desktop"
 npm ci --no-audit --no-fund
 (cd node_modules/electron && node install.js)
 
-# flatpak-builder comes from the Flatpak Builder app, so no system packages
-# are needed.
-# --user makes the build use the per-user runtimes installed above. Flatpak
-# Builder grants itself access to the host's user installation at its own
-# XDG data directory, so let flatpak-builder find it there instead of pointing
-# FLATPAK_USER_DIR at the host path (which is not visible inside the sandbox
-# on some systems, such as GitHub's runners).
-flatpak run \
-  --command=flatpak-builder org.flatpak.Builder \
-  --user --state-dir="$here/.flatpak-builder" --repo="$here/repo" --force-clean \
-  "$here/build/$app_id-x86_64" "$here/$app_id.json"
+# --user makes the build use the per-user runtimes installed above.
+# Prefer a flatpak-builder installed on the host, as CI does: the Flatpak
+# Builder app runs flatpak-builder in a sandbox and starts host commands over
+# the session bus, which headless CI runners do not have. For the Builder app
+# fallback, FLATPAK_USER_DIR points it at the host's user installation.
+builder_args=(--user --state-dir="$here/.flatpak-builder" --repo="$here/repo" --force-clean)
+if command -v flatpak-builder >/dev/null 2>&1; then
+  flatpak-builder "${builder_args[@]}" "$here/build/$app_id-x86_64" "$here/$app_id.json"
+else
+  flatpak run \
+    --env=FLATPAK_USER_DIR="${FLATPAK_USER_DIR:-$HOME/.local/share/flatpak}" \
+    --command=flatpak-builder org.flatpak.Builder \
+    "${builder_args[@]}" "$here/build/$app_id-x86_64" "$here/$app_id.json"
+fi
 
 mkdir -p "$root/packaging/dist"
 flatpak build-bundle \
