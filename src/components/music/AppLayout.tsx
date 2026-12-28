@@ -797,6 +797,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [homeSessionScope] = useState(() => crypto.randomUUID());
   const previousHomeAccount = useRef<string | undefined>(undefined);
   const [activePanel, setActivePanel] = useState<'friends' | 'queue' | 'notifications' | 'chat' | null>(null);
+  const mobilePanelsRef = useRef<HTMLDivElement>(null);
+  const mobileChatRef = useRef<HTMLDivElement>(null);
   const [listeningLocation, setListeningLocation] = useState<string | null>(null);
   const { pathname, key: locationKey } = useLocation();
   const [previousLocationKey, setPreviousLocationKey] = useState(locationKey);
@@ -836,6 +838,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
   const visiblePanel = activePanel === 'chat' && !user ? null : activePanel;
   const shouldMountChat = !!user && chatOpenedFor === user.pubkey;
+  useEffect(() => {
+    if (!isMobile || !visiblePanel) return;
+    const container = visiblePanel === 'chat' ? mobileChatRef.current : mobilePanelsRef.current;
+    container?.querySelector<HTMLButtonElement>('button[aria-label^="Close"]')?.focus();
+  }, [isMobile, visiblePanel]);
   const { hidden: hiddenChatMessages } = useChatModeration();
   const chatUnread = useChatUnread(user?.pubkey, visiblePanel === 'chat', hiddenChatMessages);
   const chatLabel = `Ostrify Chat${chatUnread > 0 ? `, ${chatUnread > 9 ? '9+' : chatUnread} unread` : ''}`;
@@ -929,7 +936,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
 
         </aside>}
-        {isMobile && <div className={`fixed inset-x-0 top-0 z-40 h-dvh transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
+        {isMobile && <div ref={mobilePanelsRef} className={`fixed inset-x-0 top-0 z-40 h-dvh transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
           <div className="h-full w-full overflow-hidden border border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
             {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} online={friendsLive.online} onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'queue' && <QueuePanel open onClose={() => setActivePanel(null)} />}
@@ -938,6 +945,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>}
         {shouldMountChat && user && <div
+          ref={mobileChatRef}
           aria-hidden={visiblePanel !== 'chat'}
           inert={visiblePanel !== 'chat'}
           className={isMobile
