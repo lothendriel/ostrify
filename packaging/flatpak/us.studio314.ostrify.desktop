@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ostrify
+Comment=Music & Podcasts on Nostr
+Exec=us.studio314.ostrify
+Icon=us.studio314.ostrify
+Terminal=false
+Categories=Audio;Music;AudioVideo;Network;
+StartupWMClass=us.studio314.ostrify

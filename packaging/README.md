@@ -1,0 +1,104 @@
+# Desktop packages
+
+Ostrify for Linux and Windows is a small native window (an Electron "shell",
+with the Chromium browser engine inside) that opens
+`https://ostrify.studio314.us/`. The web app is not inside the packages, so
+deploying the site updates every installed copy of the app the next time it
+starts or reloads. The packages only need rebuilding when the shell itself
+changes.
+
+## What is here
+
+| Path | Contents |
+| --- | --- |
+| `desktop/` | The shell itself: window, menu, link handling (`main.js`), the icons, and the packaging settings |
+| `packaging/appimage/` | `build-appimage.sh` for the AppImage |
+| `packaging/flatpak/` | Flatpak manifest, launcher, desktop file, metainfo and `build-flatpak.sh` |
+| `packaging/windows/` | `build-windows.sh` for the Windows installer |
+| `packaging/dist/` | Build output (not committed) |
+
+## What the shell does
+
+- Opens the live site. The page gets nothing from the shell: no bridge to the
+  computer, so the site's own security rules stay exactly as they are.
+- Keeps other web addresses out of the window: links to other sites, and links
+  that open a new window, go to the default browser instead.
+- Asks where each download is saved, and reports when the file has been saved.
+- Shows a page with a retry button when the site cannot be loaded.
+- Remembers the position and size of the window.
+
+## Building
+
+Run from the repository root after `npm ci` (the web app's dependencies are
+not used by the shell, only Node.js itself).
+
+```sh
+packaging/appimage/build-appimage.sh   # AppImage
+packaging/flatpak/build-flatpak.sh     # single-file Flatpak bundle
+packaging/windows/build-windows.sh     # Windows installer
+```
+
+Output:
+
+- `packaging/dist/Ostrify_<version>_amd64.AppImage`
+- `packaging/dist/Ostrify-flatpak-x86_64-<version>.flatpak`
+- `packaging/dist/Ostrify_<version>_x64-setup.exe`
+
+The version is the one in `desktop/package.json`.
+
+The Windows installer is built on Linux as well as on Windows; no Windows
+machine is needed. On Linux the packaging tool needs Wine (9 or later): it
+runs the Windows helper programs that stamp the app's `.exe` (icon, version
+details) and produce the uninstaller. On a system whose packages cannot be
+changed, Wine can come from a Distrobox or Toolbox container: run the Windows
+build script inside it with both the 32-bit and the 64-bit Wine parts
+installed.
+
+The Flatpak build needs these once per machine. `--user` matters: the build
+script uses your user installation.
+
+```sh
+flatpak install --user flathub org.flatpak.Builder
+flatpak install --user flathub org.freedesktop.Platform//25.08 \
+  org.freedesktop.Sdk//25.08 org.electronjs.Electron2.BaseApp//25.08
+```
+
+## Installing
+
+Linux:
+
+```sh
+chmod +x Ostrify_1.1.1_amd64.AppImage && ./Ostrify_1.1.1_amd64.AppImage
+flatpak install --user Ostrify-flatpak-x86_64-1.1.1.flatpak && flatpak run us.studio314.ostrify
+```
+
+Installing the Flatpak also installs the small Electron base app it is built
+on, which comes from Flathub.
+
+Windows: run `Ostrify_1.1.1_x64-setup.exe`. It installs for the current user
+only (no administrator password), lets you choose the folder, and adds a Start
+Menu entry and a desktop shortcut.
+
+## Releasing
+
+1. Raise the version in `desktop/package.json`, build all three packages, and
+   commit the change with the packages built from that commit.
+2. Push the commit, then publish the release with the files attached:
+
+```sh
+version="$(node -p "require('./desktop/package.json').version")"
+git push
+gh release create "v$version" --target "$(git rev-parse HEAD)" \
+  --title "Ostrify $version — Linux and Windows desktop app" \
+  --notes-file release-notes.md \
+  "packaging/dist/Ostrify_${version}_amd64.AppImage" \
+  "packaging/dist/Ostrify-flatpak-x86_64-${version}.flatpak" \
+  "packaging/dist/Ostrify_${version}_x64-setup.exe"
+```
+
+`gh release create` makes the tag and uploads the three files to the
+repository's Releases page; the notes file can include the SHA-256 checksums
+(`sha256sum` or `shasum -a 256` on the files).
+
+`flatpak update` does not upgrade an app installed from a single-file bundle,
+so a new shell build means a new file for users to install.

@@ -37,3 +37,9 @@ yarn.lock
 
 # Script output
 lyrics-tracks.json
+
+# Linux desktop package build output
+packaging/dist/
+packaging/flatpak/build/
+packaging/flatpak/repo/
+packaging/flatpak/.flatpak-builder/

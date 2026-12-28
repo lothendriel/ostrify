@@ -1,0 +1,60 @@
+# Settings for `electron-builder`, which packs the shell and the Electron
+# runtime into the packages. The version and the product name come from
+# package.json.
+appId: us.studio314.ostrify
+productName: Ostrify
+
+directories:
+  # Build output goes next to the Flatpak output; build-appimage.sh moves the
+  # package to packaging/dist/.
+  output: ../packaging/dist/electron-builder
+  buildResources: icons
+
+# The shell has one file and no runtime dependencies.
+files:
+  - main.js
+  - package.json
+
+asar: true
+
+linux:
+  target:
+    - AppImage
+  category: AudioVideo
+  icon: icons/icon.png
+  executableName: ostrify
+  # No fixed arguments in the menu entry: the AppImage's own starter keeps the
+  # engine's sandbox on where the system allows it, and switches it off only
+  # where the app could not start otherwise.
+  executableArgs: []
+  # Same launcher file name as the Flatpak, so the window is linked to it.
+  artifactName: Ostrify_${version}_amd64.${ext}
+  syncDesktopName: true
+  desktop:
+    entry:
+      Name: Ostrify
+      Comment: Music & Podcasts on Nostr
+      Categories: [Audio, Music, AudioVideo, Network]
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  # Built from the same 512 px icon as the Linux packages.
+  icon: icons/icon.ico
+  artifactName: Ostrify_${version}_x64-setup.${ext}
+
+nsis:
+  # A normal installer: the user picks the folder, and the app gets a Start
+  # Menu entry and a desktop shortcut. It installs for the current user only,
+  # so it needs no administrator password.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ostrify
+  uninstallDisplayName: Ostrify
+  deleteAppDataOnUninstall: false
+  artifactName: Ostrify_${version}_x64-setup.${ext}

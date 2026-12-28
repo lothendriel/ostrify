@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>us.studio314.ostrify</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <launchable type="desktop-id">us.studio314.ostrify.desktop</launchable>
+  <name>Ostrify</name>
+  <summary>Music &amp; Podcasts on Nostr</summary>
+  <developer id="us.studio314">
+    <name>Studio314</name>
+  </developer>
+  <description>
+    <p>
+      A Spotify-style player for music and podcasts published on the Nostr network.
+      Like songs, build playlists, and listen freely.
+    </p>
+  </description>
+  <url type="homepage">https://ostrify.studio314.us/</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.1.1" date="2026-12-27">
+      <description>
+        <p>Saving a download, such as the account key backup, opens one save dialog. Earlier it could open two, or none that could be reached, so the file was never saved.</p>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-12-27">
+      <description>
+        <p>The Linux app now shows the site in the Chromium browser engine, the engine of the desktop browsers the site is made for, so local tracks no longer freeze the app.</p>
+        <p>The window remembers its position and size, and the menu has full-screen, zoom and navigation commands.</p>
+        <p>A message reports when a download has been saved.</p>
+      </description>
+    </release>
+    <release version="1.0.2" date="2026-12-27">
+      <description>
+        <p>The AppImage now brings its own audio and video components, so it plays media on every Linux distribution.</p>
+        <p>Playback can start without a click on the page, so the queue and a resumed session work as in other players.</p>
+        <p>Downloads, such as the account key backup, ask where to save the file.</p>
+        <p>Local tracks that the engine fails to load are loaded once more before they are reported as not playable.</p>
+      </description>
+    </release>
+    <release version="1.0.1" date="2026-12-27">
+      <description>
+        <p>Add folder now selects a folder instead of files.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-12-27">
+      <description>
+        <p>First Linux desktop release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

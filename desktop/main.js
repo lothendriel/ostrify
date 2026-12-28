@@ -1,0 +1,336 @@
+// Ostrify desktop shell.
+//
+// The shell never bundles the web app. It opens the live site in a window, so
+// every deploy of ostrify.studio314.us reaches every installed copy of the app
+// the next time the app starts or reloads.
+//
+// The page is remote, so the shell gives it nothing: its JavaScript runs in
+// the engine's own sandbox, with no bridge to this computer. The shell only
+// provides a menu, hands external links to the default browser, asks where
+// downloads are saved, and remembers where the window was.
+
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Notification,
+  screen,
+  session,
+  shell,
+} = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+/// The live Ostrify site.
+const APP_URL = 'https://ostrify.studio314.us/';
+
+/// Opens this address instead of the live site. It is set only to test the
+/// shell against a copy of the site on this computer.
+const START_URL = process.env.OSTRIFY_START_URL || APP_URL;
+const APP_ORIGIN = new URL(START_URL).origin;
+
+/// Address schemes that are handed to the program that handles them, as a
+/// browser does.
+const SYSTEM_SCHEMES = new Set(['mailto:', 'nostr:', 'bitcoin:', 'lightning:', 'magnet:']);
+
+/// What the page may use. "Copy" needs the clipboard, and video may go full
+/// screen.
+const PERMISSIONS = new Set([
+  'clipboard-sanitized-write',
+  'fullscreen',
+  'media',
+  'midi',
+  'notifications',
+  'pointerLock',
+]);
+
+/// Where the window was last shown.
+const STATE_FILE = 'window-state.json';
+
+/// The size of a window that has never been placed.
+const DEFAULT_SIZE = { width: 1280, height: 800 };
+
+/// The page's own dark background, so the window is not white while loading.
+const BACKGROUND_COLOR = '#121212';
+
+/// The code Chromium reports for a load that was abandoned on purpose, such as
+/// a page that is reloaded while still loading.
+const ERR_ABORTED = -3;
+
+/// How often the page may close on its own before the app stops reopening it.
+const MAX_CRASHES_PER_MINUTE = 3;
+
+/// Whether an address belongs to the app itself.
+function isAppUrl(url) {
+  try {
+    return new URL(url).origin === APP_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+/// Keeps everything that is not the app out of the window. Web addresses go to
+/// the default browser instead, as do the system's own link schemes. Returns
+/// `true` when the address was kept out.
+function keepOutOfWindow(url) {
+  if (isAppUrl(url)) {
+    return false;
+  }
+  let scheme;
+  try {
+    scheme = new URL(url).protocol;
+  } catch {
+    return true;
+  }
+  if (/^https?:$/.test(scheme) || SYSTEM_SCHEMES.has(scheme)) {
+    shell.openExternal(url).catch((error) => {
+      console.error(`Failed to open ${url} outside the app: ${error}`);
+    });
+  }
+  return true;
+}
+
+/// Shows a page with a button that opens the app again.
+function loadRetryPage(window, message) {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ostrify</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #121212;
+         color: #f4f4f5; font: 18px/1.5 system-ui, sans-serif; text-align: center; }
+  main { padding: 32px; max-width: 28rem; }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  button { margin-top: 24px; padding: 10px 24px; font: inherit; color: #121212; background: #f4f4f5;
+           border: 0; border-radius: 8px; cursor: pointer; }
+  button:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ostrify could not be opened</h1>
+  <p>${message}</p>
+  <button onclick="location.replace(${JSON.stringify(START_URL)})">Try again</button>
+</main>
+</body>
+</html>`;
+  window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  if (!window.isVisible()) window.show();
+}
+
+/// The window's position and size from its last use, or `null`.
+function readWindowState() {
+  try {
+    const state = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), STATE_FILE), 'utf8'));
+    return [state.x, state.y, state.width, state.height].every(Number.isFinite) ? state : null;
+  } catch {
+    // First start, or an unreadable file.
+    return null;
+  }
+}
+
+function writeWindowState(window) {
+  const { x, y, width, height } = window.getNormalBounds();
+  const maximized = window.isMaximized();
+  const file = path.join(app.getPath('userData'), STATE_FILE);
+  fs.writeFile(file, JSON.stringify({ x, y, width, height, maximized }), () => {});
+}
+
+/// Whether a window with these bounds lies on one of the screens.
+function isOnScreen({ x, y, width, height }) {
+  const area = screen.getDisplayMatching({ x, y, width, height }).workArea;
+  return x >= area.x && y >= area.y && x + width <= area.x + area.width && y + height <= area.y + area.height;
+}
+
+function buildMenu() {
+  const openInBrowser = () =>
+    shell.openExternal(APP_URL).catch((error) => {
+      console.error(`Failed to open the site in the browser: ${error}`);
+    });
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: 'Ostrify',
+        submenu: [
+          { label: 'Open in Browser', click: openInBrowser },
+          { type: 'separator' },
+          { role: 'quit', label: 'Quit Ostrify' },
+        ],
+      },
+      {
+        label: 'View',
+        submenu: [
+          { role: 'reload', label: 'Reload' },
+          { type: 'separator' },
+          { role: 'back', label: 'Go Back' },
+          { role: 'forward', label: 'Go Forward' },
+          { type: 'separator' },
+          { role: 'togglefullscreen', label: 'Toggle Full Screen' },
+          { type: 'separator' },
+          { role: 'resetZoom', label: 'Actual Size' },
+          { role: 'zoomIn', label: 'Zoom In' },
+          { role: 'zoomOut', label: 'Zoom Out' },
+          { type: 'separator' },
+          { role: 'toggleDevTools', label: 'Toggle Developer Tools' },
+        ],
+      },
+    ]),
+  );
+}
+
+/// Asks where a download goes, the way a browser does.
+///
+/// The engine shows the one save dialog itself, once this event is over. A
+/// dialog opened from inside the event would hold the event open, and the
+/// engine, finding no save path yet, would open a second dialog of its own.
+function handleDownloads() {
+  session.defaultSession.on('will-download', (_event, item) => {
+    item.setSaveDialogOptions({
+      title: 'Save File',
+      defaultPath: path.join(app.getPath('downloads'), item.getFilename()),
+    });
+    item.once('done', (_event, state) => {
+      if (state === 'completed') {
+        new Notification({ title: 'Ostrify', body: `Saved ${path.basename(item.getSavePath())}` }).show();
+      } else if (state !== 'cancelled') {
+        console.error(`Download of ${item.getFilename()} ended (${state}): ${item.getLastError()}`);
+      }
+    });
+  });
+}
+
+/// Watches a page and reopens it if it stops running.
+function watchPage(window) {
+  const contents = window.webContents;
+  let crashes = [];
+
+  contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    if (!isMainFrame || code === ERR_ABORTED) return;
+    console.error(`The site did not load (${code}: ${description}).`);
+    loadRetryPage(window, 'Check the internet connection, then try again.');
+  });
+
+  contents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return;
+    const now = Date.now();
+    crashes = crashes.filter((time) => now - time < 60_000);
+    if (crashes.length >= MAX_CRASHES_PER_MINUTE) {
+      console.error(`The page closed again (${details.reason}); waiting for a new attempt.`);
+      loadRetryPage(window, 'The page kept closing. Try again in a moment.');
+      return;
+    }
+    crashes.push(now);
+    console.error(`The page closed unexpectedly (${details.reason}); opening it again.`);
+    window.loadURL(START_URL);
+  });
+
+  window.on('unresponsive', () => {
+    console.error('The page stopped responding; opening it again.');
+    // Closing the page's process starts the reopening above.
+    contents.forcefullyCrashRenderer();
+  });
+}
+
+let mainWindow = null;
+
+function createWindow() {
+  const state = readWindowState();
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const options = {
+    width: Math.min(DEFAULT_SIZE.width, workArea.width),
+    height: Math.min(DEFAULT_SIZE.height, workArea.height),
+    minWidth: 360,
+    minHeight: 480,
+    show: false,
+    backgroundColor: BACKGROUND_COLOR,
+    title: 'Ostrify',
+  };
+  if (state && isOnScreen(state)) {
+    Object.assign(options, { x: state.x, y: state.y, width: state.width, height: state.height });
+  }
+
+  const window = new BrowserWindow(options);
+  mainWindow = window;
+
+  if (state?.maximized) window.maximize();
+  window.once('ready-to-show', () => window.show());
+  // A slow connection must not keep the app invisible.
+  const showSoon = setTimeout(() => window.show(), 3000);
+  window.once('ready-to-show', () => clearTimeout(showSoon));
+
+  const save = () => writeWindowState(window);
+  let saveTimer = null;
+  window.on('resize', () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 500);
+  });
+  window.on('move', () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 500);
+  });
+  window.on('close', save);
+  window.on('closed', () => {
+    mainWindow = null;
+  });
+
+  watchPage(window);
+  window.loadURL(START_URL);
+}
+
+/// Runs in every page before any of its own code: navigation stays inside the
+/// app, and nothing else can be embedded.
+function guardContents(contents) {
+  contents.on('will-navigate', (event, url) => {
+    if (keepOutOfWindow(url)) event.preventDefault();
+  });
+  // Links with target="_blank" and window.open() calls.
+  contents.setWindowOpenHandler(({ url }) => {
+    keepOutOfWindow(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+}
+
+// Opening a second copy brings the first one forward.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  // Playback may start from a saved queue, without a click on the page.
+  app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+  // Windows files the app's notifications under the name the installer gives
+  // its shortcuts, so they carry the app's own icon and name.
+  if (process.platform === 'win32') app.setAppUserModelId('us.studio314.ostrify');
+
+  app.on('second-instance', () => {
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.focus();
+  });
+
+  app.on('web-contents-created', (_event, contents) => guardContents(contents));
+
+  app.whenReady().then(() => {
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
+      callback(PERMISSIONS.has(permission));
+    });
+    session.defaultSession.setPermissionCheckHandler((_contents, permission) => PERMISSIONS.has(permission));
+    handleDownloads();
+    buildMenu();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  }).catch((error) => {
+    // Without a window there is nothing to show, so the app ends with the cause.
+    console.error(`The window could not be opened: ${error}`);
+    app.quit();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
