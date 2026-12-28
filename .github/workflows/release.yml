@@ -51,6 +51,11 @@ jobs:
       - name: Build the Flatpak bundle
         run: packaging/flatpak/build-flatpak.sh
 
+      - name: Generate the checksum file (the built-in updater reads it)
+        run: |
+          cd packaging/dist
+          sha256sum Ostrify_*_amd64.AppImage Ostrify_*_x64-setup.exe Ostrify-flatpak-x86_64-*.flatpak > SHA256SUMS.txt
+
       - name: Upload the packages to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,4 +65,5 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
             packaging/dist/Ostrify_*_amd64.AppImage \
             packaging/dist/Ostrify_*_x64-setup.exe \
-            packaging/dist/Ostrify-flatpak-x86_64-*.flatpak
+            packaging/dist/Ostrify-flatpak-x86_64-*.flatpak \
+            packaging/dist/SHA256SUMS.txt
