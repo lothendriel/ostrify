@@ -169,12 +169,20 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           ) : (
             <div className="min-w-0 flex-1 text-xs text-muted-foreground">Nothing playing</div>
           )}
-          {player.playbackError && (
-            <span role="status" aria-label={player.playbackError} title={player.playbackError} className="pointer-events-none absolute bottom-0 left-7 inline-flex size-5 items-center justify-center rounded-full bg-background text-destructive shadow-sm">
+          <span
+            role="status"
+            aria-label={player.playbackError || undefined}
+            title={player.playbackError || undefined}
+            className={cn(
+              "pointer-events-none absolute bottom-0 left-7",
+              player.playbackError && "inline-flex size-5 items-center justify-center rounded-full bg-background text-destructive shadow-sm",
+            )}
+          >
+            {player.playbackError && <>
               <TriangleAlert className="size-4" aria-hidden="true" />
               <span className="sr-only">{player.playbackError}</span>
-            </span>
-          )}
+            </>}
+          </span>
         </div>
 
         {current && !isLocal && <PlayerZapButton key={current.id} track={current} className="hidden md:inline-flex" />}
