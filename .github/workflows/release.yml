@@ -6,6 +6,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -60,6 +61,7 @@ jobs:
           sha256sum Ostrify_*_amd64.AppImage Ostrify_*_x64-setup.exe Ostrify-flatpak-x86_64-*.flatpak > SHA256SUMS.txt
 
       - name: Upload the packages to the release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
