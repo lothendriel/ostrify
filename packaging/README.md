@@ -29,6 +29,10 @@ changes.
 - Hides to the tray instead of quitting: closing the window keeps playback
   running, and the tray icon shows the window again, opens the site in the
   browser, or quits the app (also `Hide to Tray` in the app menu).
+- Shows `About Ostrify` in the app menu: the app version, the Electron and
+  Chromium versions, and the release notes for the installed version (kept
+  in `desktop/main.js` under `RELEASE_NOTES`, so a new version should add its
+  notes there too).
 - Checks GitHub for new releases (`Check for Updates…` in the app menu, or
   the opt-in automatic check). On Windows and as an AppImage it downloads the
   package, verifies its SHA-256 and installs it; in the Flatpak it points to

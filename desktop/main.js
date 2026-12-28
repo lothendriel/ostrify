@@ -226,6 +226,58 @@ function writeSettings(next) {
 const UPDATE_API_URL = process.env.OSTRIFY_UPDATE_API_URL || updater.RELEASES_API;
 let updateCheckRunning = false;
 
+/// Short release notes for each desktop version, so About works offline.
+const RELEASE_NOTES = {
+  '1.1.2': [
+    'Hide the window to the tray (closing the window hides it there); the tray icon shows it again, opens the site in the browser, or quits.',
+    'Check for updates: from the menu, or automatically when switched on; Windows and the AppImage download, verify and install a new release, the Flatpak opens the release page.',
+  ],
+  '1.1.1': [
+    'Saving a download, such as the account key backup, opens one save dialog.',
+  ],
+  '1.1.0': [
+    'The site now runs in the Chromium engine (Electron), so local tracks no longer freeze the app.',
+    'The window remembers its position and size; the menu has full-screen, zoom and navigation commands.',
+  ],
+  '1.0.2': [
+    'The AppImage brings its own audio and video components; playback can start without a click.',
+    'Downloads ask where to save the file.',
+  ],
+  '1.0.1': [
+    'Add folder selects a folder instead of files.',
+  ],
+  '1.0.0': [
+    'First Linux desktop release.',
+  ],
+};
+
+/// Shows the app version, engine versions and this version's release notes.
+async function showAbout() {
+  const version = app.getVersion();
+  const notes = RELEASE_NOTES[version] ?? [];
+  const detail = [
+    'A small desktop window for Ostrify that opens the live site at ostrify.studio314.us.',
+    '',
+    `Electron ${process.versions.electron} (Chromium ${process.versions.chrome})`,
+    ...(notes.length ? ['', `What's new in ${version}:`, ...notes.map((line) => `• ${line}`)] : []),
+  ].join('\n');
+  const { response } = await showMessage({
+    type: 'info',
+    title: 'About Ostrify',
+    message: `Ostrify ${version}`,
+    detail,
+    buttons: ['Release Notes Online', 'Close'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response === 0) {
+    shell.openExternal(`https://github.com/lothendriel/ostrify/releases/tag/v${version}`).catch((error) => {
+      console.error(`Failed to open the release notes: ${error}`);
+    });
+  }
+}
+
 function showMessage(options) {
   return mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options);
 }
@@ -367,6 +419,8 @@ function buildMenu() {
               writeSettings({ ...readSettings(), checkForUpdates: item.checked });
             },
           },
+          { type: 'separator' },
+          { label: 'About Ostrify', click: () => { void showAbout(); } },
           { type: 'separator' },
           { role: 'quit', label: 'Quit Ostrify' },
         ],
