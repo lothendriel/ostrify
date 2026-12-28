@@ -849,7 +849,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <DeviceLinkHost>
-    <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground">
+    <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground" data-listening-room-open={nowPlayingOpen ? 'true' : undefined}>
       <div className="flex-1 flex min-h-0 gap-0 md:gap-2 md:p-2">
         {/* Desktop sidebar */}
         <aside className={`relative z-20 hidden h-full min-h-0 shrink-0 md:flex ${sidebarCollapsed ? 'w-0' : 'w-64'} motion-safe:transition-[width] motion-safe:duration-300`}>

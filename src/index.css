@@ -1336,6 +1336,13 @@
     background: radial-gradient(ellipse at 5% 0%, var(--shell-glow), transparent 42%), var(--background);
   }
 
+  @media (max-width: 767px) {
+    /* The player bar and bottom navigation are hidden while the listening room is open on phones. */
+    .ostrify-shell[data-listening-room-open="true"] {
+      --mobile-chrome: env(safe-area-inset-bottom);
+    }
+  }
+
   .ostrify-main {
     border: 1px solid var(--shell-edge);
     background: var(--card);
