@@ -433,6 +433,109 @@ describe("/api/podcast-index/*", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "Episode limit must be between 1 and 50" });
   });
+
+  describe("upstream answers", () => {
+    const SEARCH_PATH = "/api/podcast-index/search/byterm?q=radio";
+    const UPSTREAM_URL = "https://api.podcastindex.org/api/1.0/search/byterm?q=radio";
+    const ARCHIVE = JSON.stringify({ status: "true", feeds: [{ id: 1, title: "Archive Show" }] });
+    const FRESH = JSON.stringify({ status: "true", feeds: [{ id: 2, title: "Fresh Show" }] });
+
+    function podcastEnv(): WorkerEnv {
+      return {
+        ...mockEnv().env,
+        PODCAST_INDEX_API_KEY: "key",
+        PODCAST_INDEX_API_SECRET: "secret",
+      };
+    }
+
+    function stubEdgeCache(entries: Record<string, Response> = {}) {
+      const store = new Map(Object.entries(entries));
+      const cache = {
+        match: vi.fn(async (request: Request) => store.get(request.url)?.clone()),
+        put: vi.fn(async (request: Request, response: Response) => {
+          store.set(request.url, response.clone());
+        }),
+      };
+      vi.stubGlobal("caches", { default: cache });
+      return { store, cache };
+    }
+
+    function storedCopy(body: string, ageSeconds: number): Response {
+      return new Response(body, {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Podcast-Index-Stored-At": String(Math.floor(Date.now() / 1000) - ageSeconds),
+        },
+      });
+    }
+
+    it("answers a fresh cached search without asking Podcast Index", async () => {
+      const upstreamFetch = vi.fn(async () => new Response("unexpected", { status: 500 }));
+      vi.stubGlobal("fetch", upstreamFetch);
+      stubEdgeCache({ [UPSTREAM_URL]: storedCopy(ARCHIVE, 60) });
+
+      const response = await worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(JSON.parse(ARCHIVE));
+      expect(response.headers.get("cache-control")).toContain("max-age=14400");
+      expect(upstreamFetch).not.toHaveBeenCalled();
+    });
+
+    it("tries a throttled search again and stores the answer for later", async () => {
+      vi.useFakeTimers();
+      stubWorkerCrypto();
+      const { store } = stubEdgeCache();
+      const upstreamFetch = vi.fn()
+        .mockResolvedValueOnce(new Response("Too many requests", { status: 429 }))
+        .mockResolvedValueOnce(new Response(FRESH, { headers: { "Content-Type": "application/json" } }));
+      vi.stubGlobal("fetch", upstreamFetch);
+
+      const pending = worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      await vi.advanceTimersByTimeAsync(600);
+      const response = await pending;
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(JSON.parse(FRESH));
+      expect(upstreamFetch).toHaveBeenCalledTimes(2);
+      const stored = store.get(UPSTREAM_URL);
+      expect(stored?.headers.get("X-Podcast-Index-Stored-At")).toBeTruthy();
+      expect(stored?.headers.get("cache-control")).toContain("max-age=86400");
+    });
+
+    it("answers with the older copy when Podcast Index keeps throttling", async () => {
+      vi.useFakeTimers();
+      stubWorkerCrypto();
+      stubEdgeCache({ [UPSTREAM_URL]: storedCopy(ARCHIVE, 3600) });
+      const upstreamFetch = vi.fn(async () => new Response("Too many requests", { status: 429 }));
+      vi.stubGlobal("fetch", upstreamFetch);
+
+      const pending = worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      await vi.advanceTimersByTimeAsync(2000);
+      const response = await pending;
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(JSON.parse(ARCHIVE));
+      expect(response.headers.get("cache-control")).toContain("max-age=60");
+      expect(upstreamFetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("reports the directory busy when Podcast Index keeps throttling and nothing is cached", async () => {
+      vi.useFakeTimers();
+      stubWorkerCrypto();
+      stubEdgeCache();
+      const upstreamFetch = vi.fn(async () => new Response("Too many requests", { status: 429 }));
+      vi.stubGlobal("fetch", upstreamFetch);
+
+      const pending = worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      await vi.advanceTimersByTimeAsync(2000);
+      const response = await pending;
+
+      expect(response.status).toBe(429);
+      expect(await response.json()).toEqual({ error: "Podcast Index returned 429" });
+      expect(upstreamFetch).toHaveBeenCalledTimes(3);
+    });
+  });
 });
 
 describe("/api/device-signal", () => {
