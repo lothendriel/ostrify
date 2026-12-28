@@ -3,6 +3,7 @@ import type { Track } from '@/lib/music';
 import type { SavedAudiobook } from '@/hooks/useAudiobookLibrary';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { corsProxyUrl } from '@/lib/corsProxy';
+import { proxyResponseError, shouldRetryQuery } from '@/lib/httpErrors';
 import { AUDIOBOOK_CATALOG_PAGE_SIZE } from '@/lib/audiobookCatalog';
 
 const ARCHIVE_SEARCH = 'https://archive.org/advancedsearch.php';
@@ -51,13 +52,15 @@ function validIdentifier(value: string): boolean {
 
 async function fetchJson(url: URL, signal: AbortSignal): Promise<unknown> {
   let response: Response;
+  let usedProxy = false;
   try {
     response = await fetch(url, { signal });
   } catch (error) {
     if (signal.aborted) throw error;
+    usedProxy = true;
     response = await fetch(corsProxyUrl(url), { signal });
   }
-  if (!response.ok) throw new Error(`Internet Archive returned ${response.status}.`);
+  if (!response.ok) throw usedProxy ? proxyResponseError(response, `Internet Archive returned ${response.status}.`) : new Error(`Internet Archive returned ${response.status}.`);
   return response.json();
 }
 
@@ -82,7 +85,7 @@ export function useGutenbergAudiobookCatalog(query: string, searchBy: 'title' | 
     enabled,
     initialPageParam: 1,
     staleTime: 5 * 60 * 1000,
-    retry: 1,
+    retry: shouldRetryQuery,
     queryFn: async ({ pageParam, signal }): Promise<SearchPage> => {
       const url = new URL(ARCHIVE_SEARCH);
       const field = searchBy === 'title' ? 'title' : 'creator';
@@ -121,7 +124,7 @@ export function useGutenbergAudiobook(identifier: string | undefined) {
     queryKey: ['gutenberg-audiobook', identifier],
     enabled: !!identifier && validIdentifier(identifier),
     staleTime: 30 * 60 * 1000,
-    retry: 1,
+    retry: shouldRetryQuery,
     queryFn: async ({ signal }): Promise<GutenbergAudiobookDetails | null> => {
       if (!identifier || !validIdentifier(identifier)) throw new Error('Invalid Internet Archive item ID.');
       const url = new URL(`${ARCHIVE_ITEM}/${encodeURIComponent(identifier)}`);

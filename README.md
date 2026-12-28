@@ -131,6 +131,25 @@ Ostrify combines Nostr events with the Wavlake catalog, the shared DROPS relay, 
 
 For event kinds, tags, and Ostrify-specific conventions, see **[NIP.md](NIP.md)**.
 
+## Local development
+
+Run the web app with `npm run dev` (Vite serves it at `http://localhost:5173`). The app normally calls the deployed Worker for `/api/proxy`, and the deployed Worker only accepts configured HTTPS app origins, so a local `http://localhost:5173` origin is rejected unless the Worker's local-development flag is enabled.
+
+To run the Worker locally with the proxy loopback escape hatch:
+
+```sh
+npm run build
+npx wrangler dev --port 8787 --var PROXY_ALLOW_LOCAL_DEV:true
+```
+
+Then point the web app at that Worker in another terminal:
+
+```sh
+VITE_CORS_PROXY_URL=http://localhost:8787/api/proxy npm run dev
+```
+
+`PROXY_ALLOW_LOCAL_DEV="true"` is never set in `wrangler.jsonc` and must stay off for deployed Workers. When enabled, only `http://localhost`, `http://127.0.0.1`, and `http://[::1]` origins on any port are allowed; all other HTTP origins remain rejected.
+
 ## Links
 
 - **Open the app:** [ostrify.studio314.us](https://ostrify.studio314.us/)

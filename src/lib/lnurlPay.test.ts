@@ -143,6 +143,37 @@ describe('fetchLightningService', () => {
     ]);
   });
 
+  it('throws the proxy wait message without retrying when the proxy CORS fallback is rate limited', async () => {
+    stubFetch();
+    const url = 'https://pay.example/callback';
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse({ error: 'Too many proxied requests. Please try again later.' }, 429, {
+        'retry-after': '600',
+        'x-ostrify-proxy-rate-limited': '1',
+      }));
+    await expect(fetchLightningService(url)).rejects.toMatchObject({
+      name: 'HttpStatusError',
+      status: 429,
+      message: expect.stringContaining("Ostrify's fetch proxy is busy right now. Please try again in about 10 minutes."),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the caller fallback message without retrying for an upstream 429 without the proxy marker', async () => {
+    stubFetch();
+    const url = 'https://pay.example/callback';
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse({}, 429, { 'retry-after': '600' }));
+    await expect(fetchLightningService(url)).rejects.toMatchObject({
+      name: 'HttpStatusError',
+      status: 429,
+      message: 'The Lightning service is rate limiting requests. Wait a moment and try again.',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('does not fall back to the proxy for a timeout', async () => {
     stubFetch();
     fetchMock.mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'));
