@@ -369,6 +369,39 @@ describe("/api/proxy", () => {
     expect(await response.json()).toEqual({ error: "The requested resource is unavailable" });
     expect(upstreamFetch).toHaveBeenCalledTimes(1);
   });
+
+  it("rate limits a client after too many proxied requests", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv();
+
+    // Requests without CF-Connecting-IP all share the "unknown" bucket, so
+    // exhausting the budget takes exactly the limit's worth of calls.
+    let last: Response | undefined;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      last = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3")), env);
+      expect(last.status).toBe(200);
+    }
+    const limited = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3")), env);
+
+    expect(last).toBeDefined();
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "Too many proxied requests. Please try again later." });
+    expect(limited.headers.get("retry-after")).toBe(String(60 * 60));
+  });
+
+  it("does not count preflight requests against the proxy rate limit", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response("audio bytes", { headers: { "Content-Type": "audio/mpeg" } })));
+    const { env } = mockEnv();
+
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const preflight = await worker.fetch(makeRequest("/api/proxy", { method: "OPTIONS" }), env);
+      expect(preflight.status).toBe(204);
+    }
+
+    const response = await worker.fetch(makeRequest(proxyPath("https://media.example.com/audio.mp3")), env);
+
+    expect(response.status).toBe(200);
+  });
 });
 
 describe("/api/podcast-index/*", () => {

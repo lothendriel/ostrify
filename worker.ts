@@ -508,13 +508,21 @@ function isSafeAudioSharePath(value: unknown, env: Env): value is string {
   return true;
 }
 
-async function audioShareRateLimited(request: Request, env: Env): Promise<boolean> {
+/// Counts one request against a per-client KV budget and answers whether the
+/// budget is exhausted. The client address is only ever stored as a truncated
+/// SHA-256 digest, and the counters expire on their own. A KV failure never
+/// blocks a request; it only skips the counting.
+async function kvIpRateLimited(
+  request: Request,
+  env: Env,
+  keyPrefix: string,
+  limit: number,
+  windowSeconds: number,
+  ttlSeconds: number,
+): Promise<boolean> {
   const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address));
-  const key = `rate:write:${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("").slice(0, 32)}`;
-  const limit = AUDIO_SHARE_RATE_LIMIT;
-  const windowSeconds = AUDIO_SHARE_RATE_WINDOW_SECONDS;
-  const ttlSeconds = AUDIO_SHARE_RATE_TTL_SECONDS;
+  const key = `${keyPrefix}${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("").slice(0, 32)}`;
   const now = Math.floor(Date.now() / 1000);
   let stored: string | null;
   try {
@@ -550,6 +558,10 @@ async function audioShareRateLimited(request: Request, env: Env): Promise<boolea
   return false;
 }
 
+function audioShareRateLimited(request: Request, env: Env): Promise<boolean> {
+  return kvIpRateLimited(request, env, "rate:write:", AUDIO_SHARE_RATE_LIMIT, AUDIO_SHARE_RATE_WINDOW_SECONDS, AUDIO_SHARE_RATE_TTL_SECONDS);
+}
+
 // General-purpose CORS proxy for browser requests that publishers and catalogs do not allow cross-origin.
 // Only public HTTPS targets are fetched (same validation as the RSS proxy), redirects are re-checked,
 // and response bodies are streamed rather than buffered so large audio files are not held in memory.
@@ -565,6 +577,17 @@ const PROXY_FORWARDED_RESPONSE_HEADERS = ["Content-Type", "Content-Length", "Con
 // JSON, text, feeds, and other binary types) passes through unchanged so media keeps playing.
 const PROXY_ACTIVE_CONTENT_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml", "application/xml+xhtml"]);
 const PROXY_CSP = "default-src 'none'; sandbox";
+// The proxy answers any origin and fetches any public HTTPS URL, so without a
+// budget one client could use Ostrify's Worker as an open bandwidth relay.
+// Legitimate use is bursty — one streamed track makes several ranged
+// requests — so the budget sits well above a listening session's needs.
+const PROXY_RATE_LIMIT = 120;
+const PROXY_RATE_WINDOW_SECONDS = 60 * 60;
+const PROXY_RATE_TTL_SECONDS = 60 * 60 * 2;
+
+function proxyRateLimited(request: Request, env: Env): Promise<boolean> {
+  return kvIpRateLimited(request, env, "rate:proxy:", PROXY_RATE_LIMIT, PROXY_RATE_WINDOW_SECONDS, PROXY_RATE_TTL_SECONDS);
+}
 
 function proxySafeContentType(value: string | null): string {
   const base = value?.split(";")[0].trim().toLowerCase() ?? "";
@@ -623,7 +646,7 @@ async function proxyUpstream(target: URL, method: string, body: string | undefin
   }
 }
 
-async function handleProxy(request: Request, url: URL): Promise<Response> {
+async function handleProxy(request: Request, url: URL, env: Env): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: proxyCorsHeaders() });
   if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
   let target: URL;
@@ -639,6 +662,11 @@ async function handleProxy(request: Request, url: URL): Promise<Response> {
     if (body.length > PROXY_MAX_REQUEST_BYTES) return jsonResponse({ error: "Request too large" }, 413);
   }
   try {
+    if (await proxyRateLimited(request, env)) {
+      const response = jsonResponse({ error: "Too many proxied requests. Please try again later." }, 429);
+      response.headers.set("Retry-After", String(PROXY_RATE_WINDOW_SECONDS));
+      return response;
+    }
     const upstream = await proxyUpstream(target, request.method, body, request.headers);
     const headers = proxyCorsHeaders();
     for (const name of PROXY_FORWARDED_RESPONSE_HEADERS) {
@@ -1051,7 +1079,7 @@ export default {
       }
     }
 
-    if (url.pathname === PROXY_PATH) return handleProxy(request, url);
+    if (url.pathname === PROXY_PATH) return handleProxy(request, url, env);
 
     return withAppSecurityHeaders(await env.ASSETS.fetch(request));
   },
