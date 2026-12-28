@@ -35,12 +35,12 @@ const APP_ORIGIN = new URL(START_URL).origin;
 const SYSTEM_SCHEMES = new Set(['mailto:', 'nostr:', 'bitcoin:', 'lightning:', 'magnet:']);
 
 /// What the page may use. "Copy" needs the clipboard, and video may go full
-/// screen.
+/// screen. The page never asks for the camera, the microphone, or Web MIDI, so
+/// those stay out: granting them here would hand the live site (and anything
+/// that ever hijacked it) silent access on the desktop shell.
 const PERMISSIONS = new Set([
   'clipboard-sanitized-write',
   'fullscreen',
-  'media',
-  'midi',
   'notifications',
   'pointerLock',
 ]);
