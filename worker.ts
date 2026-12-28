@@ -48,6 +48,13 @@ interface Env {
 
 /** Podcast Index answers change slowly; caching them shares one upstream lookup across all users. */
 const PODCAST_INDEX_CACHE_SECONDS = 600;
+/**
+ * A copy kept longer than the fresh window. Podcast Index throttles the shared
+ * key now and then; an older answer is better than "busy right now".
+ */
+const PODCAST_INDEX_STALE_SECONDS = 86400;
+/** Pauses before trying a throttled Podcast Index request again. */
+const PODCAST_INDEX_RETRY_PAUSES_MS = [500, 1000];
 
 const PODCAST_INDEX_API = "https://api.podcastindex.org/api/1.0";
 const FOUNTAIN_API = "https://api.fountain.fm/v1";
@@ -276,14 +283,20 @@ function podcastIndexEdgeCache(): Cache {
   return (caches as unknown as { default: Cache }).default;
 }
 
+/** Seconds since a cached Podcast Index answer was stored; copies without the stamp count as old. */
+function podcastIndexAgeSeconds(response: Response): number {
+  const storedAt = Number(response.headers.get("X-Podcast-Index-Stored-At"));
+  return Number.isFinite(storedAt) && storedAt > 0 ? Date.now() / 1000 - storedAt : Infinity;
+}
+
 /** Same headers as jsonResponse, for a body that is already serialized JSON. */
-function jsonTextResponse(text: string, status: number): Response {
+function jsonTextResponse(text: string, status: number, maxAgeSeconds = 14400): Response {
   return new Response(text, {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": status === 200 ? "public, max-age=14400, stale-while-revalidate=3600" : "no-store",
+      "Cache-Control": status === 200 ? `public, max-age=${maxAgeSeconds}, stale-while-revalidate=3600` : "no-store",
     },
   });
 }
@@ -768,6 +781,7 @@ export default {
         const max = Number(url.searchParams.get("max") ?? "20");
         if (!Number.isInteger(max) || max < 1 || max > 50) return jsonResponse({ error: "Episode limit must be between 1 and 50" }, 400);
       }
+      let staleText: string | undefined;
       try {
         const upstream = new URL(`${PODCAST_INDEX_API}/${route}`);
         if (route === "search/byterm" || route === "search/music/byterm") upstream.searchParams.set("q", url.searchParams.get("q")!.trim());
@@ -781,18 +795,40 @@ export default {
         // Cache hits don't count against the rate limit: they don't spend Podcast Index quota.
         const cacheKey = new Request(upstream.toString());
         const cached = await podcastIndexEdgeCache().match(cacheKey);
-        if (cached) return jsonTextResponse(await cached.text(), 200);
+        if (cached) {
+          staleText = await cached.text();
+          if (podcastIndexAgeSeconds(cached) < PODCAST_INDEX_CACHE_SECONDS) return jsonTextResponse(staleText, 200);
+        }
+        // A copy older than the fresh window still answers when Podcast Index
+        // cannot be reached or is throttling; cache it in the client briefly so
+        // the next try can look for a fresher answer again.
+        const staleResponse = () => staleText === undefined ? undefined : jsonTextResponse(staleText, 200, 60);
         if (env.PODCAST_INDEX_RATE_LIMITER) {
           const { success } = await env.PODCAST_INDEX_RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
-          if (!success) return jsonResponse({ error: "Too many Podcast Index requests. Try again in a minute." }, 429);
+          if (!success) return staleResponse() ?? jsonResponse({ error: "Too many Podcast Index requests. Try again in a minute." }, 429);
         }
         const headers = await podcastIndexHeaders(env);
-        const response = await fetch(upstream, { headers, signal: AbortSignal.timeout(12000) });
-        if (!response.ok) return jsonResponse({ error: `Podcast Index returned ${response.status}` }, response.status >= 400 && response.status < 500 ? response.status : 502);
+        let response = await fetch(upstream, { headers, signal: AbortSignal.timeout(12000) });
+        // Podcast Index throttles short bursts on the shared key. A pause usually
+        // clears it, so ask again before reporting the directory as busy.
+        for (const pause of PODCAST_INDEX_RETRY_PAUSES_MS) {
+          if (response.status !== 429) break;
+          await response.body?.cancel().catch(() => undefined);
+          await new Promise((resolve) => setTimeout(resolve, pause));
+          response = await fetch(upstream, { headers, signal: AbortSignal.timeout(12000) });
+        }
+        if (!response.ok) return staleResponse() ?? jsonResponse({ error: `Podcast Index returned ${response.status}` }, response.status >= 400 && response.status < 500 ? response.status : 502);
         const text = await response.text();
-        await podcastIndexEdgeCache().put(cacheKey, new Response(text, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `public, max-age=${PODCAST_INDEX_CACHE_SECONDS}` } }));
+        await podcastIndexEdgeCache().put(cacheKey, new Response(text, {
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": `public, max-age=${PODCAST_INDEX_STALE_SECONDS}`,
+            "X-Podcast-Index-Stored-At": String(Math.floor(Date.now() / 1000)),
+          },
+        }));
         return jsonTextResponse(text, 200);
       } catch (error) {
+        if (staleText !== undefined) return jsonTextResponse(staleText, 200, 60);
         const message = error instanceof Error && error.message.includes("credentials") ? error.message : "Podcast Index is temporarily unavailable";
         return jsonResponse({ error: message }, message.includes("credentials") ? 503 : 502);
       }
