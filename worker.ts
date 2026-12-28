@@ -779,16 +779,19 @@ export default {
       }
     }
 
-    if (url.pathname === "/api/cache-probe") {
-      // TEMP probe: reports whether the Cache API stores an entry for this invocation.
+    if (url.pathname === "/api/podcast-index/cache-probe") {
+      // TEMP probe: reports whether the Cache API stores an entry across requests.
       const key = new Request(`${PODCAST_INDEX_CACHE_ORIGIN}/__cache/probe?x=${url.searchParams.get("x") ?? "1"}`);
-      const value = `probe-${Date.now()}`;
-      const putOutcome = await podcastIndexEdgeCache().put(key, new Response(value, { headers: { "Content-Type": "text/plain", "Cache-Control": "public, max-age=600" } }))
-        .then(() => "resolved")
-        .catch((error) => `rejected: ${error instanceof Error ? error.message : String(error)}`);
+      const op = url.searchParams.get("op") ?? "putget";
+      let putOutcome = "skipped";
+      if (op !== "get") {
+        putOutcome = await podcastIndexEdgeCache().put(key, new Response(`probe-${Date.now()}`, { headers: { "Content-Type": "text/plain", "Cache-Control": "public, max-age=600" } }))
+          .then(() => "resolved")
+          .catch((error) => `rejected: ${error instanceof Error ? error.message : String(error)}`);
+      }
       const matched = await podcastIndexEdgeCache().match(key);
       const matchedText = matched ? await matched.text() : null;
-      return jsonResponse({ host: url.host, hasCaches: typeof caches !== "undefined", putOutcome, matched: matchedText, value }, 200);
+      return jsonResponse({ host: url.host, op, hasCaches: typeof caches !== "undefined", putOutcome, matched: matchedText }, 200);
     }
 
     if (url.pathname.startsWith("/api/podcast-index/")) {
