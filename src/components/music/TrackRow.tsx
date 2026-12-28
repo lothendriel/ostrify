@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, GripVertical, Play, Pause, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { formatDuration, isLocalTrack, type Track } from "@/lib/music";
@@ -11,6 +11,7 @@ import { AddToPlaylistMenu } from "./AddToPlaylistMenu";
 import { ArtistLink } from "./ArtistLink";
 import { QueueActionsMenu } from "./QueueActionsMenu";
 import { PlayerZapButton } from "./PlayerZapButton";
+import { TrackActionsMenu } from "./TrackActionsMenu";
 import { HighlightText } from "@/components/search/HighlightText";
 import { Link } from "react-router-dom";
 import { audioDetailPath } from "@/lib/audioDetail";
@@ -45,6 +46,8 @@ interface TrackRowProps {
 
 export function TrackRow({ track, index, displayIndex, selectable = false, selected = false, onSelectedChange, onRemove, removeLabel = "Remove from playlist", onMoveUp, onMoveDown, onDragStart, onDragOver, onDrop, onDragEnd, draggable = false, trailingAction, markers, onActivate, highlightTerms }: TrackRowProps) {
   const player = usePlayer();
+  const [zapOpen, setZapOpen] = useState(false);
+  const [zapAvailable, setZapAvailable] = useState(false);
   const isCurrent = player.current?.id === track.id;
   const isPlaying = isCurrent && player.isPlaying;
   const isLocal = isLocalTrack(track);
@@ -121,19 +124,39 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
 
       {/* Actions + duration */}
       <div className="flex items-center gap-1 justify-end">
-        {(onMoveUp || onMoveDown) && <div className="flex items-center">
+        {(onMoveUp || onMoveDown) && <div className="hidden sm:flex items-center">
           <button type="button" onClick={event => { event.stopPropagation(); onMoveUp?.(); }} disabled={!onMoveUp} className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30" aria-label={`Move ${track.title} up`}><ChevronUp className="size-4" /></button>
           <button type="button" onClick={event => { event.stopPropagation(); onMoveDown?.(); }} disabled={!onMoveDown} className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30" aria-label={`Move ${track.title} down`}><ChevronDown className="size-4" /></button>
         </div>}
-        <div className="flex items-center">
+        <div className="hidden sm:flex items-center">
           {!isLocal && track.source !== 'librivox' && (track.kind === 'podcast' ? <PodcastEpisodeSaveButton track={track} /> : <LikeButton trackId={track.id} collection={streamCollectionFor(track)} />)}
-          {!isLocal && track.source !== 'librivox' && track.source !== 'gutenberg' && track.source !== 'radio-browser' && <PlayerZapButton track={track} className="size-8" iconClassName="size-4" />}
+          {!isLocal && track.source !== 'librivox' && track.source !== 'gutenberg' && track.source !== 'radio-browser' && (
+            <PlayerZapButton
+              track={track}
+              className="size-8"
+              iconClassName="size-4"
+              open={zapOpen}
+              onOpenChange={setZapOpen}
+              onAvailabilityChange={setZapAvailable}
+            />
+          )}
           <div className="flex items-center">
             {!isLocal && track.source !== 'librivox' && track.source !== 'tunestr' && <AddToPlaylistMenu trackId={track.id} />}
             {track.source !== 'tunestr' && <QueueActionsMenu track={track} />}
           </div>
         </div>
-        <span className="text-sm text-muted-foreground tabular-nums w-12 text-right">
+        <div className="flex items-center sm:hidden">
+          <TrackActionsMenu
+            track={track}
+            zapAvailable={zapAvailable}
+            onZap={() => setZapOpen(true)}
+            onMoveUp={onMoveUp}
+            onMoveDown={onMoveDown}
+            onRemove={onRemove}
+            removeLabel={removeLabel}
+          />
+        </div>
+        <span className="text-sm text-muted-foreground tabular-nums w-10 sm:w-12 text-right">
           {formatDuration(track.duration)}
         </span>
         {trailingAction && <span onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} className="shrink-0">{trailingAction}</span>}
@@ -144,7 +167,7 @@ export function TrackRow({ track, index, displayIndex, selectable = false, selec
               e.stopPropagation();
               onRemove();
             }}
-            className="ml-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-red-500 bg-red-500/15 text-red-500 transition-colors hover:bg-red-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
+            className="ml-1 hidden size-7 shrink-0 items-center justify-center rounded-full border border-red-500 bg-red-500/15 text-red-500 transition-colors hover:bg-red-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 sm:inline-flex"
             aria-label={removeLabel}
             title={removeLabel}
           >

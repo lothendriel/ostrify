@@ -80,10 +80,17 @@ export interface WavlakeArtistTip {
   nostrPubkey?: string;
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, zapEvent, tipMessage, boost = false, boostagram, showLabel = false, onProfilePaymentAvailable }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** A Nostr event (e.g. a playlist) the zap should reference with e/a tags. */ zapEvent?: NostrEvent; /** Custom tip message; defaults to the profile tip message. */ tipMessage?: string; /** Open as a Podcasting 2.0 boostagram with a custom message. Podcast tracks and feed Lightning recipients enable this automatically. */ boost?: boolean; /** Podcast episode/show references for the public boostagram note when there is no track. */ boostagram?: BoostagramContext; /** Show a text label beside the icon. */ showLabel?: boolean; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void }) {
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, zapEvent, tipMessage, boost = false, boostagram, showLabel = false, onProfilePaymentAvailable, open: controlledOpen, onOpenChange, onAvailabilityChange }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** A Nostr event (e.g. a playlist) the zap should reference with e/a tags. */ zapEvent?: NostrEvent; /** Custom tip message; defaults to the profile tip message. */ tipMessage?: string; /** Open as a Podcasting 2.0 boostagram with a custom message. Podcast tracks and feed Lightning recipients enable this automatically. */ boost?: boolean; /** Podcast episode/show references for the public boostagram note when there is no track. */ boostagram?: BoostagramContext; /** Show a text label beside the icon. */ showLabel?: boolean; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void; /** Controlled payment dialog state; omit to let the trigger manage it. */ open?: boolean; onOpenChange?: (open: boolean) => void; /** Reports whether a zap control is currently available for this recipient set. */ onAvailabilityChange?: (available: boolean) => void }) {
   const fixedMessage = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : tipMessage ?? (profilePubkey || wavlakeArtist ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE);
   const isBoostagram = boost || !!feedLightning || track?.kind === "podcast";
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const openRefs = useRef({ controlledOpen, onOpenChange });
+  useLayoutEffect(() => { openRefs.current = { controlledOpen, onOpenChange }; });
+  const setOpen = useCallback((next: boolean) => {
+    if (openRefs.current.controlledOpen === undefined) setInternalOpen(next);
+    openRefs.current.onOpenChange?.(next);
+  }, []);
   const [amount, setAmount] = useState("100");
   const [boostMessage, setBoostMessage] = useState("");
   const message = isBoostagram ? boostMessage.trim() : fixedMessage;
@@ -263,7 +270,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     };
     for (const url of receiptWatch.relays) void watchRelay(url);
     return () => controller.abort();
-  }, [nostr, open, receiptWatch, toast, confirmPayment, queryClient]);
+  }, [nostr, open, receiptWatch, toast, confirmPayment, queryClient, setOpen]);
 
   // Some Lightning services (LUD-21) publish a verify URL that reports whether an invoice has been paid.
   // This confirms payments made from any wallet, not only the browser wallet or Nostr zap receipts.
@@ -533,10 +540,18 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   useEffect(() => {
     if (profilePubkey) onProfilePaymentAvailable?.(!!recipient, profileLookupDone);
   }, [profilePubkey, recipient, profileLookupDone, onProfilePaymentAvailable]);
-  if (!recipient || (!track && !chatEvent && !profileKey && !wavlakeArtist && !feedLightning && !zapEvent) || (chatEvent && chatEvent.pubkey === user?.pubkey)) return null;
   // Never offer to tip yourself from your own profile page.
-  if (profileKey && profileKey === user?.pubkey) return null;
-  if (zapEvent && zapEvent.pubkey === user?.pubkey && !profileKey) return null;
+  const available = !!recipient
+    && !!(track || chatEvent || profileKey || wavlakeArtist || feedLightning || zapEvent)
+    && !(chatEvent && chatEvent.pubkey === user?.pubkey)
+    && !(profileKey && profileKey === user?.pubkey)
+    && !(zapEvent && zapEvent.pubkey === user?.pubkey && !profileKey);
+  useEffect(() => {
+    onAvailabilityChange?.(available);
+  }, [available, onAvailabilityChange]);
+  if (!available || !recipient) return null;
+  // A dialog opened from an external menu still needs a recipient locked in for the payment.
+  if (open && !lockedRecipient) setLockedRecipient(recipient);
   const paramsKnown = !!recipient.params.callback;
   const canAttachZap = !!(user && recipient.params.allowsNostr && recipient.params.nostrPubkey && HEX_KEY.test(recipient.params.nostrPubkey) && HEX_KEY.test(recipient.pubkey));
   const canAttachComment = paramsKnown && recipient.params.commentAllowed > 0 && recipient.params.commentAllowed >= message.length;

@@ -9,7 +9,7 @@ import htmlEslint from "@html-eslint/eslint-plugin";
 import customRules from "./eslint-rules/index.js";
 
 export default defineConfig(
-  globalIgnores(["dist", ".agents", "desktop", "packaging/flatpak/build", "packaging/flatpak/.flatpak-builder"]),
+  globalIgnores(["dist", ".agents", "desktop", "packaging/dist", "packaging/flatpak/build", "packaging/flatpak/.flatpak-builder"]),
   {
     name: "app/ts",
     files: ["**/*.{ts,tsx}"],
