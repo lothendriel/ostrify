@@ -93,9 +93,27 @@ Menu entry and a desktop shortcut.
 
 ## Releasing
 
-1. Raise the version in `desktop/package.json`, build all three packages, and
-   commit the change with the packages built from that commit.
-2. Push the commit, then publish the release with the files attached:
+1. Raise the version in `desktop/package.json` and add this version's release
+   notes under `RELEASE_NOTES` in `desktop/main.js`.
+2. Commit the changes and push the commit.
+3. Push a tag for that version:
+
+```sh
+version="$(node -p "require('./desktop/package.json').version")"
+git tag "v$version"
+git push origin "v$version"
+```
+
+The Release workflow builds the three packages, writes `SHA256SUMS.txt` for
+the built-in updater and publishes the GitHub Release. The tag must be `v`
+followed by the exact version in `desktop/package.json`; the workflow stops
+if they differ.
+
+The workflow can also be run by hand from the Actions page on any branch to
+test the build without publishing a release.
+
+To build and publish by hand instead, build all three packages from the
+commit and run:
 
 ```sh
 version="$(node -p "require('./desktop/package.json').version")"
@@ -117,7 +135,8 @@ downloads the package for the system, checks it against `SHA256SUMS.txt`
 (or the checksum lines in the notes) and installs it on Windows and the
 AppImage; in the Flatpak it opens the release page. The updater only takes
 published (not draft, not prerelease) releases, and the tag must be
-`v<version>` (for example `v1.1.3`).
+`v<version>` (for example `v1.1.3`). If the tag is pushed as well, the
+Release workflow will overwrite any files uploaded by hand.
 
 `flatpak update` does not upgrade an app installed from a single-file bundle,
 so a new shell build means a new file for users to install.

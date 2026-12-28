@@ -15,6 +15,7 @@
  */
 import { bech32 } from '@scure/base';
 import { corsProxyUrl } from '@/lib/corsProxy';
+import { proxyResponseError } from '@/lib/httpErrors';
 
 /** Lightning address local part (LUD-16): letters, digits and `._+-`. */
 const LUD16_NAME = /^[a-z0-9._+-]{1,64}$/i;
@@ -140,7 +141,11 @@ async function fetchWithCorsFallback(url: string, signal: AbortSignal): Promise<
     return await fetch(url, { signal });
   } catch (error) {
     if (!(error instanceof TypeError) || signal.aborted) throw error;
-    return fetch(corsProxyUrl(url), { signal });
+    const response = await fetch(corsProxyUrl(url), { signal });
+    if (response.status === 429) {
+      throw proxyResponseError(response, 'The Lightning service is rate limiting requests. Wait a moment and try again.');
+    }
+    return response;
   }
 }
 
