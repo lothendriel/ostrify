@@ -81,6 +81,24 @@ Menu entry and a desktop shortcut.
 
 ## Releasing
 
-Attach all three files from `packaging/dist/` to a GitHub Release. `flatpak
-update` does not upgrade an app installed from a single-file bundle, so a new
-shell build means a new file for users to install.
+1. Raise the version in `desktop/package.json`, build all three packages, and
+   commit the change with the packages built from that commit.
+2. Push the commit, then publish the release with the files attached:
+
+```sh
+version="$(node -p "require('./desktop/package.json').version")"
+git push
+gh release create "v$version" --target "$(git rev-parse HEAD)" \
+  --title "Ostrify $version — Linux and Windows desktop app" \
+  --notes-file release-notes.md \
+  "packaging/dist/Ostrify_${version}_amd64.AppImage" \
+  "packaging/dist/Ostrify-flatpak-x86_64-${version}.flatpak" \
+  "packaging/dist/Ostrify_${version}_x64-setup.exe"
+```
+
+`gh release create` makes the tag and uploads the three files to the
+repository's Releases page; the notes file can include the SHA-256 checksums
+(`sha256sum` or `shasum -a 256` on the files).
+
+`flatpak update` does not upgrade an app installed from a single-file bundle,
+so a new shell build means a new file for users to install.
