@@ -25,10 +25,11 @@ npm ci --no-audit --no-fund
 # flatpak-builder comes from the Flatpak Builder app, so no system packages
 # are needed.
 # --user makes the build use the per-user runtimes installed above. Flatpak
-# Builder has a data folder of its own, so FLATPAK_USER_DIR points it at the
-# user installation where those runtimes live.
+# Builder grants itself access to the host's user installation at its own
+# XDG data directory, so let flatpak-builder find it there instead of pointing
+# FLATPAK_USER_DIR at the host path (which is not visible inside the sandbox
+# on some systems, such as GitHub's runners).
 flatpak run \
-  --env=FLATPAK_USER_DIR="${FLATPAK_USER_DIR:-$HOME/.local/share/flatpak}" \
   --command=flatpak-builder org.flatpak.Builder \
   --user --state-dir="$here/.flatpak-builder" --repo="$here/repo" --force-clean \
   "$here/build/$app_id-x86_64" "$here/$app_id.json"
