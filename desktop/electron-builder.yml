@@ -35,3 +35,26 @@ linux:
       Name: Ostrify
       Comment: Music & Podcasts on Nostr
       Categories: [Audio, Music, AudioVideo, Network]
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  # Built from the same 512 px icon as the Linux packages.
+  icon: icons/icon.ico
+  artifactName: Ostrify_${version}_x64-setup.${ext}
+
+nsis:
+  # A normal installer: the user picks the folder, and the app gets a Start
+  # Menu entry and a desktop shortcut. It installs for the current user only,
+  # so it needs no administrator password.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ostrify
+  uninstallDisplayName: Ostrify
+  deleteAppDataOnUninstall: false
+  artifactName: Ostrify_${version}_x64-setup.${ext}

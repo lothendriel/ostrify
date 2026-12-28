@@ -1,10 +1,11 @@
-# Linux desktop packages
+# Desktop packages
 
-Ostrify for Linux is a small native window (an Electron "shell", with the
-Chromium browser engine inside) that opens `https://ostrify.studio314.us/`.
-The web app is not inside the packages, so deploying the site updates every
-installed copy of the app the next time it starts or reloads. The packages
-only need rebuilding when the shell itself changes.
+Ostrify for Linux and Windows is a small native window (an Electron "shell",
+with the Chromium browser engine inside) that opens
+`https://ostrify.studio314.us/`. The web app is not inside the packages, so
+deploying the site updates every installed copy of the app the next time it
+starts or reloads. The packages only need rebuilding when the shell itself
+changes.
 
 ## What is here
 
@@ -13,6 +14,7 @@ only need rebuilding when the shell itself changes.
 | `desktop/` | The shell itself: window, menu, link handling (`main.js`), the icons, and the packaging settings |
 | `packaging/appimage/` | `build-appimage.sh` for the AppImage |
 | `packaging/flatpak/` | Flatpak manifest, launcher, desktop file, metainfo and `build-flatpak.sh` |
+| `packaging/windows/` | `build-windows.sh` for the Windows installer |
 | `packaging/dist/` | Build output (not committed) |
 
 ## What the shell does
@@ -33,14 +35,24 @@ not used by the shell, only Node.js itself).
 ```sh
 packaging/appimage/build-appimage.sh   # AppImage
 packaging/flatpak/build-flatpak.sh     # single-file Flatpak bundle
+packaging/windows/build-windows.sh     # Windows installer
 ```
 
 Output:
 
 - `packaging/dist/Ostrify_<version>_amd64.AppImage`
 - `packaging/dist/Ostrify-flatpak-x86_64-<version>.flatpak`
+- `packaging/dist/Ostrify_<version>_x64-setup.exe`
 
 The version is the one in `desktop/package.json`.
+
+The Windows installer is built on Linux as well as on Windows; no Windows
+machine is needed. On Linux the packaging tool needs Wine (9 or later): it
+runs the Windows helper programs that stamp the app's `.exe` (icon, version
+details) and produce the uninstaller. On a system whose packages cannot be
+changed, Wine can come from a Distrobox or Toolbox container: run the Windows
+build script inside it with both the 32-bit and the 64-bit Wine parts
+installed.
 
 The Flatpak build needs these once per machine. `--user` matters: the build
 script uses your user installation.
@@ -53,6 +65,8 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 
 ## Installing
 
+Linux:
+
 ```sh
 chmod +x Ostrify_1.1.1_amd64.AppImage && ./Ostrify_1.1.1_amd64.AppImage
 flatpak install --user Ostrify-flatpak-x86_64-1.1.1.flatpak && flatpak run us.studio314.ostrify
@@ -61,8 +75,12 @@ flatpak install --user Ostrify-flatpak-x86_64-1.1.1.flatpak && flatpak run us.st
 Installing the Flatpak also installs the small Electron base app it is built
 on, which comes from Flathub.
 
+Windows: run `Ostrify_1.1.1_x64-setup.exe`. It installs for the current user
+only (no administrator password), lets you choose the folder, and adds a Start
+Menu entry and a desktop shortcut.
+
 ## Releasing
 
-Attach both files from `packaging/dist/` to a GitHub Release. `flatpak update`
-does not upgrade an app installed from a single-file bundle, so a new shell
-build means a new file for users to install.
+Attach all three files from `packaging/dist/` to a GitHub Release. `flatpak
+update` does not upgrade an app installed from a single-file bundle, so a new
+shell build means a new file for users to install.

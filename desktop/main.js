@@ -301,6 +301,10 @@ if (!app.requestSingleInstanceLock()) {
   // Playback may start from a saved queue, without a click on the page.
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
+  // Windows files the app's notifications under the name the installer gives
+  // its shortcuts, so they carry the app's own icon and name.
+  if (process.platform === 'win32') app.setAppUserModelId('us.studio314.ostrify');
+
   app.on('second-instance', () => {
     if (mainWindow?.isMinimized()) mainWindow.restore();
     mainWindow?.focus();
