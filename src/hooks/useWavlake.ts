@@ -4,6 +4,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { nip19 } from 'nostr-tools';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { corsProxyUrl } from '@/lib/corsProxy';
+import { HttpStatusError, proxyResponseError, shouldRetryQuery } from '@/lib/httpErrors';
 import { isOriginalSoundTitle, type Track } from '@/lib/music';
 import { resolveLnurlPay } from '@/lib/lnurlPay';
 
@@ -64,7 +65,7 @@ async function fetchAttempt(url: string, signal: AbortSignal): Promise<Response>
 }
 
 function responseError(response: Response): Error {
-  return new Error(`Wavlake returned ${response.status}${response.status === 429 ? ' (rate limit)' : ''}`);
+  return new HttpStatusError(`Wavlake returned ${response.status}${response.status === 429 ? ' (rate limit)' : ''}`, response.status);
 }
 
 async function fetchApi(path: string, params: Record<string, string>, signal: AbortSignal): Promise<unknown> {
@@ -84,16 +85,18 @@ async function fetchApi(path: string, params: Record<string, string>, signal: Ab
   if (response && !response.ok && response.status < 500) throw responseError(response);
   if (response && !response.ok) directError = responseError(response);
 
+  let usedProxy = false;
   if (!response?.ok) {
     try {
       // Some catalog endpoints do not expose CORS headers to browser clients.
       response = await fetchAttempt(corsProxyUrl(url), signal);
+      usedProxy = true;
     } catch (error) {
       if (signal.aborted) throw error;
       throw directError instanceof Error ? directError : error;
     }
   }
-  if (!response.ok) throw responseError(response);
+  if (!response.ok) throw usedProxy ? proxyResponseError(response, `Wavlake returned ${response.status}`) : responseError(response);
   return response.json() as Promise<unknown>;
 }
 
@@ -159,7 +162,7 @@ export function useWavlakeCatalogReleases(type: 'artist' | 'album') {
     },
     getNextPageParam: page => page.next,
     staleTime: 5 * 60 * 1000,
-    retry: 1,
+    retry: shouldRetryQuery,
   });
 }
 
@@ -193,7 +196,7 @@ export function useWavlakeRankedReleases() {
       return { artists, albums };
     },
     staleTime: 5 * 60 * 1000,
-    retry: 1,
+    retry: shouldRetryQuery,
   });
 }
 function parseItem(value: unknown): CatalogItem | null {
@@ -220,7 +223,7 @@ export function useWavlakeCatalog(artistId?: string, enabled = true, sessionScop
     },
     getNextPageParam: (page) => page.next,
     enabled: enabled && (!artistId || UUID.test(artistId)),
-    retry: 1,
+    retry: shouldRetryQuery,
     staleTime: sessionScope ? Infinity : 5 * 60 * 1000,
     refetchOnMount: sessionScope ? false : true,
     refetchOnWindowFocus: sessionScope ? false : undefined,
@@ -243,7 +246,7 @@ export function useWavlakeGenreCatalog(genres: string[], enabled = true, enabled
       staleTime: sessionScope ? Infinity : 5 * 60 * 1000,
       refetchOnMount: sessionScope ? false : true,
       refetchOnWindowFocus: sessionScope ? false : undefined,
-      retry: 1,
+      retry: shouldRetryQuery,
       enabled: enabled && (!enabledSet || enabledSet.has(genre)),
     })),
   });
@@ -258,7 +261,7 @@ export function useWavlakeSearch(term: string) {
       return data.map(parseItem).filter((item): item is CatalogItem => !!item);
     },
     enabled: term.trim().length >= 2,
-    retry: 1,
+    retry: shouldRetryQuery,
     staleTime: 60000,
   });
 }
@@ -327,6 +330,6 @@ export function useWavlakeRelease(type: 'artist' | 'album', itemId: string | und
       }
       return { title: text(data.title) || text(data.name) || 'Untitled', artist: text(data.artist), image: sanitizeUrl(text(data.albumArtUrl) || text(data.artistArtUrl)), albums, tracks: Array.isArray(data.tracks) ? data.tracks.map(parseTrack).filter((v): v is Track => !!v) : [], artistPubkey };
     },
-    enabled: !!itemId && UUID.test(itemId), retry: 1,
+    enabled: !!itemId && UUID.test(itemId), retry: shouldRetryQuery,
   });
 }

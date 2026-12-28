@@ -1,4 +1,5 @@
 import { corsProxyUrl } from '@/lib/corsProxy';
+import { proxyResponseError } from '@/lib/httpErrors';
 import type { ReleaseSummary } from '@/lib/notifications';
 
 // Same artist id shape and endpoint as hooks/useWavlake.ts.
@@ -65,15 +66,17 @@ export async function fetchWavlakeArtistRelease(artistId: string, signal: AbortS
     directError = error;
   }
   if (response && !response.ok && response.status < 500) throw unavailable();
+  let usedProxy = false;
   if (!response?.ok) {
     try {
+      usedProxy = true;
       response = await attempt(corsProxyUrl(url));
     } catch (error) {
       if (signal.aborted) throw error;
       throw directError ?? unavailable();
     }
   }
-  if (!response.ok) throw unavailable();
+  if (!response.ok) throw usedProxy ? proxyResponseError(response, 'Wavlake artist unavailable') : unavailable();
   const summary = parseWavlakeArtistTracks(await response.json(), artistId);
   if (!summary) throw new Error('Invalid Wavlake artist response');
   return summary;

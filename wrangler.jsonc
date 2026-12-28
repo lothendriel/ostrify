@@ -5,7 +5,8 @@
   "workers_dev": true,
   "compatibility_date": "2026-11-08",
   "vars": {
-    "AUDIO_SHARE_APP_ORIGINS": "https://ostrify.studio314.us"
+    "AUDIO_SHARE_APP_ORIGINS": "https://ostrify.studio314.us",
+    "PROXY_APP_ORIGINS": "https://ostrify.studio314.us"
   },
   "durable_objects": {
     "bindings": [
