@@ -610,6 +610,8 @@ const PROXY_FORWARDED_RESPONSE_HEADERS = ["Content-Type", "Content-Length", "Con
 // JSON, text, feeds, and other binary types) passes through unchanged so media keeps playing.
 const PROXY_ACTIVE_CONTENT_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml", "application/xml+xhtml"]);
 const PROXY_CSP = "default-src 'none'; sandbox";
+// Marks only the proxy's own per-client 429, never copied from upstream responses.
+const PROXY_RATE_LIMITED_HEADER = "X-Ostrify-Proxy-Rate-Limited";
 // The proxy fetches any public HTTPS URL, so without a budget one client
 // could use Ostrify's Worker as an open bandwidth relay. Legitimate use is
 // bursty — one streamed track makes several ranged requests — so the budget
@@ -713,7 +715,8 @@ async function handleProxy(request: Request, url: URL, env: Env): Promise<Respon
     if (limit.limited) {
       const response = jsonResponse({ error: "Too many proxied requests. Please try again later." }, 429);
       response.headers.set("Retry-After", String(limit.retryAfterSeconds ?? PROXY_RATE_WINDOW_SECONDS));
-      response.headers.set("Access-Control-Expose-Headers", "Retry-After");
+      response.headers.set(PROXY_RATE_LIMITED_HEADER, "1");
+      response.headers.set("Access-Control-Expose-Headers", `Retry-After, ${PROXY_RATE_LIMITED_HEADER}`);
       return response;
     }
     const upstream = await proxyUpstream(target, request.method, body, request.headers);
