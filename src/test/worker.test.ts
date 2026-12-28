@@ -436,47 +436,35 @@ describe("/api/podcast-index/*", () => {
 
   describe("upstream answers", () => {
     const SEARCH_PATH = "/api/podcast-index/search/byterm?q=radio";
-    const CACHE_KEY = "https://ostrify.studio314.us/__cache/podcast-index/search/byterm?q=radio";
+    const CACHE_KEY = "podcast-index:cache:https://api.podcastindex.org/api/1.0/search/byterm?q=radio";
     const ARCHIVE = JSON.stringify({ status: "true", feeds: [{ id: 1, title: "Archive Show" }] });
     const FRESH = JSON.stringify({ status: "true", feeds: [{ id: 2, title: "Fresh Show" }] });
 
-    function podcastEnv(): WorkerEnv {
-      return {
-        ...mockEnv().env,
+    function storedCopy(body: string, ageSeconds: number): string {
+      return JSON.stringify({ storedAt: Math.floor(Date.now() / 1000) - ageSeconds, text: body });
+    }
+
+    function podcastEnv(stored?: Record<string, string>) {
+      const base = mockEnv();
+      for (const [key, value] of Object.entries(stored ?? {})) base.storedShares.set(key, value);
+      const env: WorkerEnv = {
+        ...base.env,
         PODCAST_INDEX_API_KEY: "key",
         PODCAST_INDEX_API_SECRET: "secret",
       };
+      return { ...base, env };
     }
 
-    function stubEdgeCache(entries: Record<string, Response> = {}) {
-      const store = new Map(Object.entries(entries));
-      const cache = {
-        match: vi.fn(async (request: Request) => store.get(request.url)?.clone()),
-        put: vi.fn(async (request: Request, response: Response) => {
-          store.set(request.url, response.clone());
-        }),
-      };
-      vi.stubGlobal("caches", { default: cache });
-      return { store, cache };
-    }
-
-    function storedCopy(body: string, ageSeconds: number): Response {
-      return new Response(JSON.stringify({ storedAt: Math.floor(Date.now() / 1000) - ageSeconds, text: body }), {
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-      });
-    }
-
-    async function storedEntry(response: Response | undefined): Promise<{ storedAt: number; text: string } | undefined> {
-      const raw = response ? await response.clone().text() : "";
-      return raw ? JSON.parse(raw) as { storedAt: number; text: string } : undefined;
+    function storedEntry(storedShares: Map<string, string>): { storedAt: number; text: string } {
+      return JSON.parse(storedShares.get(CACHE_KEY) ?? "{}") as { storedAt: number; text: string };
     }
 
     it("answers a fresh cached search without asking Podcast Index", async () => {
       const upstreamFetch = vi.fn(async () => new Response("unexpected", { status: 500 }));
       vi.stubGlobal("fetch", upstreamFetch);
-      stubEdgeCache({ [CACHE_KEY]: storedCopy(ARCHIVE, 60) });
+      const { env } = podcastEnv({ [CACHE_KEY]: storedCopy(ARCHIVE, 60) });
 
-      const response = await worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      const response = await worker.fetch(makeRequest(SEARCH_PATH), env);
 
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(ARCHIVE));
@@ -488,13 +476,13 @@ describe("/api/podcast-index/*", () => {
     it("tries a throttled search again and stores the answer for later", async () => {
       vi.useFakeTimers();
       stubWorkerCrypto();
-      const { store } = stubEdgeCache();
+      const { env, storedShares, put } = podcastEnv();
       const upstreamFetch = vi.fn()
         .mockResolvedValueOnce(new Response("Too many requests", { status: 429 }))
         .mockResolvedValueOnce(new Response(FRESH, { headers: { "Content-Type": "application/json" } }));
       vi.stubGlobal("fetch", upstreamFetch);
 
-      const pending = worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      const pending = worker.fetch(makeRequest(SEARCH_PATH), env);
       await vi.advanceTimersByTimeAsync(600);
       const response = await pending;
 
@@ -502,38 +490,37 @@ describe("/api/podcast-index/*", () => {
       expect(await response.json()).toEqual(JSON.parse(FRESH));
       expect(response.headers.get("X-Ostrify-Cache")).toBe("miss");
       expect(upstreamFetch).toHaveBeenCalledTimes(2);
-      const stored = store.get(CACHE_KEY);
-      expect(stored?.headers.get("cache-control")).toContain("max-age=86400");
-      const entry = await storedEntry(stored);
-      expect(entry?.text).toBe(FRESH);
-      expect(Math.floor(Date.now() / 1000) - (entry?.storedAt ?? 0)).toBeLessThanOrEqual(1);
+      expect(put).toHaveBeenCalledWith(CACHE_KEY, expect.any(String), { expirationTtl: 86400 });
+      const entry = storedEntry(storedShares);
+      expect(entry.text).toBe(FRESH);
+      expect(Math.floor(Date.now() / 1000) - entry.storedAt).toBeLessThanOrEqual(1);
     });
 
     it("asks Podcast Index again only after the fresh window", async () => {
       vi.useFakeTimers();
       stubWorkerCrypto();
-      const { store } = stubEdgeCache({ [CACHE_KEY]: storedCopy(ARCHIVE, 20000) });
+      const { env, storedShares } = podcastEnv({ [CACHE_KEY]: storedCopy(ARCHIVE, 20000) });
       const upstreamFetch = vi.fn(async () => new Response(FRESH, { headers: { "Content-Type": "application/json" } }));
       vi.stubGlobal("fetch", upstreamFetch);
 
-      const response = await worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      const response = await worker.fetch(makeRequest(SEARCH_PATH), env);
 
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(FRESH));
       expect(upstreamFetch).toHaveBeenCalledTimes(1);
-      const entry = await storedEntry(store.get(CACHE_KEY));
-      expect(entry?.text).toBe(FRESH);
-      expect(Math.floor(Date.now() / 1000) - (entry?.storedAt ?? 0)).toBeLessThanOrEqual(1);
+      const entry = storedEntry(storedShares);
+      expect(entry.text).toBe(FRESH);
+      expect(Math.floor(Date.now() / 1000) - entry.storedAt).toBeLessThanOrEqual(1);
     });
 
     it("answers with the older copy when Podcast Index keeps throttling", async () => {
       vi.useFakeTimers();
       stubWorkerCrypto();
-      const { store } = stubEdgeCache({ [CACHE_KEY]: storedCopy(ARCHIVE, 20000) });
+      const { env, storedShares } = podcastEnv({ [CACHE_KEY]: storedCopy(ARCHIVE, 20000) });
       const upstreamFetch = vi.fn(async () => new Response("Too many requests", { status: 429 }));
       vi.stubGlobal("fetch", upstreamFetch);
 
-      const pending = worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      const pending = worker.fetch(makeRequest(SEARCH_PATH), env);
       await vi.advanceTimersByTimeAsync(2000);
       const response = await pending;
 
@@ -542,13 +529,13 @@ describe("/api/podcast-index/*", () => {
       expect(response.headers.get("cache-control")).toContain("max-age=60");
       expect(response.headers.get("X-Ostrify-Cache")).toBe("stale");
       expect(upstreamFetch).toHaveBeenCalledTimes(3);
-      // Held as fresh at the edge for the cooldown, so the next request does not ask again.
-      const held = await storedEntry(store.get(CACHE_KEY));
-      expect(held?.text).toBe(ARCHIVE);
-      const age = Math.floor(Date.now() / 1000) - (held?.storedAt ?? 0);
+      // Held as fresh for the cooldown, so the next request does not ask again.
+      const held = storedEntry(storedShares);
+      expect(held.text).toBe(ARCHIVE);
+      const age = Math.floor(Date.now() / 1000) - held.storedAt;
       expect(age).toBeGreaterThanOrEqual(14400 - 301);
       expect(age).toBeLessThanOrEqual(14400 - 299);
-      const again = await worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      const again = await worker.fetch(makeRequest(SEARCH_PATH), env);
       expect(again.status).toBe(200);
       expect(again.headers.get("X-Ostrify-Cache")).toBe("fresh");
       expect(upstreamFetch).toHaveBeenCalledTimes(3);
@@ -557,11 +544,11 @@ describe("/api/podcast-index/*", () => {
     it("reports the directory busy when Podcast Index keeps throttling and nothing is cached", async () => {
       vi.useFakeTimers();
       stubWorkerCrypto();
-      stubEdgeCache();
+      const { env } = podcastEnv();
       const upstreamFetch = vi.fn(async () => new Response("Too many requests", { status: 429 }));
       vi.stubGlobal("fetch", upstreamFetch);
 
-      const pending = worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
+      const pending = worker.fetch(makeRequest(SEARCH_PATH), env);
       await vi.advanceTimersByTimeAsync(2000);
       const response = await pending;
 

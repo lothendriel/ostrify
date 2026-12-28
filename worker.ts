@@ -68,11 +68,12 @@ const PODCAST_INDEX_RETRY_PAUSES_MS = [500, 1000];
 
 const PODCAST_INDEX_API = "https://api.podcastindex.org/api/1.0";
 /**
- * Answers are cached under the site's own address. Cloudflare's Cache API
- * stores nothing on workers.dev; it only works on a custom domain, and the
- * site reaches the worker on its own domain.
+ * Answers are kept in the worker's key-value store, which every data center
+ * shares. The per-data-center cache is missed whenever a visitor lands in
+ * another location, and each location would then ask Podcast Index for the
+ * same answer again.
  */
-const PODCAST_INDEX_CACHE_ORIGIN = "https://ostrify.studio314.us";
+const PODCAST_INDEX_CACHE_PREFIX = "podcast-index:cache:";
 const FOUNTAIN_API = "https://api.fountain.fm/v1";
 const FOUNTAIN_LOOKUP_URL = `${FOUNTAIN_API}/search/lookup`;
 const CONTENT_ID_RE = /^episode:id:\S{20}$/;
@@ -294,29 +295,19 @@ async function podcastIndexHeaders(env: Env): Promise<Headers> {
   });
 }
 
-/** Workers' per-data-center cache. Typed here because the local DOM typings omit `caches.default`. */
-function podcastIndexEdgeCache(): Cache {
-  return (caches as unknown as { default: Cache }).default;
-}
-
 /** A stored Podcast Index answer: the upstream text and the second it was read. */
 interface PodcastIndexCacheEntry {
   storedAt: number;
   text: string;
 }
 
-/** A cached answer as kept in the edge cache, stamped as read `ageSeconds` ago. */
-function podcastIndexStoredCopy(text: string, ageSeconds: number): Response {
+/** A cached answer as kept in the key-value store, stamped as read `ageSeconds` ago. */
+function podcastIndexStoredText(text: string, ageSeconds: number): string {
   const entry: PodcastIndexCacheEntry = {
     storedAt: Math.floor(Date.now() / 1000) - Math.max(0, Math.round(ageSeconds)),
     text,
   };
-  return new Response(JSON.stringify(entry), {
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": `public, max-age=${PODCAST_INDEX_STALE_SECONDS}`,
-    },
-  });
+  return JSON.stringify(entry);
 }
 
 /** Reads a cached answer and its age; one stored in an older format counts as old but is still usable. */
@@ -332,11 +323,28 @@ function readPodcastIndexStoredCopy(raw: string): { text: string; ageSeconds: nu
   return { text: raw, ageSeconds: Infinity };
 }
 
+async function readPodcastIndexCached(env: Env, key: string): Promise<string | undefined> {
+  try {
+    return (await env.AUDIO_SHARE_LINKS.get(key)) ?? undefined;
+  } catch {
+    // Without the store the next step simply asks Podcast Index.
+    return undefined;
+  }
+}
+
+async function writePodcastIndexCached(env: Env, key: string, value: string): Promise<void> {
+  try {
+    await env.AUDIO_SHARE_LINKS.put(key, value, { expirationTtl: PODCAST_INDEX_STALE_SECONDS });
+  } catch {
+    // A failed write only means Podcast Index is asked again on the next request.
+  }
+}
+
 /**
  * Same headers as jsonResponse, for a body that is already serialized JSON.
- * `X-Ostrify-Cache` tells where the answer came from: the edge copy (fresh),
- * an older edge copy served while Podcast Index was unavailable (stale), or
- * Podcast Index itself (miss).
+ * `X-Ostrify-Cache` tells where the answer came from: the stored copy
+ * (fresh), an older copy served while Podcast Index was unavailable (stale),
+ * or Podcast Index itself (miss).
  */
 function jsonTextResponse(text: string, status: number, maxAgeSeconds = 14400, cacheStatus = "miss"): Response {
   return new Response(text, {
@@ -842,11 +850,10 @@ export default {
         else if (route === "podcasts/byguid") upstream.searchParams.set("guid", url.searchParams.get("guid")!.trim());
         else upstream.searchParams.set("max", url.searchParams.get("max") ?? "20");
         if (route === "episodes/byfeedid") upstream.searchParams.set("max", "50");
-        // Cache by the final upstream URL, which carries the query but never
-        // credentials, under our own address so the edge cache stores it.
+        // Cache by the final upstream URL, which carries the query but never credentials.
         // Cache hits don't count against the rate limit: they don't spend Podcast Index quota.
-        const cacheKey = new Request(`${PODCAST_INDEX_CACHE_ORIGIN}/__cache/podcast-index/${route}?${upstream.searchParams.toString()}`);
-        const cachedRaw = await podcastIndexEdgeCache().match(cacheKey).then((response) => response?.text());
+        const cacheKey = `${PODCAST_INDEX_CACHE_PREFIX}${upstream.toString()}`;
+        const cachedRaw = await readPodcastIndexCached(env, cacheKey);
         if (cachedRaw !== undefined) {
           const cached = readPodcastIndexStoredCopy(cachedRaw);
           staleText = cached.text;
@@ -855,12 +862,11 @@ export default {
         // A copy older than the fresh window still answers when Podcast Index
         // cannot be reached or is throttling; cache it in the client briefly so
         // the next try can look for a fresher answer again, and hold it as fresh
-        // at the edge for a short cooldown so a busy period doesn't turn every
-        // request into another upstream attempt.
+        // for a short cooldown so a busy period doesn't turn every request into
+        // another upstream attempt.
         staleResponse = async (): Promise<Response | undefined> => {
           if (staleText === undefined) return undefined;
-          const held = podcastIndexStoredCopy(staleText, PODCAST_INDEX_CACHE_SECONDS - PODCAST_INDEX_STALE_COOLDOWN_SECONDS);
-          await podcastIndexEdgeCache().put(cacheKey, held).catch(() => undefined);
+          await writePodcastIndexCached(env, cacheKey, podcastIndexStoredText(staleText, PODCAST_INDEX_CACHE_SECONDS - PODCAST_INDEX_STALE_COOLDOWN_SECONDS));
           return jsonTextResponse(staleText, 200, 60, "stale");
         };
         if (env.PODCAST_INDEX_RATE_LIMITER) {
@@ -879,7 +885,7 @@ export default {
         }
         if (!response.ok) return (await staleResponse()) ?? jsonResponse({ error: `Podcast Index returned ${response.status}` }, response.status >= 400 && response.status < 500 ? response.status : 502);
         const text = await response.text();
-        await podcastIndexEdgeCache().put(cacheKey, podcastIndexStoredCopy(text, 0));
+        await writePodcastIndexCached(env, cacheKey, podcastIndexStoredText(text, 0));
         return jsonTextResponse(text, 200);
       } catch (error) {
         const stale = await staleResponse().catch(() => undefined);
