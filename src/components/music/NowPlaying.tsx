@@ -914,7 +914,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
     else if (/^[0-9a-f]{64}$/i.test(current.pubkey)) podcastShowPath = `/podcasts/show/${current.pubkey.toLowerCase()}`;
   }
 
-  return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] text-white">
+  return <section aria-label="Listening room" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#100e1d] pb-[env(safe-area-inset-bottom)] text-white md:pb-0">
       <div ref={ambientRef} aria-hidden="true" className={cn('listening-atmosphere pointer-events-none absolute inset-0 overflow-hidden', player.isPlaying && 'listening-atmosphere-playing')}>
         {backgroundVisualiser ? <>
           <div className={cn('absolute inset-0', effectiveMode === 'christmas' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#1d4a33,#0c2118_55%,#050e0a)]' : effectiveMode === 'halloween' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#4a1a2e,#1a0a1c_55%,#080409)]' : effectiveMode === 'thanksgiving' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#5a3217,#2a170b_55%,#120a05)]' : effectiveMode === 'valentines' ? 'bg-[radial-gradient(ellipse_at_50%_-10%,#5c1838,#22091a_55%,#0b0408)]' : 'bg-[radial-gradient(ellipse_at_50%_-10%,#3b1d6e,#140b2e_55%,#06040e)]')} />

@@ -12,15 +12,14 @@ import {
   VolumeX,
   AudioLines,
   Heart,
-  MoreHorizontal,
   ThumbsDown,
+  TriangleAlert,
   Video,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useDndTheme } from "@/hooks/useDndTheme";
@@ -45,6 +44,34 @@ function SeasonalPlayIcon() {
 
   if (isOctober) return <img src="/images/october-player-pumpkin.webp" alt="" aria-hidden="true" className="october-player-pumpkin pointer-events-none size-16 shrink-0 object-contain" />;
   return <Play className="size-5 fill-current ml-0.5" aria-hidden="true" />;
+}
+
+function PlayerPlayButton({ isPlaying, disabled, title, isValentines, isDnd, onToggle }: {
+  isPlaying: boolean;
+  disabled: boolean;
+  title?: string;
+  isValentines: boolean;
+  isDnd: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <span className={cn("player-play-ring", isPlaying && "player-play-ring-active")}>
+      <Button
+        onClick={onToggle}
+        disabled={disabled}
+        title={title}
+        aria-label={isPlaying ? "Pause" : "Play"}
+        className="player-play-button relative z-10 size-11 rounded-full bg-foreground text-background hover:bg-foreground motion-safe:transition-transform motion-safe:hover:scale-105 disabled:opacity-40 md:size-10"
+      >
+        {isValentines && <>
+          <Heart aria-hidden="true" className="valentines-player-fill pointer-events-none absolute inset-0 size-full" />
+          <img src="/images/valentines-heart.webp" alt="" aria-hidden="true" className="valentines-player-heart pointer-events-none absolute inset-0 size-full object-contain" />
+        </>}
+        {isDnd && <img src="/palettes/dnd-d20.png" alt="" aria-hidden="true" className="dnd-player-die pointer-events-none absolute inset-0 m-auto size-12" />}
+        {isPlaying ? <Pause className={cn("size-5 fill-current", isDnd && "hidden")} /> : isDnd ? null : <SeasonalPlayIcon />}
+      </Button>
+    </span>
+  );
 }
 
 function PodcastShowLink({ track }: { track: Track }) {
@@ -80,92 +107,131 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
 
   const isSilent = player.muted || player.volume === 0;
   const VolumeIcon = isSilent ? VolumeX : player.volume < 0.5 ? Volume1 : Volume2;
+  const compactArtist = current
+    ? isLocal
+      ? current.artist || 'Local file'
+      : isRadio
+        ? current.artist || 'Live radio'
+        : current.kind === 'podcast'
+          ? current.artist || 'Podcast show'
+          : current.artist || (current.kind === 'audiobook' ? 'Audiobook' : 'Unknown artist')
+    : '';
 
   return (
-    <footer className="ostrify-player relative flex h-28 shrink-0 flex-col justify-center gap-1 border-t px-3 py-2 sm:h-24 sm:flex-row sm:items-center sm:gap-3 sm:px-5 sm:py-0">
-      {/* Track identity and compact mobile actions */}
-      <div className={cn("flex w-full min-w-0 items-center gap-2 sm:w-[30%] sm:max-w-xs sm:gap-3", current?.kind === "audiobook" && "sm:max-w-md")}>
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+    <footer className="ostrify-player relative flex h-16 shrink-0 items-center gap-1 border-t px-3 md:h-24 md:justify-center md:gap-3 md:px-5 md:py-0">
+      {/* Track identity: compact phone row plus the full layout from md up */}
+      <div className={cn("flex min-w-0 flex-1 items-center gap-1 md:flex-initial md:w-[30%] md:max-w-xs md:gap-3", current?.kind === "audiobook" && "md:max-w-md")}>
+        <div className="hidden min-w-0 flex-1 items-center gap-3 md:flex">
           {current ? (
             <>
-              <TrackArtwork track={current} className="size-10 shrink-0 sm:size-14" />
+              <TrackArtwork track={current} className="size-10 shrink-0 md:size-14" />
               <div className="min-w-0 flex-1 overflow-hidden">
-                <span className="mb-1 hidden text-[10px] font-bold uppercase tracking-[0.16em] text-brand-violet sm:block">{player.videoActive ? "Audio paused · video open" : player.isPlaying ? "Now playing" : "Ready to play"}</span>
+                <span className="mb-1 hidden text-[10px] font-bold uppercase tracking-[0.16em] text-brand-violet md:block">{player.videoActive ? "Audio paused · video open" : player.isPlaying ? "Now playing" : "Ready to play"}</span>
                 {isLocal
-                  ? <span className="block min-w-0 truncate text-ellipsis text-xs font-medium sm:text-sm" title={current.title}>{current.title}</span>
-                  : <Link to={isRadio ? '/radio' : audioDetailPath(current)} className="block min-w-0 truncate text-ellipsis text-xs font-medium hover:underline sm:text-sm" aria-label={isRadio ? `Radio: ${current.title}` : `View details for ${current.title}`} title={current.title}>{current.title}</Link>}
-                <div className="truncate text-[11px] text-muted-foreground sm:text-xs">
+                  ? <span className="block min-w-0 truncate text-ellipsis text-xs font-medium md:text-sm" title={current.title}>{current.title}</span>
+                  : <Link to={isRadio ? '/radio' : audioDetailPath(current)} className="block min-w-0 truncate text-ellipsis text-xs font-medium hover:underline md:text-sm" aria-label={isRadio ? `Radio: ${current.title}` : `View details for ${current.title}`} title={current.title}>{current.title}</Link>}
+                <div className="truncate text-[11px] text-muted-foreground md:text-xs">
                   {isLocal ? <span>{current.artist || 'Local file'}</span> : isRadio ? <span>{current.artist || 'Live radio'}</span> : current.kind === "podcast" ? <PodcastShowLink track={current} /> : <ArtistLink pubkey={current.pubkey} artistId={current.artistId} artistPubkey={current.artistPubkey} podcastIndexFeedId={current.source === 'podcast-index' && current.kind === 'music' ? current.podcastIndexFeedId : undefined} podcastIndexEpisodeId={current.source === 'podcast-index' && current.kind === 'music' && !current.podcastIndexFeedId ? current.podcastIndexEpisodeId ?? Number(/^podcast-index:episode:id:([1-9]\d{0,11})$/.exec(current.id)?.[1]) : undefined} fallbackName={current.artist} isUnverifiedArtist={!!current.event && !!current.artist} />}
                   {player.playbackError && <span role="status" className="ml-2 text-destructive" title={player.playbackError}>{player.playbackError}</span>}
                 </div>
-                {isSilent && (
-                  <button
-                    type="button"
-                    onClick={player.toggleMute}
-                    aria-label="Unmute audio"
-                    className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-                  >
-                    <VolumeX className="size-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">Muted · Tap to unmute</span>
-                  </button>
-                )}
               </div>
               {isRadio && <RadioFavoriteButton track={current} className="shrink-0" />}
               {current.kind === 'audiobook' && <AudiobookControls />}
-               {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && !isLocal && <div className="hidden sm:flex items-center">
-                 <LikeButton trackId={current.id} size={16} />
-                 {player.recommendedQueueIndexes.has(player.index) && <Button type="button" variant="ghost" size="icon" aria-label={`Not for me: skip ${current.title}`} title="Not for me — skip this recommendation" onClick={() => player.dismissRecommendation(player.index)} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><ThumbsDown className="size-4" /></Button>}
-               </div>}
-              {current.kind === 'podcast' && <div className="hidden sm:flex items-center">
+              {current.kind === 'music' && current.source !== 'tunestr' && !isRadio && !isLocal && <div className="hidden items-center md:flex">
+                <LikeButton trackId={current.id} size={16} />
+                {player.recommendedQueueIndexes.has(player.index) && <Button type="button" variant="ghost" size="icon" aria-label={`Not for me: skip ${current.title}`} title="Not for me — skip this recommendation" onClick={() => player.dismissRecommendation(player.index)} className="size-8 shrink-0 text-muted-foreground hover:text-destructive"><ThumbsDown className="size-4" /></Button>}
+              </div>}
+              {current.kind === 'podcast' && <div className="hidden items-center md:flex">
                 <PodcastEpisodeSaveButton track={current} size={16} />
                 {current.source !== 'librivox' && current.source !== 'fountain' && <AddToPlaylistMenu trackId={current.id} />}
               </div>}
             </>
           ) : (
-            <div className="text-xs text-muted-foreground sm:text-sm">Nothing playing</div>
+            <div className="text-xs text-muted-foreground md:text-sm">Nothing playing</div>
           )}
         </div>
-        {current && !isLocal && <PlayerZapButton key={current.id} track={current} />}
-        {audioOnlyStream?.event && verifyEvent(audioOnlyStream.event) && <StreamSatsControl stream={audioOnlyStream} minimized={false} />}
-        {tunestrPlayer.audioOnly && <Button type="button" variant="outline" size="sm" onClick={tunestrPlayer.returnToVideo} aria-label="Back to video" title="Return to the live video player" className="h-8 shrink-0 gap-1 px-2"><Video className="size-4" /><span>Back to video</span></Button>}
-        <div className="flex shrink-0 items-center gap-0.5 sm:hidden">
+
+        <div className="relative flex min-w-0 flex-1 items-center md:hidden">
+          {current ? (
+            <button
+              type="button"
+              onClick={onNowPlayingToggle}
+              disabled={!current || videoExpanded}
+              aria-label={`Open listening room for ${current.title}`}
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <TrackArtwork track={current} className="size-10 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium">{current.title}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">{compactArtist}</span>
+              </span>
+            </button>
+          ) : (
+            <div className="min-w-0 flex-1 text-xs text-muted-foreground">Nothing playing</div>
+          )}
+          {player.playbackError && (
+            <span role="status" aria-label={player.playbackError} title={player.playbackError} className="pointer-events-none absolute bottom-0 left-7 inline-flex size-5 items-center justify-center rounded-full bg-background text-destructive shadow-sm">
+              <TriangleAlert className="size-4" aria-hidden="true" />
+              <span className="sr-only">{player.playbackError}</span>
+            </span>
+          )}
+        </div>
+
+        {current && !isLocal && <PlayerZapButton key={current.id} track={current} className="hidden md:inline-flex" />}
+        {audioOnlyStream?.event && verifyEvent(audioOnlyStream.event) && (
+          <div className="flex shrink-0 items-center empty:hidden [&>button]:min-h-11 [&>button]:min-w-11 md:[&>button]:min-h-0 md:[&>button]:min-w-0">
+            <StreamSatsControl stream={audioOnlyStream} minimized={false} />
+          </div>
+        )}
+        {tunestrPlayer.audioOnly && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={tunestrPlayer.returnToVideo}
+            aria-label="Back to video"
+            title="Return to the live video player"
+            className="h-8 shrink-0 gap-1 px-2 max-md:h-11 max-md:w-11 max-md:justify-center max-md:px-0"
+          >
+            <Video className="size-4" />
+            <span className="hidden md:inline">Back to video</span>
+          </Button>
+        )}
+        <div className="flex shrink-0 items-center gap-1 md:hidden">
           {current && !isLocal && !isRadio && current.kind === "music" && current.source !== "tunestr" && (
-            <LikeButton trackId={current.id} size={16} className="size-8" />
+            <LikeButton trackId={current.id} size={20} className="size-11" />
           )}
           {current && !isLocal && !isRadio && current.kind === "podcast" && (
-            <PodcastEpisodeSaveButton track={current} size={16} className="size-8" />
+            <PodcastEpisodeSaveButton track={current} size={20} className="size-11" />
           )}
-          <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
-          <QueuePanelButton queueLength={player.index >= 0 ? player.queue.length - player.index - 1 : player.queue.length} open={queueOpen} onClick={onQueueToggle} />
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="More player options" title="More player options" className="size-8 rounded-full text-muted-foreground hover:text-foreground">
-                <MoreHorizontal className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="end" className="w-52">
-              {!isRadio && (
-                <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleShuffleSmart}>
-                  {player.smartShuffle ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
-                  {player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle off"}
-                </DropdownMenuItem>
-              )}
-              {!isRadio && (
-                <DropdownMenuItem disabled={player.videoActive} onSelect={player.cycleRepeat}>
-                  {player.repeat === "one" ? <Repeat1 className="size-4" /> : <Repeat className="size-4" />}
-                  Repeat: {player.repeat}
-                </DropdownMenuItem>
-              )}
-              {!isLocal && <ShareTrackButton track={current} menuItem />}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <PlayerPlayButton
+            isPlaying={player.isPlaying}
+            disabled={!current || player.videoActive}
+            title={player.videoActive ? "Close the video player to resume audio" : undefined}
+            isValentines={isValentines}
+            isDnd={isDnd}
+            onToggle={player.togglePlay}
+          />
+          {isSilent && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={player.toggleMute}
+              aria-label="Unmute audio"
+              title="Unmute audio"
+              className="size-11 rounded-full text-muted-foreground hover:text-foreground"
+            >
+              <VolumeX className="size-5" aria-hidden="true" />
+            </Button>
+          )}
         </div>
       </div>
 
       {player.videoActive && <span role="status" className="sr-only">Audio playback is paused while a video is open. Close the video to resume audio.</span>}
       {/* Controls */}
-      <div className="flex min-h-0 w-full min-w-0 flex-1 flex-row items-center gap-2 sm:flex-col sm:items-center sm:gap-1">
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+      <div className="hidden min-h-0 w-full min-w-0 flex-1 flex-col items-center gap-1 md:flex">
+        <div className="flex shrink-0 items-center gap-1 md:gap-2">
           <Button
             variant="ghost"
             size="icon"
@@ -174,7 +240,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             aria-label={player.shuffle ? "Shuffle on" : player.smartShuffle ? "Smart Shuffle on" : "Shuffle and Smart Shuffle off"}
             aria-pressed={player.shuffle || player.smartShuffle}
             title={player.shuffle ? "Shuffle on — click for Smart Shuffle" : player.smartShuffle ? "Smart Shuffle on — click to turn off" : "Shuffle and Smart Shuffle off — click to shuffle"}
-            className={cn("rounded-full size-8 hidden sm:inline-flex", player.shuffle || player.smartShuffle ? "text-primary" : "text-muted-foreground")}
+            className={cn("rounded-full size-8 hidden md:inline-flex", player.shuffle || player.smartShuffle ? "text-primary" : "text-muted-foreground")}
           >
             {player.smartShuffle ? <Sparkles className="size-4" /> : <Shuffle className="size-4" />}
           </Button>
@@ -184,26 +250,18 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             onClick={player.previous}
             disabled={!current || isRadio || player.videoActive}
             aria-label="Previous"
-            className="rounded-full size-10 text-muted-foreground hover:text-foreground sm:size-8"
+            className="rounded-full size-10 text-muted-foreground hover:text-foreground md:size-8"
           >
             <SkipBack className="size-5 fill-current" />
           </Button>
-          <span className={cn("player-play-ring", player.isPlaying && "player-play-ring-active")}>
-            <Button
-              onClick={player.togglePlay}
-              disabled={!current || player.videoActive}
-              title={player.videoActive ? "Close the video player to resume audio" : undefined}
-              aria-label={player.isPlaying ? "Pause" : "Play"}
-              className="player-play-button relative z-10 size-10 rounded-full bg-foreground text-background hover:bg-foreground motion-safe:transition-transform motion-safe:hover:scale-105 disabled:opacity-40 sm:size-10"
-            >
-              {isValentines && <>
-                <Heart aria-hidden="true" className="valentines-player-fill pointer-events-none absolute inset-0 size-full" />
-                <img src="/images/valentines-heart.webp" alt="" aria-hidden="true" className="valentines-player-heart pointer-events-none absolute inset-0 size-full object-contain" />
-              </>}
-              {isDnd && <img src="/palettes/dnd-d20.png" alt="" aria-hidden="true" className="dnd-player-die pointer-events-none absolute inset-0 m-auto size-12" />}
-              {player.isPlaying ? <Pause className={cn("size-5 fill-current", isDnd && "hidden")} /> : isDnd ? null : <SeasonalPlayIcon />}
-            </Button>
-          </span>
+          <PlayerPlayButton
+            isPlaying={player.isPlaying}
+            disabled={!current || player.videoActive}
+            title={player.videoActive ? "Close the video player to resume audio" : undefined}
+            isValentines={isValentines}
+            isDnd={isDnd}
+            onToggle={player.togglePlay}
+          />
           <Button
             variant="ghost"
             size="icon"
@@ -211,7 +269,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             disabled={!canGoNext || player.videoActive}
             aria-label="Next"
             title={canGoNext ? "Next track" : player.smartShuffle && current?.kind === "music" ? "Smart Shuffle adds recommendations to the queue" : "No next track in the queue"}
-            className="rounded-full size-10 text-muted-foreground hover:text-foreground sm:size-8"
+            className="rounded-full size-10 text-muted-foreground hover:text-foreground md:size-8"
           >
             <SkipForward className="size-5 fill-current" />
           </Button>
@@ -221,7 +279,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
             onClick={player.cycleRepeat}
             disabled={isRadio || player.videoActive}
             aria-label={`Repeat: ${player.repeat}`}
-            className={cn("rounded-full size-8 hidden sm:inline-flex", player.repeat !== "off" ? "text-primary" : "text-muted-foreground")}
+            className={cn("rounded-full size-8 hidden md:inline-flex", player.repeat !== "off" ? "text-primary" : "text-muted-foreground")}
           >
             {player.repeat === "one" ? <Repeat1 className="size-4" /> : <Repeat className="size-4" />}
           </Button>
@@ -250,7 +308,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
       </div>
 
       {/* Queue and volume */}
-      <div className="hidden shrink-0 items-center gap-1 sm:flex sm:gap-2 md:w-[20%] md:max-w-[12rem] md:justify-end">
+      <div className="hidden shrink-0 items-center gap-1 md:flex md:gap-2 md:w-[20%] md:max-w-[12rem] md:justify-end">
         <Button variant="ghost" size="icon" onClick={onNowPlayingToggle} disabled={!current || videoExpanded} aria-label={nowPlayingOpen ? "Close listening room" : "Open listening room"} aria-pressed={nowPlayingOpen} title="Listening room" className={cn("size-8 rounded-full", nowPlayingOpen ? "text-primary" : "text-muted-foreground")}><AudioLines className="size-4" /></Button>
         {!isLocal && <ShareTrackButton track={current} />}
         <QueuePanelButton queueLength={player.index >= 0 ? player.queue.length - player.index - 1 : player.queue.length} open={queueOpen} onClick={onQueueToggle} />

@@ -252,8 +252,8 @@
   --shell-glow-green: hsl(147 66% 57% / 0.13);
   --shell-panel: hsl(259 48% 96%);
   --shell-edge: hsl(263 35% 76% / 0.55);
-  /* Player bar + mobile tab bar + safe area. Responsive values below match the player bar and nav breakpoints. */
-  --mobile-chrome: calc(7rem + 4rem + env(safe-area-inset-bottom));
+  /* Compact mobile player bar + mobile tab bar + safe area. The bar grows to its full height at md. */
+  --mobile-chrome: calc(4rem + 4rem + env(safe-area-inset-bottom));
 
   --accent: hsl(141 73% 32%);
   --accent-foreground: hsl(0 0% 100%);
@@ -281,16 +281,9 @@
   --sidebar-ring: hsl(141 73% 32%);
 }
 
-@media (min-width: 40rem) {
-  :root {
-    /* From sm the player bar is h-24 while the tab bar remains visible below md. */
-    --mobile-chrome: calc(6rem + 4rem + env(safe-area-inset-bottom));
-  }
-}
-
 @media (min-width: 48rem) {
   :root {
-    /* From md the tab bar is hidden, leaving only the player bar. */
+    /* From md the tab bar is hidden and the full h-24 player bar is shown. */
     --mobile-chrome: calc(6rem + env(safe-area-inset-bottom));
   }
 }
