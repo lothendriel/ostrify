@@ -80,9 +80,12 @@ function isMobileDevice(): boolean {
   return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 }
 
-/** Whether the page runs inside an Electron desktop shell. Shells carry their
- *  own Chromium with no extension support, so a NIP-07 extension can never
- *  answer there, even when the same computer has one installed for the browser. */
+/** Whether the page runs inside the Electron desktop shell. Electron adds
+ *  `Electron/<version>` to Chromium's standard user agent; `Ostrify/<version>`
+ *  is matched too for forward compatibility if the shell ever sets its own
+ *  token (desktop/main.js does not set one today). The shell carries its own
+ *  Chromium with no extension support, so a NIP-07 extension can never answer
+ *  there, even when the same computer has one installed for the browser. */
 function isElectronShell(): boolean {
   if (typeof navigator === 'undefined') return false;
   return /(?:Ostrify|Electron)\/\d/.test(navigator.userAgent);
@@ -110,7 +113,7 @@ function downloadNsecFile(nsec: string) {
 
 const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
   const [step, setStep] = useState<Step>('signin');
-  const [tab, setTab] = useState<LoginTab>('extension');
+  const [tab, setTab] = useState<LoginTab>(() => (isElectronShell() ? 'bunker' : 'extension'));
 
   // Signup state
   const [nsec, setNsec] = useState('');
@@ -169,7 +172,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
     if (!isOpen) {
       /* eslint-disable react-hooks/set-state-in-effect */
       setStep('signin');
-      setTab('extension');
+      setTab(isElectronShell() ? 'bunker' : 'extension');
       setNsec('');
       setLoginInput('');
       setBunkerInput('');
@@ -205,6 +208,21 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
     setConnectError(null);
     return uri;
   }, [login]);
+
+  // Open a nostrconnect session as soon as the Bunker tab is shown. Desktop
+  // users land on this tab directly when the dialog opens, without clicking
+  // it, so the QR code has to be ready without going through selectTab. The
+  // guard ref keeps StrictMode's double effect from creating two sessions.
+  const connectSessionRequestedRef = useRef(false);
+  useEffect(() => {
+    if (!isOpen) {
+      connectSessionRequestedRef.current = false;
+      return;
+    }
+    if (tab !== 'bunker' || nostrConnectUri || connectSessionRequestedRef.current) return;
+    connectSessionRequestedRef.current = true;
+    generateConnectSession();
+  }, [isOpen, tab, nostrConnectUri, generateConnectSession]);
 
   // Start listening for a nostrconnect response once params are set.
   //
