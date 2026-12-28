@@ -137,8 +137,9 @@ export function AppProvider(props: AppProviderProps) {
   // that were removed from the recommended set, and retain explicitly custom relays.
   const legacyRelayMetadata = rawConfig.relayMetadata;
   const normalizeRelayUrl = (url: string): string => url.trim().replace(/\/+$/, '').toLowerCase();
+  const legacyOstrifyRelayUrl = 'wss://relay.studio314.us/nostrrelay/ostrify';
   const legacyRecommendedRelayUrls = new Set([
-    'wss://relay.studio314.us/nostrrelay/ostrify',
+    legacyOstrifyRelayUrl,
     'wss://drops.basspistol.org',
     'wss://relay.lightning.fm',
     'wss://relay.wavlake.com',
@@ -203,6 +204,7 @@ export function AppProvider(props: AppProviderProps) {
   const seenAppRelays = new Set<string>();
   const appRelays = appRelayMetadata.relays.filter(relay => {
     if (!parseRelayUrl(relay.url)) return false;
+    if (normalizeRelayAddress(relay.url) === normalizeRelayAddress(legacyOstrifyRelayUrl)) return false;
     const key = normalizeRelayAddress(relay.url);
     if (seenAppRelays.has(key)) return false;
     seenAppRelays.add(key);

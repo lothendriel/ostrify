@@ -4,7 +4,7 @@ import type { RelayMetadata, UserRelayExclusions } from '@/contexts/AppContext';
  * Ostrify's recommended relay defaults. These initialize the app-specific
  * relay configuration and are not imported from or published to NIP-65.
  */
-export const OSTRIFY_RELAY_URL = 'wss://relay.studio314.us/nostrrelay/ostrify';
+export const OSTRIFY_RELAY_URL = 'wss://ostrify.feeds.relay.tools';
 
 export function normalizeRelayAddress(url: string): string {
   return url.trim().replace(/\/+$/, '').toLowerCase();
