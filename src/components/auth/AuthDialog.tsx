@@ -80,6 +80,17 @@ function isMobileDevice(): boolean {
   return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 }
 
+/** Whether the page runs inside the Electron desktop shell. Electron adds
+ *  `Electron/<version>` to Chromium's standard user agent; `Ostrify/<version>`
+ *  is matched too for forward compatibility if the shell ever sets its own
+ *  token (desktop/main.js does not set one today). The shell carries its own
+ *  Chromium with no extension support, so a NIP-07 extension can never answer
+ *  there, even when the same computer has one installed for the browser. */
+function isElectronShell(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /(?:Ostrify|Electron)\/\d/.test(navigator.userAgent);
+}
+
 /** Download an nsec to a text file — same behavior as the previous SignupDialog. */
 function downloadNsecFile(nsec: string) {
   const decoded = nip19.decode(nsec);
@@ -102,7 +113,7 @@ function downloadNsecFile(nsec: string) {
 
 const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
   const [step, setStep] = useState<Step>('signin');
-  const [tab, setTab] = useState<LoginTab>('extension');
+  const [tab, setTab] = useState<LoginTab>(() => (isElectronShell() ? 'bunker' : 'extension'));
 
   // Signup state
   const [nsec, setNsec] = useState('');
@@ -161,7 +172,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
     if (!isOpen) {
       /* eslint-disable react-hooks/set-state-in-effect */
       setStep('signin');
-      setTab('extension');
+      setTab(isElectronShell() ? 'bunker' : 'extension');
       setNsec('');
       setLoginInput('');
       setBunkerInput('');
@@ -197,6 +208,21 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
     setConnectError(null);
     return uri;
   }, [login]);
+
+  // Open a nostrconnect session as soon as the Bunker tab is shown. Desktop
+  // users land on this tab directly when the dialog opens, without clicking
+  // it, so the QR code has to be ready without going through selectTab. The
+  // guard ref keeps StrictMode's double effect from creating two sessions.
+  const connectSessionRequestedRef = useRef(false);
+  useEffect(() => {
+    if (!isOpen) {
+      connectSessionRequestedRef.current = false;
+      return;
+    }
+    if (tab !== 'bunker' || nostrConnectUri || connectSessionRequestedRef.current) return;
+    connectSessionRequestedRef.current = true;
+    generateConnectSession();
+  }, [isOpen, tab, nostrConnectUri, generateConnectSession]);
 
   // Start listening for a nostrconnect response once params are set.
   //
@@ -546,28 +572,46 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ isOpen, onClose }) => {
 
                 {tab === 'extension' && (
                   <div className="space-y-4">
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      Recommended for web: sign in using a NIP-07 Nostr browser extension (Alby, nos2x, Flamingo). Your private key never touches this page.
-                    </p>
-                    {loginError && <p className="text-sm text-destructive" role="alert">{loginError}</p>}
-                    <Button
-                      type="button"
-                      onClick={() => void handleExtensionLogin()}
-                      disabled={isLoggingIn}
-                      className={authPrimaryClass}
-                    >
-                      {isExtensionLoggingIn ? (
-                        <>
-                          <Loader2 className="size-5 animate-spin" />
-                          Connecting to browser extension…
-                        </>
-                      ) : (
-                        <>
-                          <ShieldCheck className="size-5" />
-                          Connect Browser Extension (NIP-07)
-                        </>
-                      )}
-                    </Button>
+                    {isElectronShell() ? (
+                      <>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          The desktop app runs the site without browser extensions, so no NIP-07 extension can answer here — even if this computer has one for its browser. Scan the Bunker tab's code with a signer app instead, or sign in with your secret key.
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => selectTab('bunker')}
+                          className={authPrimaryClass}
+                        >
+                          Open the Bunker sign-in
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          Recommended for web: sign in using a NIP-07 Nostr browser extension (Alby, nos2x, Flamingo). Your private key never touches this page.
+                        </p>
+                        {loginError && <p className="text-sm text-destructive" role="alert">{loginError}</p>}
+                        <Button
+                          type="button"
+                          onClick={() => void handleExtensionLogin()}
+                          disabled={isLoggingIn}
+                          className={authPrimaryClass}
+                        >
+                          {isExtensionLoggingIn ? (
+                            <>
+                              <Loader2 className="size-5 animate-spin" />
+                              Connecting to browser extension…
+                            </>
+                          ) : (
+                            <>
+                              <ShieldCheck className="size-5" />
+                              Connect Browser Extension (NIP-07)
+                            </>
+                          )}
+                        </Button>
+                      </>
+                    )}
                   </div>
                 )}
 
