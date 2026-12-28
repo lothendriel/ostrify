@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { usePlayer } from "@/hooks/usePlayer";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useDndTheme } from "@/hooks/useDndTheme";
 import { formatDuration, fountainShowGuid, isLocalTrack, type Track } from "@/lib/music";
@@ -97,6 +98,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
   // Follows the active seasonal look, so a purchased or previewed Valentine's theme shows the heart too.
   const isValentines = useActiveSeason() === "valentines";
   const isDnd = useDndTheme();
+  const isMobile = useIsMobile();
   const { current } = player;
   const audioOnlyStream = tunestrPlayer.audioOnly && tunestrPlayer.stream && tunestrPlayer.stream.format !== 'odysee'
     ? tunestrPlayer.stream
@@ -121,7 +123,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
     <footer className="ostrify-player relative flex h-16 shrink-0 items-center gap-1 border-t px-3 md:h-24 md:justify-center md:gap-3 md:px-5 md:py-0">
       {/* Track identity: compact phone row plus the full layout from md up */}
       <div className={cn("flex min-w-0 flex-1 items-center gap-1 md:flex-initial md:w-[30%] md:max-w-xs md:gap-3", current?.kind === "audiobook" && "md:max-w-md")}>
-        <div className="hidden min-w-0 flex-1 items-center gap-3 md:flex">
+        {!isMobile && <div className="hidden min-w-0 flex-1 items-center gap-3 md:flex">
           {current ? (
             <>
               <TrackArtwork track={current} className="size-10 shrink-0 md:size-14" />
@@ -149,7 +151,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           ) : (
             <div className="text-xs text-muted-foreground md:text-sm">Nothing playing</div>
           )}
-        </div>
+        </div>}
 
         <div className="relative flex min-w-0 flex-1 items-center md:hidden">
           {current ? (
