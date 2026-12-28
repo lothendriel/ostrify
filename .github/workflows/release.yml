@@ -30,6 +30,15 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Check the tag matches the desktop version
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(node -p "require('./desktop/package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match desktop/package.json version $version"
+            exit 1
+          fi
+
       - name: Install Wine (the Windows build stamps the .exe through it)
         run: |
           sudo dpkg --add-architecture i386
