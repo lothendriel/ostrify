@@ -31,8 +31,9 @@ jobs:
 
       - name: Install Wine (the Windows build stamps the .exe through it)
         run: |
+          sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wine wine64
+          sudo apt-get install -y --no-install-recommends wine wine32 wine64
 
       - name: Install Flatpak and the build runtimes
         run: |
