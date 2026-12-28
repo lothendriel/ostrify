@@ -38,6 +38,8 @@ interface Env {
   AUDIO_SHARE_APP_ORIGINS?: string;
   /** Browser origins that may use the general CORS proxy, comma separated. */
   PROXY_APP_ORIGINS?: string;
+  /** Local development only: allow http loopback origins on the general CORS proxy. Must be "true" to enable. */
+  PROXY_ALLOW_LOCAL_DEV?: string;
   DEVICE_SIGNAL_ROOMS?: DeviceSignalRoomNamespace;
   DEVICE_SIGNAL_APP_ORIGINS?: string;
   PARTY_SIGNAL_ROOMS?: DeviceSignalRoomNamespace;
@@ -411,10 +413,25 @@ function isAllowedAudioShareOrigin(origin: string, env: Env): boolean {
   return actualOrigin === "https://ostrify.studio314.us" && (env.AUDIO_SHARE_APP_ORIGINS ?? "").split(",").some(candidate => canonicalHttpsOrigin(candidate.trim()) === actualOrigin);
 }
 
-function isAllowedProxyOrigin(origin: string, env: Env): boolean {
-  const actualOrigin = canonicalHttpsOrigin(origin);
-  if (!actualOrigin) return false;
-  return (env.PROXY_APP_ORIGINS ?? "").split(",").some(candidate => canonicalHttpsOrigin(candidate.trim()) === actualOrigin);
+function canonicalLoopbackHttpOrigin(candidate: string): string | undefined {
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) return undefined;
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname !== "localhost" && hostname !== "127.0.0.1" && hostname !== "[::1]") return undefined;
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function canonicalProxyOrigin(origin: string, env: Env): string | undefined {
+  const httpsOrigin = canonicalHttpsOrigin(origin);
+  if (httpsOrigin) {
+    return (env.PROXY_APP_ORIGINS ?? "").split(",").some(candidate => canonicalHttpsOrigin(candidate.trim()) === httpsOrigin) ? httpsOrigin : undefined;
+  }
+  if (env.PROXY_ALLOW_LOCAL_DEV !== "true") return undefined;
+  return canonicalLoopbackHttpOrigin(origin);
 }
 
 function isSafeShareableHttpsUrl(value: string): boolean {
@@ -593,6 +610,8 @@ const PROXY_FORWARDED_RESPONSE_HEADERS = ["Content-Type", "Content-Length", "Con
 // JSON, text, feeds, and other binary types) passes through unchanged so media keeps playing.
 const PROXY_ACTIVE_CONTENT_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml", "application/xml+xhtml"]);
 const PROXY_CSP = "default-src 'none'; sandbox";
+// Marks only the proxy's own per-client 429, never copied from upstream responses.
+const PROXY_RATE_LIMITED_HEADER = "X-Ostrify-Proxy-Rate-Limited";
 // The proxy fetches any public HTTPS URL, so without a budget one client
 // could use Ostrify's Worker as an open bandwidth relay. Legitimate use is
 // bursty — one streamed track makes several ranged requests — so the budget
@@ -666,7 +685,7 @@ async function proxyUpstream(target: URL, method: string, body: string | undefin
 
 async function handleProxy(request: Request, url: URL, env: Env): Promise<Response> {
   const requestOrigin = request.headers.get("Origin");
-  const corsOrigin = requestOrigin && isAllowedProxyOrigin(requestOrigin, env) ? canonicalHttpsOrigin(requestOrigin) : undefined;
+  const corsOrigin = requestOrigin ? canonicalProxyOrigin(requestOrigin, env) : undefined;
   if (requestOrigin && !corsOrigin) {
     return new Response(JSON.stringify({ error: "This app origin is not allowed to use the proxy" }), {
       status: 403,
@@ -696,7 +715,8 @@ async function handleProxy(request: Request, url: URL, env: Env): Promise<Respon
     if (limit.limited) {
       const response = jsonResponse({ error: "Too many proxied requests. Please try again later." }, 429);
       response.headers.set("Retry-After", String(limit.retryAfterSeconds ?? PROXY_RATE_WINDOW_SECONDS));
-      response.headers.set("Access-Control-Expose-Headers", "Retry-After");
+      response.headers.set(PROXY_RATE_LIMITED_HEADER, "1");
+      response.headers.set("Access-Control-Expose-Headers", `Retry-After, ${PROXY_RATE_LIMITED_HEADER}`);
       return response;
     }
     const upstream = await proxyUpstream(target, request.method, body, request.headers);

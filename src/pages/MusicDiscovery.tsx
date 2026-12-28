@@ -82,14 +82,16 @@ function parseOdyseeVideo(claim: OdyseeClaim): OdyseeVideo | null {
 async function fetchOdyseeMusic(page: number, signal: AbortSignal) {
   const categoryUrl = 'https://odysee.com/$/api/content/v2/get?format=roku';
   let categoryResponse: Response;
+  let categoryUsedProxy = false;
   try {
     categoryResponse = await fetch(categoryUrl, { signal, credentials: 'omit' });
     if (!categoryResponse.ok) throw new Error('Category unavailable');
   } catch (error) {
     if (signal.aborted) throw error;
+    categoryUsedProxy = true;
     categoryResponse = await fetch(corsProxyUrl(categoryUrl), { signal, credentials: 'omit' });
   }
-  if (!categoryResponse.ok) throw proxyResponseError(categoryResponse, 'Odysee music category is unavailable.');
+  if (!categoryResponse.ok) throw categoryUsedProxy ? proxyResponseError(categoryResponse, 'Odysee music category is unavailable.') : new Error('Odysee music category is unavailable.');
   const categoryData = await categoryResponse.json() as { data?: { en?: { categories?: { name?: string; channelIds?: unknown }[] } } };
   const ids = categoryData.data?.en?.categories?.find(category => category.name === 'music')?.channelIds;
   if (!Array.isArray(ids)) throw new Error('Odysee music category was not found.');
@@ -98,14 +100,16 @@ async function fetchOdyseeMusic(page: number, signal: AbortSignal) {
   const apiUrl = 'https://api.na-backend.odysee.com/api/v1/proxy?m=claim_search';
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'claim_search', params: { claim_type: ['stream'], stream_types: ['video'], has_source: true, channel_ids: channelIds, page, page_size: 24, order_by: ['release_time'], limit_claims_per_channel: 1, fee_amount: '<=0', release_time: `<${Math.floor(Date.now() / 1000)}` } });
   let response: Response;
+  let usedProxy = false;
   try {
     response = await fetch(apiUrl, { method: 'POST', signal, credentials: 'omit', headers: { 'content-type': 'text/plain' }, body });
     if (!response.ok) throw new Error('Odysee videos are unavailable.');
   } catch (error) {
     if (signal.aborted) throw error;
+    usedProxy = true;
     response = await fetch(corsProxyUrl(apiUrl), { method: 'POST', signal, credentials: 'omit', headers: { 'content-type': 'text/plain' }, body });
   }
-  if (!response.ok) throw proxyResponseError(response, 'Odysee videos are unavailable.');
+  if (!response.ok) throw usedProxy ? proxyResponseError(response, 'Odysee videos are unavailable.') : new Error('Odysee videos are unavailable.');
   const data = await response.json() as { error?: unknown; result?: { items?: OdyseeClaim[]; total_pages?: number } };
   if (data.error || !Array.isArray(data.result?.items)) throw new Error('Odysee videos could not be loaded.');
   return { videos: data.result.items.flatMap(claim => { if (!claim || typeof claim !== 'object') return []; const video = parseOdyseeVideo(claim); return video ? [video] : []; }), hasMore: typeof data.result.total_pages === 'number' ? page < data.result.total_pages : data.result.items.length === 24 };

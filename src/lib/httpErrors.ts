@@ -32,11 +32,13 @@ function retryAfterSeconds(response: Response): number | undefined {
 
 /**
  * Builds an error for a failed CORS proxy response, with a clear wait message
- * when the proxy's per-client budget is exhausted. Keeping the 429 status lets
- * `shouldRetryQuery` and `isRateLimitError` treat it as final.
+ * when the proxy's own per-client budget is exhausted. Only the proxy's 429
+ * carries the marker header; a relayed upstream 429 keeps the caller's wording.
+ * Keeping the 429 status lets `shouldRetryQuery` and `isRateLimitError` treat
+ * it as final either way.
  */
 export function proxyResponseError(response: Response, fallbackMessage: string): HttpStatusError {
-  if (response.status === 429) {
+  if (response.status === 429 && response.headers.get('X-Ostrify-Proxy-Rate-Limited') === '1') {
     const seconds = retryAfterSeconds(response);
     const wait = seconds === undefined
       ? ' Please try again later.'
