@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { LoaderCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -12,10 +12,12 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { cn } from '@/lib/utils';
-import type { Track } from '@/lib/music';
+import { cleanPodcastGuid, fountainShowGuid, type Track } from '@/lib/music';
 import { audioDetailPath, encodeAudioDetailFallback } from '@/lib/audioDetail';
 import { radioSharePath } from '@/lib/radio';
 import { useShareMention, type ShareMention } from '@/hooks/useShareMention';
+import { usePodcastShowMention } from '@/hooks/usePodcastShowMention';
+import type { PodcastShowIdentity } from '@/lib/podcastShowIdentity';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 const AUDIO_SHARE_API_URL = '/api/audio-shares';
@@ -141,10 +143,10 @@ async function createShortAudioLink(path: string): Promise<string | undefined> {
   }
 }
 
-function defaultMessage(track: Track, mention?: ShareMention): string {
+function defaultMessage(track: Track, mention?: ShareMention, linkUrl?: string): string {
   const credit = mention ? ` ${track.kind === 'podcast' ? 'from' : 'by'} ${mention.display}` : '';
   const message = `I'm listening to ${track.title.slice(0, 500)}${credit} on Ostrify. Check it out!`;
-  const detailUrl = audioDetailUrl(track)?.toString();
+  const detailUrl = linkUrl ?? audioDetailUrl(track)?.toString();
   return detailUrl ? `${message}\n\n${detailUrl}` : message;
 }
 
@@ -178,10 +180,18 @@ export function ShareTrackButton({ track, className, iconClassName, menuItem = f
   const [compressedFallback, setCompressedFallback] = useState<string | undefined>(undefined);
   const shortLinkRef = useRef<string | undefined>(undefined);
   const linkRequestIdRef = useRef(0);
+  const autoMessageRef = useRef<string | undefined>(undefined);
+  const userEditedRef = useRef(false);
   // Mention the identified artist, or the publisher / podcast show account when there is no separate artist.
   const artistMention = useShareMention(track?.artistPubkey, track?.artist);
   const publisherMention = useShareMention(artistMention ? undefined : track?.pubkey, track?.artist);
-  const mention = artistMention ?? publisherMention;
+  const directMention = artistMention ?? publisherMention;
+  // External podcast episodes have no pubkey of their own; resolve the show's Nostr account from its catalog metadata.
+  const podcastIdentity: PodcastShowIdentity | undefined = !directMention && track?.kind === 'podcast' && (track.source === 'fountain' || track.source === 'podcast-index')
+    ? { title: track.artist || track.album, feedGuid: cleanPodcastGuid(track.podcastGuid) ?? fountainShowGuid(track.showId) }
+    : undefined;
+  const showMention = usePodcastShowMention(podcastIdentity);
+  const mention = directMention ?? showMention;
 
   const openShareDialog = () => {
     if (!track) return;
@@ -194,7 +204,10 @@ export function ShareTrackButton({ track, className, iconClassName, menuItem = f
     setArtworkFailed(false);
     setLinkError(false);
     setIsPreparingLink(false);
-    setMessage(defaultMessage(track, mention));
+    userEditedRef.current = false;
+    const initial = defaultMessage(track, mention);
+    autoMessageRef.current = initial;
+    setMessage(initial);
     setMentions(mention ? new Map([[mention.display, mention.pubkey]]) : new Map());
     setOpen(true);
     // Radio Browser's stable station ID and TuneStr's stream event ID are already compact, so they
@@ -211,11 +224,28 @@ export function ShareTrackButton({ track, className, iconClassName, menuItem = f
       if (requestId !== linkRequestIdRef.current) return;
       if (!shortUrl) { setLinkError(true); return; }
       shortLinkRef.current = shortUrl;
-      setMessage(current => current.includes(fallbackUrl) ? current.replace(fallbackUrl, shortUrl) : current);
+      const auto = autoMessageRef.current;
+      const nextAuto = auto !== undefined && auto.includes(fallbackUrl) ? auto.replace(fallbackUrl, shortUrl) : auto;
+      if (nextAuto !== undefined) autoMessageRef.current = nextAuto;
+      if (!userEditedRef.current && nextAuto !== undefined) setMessage(nextAuto);
+      else setMessage(current => current.includes(fallbackUrl) ? current.replace(fallbackUrl, shortUrl) : current);
     }).finally(() => {
       if (requestId === linkRequestIdRef.current) setIsPreparingLink(false);
     });
   };
+
+  // If the show account resolves after the dialog opened and the user has not edited the post,
+  // add its mention to the draft.
+  useEffect(() => {
+    if (!open || !sharedTrack || !mention || userEditedRef.current || track?.id !== sharedTrack.id) return;
+    const auto = autoMessageRef.current;
+    if (auto === undefined || auto.includes(mention.display)) return;
+    const linkUrl = shortLinkRef.current ?? compressedFallback ?? audioDetailUrl(sharedTrack)?.toString();
+    const next = defaultMessage(sharedTrack, mention, linkUrl);
+    autoMessageRef.current = next;
+    setMessage(next);
+    setMentions(current => new Map(current).set(mention.display, mention.pubkey));
+  }, [open, sharedTrack, mention, track?.id, compressedFallback]);
 
   const share = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -280,7 +310,7 @@ export function ShareTrackButton({ track, className, iconClassName, menuItem = f
           <MentionTextarea
             autoFocus
             value={message}
-            onChange={setMessage}
+            onChange={value => { userEditedRef.current = true; setMessage(value); }}
             mentions={mentions}
             onMentionsChange={setMentions}
             aria-label="Post message"

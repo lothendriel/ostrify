@@ -34,6 +34,8 @@ export interface PodcastShow {
   feedId?: number;
   /** Public RSS feed URL resolved from a Fountain show lookup. */
   feedUrl?: string;
+  /** Public show website, when known, used to verify the show's Nostr account. */
+  website?: string;
   /** Podcast Index feed medium. Music feeds are releases, not podcast shows. */
   medium?: PodcastIndexMedium;
   /** Main Lightning address from the feed's Podcasting 2.0 value block. */
@@ -61,6 +63,7 @@ export function parsePodcastIndexShow(value: unknown): PodcastShow | null {
     description: text(value.description),
     publisher: text(value.author) ?? text(value.ownerName),
     feedUrl: sanitizeUrl(text(value.url)),
+    website: sanitizeUrl(text(value.link)),
     feedGuid: cleanPodcastGuid(text(value.podcastGuid)),
     episodeCount: typeof value.episodeCount === "number" ? value.episodeCount : undefined,
     medium: feedMedium(value),
@@ -1204,6 +1207,7 @@ function fountainShowFromHit(hit: Record<string, unknown>, feedGuid?: string): P
     description: text(hit.info.description),
     publisher: text(hit.info.publisher),
     feedUrl: sanitizeUrl(text(hit.info.rss)),
+    website: sanitizeUrl(text(hit.info.website)),
     source: "fountain",
     feedGuid: text(hit._guid) ?? feedGuid,
   };
