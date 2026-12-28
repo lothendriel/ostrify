@@ -808,6 +808,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   // Mobile sheets clear the player bar and bottom navigation, except while the room is open on phones (both are hidden then).
   // These sheets only render below md, where the bottom chrome is hidden while the room is open.
   const sheetBottom = nowPlayingOpen ? 'bottom-0' : 'bottom-[var(--mobile-chrome)]';
+  const sheetMaxHeight = nowPlayingOpen ? '' : 'max-h-[calc(100dvh_-_var(--mobile-chrome)_-_1.5rem)]';
   const friendsPageOpen = pathname === '/friends';
   const { user } = useCurrentUser();
   const accountScope = `${homeSessionScope}:${user?.pubkey ?? 'public'}`;
@@ -934,7 +935,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </aside>}
         {isMobile && visiblePanel && <button type="button" className={`fixed inset-x-0 top-0 z-30 bg-black/45 backdrop-blur-[1px] ${sheetBottom}`} aria-label="Close open panel" onClick={() => setActivePanel(null)} />}
         {isMobile && <div className={`fixed inset-x-0 z-40 ${sheetBottom} transition-[transform,opacity] duration-300 ease-in-out ${visiblePanel && visiblePanel !== 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`} aria-hidden={!visiblePanel || visiblePanel === 'chat'} inert={!visiblePanel || visiblePanel === 'chat'}>
-          <div className="mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)]">
+          <div className={`mx-auto h-[min(72dvh,38rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)] ${sheetMaxHeight}`}>
             {visiblePanel === 'friends' && <FriendsActivityPanel open user={user} followedPeople={followedPeople} mutualPeople={mutualPeople} statuses={statuses} online={friendsLive.online} onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'queue' && <QueuePanel open onClose={() => setActivePanel(null)} />}
             {visiblePanel === 'notifications' && <NotificationsPanel onClose={() => setActivePanel(null)} />}
@@ -945,7 +946,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           aria-hidden={visiblePanel !== 'chat'}
           inert={visiblePanel !== 'chat'}
           className={isMobile
-            ? `fixed inset-x-0 z-40 ${sheetBottom} mx-auto h-[min(84dvh,46rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
+            ? `fixed inset-x-0 z-40 ${sheetBottom} ${sheetMaxHeight} mx-auto h-[min(84dvh,46rem)] w-full max-w-xl overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-300 ${visiblePanel === 'chat' ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`
 : `h-full shrink-0 overflow-hidden transition-[width,opacity] duration-300 ${visiblePanel === 'chat' ? 'w-72 opacity-100 xl:w-80' : 'w-0 opacity-0'}`} 
         >
           <CommunityChatPanel key={user.pubkey} user={user} open={visiblePanel === 'chat'} onClose={() => setActivePanel(null)} onNavigate={path => {
