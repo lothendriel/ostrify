@@ -1430,10 +1430,13 @@
   background: linear-gradient(160deg, #2c1134, #14091b 75%);
   border-color: rgb(255 143 37 / 60%);
 }
-.october .ostrify-player {
+.october .ostrify-player,
+.october .ostrify-mobile-nav {
   background: linear-gradient(90deg, rgb(20 5 28 / 86%), rgb(20 5 28 / 75%)),
     var(--october-art) center 83% / cover no-repeat;
   border-color: #e66a1b;
+}
+.october .ostrify-player {
   box-shadow: 0 -2px 16px rgb(255 105 0 / 22%);
 }
 .october .player-play-button {
@@ -1493,10 +1496,13 @@
   background: linear-gradient(160deg, #461607, #260c05 75%);
   border-color: #e37713;
 }
-.november .ostrify-player {
+.november .ostrify-player,
+.november .ostrify-mobile-nav {
   background: linear-gradient(90deg, rgb(35 10 3 / 45%), rgb(35 10 3 / 28%), rgb(35 10 3 / 48%)),
     var(--november-player) center / 100% 330% no-repeat;
   border-color: #dc7418;
+}
+.november .ostrify-player {
   box-shadow: 0 -2px 16px rgb(255 105 0 / 22%);
 }
 .november .player-play-button {
@@ -1526,7 +1532,8 @@
 .november .ostrify-audio-card:hover { border-color: #ffc275; }
 @media (max-width: 640px) {
   .november .ostrify-atmosphere { height: 420px; background-position: center, 48% top; }
-  .november .ostrify-player {
+  .november .ostrify-player,
+  .november .ostrify-mobile-nav {
     background: linear-gradient(90deg, rgb(35 10 3 / 75%), rgb(35 10 3 / 60%)),
       var(--november-player) center / auto 330% no-repeat;
   }
@@ -1561,12 +1568,15 @@
   border-top: 3px solid #e8f4f6;
   box-shadow: inset 0 3px 7px rgb(255 255 255 / 10%);
 }
-.december .ostrify-player {
+.december .ostrify-player,
+.december .ostrify-mobile-nav {
   background:
     linear-gradient(90deg, rgb(4 20 16 / 68%), rgb(12 22 22 / 58%) 50%, rgb(4 20 16 / 68%)),
     var(--december-player, none) center 35% / cover no-repeat,
     linear-gradient(90deg, #071a15, #251014 50%, #071a15);
   border-color: #f2fcff;
+}
+.december .ostrify-player {
   box-shadow: 0 -2px 12px rgb(244 252 255 / 30%);
 }
 .december .ostrify-player::before { height: 20px; }
@@ -1647,9 +1657,12 @@
   border-color: #df547e;
   box-shadow: 0 0 10px rgb(255 73 133 / 20%);
 }
-.valentines .ostrify-player {
+.valentines .ostrify-player,
+.valentines .ostrify-mobile-nav {
   background: radial-gradient(ellipse at 50% 0%, #641127, transparent 54%), linear-gradient(90deg, #300712, #3e0714 50%, #300712);
   border-color: #ff5d91;
+}
+.valentines .ostrify-player {
   box-shadow: 0 -2px 14px rgb(255 46 112 / 40%);
 }
 .valentines .player-play-button {
@@ -1897,6 +1910,14 @@
   background-repeat: no-repeat;
   border-top: 2px solid hsl(44 85% 55% / 0.6);
   box-shadow: inset 0 1px 0 hsl(44 90% 70% / 0.25), 0 -6px 18px hsl(18 90% 30% / 0.25);
+}
+:root.palette-dnd .ostrify-mobile-nav {
+  background-color: hsl(18 30% 6%);
+  background-image: linear-gradient(hsl(18 30% 6% / 0.82), hsl(18 30% 6% / 0.9)), var(--palette-player-art, none);
+  background-size: cover;
+  background-position: center 20%;
+  background-repeat: no-repeat;
+  border-color: hsl(44 85% 55% / 0.6);
 }
 
 /* Content header on every page: the tabletop artwork across the top of the content area, darkened
