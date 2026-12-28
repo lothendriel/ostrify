@@ -222,10 +222,20 @@ export function usePublishRoomPlayback(
    * Queue one update `delay` ms from now. Changes made while one is waiting merge into it, so a burst
    * of skips or play/pause presses costs one approval. A remote signer's update also waits until the
    * account's last room beat is far enough back, so it does not stack on a presence beat.
+   *
+   * That wait is only for the signed relay fallback. The encrypted Worker room and a connected mesh
+   * peer carry an update without a signature, so with either of them open a remote signer's change
+   * goes at once: there is no approval to save, and waiting made play and pause feel seconds late.
    */
   const schedule = useCallback((nextActive: boolean, heartbeat: boolean, delay: number) => {
-    if (!remoteSigner) {
+    const live = latest.current.mesh;
+    const liveReady = (live?.liveActive ?? false) || (live?.active ?? false);
+    if (!remoteSigner || liveReady) {
       // Local keys send at once, as before: no merging and no spacing.
+      if (pending.current !== undefined) {
+        window.clearTimeout(pending.current);
+        pending.current = undefined;
+      }
       send(nextActive, heartbeat);
       return;
     }

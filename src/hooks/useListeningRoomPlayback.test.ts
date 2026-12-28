@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => {
       signer: { nip44: {}, signEvent: vi.fn(async () => ({})) },
     },
     player: {} as Record<string, unknown>,
+    remoteSigner: { value: false },
   };
 });
 
@@ -33,7 +34,7 @@ vi.mock("@/hooks/useAppContext", () => ({ useAppContext: () => ({ config: {} }) 
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: mocks.user }) }));
 vi.mock("@/hooks/usePlayer", () => ({ usePlayer: () => mocks.player }));
 vi.mock("@/contexts/roomMeshState", () => ({ useRoomMeshFor: () => mocks.mesh }));
-vi.mock("@/lib/remoteSigner", () => ({ useRemoteSigner: () => false, REMOTE_SIGNER_BEAT_MS: 300_000 }));
+vi.mock("@/lib/remoteSigner", () => ({ useRemoteSigner: () => mocks.remoteSigner.value, REMOTE_SIGNER_BEAT_MS: 300_000 }));
 vi.mock("@/lib/roomSyncStatus", () => ({ updateRoomSync: vi.fn() }));
 vi.mock("@/lib/roomLiveChannel", () => ({
   beatWaitMs: () => 0,
@@ -83,6 +84,7 @@ function makePlayer() {
 }
 
 beforeEach(() => {
+  mocks.remoteSigner.value = false;
   mocks.sendLive.mockClear();
   mocks.sendLive.mockReturnValue(true);
   mocks.sendLiveRoomEvent.mockClear();
@@ -125,6 +127,51 @@ describe("usePublishRoomPlayback", () => {
       payload: expect.objectContaining({ active: true, trackKey: TRACK_KEY, playing: false, position: 42 }),
     });
     expect(mocks.sendLiveRoomEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("usePublishRoomPlayback with a remote signer", () => {
+  it("sends a change at once while the Worker live room is open", () => {
+    mocks.remoteSigner.value = true;
+    mocks.mesh.liveActive = true;
+    const { rerender, unmount } = renderHook(
+      ({ playing }) => usePublishRoomPlayback(ROOM, true, { trackKey: TRACK_KEY, playing, progress: 42 }, true),
+      { initialProps: { playing: true } },
+    );
+    mocks.sendLive.mockClear();
+
+    rerender({ playing: false });
+
+    expect(mocks.sendLive).toHaveBeenCalledWith(
+      { t: "playback", payload: expect.objectContaining({ active: true, playing: false }) },
+      "playback",
+    );
+    expect(mocks.sendLiveRoomEvent).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it("holds the signed update for the merge pause when no live channel is open", () => {
+    vi.useFakeTimers();
+    mocks.remoteSigner.value = true;
+    mocks.mesh.liveActive = false;
+    mocks.mesh.active = false;
+    mocks.sendLive.mockReturnValue(false);
+    const { unmount } = renderHook(() => usePublishRoomPlayback(
+      ROOM,
+      true,
+      { trackKey: TRACK_KEY, playing: true, progress: 42 },
+      true,
+    ));
+    try {
+      expect(mocks.sendLiveRoomEvent).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(4_999);
+      expect(mocks.sendLiveRoomEvent).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(mocks.sendLiveRoomEvent).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
   });
 });
 
