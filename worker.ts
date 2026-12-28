@@ -574,13 +574,22 @@ function proxySafeContentType(value: string | null): string {
 
 // Headers for responses served from the app's static assets. CSP for the app itself is set in
 // index.html; frame-ancestors can only be expressed as an HTTP header, so it is added here.
+// The app never uses camera, microphone, location, the Payment Request API, or WebUSB, so it
+// declares them closed at the HTTP layer too: a compromised dependency then cannot even ask,
+// whatever a permission handler would answer.
+const APP_PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+
 function withAppSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", APP_PERMISSIONS_POLICY);
   if ((headers.get("Content-Type") ?? "").toLowerCase().startsWith("text/html")) {
     headers.set("X-Frame-Options", "DENY");
     headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+    // Documents may not be opened in a browsing context group that shares
+    // cross-origin openers.
+    headers.set("Cross-Origin-Opener-Policy", "same-origin");
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
