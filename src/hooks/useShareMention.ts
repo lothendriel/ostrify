@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useAuthor, authorDisplayName } from '@/hooks/useAuthor';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { genUserName } from '@/lib/sanitize';
@@ -38,8 +39,12 @@ export function useShareMention(pubkey: string | undefined, fallbackName?: strin
   const validPubkey = sharePubkey(pubkey);
   const author = useAuthor(validPubkey);
   const { user } = useCurrentUser();
-  if (!validPubkey) return undefined;
-  if (user && validPubkey === user.pubkey.toLowerCase()) return undefined;
-  const name = mentionName(authorDisplayName(author.data)) ?? mentionName(fallbackName) ?? genUserName(validPubkey);
-  return { display: `@${name}`, pubkey: validPubkey };
+  const profileName = mentionName(authorDisplayName(author.data));
+  const fallback = mentionName(fallbackName);
+  const isSelf = !!validPubkey && !!user && validPubkey === user.pubkey.toLowerCase();
+  return useMemo(() => {
+    if (!validPubkey || isSelf) return undefined;
+    const name = profileName ?? fallback ?? genUserName(validPubkey);
+    return { display: `@${name}`, pubkey: validPubkey };
+  }, [validPubkey, isSelf, profileName, fallback]);
 }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LoaderCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -9,11 +9,26 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
 import { sanitizeUrl } from '@/lib/sanitize';
 import { nip19 } from 'nostr-tools';
-import { useShareMention } from '@/hooks/useShareMention';
+import { useShareMention, sharePubkey, type ShareMention } from '@/hooks/useShareMention';
+import { usePodcastShowMention } from '@/hooks/usePodcastShowMention';
+import type { PodcastShowIdentity } from '@/lib/podcastShowIdentity';
 
 const PUBLIC_APP_ORIGIN = 'https://ostrify.studio314.us';
 
-export function SharePageButton({ title, pagePath, externalUrl, siteName: externalSiteName, pageType, referenceTags = [], mentionPubkey, mentionName }: {
+type SharePageType = 'artist' | 'album' | 'podcast show' | 'video' | 'stats';
+
+function pageMessage(pageType: SharePageType, title: string, siteName: string, pageUrl: string, mention?: ShareMention): string {
+  const intro = mention
+    ? pageType === 'artist'
+      ? `Check out ${mention.display} on ${siteName}.`
+      : pageType === 'stats'
+        ? `Check out ${mention.display}’s stats on ${siteName}.`
+        : `Check out ${title} by ${mention.display} on ${siteName}.`
+    : `Check out ${title} on ${siteName}.`;
+  return `${intro}\n\n${pageUrl}`;
+}
+
+export function SharePageButton({ title, pagePath, externalUrl, siteName: externalSiteName, pageType, referenceTags = [], mentionPubkey, mentionName, mentionShow }: {
   title: string;
   /** Ostrify path to share. Ignored when `externalUrl` is set. */
   pagePath?: string;
@@ -21,12 +36,14 @@ export function SharePageButton({ title, pagePath, externalUrl, siteName: extern
   externalUrl?: string;
   /** Name of the third-party site shown in the default post text. Defaults to the URL's hostname. */
   siteName?: string;
-  pageType: 'artist' | 'album' | 'podcast show' | 'video' | 'stats';
+  pageType: SharePageType;
   referenceTags?: string[][];
   /** Nostr account of the page's artist, publisher, or podcast show, so the share can @-mention them. */
   mentionPubkey?: string;
   /** Label used for the mention when the account's profile name is not available. */
   mentionName?: string;
+  /** Podcast show identity used to resolve the show's Nostr account when no pubkey is supplied. */
+  mentionShow?: PodcastShowIdentity;
 }) {
   const { user } = useCurrentUser();
   const { mutateAsync: publish, isPending } = useNostrPublish();
@@ -34,25 +51,36 @@ export function SharePageButton({ title, pagePath, externalUrl, siteName: extern
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [mentions, setMentions] = useState<MentionMap>(new Map());
-  const mention = useShareMention(mentionPubkey, mentionName);
+  const autoMessageRef = useRef<string | undefined>(undefined);
+  const userEditedRef = useRef(false);
   const pageUrl = externalUrl !== undefined
     ? sanitizeUrl(externalUrl)
     : (() => {
       const safePath = pagePath && pagePath.startsWith('/') && !pagePath.startsWith('//') ? pagePath : '/';
       return new URL(safePath, PUBLIC_APP_ORIGIN).toString();
     })();
+  const siteName = pageUrl ? (externalUrl !== undefined ? externalSiteName ?? new URL(pageUrl).hostname.replace(/^www\./, '') : 'Ostrify') : '';
+  const knownMention = useShareMention(mentionPubkey, mentionName);
+  const showMention = usePodcastShowMention(pageType === 'podcast show' && !sharePubkey(mentionPubkey) ? mentionShow : undefined);
+  const mention = knownMention ?? showMention;
+
+  useEffect(() => {
+    if (!open || !pageUrl || !mention || userEditedRef.current) return;
+    const auto = autoMessageRef.current;
+    if (auto === undefined || auto.includes(mention.display)) return;
+    const next = pageMessage(pageType, title, siteName, pageUrl, mention);
+    autoMessageRef.current = next;
+    setMessage(next);
+    setMentions(current => new Map(current).set(mention.display, mention.pubkey));
+  }, [open, pageUrl, mention, pageType, title, siteName]);
+
   if (!pageUrl) return null;
-  const siteName = externalUrl !== undefined ? externalSiteName ?? new URL(pageUrl).hostname.replace(/^www\./, '') : 'Ostrify';
 
   const openShareDialog = () => {
-    const intro = mention
-      ? pageType === 'artist'
-        ? `Check out ${mention.display} on ${siteName}.`
-        : pageType === 'stats'
-          ? `Check out ${mention.display}’s stats on ${siteName}.`
-          : `Check out ${title} by ${mention.display} on ${siteName}.`
-      : `Check out ${title} on ${siteName}.`;
-    setMessage(`${intro}\n\n${pageUrl}`);
+    userEditedRef.current = false;
+    const initial = pageMessage(pageType, title, siteName, pageUrl, mention);
+    autoMessageRef.current = initial;
+    setMessage(initial);
     setMentions(mention ? new Map([[mention.display, mention.pubkey]]) : new Map());
     setOpen(true);
   };
@@ -96,7 +124,7 @@ export function SharePageButton({ title, pagePath, externalUrl, siteName: extern
           <MentionTextarea
             autoFocus
             value={message}
-            onChange={setMessage}
+            onChange={value => { userEditedRef.current = true; setMessage(value); }}
             mentions={mentions}
             onMentionsChange={setMentions}
             aria-label="Post message"

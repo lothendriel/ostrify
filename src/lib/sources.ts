@@ -12,4 +12,7 @@ export const TUNESTR_STREAM_HOST_PUBKEY = 'eeb11961b25442b16389fe6c7ebea9adf0ac3
 /** Shared Nostr music relay for Ostrify's public track discovery. */
 export const DROPS_MUSIC_RELAY = 'wss://drops.basspistol.org/';
 
+/** Public NIP-50 relays used to resolve podcast show accounts when configured read relays do not support search. */
+export const PROFILE_SEARCH_RELAYS = ['wss://relay.ditto.pub', 'wss://relay.dreamith.to'] as const;
+
 export const FEATURED_MUSIC_PUBKEYS: string[] = [WAVLAKE_PUBKEY, TUNESTR_PUBKEY];
