@@ -63,7 +63,7 @@
       "build-commands": [
         "install -Dm755 us.studio314.ostrify /app/bin/us.studio314.ostrify",
         "install -d /app/ostrify",
-        "install -Dm644 main.js package.json /app/ostrify/",
+        "install -Dm644 main.js updater.js package.json /app/ostrify/",
         "install -Dm644 tray/tray-linux.png /app/ostrify/tray/tray-linux.png",
         "install -Dm644 us.studio314.ostrify.desktop /app/share/applications/us.studio314.ostrify.desktop",
         "install -Dm644 us.studio314.ostrify.metainfo.xml /app/share/metainfo/us.studio314.ostrify.metainfo.xml",

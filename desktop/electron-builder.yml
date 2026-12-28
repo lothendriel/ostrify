@@ -13,6 +13,7 @@ directories:
 # The shell has one file and no runtime dependencies.
 files:
   - main.js
+  - updater.js
   - package.json
   - tray/**
 
