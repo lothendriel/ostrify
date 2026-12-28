@@ -436,7 +436,7 @@ describe("/api/podcast-index/*", () => {
 
   describe("upstream answers", () => {
     const SEARCH_PATH = "/api/podcast-index/search/byterm?q=radio";
-    const UPSTREAM_URL = "https://api.podcastindex.org/api/1.0/search/byterm?q=radio";
+    const CACHE_KEY = "https://ostrify.studio314.us/__cache/podcast-index/search/byterm?q=radio";
     const ARCHIVE = JSON.stringify({ status: "true", feeds: [{ id: 1, title: "Archive Show" }] });
     const FRESH = JSON.stringify({ status: "true", feeds: [{ id: 2, title: "Fresh Show" }] });
 
@@ -472,7 +472,7 @@ describe("/api/podcast-index/*", () => {
     it("answers a fresh cached search without asking Podcast Index", async () => {
       const upstreamFetch = vi.fn(async () => new Response("unexpected", { status: 500 }));
       vi.stubGlobal("fetch", upstreamFetch);
-      stubEdgeCache({ [UPSTREAM_URL]: storedCopy(ARCHIVE, 60) });
+      stubEdgeCache({ [CACHE_KEY]: storedCopy(ARCHIVE, 60) });
 
       const response = await worker.fetch(makeRequest(SEARCH_PATH), podcastEnv());
 
@@ -498,7 +498,7 @@ describe("/api/podcast-index/*", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(FRESH));
       expect(upstreamFetch).toHaveBeenCalledTimes(2);
-      const stored = store.get(UPSTREAM_URL);
+      const stored = store.get(CACHE_KEY);
       expect(stored?.headers.get("X-Podcast-Index-Stored-At")).toBeTruthy();
       expect(stored?.headers.get("cache-control")).toContain("max-age=86400");
     });
@@ -506,7 +506,7 @@ describe("/api/podcast-index/*", () => {
     it("asks Podcast Index again only after the fresh window", async () => {
       vi.useFakeTimers();
       stubWorkerCrypto();
-      const { store } = stubEdgeCache({ [UPSTREAM_URL]: storedCopy(ARCHIVE, 20000) });
+      const { store } = stubEdgeCache({ [CACHE_KEY]: storedCopy(ARCHIVE, 20000) });
       const upstreamFetch = vi.fn(async () => new Response(FRESH, { headers: { "Content-Type": "application/json" } }));
       vi.stubGlobal("fetch", upstreamFetch);
 
@@ -515,14 +515,14 @@ describe("/api/podcast-index/*", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(JSON.parse(FRESH));
       expect(upstreamFetch).toHaveBeenCalledTimes(1);
-      const stored = store.get(UPSTREAM_URL);
+      const stored = store.get(CACHE_KEY);
       expect(Math.floor(Date.now() / 1000) - Number(stored?.headers.get("X-Podcast-Index-Stored-At"))).toBeLessThanOrEqual(1);
     });
 
     it("answers with the older copy when Podcast Index keeps throttling", async () => {
       vi.useFakeTimers();
       stubWorkerCrypto();
-      const { store } = stubEdgeCache({ [UPSTREAM_URL]: storedCopy(ARCHIVE, 20000) });
+      const { store } = stubEdgeCache({ [CACHE_KEY]: storedCopy(ARCHIVE, 20000) });
       const upstreamFetch = vi.fn(async () => new Response("Too many requests", { status: 429 }));
       vi.stubGlobal("fetch", upstreamFetch);
 
@@ -535,7 +535,7 @@ describe("/api/podcast-index/*", () => {
       expect(response.headers.get("cache-control")).toContain("max-age=60");
       expect(upstreamFetch).toHaveBeenCalledTimes(3);
       // Held as fresh at the edge for the cooldown, so the next request does not ask again.
-      const held = store.get(UPSTREAM_URL);
+      const held = store.get(CACHE_KEY);
       const age = Math.floor(Date.now() / 1000) - Number(held?.headers.get("X-Podcast-Index-Stored-At"));
       expect(age).toBeGreaterThanOrEqual(14400 - 301);
       expect(age).toBeLessThanOrEqual(14400 - 299);

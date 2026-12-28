@@ -104,7 +104,9 @@ const PODCAST_TOPICS = [
 ];
 
 const FOUNTAIN_API = (import.meta.env.VITE_FOUNTAIN_API_URL ?? "/api/fountain").replace(/\/$/, "");
-const PODCAST_INDEX_WORKER = (import.meta.env.VITE_PODCAST_INDEX_WORKER_URL ?? "https://ostrify.lothendriel.workers.dev").replace(/\/$/, "");
+// A production build asks the Worker on the site's own address: Cloudflare's
+// cache only stores the Worker's answers there, not on workers.dev.
+const PODCAST_INDEX_WORKER = (import.meta.env.VITE_PODCAST_INDEX_WORKER_URL ?? (import.meta.env.PROD ? "" : "https://ostrify.lothendriel.workers.dev")).replace(/\/$/, "");
 const LIGHTNING_ADDRESS_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
 
 /** Podcasting 2.0 fee flags may arrive as booleans, numbers, or strings depending on the feed. */

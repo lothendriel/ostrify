@@ -67,6 +67,12 @@ const PODCAST_INDEX_STALE_COOLDOWN_SECONDS = 300;
 const PODCAST_INDEX_RETRY_PAUSES_MS = [500, 1000];
 
 const PODCAST_INDEX_API = "https://api.podcastindex.org/api/1.0";
+/**
+ * Answers are cached under the site's own address. Cloudflare's Cache API
+ * stores nothing on workers.dev; it only works on a custom domain, and the
+ * site reaches the worker on its own domain.
+ */
+const PODCAST_INDEX_CACHE_ORIGIN = "https://ostrify.studio314.us";
 const FOUNTAIN_API = "https://api.fountain.fm/v1";
 const FOUNTAIN_LOOKUP_URL = `${FOUNTAIN_API}/search/lookup`;
 const CONTENT_ID_RE = /^episode:id:\S{20}$/;
@@ -814,9 +820,10 @@ export default {
         else if (route === "podcasts/byguid") upstream.searchParams.set("guid", url.searchParams.get("guid")!.trim());
         else upstream.searchParams.set("max", url.searchParams.get("max") ?? "20");
         if (route === "episodes/byfeedid") upstream.searchParams.set("max", "50");
-        // Cache by the final upstream URL, which carries the query but never credentials.
+        // Cache by the final upstream URL, which carries the query but never
+        // credentials, under our own address so the edge cache stores it.
         // Cache hits don't count against the rate limit: they don't spend Podcast Index quota.
-        const cacheKey = new Request(upstream.toString());
+        const cacheKey = new Request(`${PODCAST_INDEX_CACHE_ORIGIN}/__cache/podcast-index/${route}?${upstream.searchParams.toString()}`);
         const cached = await podcastIndexEdgeCache().match(cacheKey);
         if (cached) {
           staleText = await cached.text();

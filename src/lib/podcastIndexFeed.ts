@@ -4,7 +4,9 @@ export interface FeedSummary {
   newestItemAt?: number;
 }
 
-const PODCAST_INDEX_WORKER = (import.meta.env.VITE_PODCAST_INDEX_WORKER_URL ?? 'https://ostrify.lothendriel.workers.dev').replace(/\/$/, '');
+// A production build asks the Worker on the site's own address: Cloudflare's
+// cache only stores the Worker's answers there, not on workers.dev.
+const PODCAST_INDEX_WORKER = (import.meta.env.VITE_PODCAST_INDEX_WORKER_URL ?? (import.meta.env.PROD ? '' : 'https://ostrify.lothendriel.workers.dev')).replace(/\/$/, '');
 const FEED_ID = /^[1-9]\d{0,11}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
