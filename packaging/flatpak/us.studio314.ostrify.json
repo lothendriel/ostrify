@@ -16,7 +16,9 @@
     "--socket=pulseaudio",
     "--filesystem=xdg-download",
     "--talk-name=org.freedesktop.portal.FileChooser",
-    "--talk-name=org.freedesktop.Notifications"
+    "--talk-name=org.freedesktop.Notifications",
+    "--talk-name=org.kde.StatusNotifierWatcher",
+    "--talk-name=org.freedesktop.StatusNotifierWatcher"
   ],
   "modules": [
     {
@@ -62,6 +64,7 @@
         "install -Dm755 us.studio314.ostrify /app/bin/us.studio314.ostrify",
         "install -d /app/ostrify",
         "install -Dm644 main.js package.json /app/ostrify/",
+        "install -Dm644 tray/tray-linux.png /app/ostrify/tray/tray-linux.png",
         "install -Dm644 us.studio314.ostrify.desktop /app/share/applications/us.studio314.ostrify.desktop",
         "install -Dm644 us.studio314.ostrify.metainfo.xml /app/share/metainfo/us.studio314.ostrify.metainfo.xml",
         "install -Dm644 icons/32x32.png /app/share/icons/hicolor/32x32/apps/us.studio314.ostrify.png",

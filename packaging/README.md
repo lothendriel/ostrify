@@ -26,6 +26,9 @@ changes.
 - Asks where each download is saved, and reports when the file has been saved.
 - Shows a page with a retry button when the site cannot be loaded.
 - Remembers the position and size of the window.
+- Hides to the tray instead of quitting: closing the window keeps playback
+  running, and the tray icon shows the window again, opens the site in the
+  browser, or quits the app (also `Hide to Tray` in the app menu).
 
 ## Building
 
@@ -68,14 +71,14 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 Linux:
 
 ```sh
-chmod +x Ostrify_1.1.1_amd64.AppImage && ./Ostrify_1.1.1_amd64.AppImage
-flatpak install --user Ostrify-flatpak-x86_64-1.1.1.flatpak && flatpak run us.studio314.ostrify
+chmod +x Ostrify_1.1.2_amd64.AppImage && ./Ostrify_1.1.2_amd64.AppImage
+flatpak install --user Ostrify-flatpak-x86_64-1.1.2.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built
 on, which comes from Flathub.
 
-Windows: run `Ostrify_1.1.1_x64-setup.exe`. It installs for the current user
+Windows: run `Ostrify_1.1.2_x64-setup.exe`. It installs for the current user
 only (no administrator password), lets you choose the folder, and adds a Start
 Menu entry and a desktop shortcut.
 

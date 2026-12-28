@@ -17,6 +17,7 @@ const {
   screen,
   session,
   shell,
+  Tray,
 } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -144,18 +145,67 @@ function isOnScreen({ x, y, width, height }) {
   return x >= area.x && y >= area.y && x + width <= area.x + area.width && y + height <= area.y + area.height;
 }
 
-function buildMenu() {
-  const openInBrowser = () =>
-    shell.openExternal(APP_URL).catch((error) => {
-      console.error(`Failed to open the site in the browser: ${error}`);
-    });
+function openInBrowser() {
+  shell.openExternal(APP_URL).catch((error) => {
+    console.error(`Failed to open the site in the browser: ${error}`);
+  });
+}
 
+/// Shows and focuses the window, restoring it if it was minimized or hidden in the tray.
+function showWindow() {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+/// Hides the window to the tray. Playback keeps running; the tray icon brings the window back.
+function hideToTray() {
+  if (!mainWindow) return;
+  writeWindowState(mainWindow);
+  mainWindow.hide();
+  if (!explainedTray) {
+    explainedTray = true;
+    new Notification({ title: 'Ostrify', body: 'Still running in the tray. Select the Ostrify icon to show the window again.' }).show();
+  }
+}
+
+/// The tray icon: brings the window back, opens the site in the browser, or quits for real.
+/// Without a tray (some desktops have none) closing the window keeps quitting the app as before.
+function createTray() {
+  if (tray) return;
+  const file = process.platform === 'win32' ? 'tray-windows.ico' : 'tray-linux.png';
+  try {
+    tray = new Tray(path.join(__dirname, 'tray', file));
+  } catch (error) {
+    console.error(`The tray icon could not be created: ${error}`);
+    tray = null;
+    return;
+  }
+  tray.setToolTip('Ostrify');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Show Ostrify', click: showWindow },
+      { label: 'Open in Browser', click: openInBrowser },
+      { type: 'separator' },
+      { label: 'Quit Ostrify', click: () => app.quit() },
+    ]),
+  );
+  tray.on('click', showWindow);
+  tray.on('double-click', showWindow);
+}
+
+function buildMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
         label: 'Ostrify',
         submenu: [
           { label: 'Open in Browser', click: openInBrowser },
+          ...(tray ? [{ label: 'Hide to Tray', accelerator: 'CmdOrCtrl+Shift+H', click: hideToTray }] : []),
           { type: 'separator' },
           { role: 'quit', label: 'Quit Ostrify' },
         ],
@@ -235,6 +285,11 @@ function watchPage(window) {
 }
 
 let mainWindow = null;
+let tray = null;
+/// Set when the app is really quitting, so closing the window is allowed then.
+let isQuitting = false;
+/// The tray note is shown once per run, not on every hide.
+let explainedTray = false;
 
 function createWindow() {
   const state = readWindowState();
@@ -247,6 +302,11 @@ function createWindow() {
     show: false,
     backgroundColor: BACKGROUND_COLOR,
     title: 'Ostrify',
+    webPreferences: {
+      // Hiding the window to the tray must not slow the page's timers: playback, queue
+      // advances and party-room sync keep working while the window is out of sight.
+      backgroundThrottling: false,
+    },
   };
   if (state && isOnScreen(state)) {
     Object.assign(options, { x: state.x, y: state.y, width: state.width, height: state.height });
@@ -271,7 +331,14 @@ function createWindow() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 500);
   });
-  window.on('close', save);
+  window.on('close', (event) => {
+    writeWindowState(window);
+    // Closing the window keeps the app playing in the tray; Quit (menu or tray) ends it for real.
+    if (!isQuitting && tray) {
+      event.preventDefault();
+      hideToTray();
+    }
+  });
   window.on('closed', () => {
     mainWindow = null;
   });
@@ -305,12 +372,13 @@ if (!app.requestSingleInstanceLock()) {
   // its shortcuts, so they carry the app's own icon and name.
   if (process.platform === 'win32') app.setAppUserModelId('us.studio314.ostrify');
 
-  app.on('second-instance', () => {
-    if (mainWindow?.isMinimized()) mainWindow.restore();
-    mainWindow?.focus();
-  });
+  app.on('second-instance', () => showWindow());
 
   app.on('web-contents-created', (_event, contents) => guardContents(contents));
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+  });
 
   app.whenReady().then(() => {
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
@@ -318,11 +386,13 @@ if (!app.requestSingleInstanceLock()) {
     });
     session.defaultSession.setPermissionCheckHandler((_contents, permission) => PERMISSIONS.has(permission));
     handleDownloads();
+    createTray();
     buildMenu();
     createWindow();
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      else showWindow();
     });
   }).catch((error) => {
     // Without a window there is nothing to show, so the app ends with the cause.

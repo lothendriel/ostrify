@@ -17,6 +17,11 @@
   <url type="homepage">https://ostrify.studio314.us/</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.2" date="2026-12-28">
+      <description>
+        <p>The window can be hidden to the tray, and closing the window hides it there instead of quitting, while playback keeps running. The tray icon shows the window again, opens the site in the browser, or quits the app.</p>
+      </description>
+    </release>
     <release version="1.1.1" date="2026-12-27">
       <description>
         <p>Saving a download, such as the account key backup, opens one save dialog. Earlier it could open two, or none that could be reached, so the file was never saved.</p>
