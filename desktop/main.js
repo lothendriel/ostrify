@@ -440,7 +440,7 @@ async function promptForUpdate(release, latest) {
       message: `Ostrify ${latest} is available`,
       detail: installable
         ? `You have Ostrify ${app.getVersion()}. Download and install ${latest} now?`
-        : `You have Ostrify ${app.getVersion()}. This copy is managed by Flatpak, so install the new version from the release page.`,
+        : `You have Ostrify ${app.getVersion()}. This copy is managed by Flatpak or a Linux package, so install the new version from the release page.`,
       buttons,
       defaultId: 0,
       cancelId: buttons.length - 1,

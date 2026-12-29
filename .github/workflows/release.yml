@@ -41,11 +41,11 @@ jobs:
             exit 1
           fi
 
-      - name: Install Wine (the Windows build stamps the .exe through it)
+      - name: Install Wine and rpmbuild (the Windows .exe and the Linux .rpm need them)
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wine wine32 wine64
+          sudo apt-get install -y --no-install-recommends wine wine32 wine64 rpm
 
       - name: Install Flatpak and the build runtimes
         run: |
@@ -59,6 +59,12 @@ jobs:
       - name: Build the AppImage
         run: packaging/appimage/build-appimage.sh
 
+      - name: Build the Debian package
+        run: packaging/deb/build-deb.sh
+
+      - name: Build the RPM package
+        run: packaging/rpm/build-rpm.sh
+
       - name: Build the Windows installer
         run: packaging/windows/build-windows.sh
 
@@ -68,7 +74,8 @@ jobs:
       - name: Generate the checksum file (the built-in updater reads it)
         run: |
           cd packaging/dist
-          sha256sum Ostrify_*_amd64.AppImage Ostrify_*_x64-setup.exe Ostrify-flatpak-x86_64-*.flatpak > SHA256SUMS.txt
+          sha256sum Ostrify_*_amd64.AppImage Ostrify_*_amd64.deb Ostrify_*_x86_64.rpm \
+            Ostrify_*_x64-setup.exe Ostrify-flatpak-x86_64-*.flatpak > SHA256SUMS.txt
 
       - name: Upload the packages to the release
         if: github.ref_type == 'tag'
@@ -80,6 +87,8 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Ostrify $version — Linux and Windows desktop app"
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
             packaging/dist/Ostrify_*_amd64.AppImage \
+            packaging/dist/Ostrify_*_amd64.deb \
+            packaging/dist/Ostrify_*_x86_64.rpm \
             packaging/dist/Ostrify_*_x64-setup.exe \
             packaging/dist/Ostrify-flatpak-x86_64-*.flatpak \
             packaging/dist/SHA256SUMS.txt

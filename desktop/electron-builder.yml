@@ -25,6 +25,8 @@ linux:
   category: AudioVideo
   icon: icons/icon.png
   executableName: ostrify
+  maintainer: Studio314 <lothendriel@protonmail.com>
+  vendor: Studio314
   # No fixed arguments in the menu entry: the AppImage's own starter keeps the
   # engine's sandbox on where the system allows it, and switches it off only
   # where the app could not start otherwise.
@@ -37,6 +39,13 @@ linux:
       Name: Ostrify
       Comment: Music & Podcasts on Nostr
       Categories: [Audio, Music, AudioVideo, Network]
+
+deb:
+  artifactName: Ostrify_${version}_amd64.${ext}
+  priority: optional
+
+rpm:
+  artifactName: Ostrify_${version}_x86_64.${ext}
 
 win:
   target:

@@ -13,6 +13,8 @@ changes.
 | --- | --- |
 | `desktop/` | The shell itself: window, menu, link handling (`main.js`), the icons, and the packaging settings |
 | `packaging/appimage/` | `build-appimage.sh` for the AppImage |
+| `packaging/deb/` | `build-deb.sh` for the Debian/Ubuntu package |
+| `packaging/rpm/` | `build-rpm.sh` for the Fedora/RHEL/openSUSE package |
 | `packaging/flatpak/` | Flatpak manifest, launcher, desktop file, metainfo and `build-flatpak.sh` |
 | `packaging/windows/` | `build-windows.sh` for the Windows installer |
 | `packaging/dist/` | Build output (not committed) |
@@ -45,9 +47,10 @@ changes.
   notes there too).
 - Checks GitHub for new releases (`Check for Updates…` in the app menu, or
   the opt-in automatic check). On Windows and as an AppImage it downloads the
-  package, verifies its SHA-256 and installs it; in the Flatpak it points to
-  the release page. The checksum is read from the release's `SHA256SUMS.txt`
-  asset, or from the checksum lines in the release notes.
+  package, verifies its SHA-256 and installs it; in the Flatpak and the
+  `.deb`/`.rpm` packages it points to the release page (those are managed by
+  a package manager). The checksum is read from the release's
+  `SHA256SUMS.txt` asset, or from the checksum lines in the release notes.
 
 ## Building
 
@@ -56,6 +59,8 @@ not used by the shell, only Node.js itself).
 
 ```sh
 packaging/appimage/build-appimage.sh   # AppImage
+packaging/deb/build-deb.sh             # Debian/Ubuntu .deb
+packaging/rpm/build-rpm.sh             # Fedora/RHEL/openSUSE .rpm
 packaging/flatpak/build-flatpak.sh     # single-file Flatpak bundle
 packaging/windows/build-windows.sh     # Windows installer
 ```
@@ -63,10 +68,19 @@ packaging/windows/build-windows.sh     # Windows installer
 Output:
 
 - `packaging/dist/Ostrify_<version>_amd64.AppImage`
+- `packaging/dist/Ostrify_<version>_amd64.deb`
+- `packaging/dist/Ostrify_<version>_x86_64.rpm`
 - `packaging/dist/Ostrify-flatpak-x86_64-<version>.flatpak`
 - `packaging/dist/Ostrify_<version>_x64-setup.exe`
 
 The version is the one in `desktop/package.json`.
+
+The `.deb` and `.rpm` packages install the app under `/opt/Ostrify` with a
+`/usr/bin/ostrify` command, a desktop entry and the icon. The `.rpm` build
+needs `rpmbuild` and `xz` (`rpm-build` and `xz` on Fedora, `rpm` and `xz-utils`
+on Debian/Ubuntu); on an immutable system run it inside a Distrobox or Toolbox
+container that has them. The `.deb` build needs `ar` from binutils (present on
+Debian/Ubuntu).
 
 The Windows installer is built on Linux as well as on Windows; no Windows
 machine is needed. On Linux the packaging tool needs Wine (9 or later): it
@@ -91,11 +105,15 @@ Linux:
 
 ```sh
 chmod +x Ostrify_1.1.4_amd64.AppImage && ./Ostrify_1.1.4_amd64.AppImage
+sudo apt install ./Ostrify_1.1.4_amd64.deb
+sudo dnf install ./Ostrify_1.1.4_x86_64.rpm
 flatpak install --user Ostrify-flatpak-x86_64-1.1.4.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built
-on, which comes from Flathub.
+on, which comes from Flathub. The `.deb` and `.rpm` packages pull in the
+system libraries the engine uses (GTK 3, NSS, libnotify, XScrnSaver,
+at-spi2 and friends) from the distribution's own repository.
 
 Windows: run `Ostrify_1.1.4_x64-setup.exe`. It installs for the current user
 only (no administrator password), lets you choose the folder, and adds a Start
@@ -128,12 +146,15 @@ commit and run:
 ```sh
 version="$(node -p "require('./desktop/package.json').version")"
 (cd packaging/dist && sha256sum "Ostrify_${version}_amd64.AppImage" \
+  "Ostrify_${version}_amd64.deb" "Ostrify_${version}_x86_64.rpm" \
   "Ostrify-flatpak-x86_64-${version}.flatpak" "Ostrify_${version}_x64-setup.exe" > SHA256SUMS.txt)
 git push
 gh release create "v$version" --target "$(git rev-parse HEAD)" \
   --title "Ostrify $version — Linux and Windows desktop app" \
   --notes-file release-notes.md \
   "packaging/dist/Ostrify_${version}_amd64.AppImage" \
+  "packaging/dist/Ostrify_${version}_amd64.deb" \
+  "packaging/dist/Ostrify_${version}_x86_64.rpm" \
   "packaging/dist/Ostrify-flatpak-x86_64-${version}.flatpak" \
   "packaging/dist/Ostrify_${version}_x64-setup.exe" \
   "packaging/dist/SHA256SUMS.txt"
@@ -143,7 +164,8 @@ gh release create "v$version" --target "$(git rev-parse HEAD)" \
 Releases page. The built-in updater in the shell reads the newest release,
 downloads the package for the system, checks it against `SHA256SUMS.txt`
 (or the checksum lines in the notes) and installs it on Windows and the
-AppImage; in the Flatpak it opens the release page. The updater only takes
+AppImage; in the Flatpak and the `.deb`/`.rpm` packages it opens the release
+page. The updater only takes
 published (not draft, not prerelease) releases, and the tag must be
 `v<version>` (for example `v1.1.4`). If the tag is pushed as well, the
 Release workflow will overwrite any files uploaded by hand.
