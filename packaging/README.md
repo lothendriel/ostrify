@@ -26,11 +26,19 @@ changes.
 - Keeps other web addresses out of the window: links to other sites, and links
   that open a new window, go to the default browser instead.
 - Asks where each download is saved, and reports when the file has been saved.
-- Shows a page with a retry button when the site cannot be loaded.
-- Remembers the position and size of the window.
+- Shows a page with a retry button when the site cannot be loaded, with a
+  button that clears the cache and tries again.
+- Remembers the position, size and zoom of the window.
+- Clears the cache from the View menu (`Clear Cache and Reload…`): cached
+  files, code caches, the auth cache and service worker data are removed; the
+  login, settings and local data (cookies, local storage, IndexedDB) stay.
+- Right-clicking in the page opens a menu with cut, copy, paste, select all,
+  undo and redo in text fields, open or copy a link, copy an image address, and
+  inspect the element.
 - Hides to the tray instead of quitting: closing the window keeps playback
   running, and the tray icon shows the window again, opens the site in the
-  browser, or quits the app (also `Hide to Tray` in the app menu).
+  browser, or quits the app (also `Hide to Tray` in the app menu). `Close to
+  Tray` in the app menu can be switched off so closing the window quits.
 - Shows `About Ostrify` in the app menu: the app version, the Electron and
   Chromium versions, and the release notes for the installed version (kept
   in `desktop/main.js` under `RELEASE_NOTES`, so a new version should add its
@@ -82,14 +90,14 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 Linux:
 
 ```sh
-chmod +x Ostrify_1.1.3_amd64.AppImage && ./Ostrify_1.1.3_amd64.AppImage
-flatpak install --user Ostrify-flatpak-x86_64-1.1.3.flatpak && flatpak run us.studio314.ostrify
+chmod +x Ostrify_1.1.4_amd64.AppImage && ./Ostrify_1.1.4_amd64.AppImage
+flatpak install --user Ostrify-flatpak-x86_64-1.1.4.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built
 on, which comes from Flathub.
 
-Windows: run `Ostrify_1.1.3_x64-setup.exe`. It installs for the current user
+Windows: run `Ostrify_1.1.4_x64-setup.exe`. It installs for the current user
 only (no administrator password), lets you choose the folder, and adds a Start
 Menu entry and a desktop shortcut.
 
@@ -137,7 +145,7 @@ downloads the package for the system, checks it against `SHA256SUMS.txt`
 (or the checksum lines in the notes) and installs it on Windows and the
 AppImage; in the Flatpak it opens the release page. The updater only takes
 published (not draft, not prerelease) releases, and the tag must be
-`v<version>` (for example `v1.1.3`). If the tag is pushed as well, the
+`v<version>` (for example `v1.1.4`). If the tag is pushed as well, the
 Release workflow will overwrite any files uploaded by hand.
 
 `flatpak update` does not upgrade an app installed from a single-file bundle,

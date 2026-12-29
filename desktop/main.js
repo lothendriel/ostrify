@@ -12,6 +12,7 @@
 const {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   Menu,
   Notification,
@@ -63,6 +64,11 @@ const ERR_ABORTED = -3;
 /// How often the page may close on its own before the app stops reopening it.
 const MAX_CRASHES_PER_MINUTE = 3;
 
+/// The zoom limits and step remembered in the settings.
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3;
+const ZOOM_STEP = 1.2;
+
 /// Whether an address belongs to the app itself.
 function isAppUrl(url) {
   try {
@@ -106,8 +112,10 @@ function loadRetryPage(window, message) {
          color: #f4f4f5; font: 18px/1.5 system-ui, sans-serif; text-align: center; }
   main { padding: 32px; max-width: 28rem; }
   h1 { font-size: 24px; margin: 0 0 8px; }
-  button { margin-top: 24px; padding: 10px 24px; font: inherit; color: #121212; background: #f4f4f5;
-           border: 0; border-radius: 8px; cursor: pointer; }
+  .buttons { margin-top: 24px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  button { padding: 10px 24px; font: inherit; color: #121212; background: #f4f4f5;
+           border: 1px solid #f4f4f5; border-radius: 8px; cursor: pointer; }
+  button.secondary { color: #f4f4f5; background: transparent; }
   button:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 4px; }
 </style>
 </head>
@@ -115,12 +123,55 @@ function loadRetryPage(window, message) {
 <main>
   <h1>Ostrify could not be opened</h1>
   <p>${message}</p>
-  <button onclick="location.replace(${JSON.stringify(START_URL)})">Try again</button>
+  <div class="buttons">
+    <button id="try-again">Try again</button>
+    <button id="clear-cache" class="secondary">Clear Cache and Try Again</button>
+  </div>
 </main>
+<script>
+  const startUrl = ${JSON.stringify(START_URL).replace(/</g, '\\u003c')};
+  document.getElementById('try-again').addEventListener('click', () => location.replace(startUrl));
+  document.getElementById('clear-cache').addEventListener('click', () => { location.href = 'ostrify-clear-cache:'; });
+</script>
 </body>
 </html>`;
   window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   if (!window.isVisible()) window.show();
+}
+
+/// Removes cached files and service worker data, then reopens the site.
+/// Cookies, local storage and IndexedDB are kept, so the login and settings stay.
+async function clearCacheAndReload(window) {
+  const ses = session.defaultSession;
+  try {
+    await ses.clearCache();
+    await ses.clearCodeCaches({});
+    await ses.clearAuthCache();
+    await ses.clearStorageData({ storages: ['serviceworkers', 'cachestorage', 'shadercache'] });
+  } catch (error) {
+    console.error(`The cache could not be cleared: ${error}`);
+  }
+  if (window && !window.isDestroyed()) {
+    window.loadURL(START_URL).catch((error) => {
+      // A failed load is reported by the retry page, which aborts this load in turn.
+      if (error && error.code === 'ERR_ABORTED') return;
+      console.error(`The site could not be opened again: ${error}`);
+    });
+  }
+}
+
+async function clearCacheFromMenu() {
+  const { response } = await showMessage({
+    type: 'question',
+    title: 'Clear Cache',
+    message: 'Clear the cache and reload Ostrify?',
+    detail: 'Cached files and service worker data are removed. Your login and settings are kept. Playback stops while the page reloads.',
+    buttons: ['Clear Cache and Reload', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response === 0) await clearCacheAndReload(mainWindow);
 }
 
 /// The window's position and size from its last use, or `null`.
@@ -200,8 +251,8 @@ function createTray() {
   tray.on('double-click', showWindow);
 }
 
-/// Settings kept beside the window state: the update preference and the
-/// version the user chose to skip.
+/// Settings kept beside the window state: the update preference, the version
+/// the user chose to skip, close-to-tray and the zoom factor.
 const SETTINGS_FILE = 'settings.json';
 
 function readSettings() {
@@ -222,12 +273,42 @@ function writeSettings(next) {
   }
 }
 
+/// The zoom factor from the last run, kept within the allowed range.
+function savedZoomFactor() {
+  const value = readSettings().zoomFactor;
+  return typeof value === 'number' && value >= ZOOM_MIN && value <= ZOOM_MAX ? value : 1;
+}
+
+function saveCurrentZoom(window) {
+  if (!window || window.isDestroyed()) return;
+  const factor = Math.round(window.webContents.getZoomFactor() * 100) / 100;
+  writeSettings({ ...readSettings(), zoomFactor: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, factor)) });
+}
+
+/// Sets the page zoom and remembers it for the next start.
+function zoomWindow(factor) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, factor));
+  mainWindow.webContents.setZoomFactor(clamped);
+  writeSettings({ ...readSettings(), zoomFactor: Math.round(clamped * 100) / 100 });
+}
+
+function currentZoomFactor() {
+  if (!mainWindow || mainWindow.isDestroyed()) return 1;
+  return mainWindow.webContents.getZoomFactor();
+}
+
 /// Where the newest release is read from. Overridable for testing only.
 const UPDATE_API_URL = process.env.OSTRIFY_UPDATE_API_URL || updater.RELEASES_API;
 let updateCheckRunning = false;
 
 /// Short release notes for each desktop version, so About works offline.
 const RELEASE_NOTES = {
+  '1.1.4': [
+    'Clear Cache and Reload in the View menu clears cached files and service worker data; the login and settings are kept.',
+    'Right-click menus offer cut, copy, paste and select all in text fields, and open or copy links.',
+    'Close to Tray can be switched off in the app menu, so closing the window quits; zoom is remembered between launches.',
+  ],
   '1.1.3': [
     'The shell no longer grants the page camera, microphone, or Web MIDI access.',
     'The desktop login dialog opens on the Bunker sign-in, since browser extensions cannot answer inside the shell.',
@@ -412,7 +493,17 @@ function buildMenu() {
         label: 'Ostrify',
         submenu: [
           { label: 'Open in Browser', click: openInBrowser },
-          ...(tray ? [{ label: 'Hide to Tray', accelerator: 'CmdOrCtrl+Shift+H', click: hideToTray }] : []),
+          ...(tray ? [
+            { label: 'Hide to Tray', accelerator: 'CmdOrCtrl+Shift+H', click: hideToTray },
+            {
+              label: 'Close to Tray',
+              type: 'checkbox',
+              checked: readSettings().closeToTray !== false,
+              click: (item) => {
+                writeSettings({ ...readSettings(), closeToTray: item.checked });
+              },
+            },
+          ] : []),
           { type: 'separator' },
           { label: 'Check for Updates…', click: () => { void checkForUpdates(true); } },
           {
@@ -433,15 +524,16 @@ function buildMenu() {
         label: 'View',
         submenu: [
           { role: 'reload', label: 'Reload' },
+          { label: 'Clear Cache and Reload…', click: () => { void clearCacheFromMenu(); } },
           { type: 'separator' },
           { role: 'back', label: 'Go Back' },
           { role: 'forward', label: 'Go Forward' },
           { type: 'separator' },
           { role: 'togglefullscreen', label: 'Toggle Full Screen' },
           { type: 'separator' },
-          { role: 'resetZoom', label: 'Actual Size' },
-          { role: 'zoomIn', label: 'Zoom In' },
-          { role: 'zoomOut', label: 'Zoom Out' },
+          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoomWindow(1) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoomWindow(currentZoomFactor() * ZOOM_STEP) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoomWindow(currentZoomFactor() / ZOOM_STEP) },
           { type: 'separator' },
           { role: 'toggleDevTools', label: 'Toggle Developer Tools' },
         ],
@@ -550,10 +642,19 @@ function createWindow() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 500);
   });
+  window.webContents.on('did-finish-load', () => {
+    const zoom = savedZoomFactor();
+    if (zoom !== 1) window.webContents.setZoomFactor(zoom);
+  });
+  window.webContents.on('zoom-changed', () => {
+    setTimeout(() => saveCurrentZoom(window), 100);
+  });
   window.on('close', (event) => {
     writeWindowState(window);
-    // Closing the window keeps the app playing in the tray; Quit (menu or tray) ends it for real.
-    if (!isQuitting && tray) {
+    saveCurrentZoom(window);
+    // Closing the window keeps the app playing in the tray unless Close to Tray is
+    // switched off; Quit (menu or tray) ends it for real.
+    if (!isQuitting && tray && readSettings().closeToTray !== false) {
       event.preventDefault();
       hideToTray();
     }
@@ -566,10 +667,48 @@ function createWindow() {
   window.loadURL(START_URL);
 }
 
+/// The menu shown by right-clicking in the page.
+function buildContextMenu(contents, params) {
+  const template = [];
+  if (params.isEditable) {
+    const flags = params.editFlags;
+    template.push(
+      { label: 'Undo', enabled: flags.canUndo, click: () => contents.undo() },
+      { label: 'Redo', enabled: flags.canRedo, click: () => contents.redo() },
+      { type: 'separator' },
+      { label: 'Cut', enabled: flags.canCut, click: () => contents.cut() },
+      { label: 'Copy', enabled: flags.canCopy, click: () => contents.copy() },
+      { label: 'Paste', enabled: flags.canPaste, click: () => contents.paste() },
+      { type: 'separator' },
+      { label: 'Select All', enabled: flags.canSelectAll, click: () => contents.selectAll() },
+    );
+  } else if (params.selectionText) {
+    template.push({ label: 'Copy', click: () => contents.copy() });
+  }
+  if (params.linkURL) {
+    if (!isAppUrl(params.linkURL)) {
+      template.push({ label: 'Open Link in Browser', click: () => keepOutOfWindow(params.linkURL) });
+    }
+    template.push({ label: 'Copy Link Address', click: () => clipboard.writeText(params.linkURL) });
+  }
+  if (params.mediaType === 'image' && params.srcURL) {
+    template.push({ label: 'Copy Image Address', click: () => clipboard.writeText(params.srcURL) });
+  }
+  if (template.length) template.push({ type: 'separator' });
+  template.push({ label: 'Inspect Element', click: () => contents.inspectElement(params.x, params.y) });
+  return Menu.buildFromTemplate(template);
+}
+
 /// Runs in every page before any of its own code: navigation stays inside the
 /// app, and nothing else can be embedded.
 function guardContents(contents) {
   contents.on('will-navigate', (event, url) => {
+    // The retry page's Clear Cache button.
+    if (url.startsWith('ostrify-clear-cache:') && contents.getURL().startsWith('data:text/html')) {
+      event.preventDefault();
+      void clearCacheAndReload(BrowserWindow.fromWebContents(contents) ?? mainWindow);
+      return;
+    }
     if (keepOutOfWindow(url)) event.preventDefault();
   });
   // Links with target="_blank" and window.open() calls.
@@ -578,6 +717,10 @@ function guardContents(contents) {
     return { action: 'deny' };
   });
   contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.on('context-menu', (_event, params) => {
+    const menu = buildContextMenu(contents, params);
+    menu.popup({ window: BrowserWindow.fromWebContents(contents) ?? undefined });
+  });
 }
 
 // Opening a second copy brings the first one forward.

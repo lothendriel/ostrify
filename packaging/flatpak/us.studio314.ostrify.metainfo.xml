@@ -17,6 +17,13 @@
   <url type="homepage">https://ostrify.studio314.us/</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.4" date="2026-12-29">
+      <description>
+        <p>Clear Cache and Reload in the View menu clears cached files and service worker data without touching the login or settings; the retry page also offers Clear Cache and Try Again.</p>
+        <p>Right-clicking opens a menu with cut, copy, paste and select all in text fields, and open or copy links.</p>
+        <p>Close to Tray can be switched off in the app menu so closing the window quits, and zoom is remembered between launches.</p>
+      </description>
+    </release>
     <release version="1.1.3" date="2026-12-28">
       <description>
         <p>The shell no longer grants the page camera, microphone, or Web MIDI access.</p>
