@@ -31,6 +31,9 @@ import { RESULTS_PER_PAGE } from "@/lib/pagination";
 
 // Upper bound on relay fetches triggered by one "load more" click.
 const MAX_LOAD_ATTEMPTS = 25;
+// Fountain pages resolve up to 16 show references each with rate-limited lookups,
+// so one Next click may only fetch a few batches.
+const MAX_FOUNTAIN_PAGE_FETCHES = 3;
 import { PageBanner } from "@/components/music/PageBanner";
 import { PageStatusBadge, type PageStatusIssue } from "@/components/music/PageStatusBadge";
 
@@ -286,8 +289,9 @@ function FountainShowsPage() {
     if (!showsQuery.hasNextPage || showsQuery.isFetchingNextPage) return;
     let count = shows.length;
     let hasMore: boolean = showsQuery.hasNextPage;
-    for (let attempts = 0; count <= page * RESULTS_PER_PAGE && hasMore && attempts < MAX_LOAD_ATTEMPTS; attempts++) {
+    for (let attempts = 0; count <= page * RESULTS_PER_PAGE && hasMore && attempts < MAX_FOUNTAIN_PAGE_FETCHES; attempts++) {
       const result = await showsQuery.fetchNextPage();
+      if (result.isFetchNextPageError) break;
       const allShows = result.data?.pages.flatMap(batch => batch.shows) ?? [];
       count = [...new Map(allShows.filter(show => show.feedUrl && show.feedGuid).map(show => [show.id, show])).values()].length;
       hasMore = Boolean(result.hasNextPage);
@@ -307,6 +311,7 @@ function FountainShowsPage() {
     {showsQuery.isLoading && !shows.length && <ShowSkeletonGrid />}
     {showsQuery.isError && !shows.length && <p role="alert" className="text-sm text-destructive">Couldn’t load Fountain shows. <button type="button" className="underline" onClick={() => void showsQuery.refetch()}>Try again</button></p>}
     {!showsQuery.isLoading && !showsQuery.isError && !shows.length && !showsQuery.hasNextPage && !showsQuery.lookupFailures.length && <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No Fountain RSS shows were found on your read relays.</div>}
+    {!showsQuery.isLoading && !showsQuery.isError && !shows.length && showsQuery.hasNextPage && <div className="rounded-xl border border-dashed p-8 text-center"><p className="text-muted-foreground">No Fountain RSS shows were found in the batches loaded so far.</p><Button type="button" variant="outline" className="mt-4" disabled={showsQuery.isFetchingNextPage} onClick={() => void nextPage()}>{showsQuery.isFetchingNextPage ? "Loading…" : "Load more Fountain shows"}</Button></div>}
     {shows.length > 0 && <>{pagination("top")}<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{visibleShows.map(show => <ShowCard key={show.id} show={show} tracks={[]} favorites={favorites.data} onToggleFavorite={(favorite, saved) => favoriteActions.toggleFavorite.mutate({ favorite, saved })} userLoggedIn={favorites.isEnabled} />)}</div>{pagination("bottom")}</>}
   </main>;
 }

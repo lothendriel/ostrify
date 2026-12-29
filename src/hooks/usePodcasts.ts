@@ -546,6 +546,7 @@ interface FountainLookupCacheEntry<T> {
 }
 
 const fountainLookupCache = new Map<string, FountainLookupCacheEntry<PodcastShow | Track | null>>();
+const fountainLookupInFlight = new Map<string, Promise<PodcastShow | Track | null>>();
 
 function readFountainLookupCache<T extends PodcastShow | Track>(key: string): { found: boolean; value?: T | null } {
   const entry = fountainLookupCache.get(key);
@@ -568,18 +569,50 @@ function writeFountainLookupCache<T extends PodcastShow | Track>(key: string, va
   }
 }
 
+function waitForLookupWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      value => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      error => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function withFountainLookupCache<T extends PodcastShow | Track>(
   key: string,
   signal: AbortSignal,
-  lookup: () => Promise<T | null>,
+  lookup: (signal: AbortSignal) => Promise<T | null>,
 ): Promise<T | null> {
   const cached = readFountainLookupCache<T>(key);
   if (cached.found) return cached.value ?? null;
 
   if (signal.aborted) throw signal.reason;
-  const value = await lookup();
-  writeFountainLookupCache(key, value);
-  return value;
+  let pending = fountainLookupInFlight.get(key);
+  if (!pending) {
+    // The shared request has its own lifetime so a page giving up doesn't cancel
+    // it for other callers or discard a result that can still be cached.
+    const sharedSignal = AbortSignal.timeout(FOUNTAIN_LOOKUP_SHARED_TIMEOUT_MS);
+    const created: Promise<PodcastShow | Track | null> = lookup(sharedSignal)
+      .then(value => {
+        writeFountainLookupCache(key, value);
+        return value;
+      })
+      .finally(() => {
+        if (fountainLookupInFlight.get(key) === created) fountainLookupInFlight.delete(key);
+      });
+    fountainLookupInFlight.set(key, created);
+    pending = created;
+  }
+  return await waitForLookupWithSignal(pending, signal) as T | null;
 }
 
 const EPISODE_GUID_RE = /^[^\s]{1,512}$/;
@@ -676,11 +709,17 @@ function podcastNextUntil(eventsByRelay: Record<string, NostrEvent[]>, kinds: nu
   }));
   return boundaries.length ? Math.max(...boundaries) : undefined;
 }
-// TEST: lower concurrency to ease rate limiting on Fountain lookups. Revert after diagnosis.
+// Keep concurrency low so a burst of lookups doesn't trigger Fountain's rate limit.
 const FOUNTAIN_SHOWS_PER_LOOKUP_BATCH = 2;
 const FOUNTAIN_MAX_REFERENCE_BATCH = 16;
+// Bound each page so a run of unresolved references returns partial progress and
+// leaves the rest for the next page instead of timing out the whole query.
+const FOUNTAIN_MAX_LOOKUP_ATTEMPTS_PER_PAGE = 24;
+const FOUNTAIN_PAGE_BUDGET_MS = 25_000;
 const FOUNTAIN_LOOKUP_TIMEOUT_MS = 10_000;
-// TEST: longer backoff between retries. Revert after diagnosis.
+// A shared lookup keeps running after a page gives up so another page can reuse it
+// and its result still lands in the cache.
+const FOUNTAIN_LOOKUP_SHARED_TIMEOUT_MS = 45_000;
 const FOUNTAIN_LOOKUP_RETRY_DELAYS_MS: readonly number[] = [3_000, 8_000];
 const FOUNTAIN_LOOKUP_CACHE_TTL_MS = 30 * 60 * 1000;
 const FOUNTAIN_LOOKUP_MISS_TTL_MS = 2 * 60 * 1000;
@@ -969,7 +1008,7 @@ async function lookupFountainEpisodeUncached(
 }
 
 async function lookupFountainEpisode(itemGuid: string, feedGuid: string | undefined, signal: AbortSignal): Promise<Track | null> {
-  return withFountainLookupCache(`${FOUNTAIN_API}:episode:${itemGuid}:${feedGuid ?? ""}`, signal, () => lookupFountainEpisodeUncached(itemGuid, feedGuid, signal));
+  return withFountainLookupCache(`${FOUNTAIN_API}:episode:${itemGuid}:${feedGuid ?? ""}`, signal, lookupSignal => lookupFountainEpisodeUncached(itemGuid, feedGuid, lookupSignal));
 }
 
 /**
@@ -1782,7 +1821,7 @@ export function useFountainShow(feedGuid: string | undefined) {
 }
 
 async function lookupFountainShow(feedGuid: string, signal: AbortSignal): Promise<PodcastShow | null> {
-  return withFountainLookupCache(`${FOUNTAIN_API}:show:${feedGuid}`, signal, () => lookupFountainShowUncached(feedGuid, signal));
+  return withFountainLookupCache(`${FOUNTAIN_API}:show:${feedGuid}`, signal, lookupSignal => lookupFountainShowUncached(feedGuid, lookupSignal));
 }
 
 function parseRssDuration(value: string): number | undefined {
@@ -2031,7 +2070,8 @@ export function useFountainPodcastShows(enabled = true) {
     initialPageParam,
     retry: 1,
     queryFn: async ({ pageParam, signal: querySignal }) => {
-      const signal = AbortSignal.any([querySignal, AbortSignal.timeout(30000)]);
+      const pageTimeoutSignal = AbortSignal.timeout(FOUNTAIN_PAGE_BUDGET_MS);
+      const pageSignal = AbortSignal.any([querySignal, pageTimeoutSignal]);
       let feedUntil = pageParam.feedUntil;
       let itemUntil = pageParam.itemUntil;
       let taggedUntil = pageParam.taggedUntil;
@@ -2043,88 +2083,118 @@ export function useFountainPodcastShows(enabled = true) {
       const shows: PodcastShow[] = [];
       const seenGuids = new Set<string>();
       const episodeCounts = new Map<string, number>();
-      const progressShowMap = new Map(progressShows.map(show => [show.id, show]));
+      const currentProgress = queryClient.getQueryData<FountainShowProgress>(progressKey);
+      const progressShowMap = new Map((currentProgress?.shows ?? progressShows).map(show => [show.id, show]));
       const progressLookupFailures: FountainShowLookupFailure[] = [];
-      queryClient.setQueryData<FountainShowProgress>(progressKey, { shows: [...progressShowMap.values()], failures: [], isResolving: true });
+      const updateProgress = (isResolving: boolean) => {
+        queryClient.setQueryData<FountainShowProgress>(progressKey, {
+          shows: [...progressShowMap.values()],
+          failures: [...progressLookupFailures],
+          isResolving,
+        });
+      };
+      updateProgress(true);
       let scanCount = 0;
+      let lookupAttempts = 0;
 
-      // Keep scanning older relay results until we find a useful batch of shows
-      // or all three independent Nostr filters have been exhausted.
-      while (shows.length < FOUNTAIN_MAX_REFERENCE_BATCH && scanCount < 5) {
-        if (!pendingFeedGuids.length) {
-          const requests = await Promise.all([
-            feedDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(feedUntil ? { until: feedUntil } : {}) }], { signal }),
-            itemDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:item:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(itemUntil ? { until: itemUntil } : {}) }], { signal }),
-            taggedDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#t": ["podcast"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(taggedUntil ? { until: taggedUntil } : {}) }], { signal }),
-          ]);
-          const [feedEvents, itemEvents, taggedEvents] = requests;
-          if (!feedEvents.length && !itemEvents.length && !taggedEvents.length) {
-            feedDone = true;
-            itemDone = true;
-            taggedDone = true;
-          }
-          const scannedEvents = [feedEvents, itemEvents, taggedEvents];
-          for (const [index, events] of scannedEvents.entries()) {
-            const oldest = events.length ? Math.min(...events.map(event => event.created_at)) : undefined;
-            const cursor = oldest !== undefined ? oldest - 1 : undefined;
-            if (index === 0) {
-              feedUntil = cursor ?? feedUntil;
-              feedDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
-            } else if (index === 1) {
-              itemUntil = cursor ?? itemUntil;
-              itemDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
-            } else {
-              taggedUntil = cursor ?? taggedUntil;
-              taggedDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
+      try {
+        // Keep scanning older relay results until we find a useful batch of shows,
+        // exhaust the three independent Nostr filters, or hit the page budget.
+        while (
+          !pageSignal.aborted
+          && shows.length < FOUNTAIN_MAX_REFERENCE_BATCH
+          && scanCount < 5
+          && lookupAttempts < FOUNTAIN_MAX_LOOKUP_ATTEMPTS_PER_PAGE
+        ) {
+          if (!pendingFeedGuids.length) {
+            let requests: [NostrEvent[], NostrEvent[], NostrEvent[]];
+            try {
+              requests = await Promise.all([
+                feedDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(feedUntil ? { until: feedUntil } : {}) }], { signal: pageSignal }),
+                itemDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:item:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(itemUntil ? { until: itemUntil } : {}) }], { signal: pageSignal }),
+                taggedDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#t": ["podcast"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(taggedUntil ? { until: taggedUntil } : {}) }], { signal: pageSignal }),
+              ]);
+            } catch (error) {
+              if (querySignal.aborted || !pageTimeoutSignal.aborted) throw error;
+              break;
             }
-            for (const event of events) {
-              const itemReference = event.tags.find(([name, value]) => name === "i" && value?.startsWith("podcast:item:guid:"))?.[1];
-              const feedReference = event.tags.find(([name, value]) => name === "i" && value?.startsWith("podcast:guid:"))?.[1];
-              const itemGuid = itemReference?.slice("podcast:item:guid:".length);
-              const feedGuid = feedReference?.slice("podcast:guid:".length);
-              if (itemGuid && feedGuid && EPISODE_GUID_RE.test(itemGuid) && EPISODE_GUID_RE.test(feedGuid)) {
-                episodeCounts.set(feedGuid, (episodeCounts.get(feedGuid) ?? 0) + 1);
+            const [feedEvents, itemEvents, taggedEvents] = requests;
+            if (!feedEvents.length && !itemEvents.length && !taggedEvents.length) {
+              feedDone = true;
+              itemDone = true;
+              taggedDone = true;
+            }
+            const scannedEvents = [feedEvents, itemEvents, taggedEvents];
+            for (const [index, events] of scannedEvents.entries()) {
+              const oldest = events.length ? Math.min(...events.map(event => event.created_at)) : undefined;
+              const cursor = oldest !== undefined ? oldest - 1 : undefined;
+              if (index === 0) {
+                feedUntil = cursor ?? feedUntil;
+                feedDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
+              } else if (index === 1) {
+                itemUntil = cursor ?? itemUntil;
+                itemDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
+              } else {
+                taggedUntil = cursor ?? taggedUntil;
+                taggedDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
               }
-              if (!feedGuid || !EPISODE_GUID_RE.test(feedGuid) || (itemGuid && itemGuid === feedGuid)) continue;
-              if (!seenGuids.has(feedGuid)) {
-                seenGuids.add(feedGuid);
-                pendingFeedGuids.push(feedGuid);
+              for (const event of events) {
+                const itemReference = event.tags.find(([name, value]) => name === "i" && value?.startsWith("podcast:item:guid:"))?.[1];
+                const feedReference = event.tags.find(([name, value]) => name === "i" && value?.startsWith("podcast:guid:"))?.[1];
+                const itemGuid = itemReference?.slice("podcast:item:guid:".length);
+                const feedGuid = feedReference?.slice("podcast:guid:".length);
+                if (itemGuid && feedGuid && EPISODE_GUID_RE.test(itemGuid) && EPISODE_GUID_RE.test(feedGuid)) {
+                  episodeCounts.set(feedGuid, (episodeCounts.get(feedGuid) ?? 0) + 1);
+                }
+                if (!feedGuid || !EPISODE_GUID_RE.test(feedGuid) || (itemGuid && itemGuid === feedGuid)) continue;
+                if (!seenGuids.has(feedGuid)) {
+                  seenGuids.add(feedGuid);
+                  pendingFeedGuids.push(feedGuid);
+                }
               }
             }
+            scanCount += 1;
           }
-          scanCount += 1;
+
+          if (!pendingFeedGuids.length) continue;
+          if (pageSignal.aborted) break;
+          const batch = pendingFeedGuids.splice(0, FOUNTAIN_SHOWS_PER_LOOKUP_BATCH);
+          lookupAttempts += batch.length;
+          const timedOutGuids: string[] = [];
+          await Promise.all(batch.map(async guid => {
+            try {
+              const show = await lookupFountainShow(guid, pageSignal);
+              if (show) {
+                const enriched = { ...show, episodeCount: episodeCounts.get(show.feedGuid ?? "") ?? 0 };
+                shows.push(enriched);
+                progressShowMap.set(enriched.id, enriched);
+                updateProgress(true);
+              }
+            } catch (error) {
+              if (querySignal.aborted) return;
+              if (pageTimeoutSignal.aborted) {
+                // The shared lookup continues in the background; keep this GUID
+                // pending so the next page can reuse its result.
+                timedOutGuids.push(guid);
+                return;
+              }
+              const failure = { guid, failure: describeFountainFailure(error) };
+              lookupFailures.push(failure);
+              progressLookupFailures.push(failure);
+            }
+            updateProgress(true);
+          }));
+          if (querySignal.aborted) throw querySignal.reason;
+          if (timedOutGuids.length) pendingFeedGuids.unshift(...timedOutGuids);
+          if (pageTimeoutSignal.aborted) break;
         }
-
-        if (!pendingFeedGuids.length) continue;
-        const batch = pendingFeedGuids.splice(0, FOUNTAIN_SHOWS_PER_LOOKUP_BATCH);
-        await Promise.all(batch.map(async guid => {
-          try {
-            const show = await lookupFountainShow(guid, signal);
-            if (show) {
-              const enriched = { ...show, episodeCount: episodeCounts.get(show.feedGuid ?? "") ?? 0 };
-              shows.push(enriched);
-              progressShowMap.set(enriched.id, enriched);
-              queryClient.setQueryData<FountainShowProgress>(progressKey, {
-                shows: [...progressShowMap.values()],
-                failures: [...progressLookupFailures],
-                isResolving: true,
-              });
-            }
-          } catch (error) {
-            if (signal.aborted) {
-              queryClient.setQueryData<FountainShowProgress>(progressKey, current => ({ shows: current?.shows ?? [], failures: current?.failures ?? [], isResolving: false }));
-              return;
-            }
-            const failure = { guid, failure: describeFountainFailure(error) };
-            lookupFailures.push(failure);
-            progressLookupFailures.push(failure);
-          }
-          queryClient.setQueryData<FountainShowProgress>(progressKey, {
-            shows: [...progressShowMap.values()],
-            failures: [...progressLookupFailures],
-            isResolving: true,
-          });
+      } catch (error) {
+        queryClient.setQueryData<FountainShowProgress>(progressKey, current => ({
+          shows: current?.shows ?? [],
+          failures: current?.failures ?? [],
+          isResolving: false,
         }));
+        throw error;
       }
 
       const deduped = new Map(shows.map(show => [show.id, show]));
@@ -2139,11 +2209,7 @@ export function useFountainPodcastShows(enabled = true) {
         taggedDone,
         pendingFeedGuids,
       } : undefined;
-      queryClient.setQueryData<FountainShowProgress>(progressKey, {
-        shows: [...progressShowMap.values()],
-        failures: [...progressLookupFailures],
-        isResolving: false,
-      });
+      updateProgress(false);
       return { shows: pageShows, nextPage, lookupFailures };
     },
     getNextPageParam: lastPage => lastPage.nextPage,

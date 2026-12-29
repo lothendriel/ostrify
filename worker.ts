@@ -80,6 +80,14 @@ const PODCAST_INDEX_API = "https://api.podcastindex.org/api/1.0";
 const PODCAST_INDEX_CACHE_PREFIX = "podcast-index:cache:";
 const FOUNTAIN_API = "https://api.fountain.fm/v1";
 const FOUNTAIN_LOOKUP_URL = `${FOUNTAIN_API}/search/lookup`;
+/**
+ * Fountain lookups are repeated on every reload and shared by many visitors.
+ * Keeping the answers in KV avoids hammering Fountain (and getting throttled)
+ * when several show or episode GUIDs are resolved at once.
+ */
+const FOUNTAIN_LOOKUP_CACHE_PREFIX = "fountain:lookup:cache:";
+const FOUNTAIN_LOOKUP_CACHE_SECONDS = 30 * 60;
+const FOUNTAIN_LOOKUP_MISS_CACHE_SECONDS = 2 * 60;
 const CONTENT_ID_RE = /^episode:id:\S{20}$/;
 const CONTENT_PATH_PREFIX = "/api/fountain/content/";
 const MAX_BODY_LENGTH = 2048;
@@ -343,6 +351,29 @@ async function writePodcastIndexCached(env: Env, key: string, value: string): Pr
     await env.AUDIO_SHARE_LINKS.put(key, value, { expirationTtl: PODCAST_INDEX_STALE_SECONDS });
   } catch {
     // A failed write only means Podcast Index is asked again on the next request.
+  }
+}
+
+async function fountainLookupCacheKey(id: string, parent: string | undefined): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${id}\n${parent ?? ""}`));
+  const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  return `${FOUNTAIN_LOOKUP_CACHE_PREFIX}${hash}`;
+}
+
+async function readFountainLookupCached(env: Env, key: string): Promise<string | undefined> {
+  try {
+    return (await env.AUDIO_SHARE_LINKS.get(key)) ?? undefined;
+  } catch {
+    // Without the store the next step simply asks Fountain.
+    return undefined;
+  }
+}
+
+async function writeFountainLookupCached(env: Env, key: string, value: string, ttlSeconds: number): Promise<void> {
+  try {
+    await env.AUDIO_SHARE_LINKS.put(key, value, { expirationTtl: ttlSeconds });
+  } catch {
+    // A failed write only means Fountain is asked again on the next request.
   }
 }
 
@@ -1163,6 +1194,10 @@ export default {
         return jsonResponse({ error: "Invalid podcast feed GUID" }, 400);
       }
 
+      const cacheKey = await fountainLookupCacheKey(id, parent);
+      const cachedText = await readFountainLookupCached(env, cacheKey);
+      if (cachedText !== undefined) return jsonTextResponse(cachedText, 200, 600, "fresh");
+
       try {
         const response = await fetch(FOUNTAIN_LOOKUP_URL, {
           method: "POST",
@@ -1171,12 +1206,27 @@ export default {
           signal: AbortSignal.timeout(10000),
         });
         if (!response.ok) {
-          return jsonResponse(
+          const errorResponse = jsonResponse(
             { error: `Fountain returned ${response.status}` },
             response.status >= 400 && response.status < 500 ? response.status : 502,
           );
+          const retryAfter = response.headers.get("Retry-After");
+          if (retryAfter) errorResponse.headers.set("Retry-After", retryAfter);
+          return errorResponse;
         }
-        return jsonResponse(await response.json() as unknown, 200);
+        const text = await response.text();
+        let ttlSeconds = FOUNTAIN_LOOKUP_CACHE_SECONDS;
+        try {
+          const body = JSON.parse(text) as unknown;
+          if (body && typeof body === "object" && !Array.isArray(body)) {
+            const hits = (body as Record<string, unknown>).hits;
+            if (Array.isArray(hits) && hits.length === 0) ttlSeconds = FOUNTAIN_LOOKUP_MISS_CACHE_SECONDS;
+          }
+        } catch {
+          return jsonResponse({ error: "Fountain returned an invalid response" }, 502);
+        }
+        await writeFountainLookupCached(env, cacheKey, text, ttlSeconds);
+        return jsonTextResponse(text, 200, 600, "miss");
       } catch {
         return jsonResponse({ error: "Fountain is temporarily unavailable" }, 502);
       }
