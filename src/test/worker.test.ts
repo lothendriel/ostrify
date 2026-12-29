@@ -217,6 +217,26 @@ describe("/api/audio-shares", () => {
     expect(await response.json()).toEqual({ error: "Audio detail link is too large" });
   });
 
+  it("rate limits invalid fallback payloads before decompression", async () => {
+    stubWorkerCrypto();
+    const { env } = mockEnv();
+    const fallbackUrl = `${APP_ORIGIN}/audio?fallback=not-valid-lzstring`;
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const response = await worker.fetch(
+        jsonPost("/api/audio-shares", JSON.stringify({ path: fallbackUrl }), { Origin: APP_ORIGIN }),
+        env,
+      );
+      expect(response.status).toBe(400);
+    }
+
+    const limited = await worker.fetch(
+      jsonPost("/api/audio-shares", JSON.stringify({ path: fallbackUrl }), { Origin: APP_ORIGIN }),
+      env,
+    );
+    expect(limited.status).toBe(429);
+  });
+
   it("creates a short link for an allowed audio detail URL", async () => {
     stubWorkerCrypto();
     const { env, put } = mockEnv();
@@ -448,6 +468,35 @@ describe("/api/proxy", () => {
 
     expect(response.status).toBe(413);
     expect(await response.json()).toEqual({ error: "Request too large" });
+  });
+
+  it("checks Content-Length and rate limit before reading a /api/proxy POST body", async () => {
+    const { env, get } = mockEnv();
+    const oversized = await worker.fetch(makeRequest(proxyPath("https://media.example.com/upload"), {
+      method: "POST",
+      headers: { "Content-Length": String(65 * 1024 + 1) },
+      body: "small",
+    }), env);
+    expect(oversized.status).toBe(413);
+    expect(get).not.toHaveBeenCalled();
+
+    const { env: limitedEnv, storedShares } = mockEnv();
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("198.51.100.10"));
+    const key = `rate:proxy:${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 32)}`;
+    storedShares.set(key, JSON.stringify({ startedAt: Math.floor(Date.now() / 1000), count: 300 }));
+    const limitedRequest = makeRequest(proxyPath("https://media.example.com/upload"), {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.10" },
+      body: "should not be read",
+    });
+    const textSpy = vi.spyOn(limitedRequest, "text");
+    const readerSpy = vi.spyOn(limitedRequest.body!, "getReader");
+
+    const limited = await worker.fetch(limitedRequest, limitedEnv);
+
+    expect(limited.status).toBe(429);
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(readerSpy).not.toHaveBeenCalled();
   });
 
   it("serves proxied HTML as a sandboxed opaque binary response", async () => {

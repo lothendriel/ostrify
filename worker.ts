@@ -224,9 +224,11 @@ async function resolvePublicHostname(hostname: string): Promise<string> {
   return ipv4;
 }
 
-async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+class BodyTooLargeError extends Error {}
+
+async function readBoundedText(response: Response | Request, maxBytes: number, tooLargeMessage = "Fountain RSS feed is too large"): Promise<string> {
   const contentLength = Number(response.headers.get("Content-Length"));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new Error("Fountain RSS feed is too large");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new BodyTooLargeError(tooLargeMessage);
   if (!response.body) return "";
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -238,7 +240,7 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
-        throw new Error("Fountain RSS feed is too large");
+        throw new BodyTooLargeError(tooLargeMessage);
       }
       chunks.push(value);
     }
@@ -469,6 +471,18 @@ function isValidCompressedFallback(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function hasAudioShareFallback(value: string, env: Env): boolean {
+  if (value.length > AUDIO_SHARE_MAX_PATH_LENGTH) return false;
+  let target: URL;
+  try {
+    target = new URL(value);
+  } catch {
+    return false;
+  }
+  if (target.username || target.password || target.hash || !isAllowedAudioShareOrigin(target.origin, env) || target.pathname !== AUDIO_DETAIL_BASE_PATH) return false;
+  return Boolean(target.searchParams.get("fallback"));
 }
 
 function isSafeAudioSharePath(value: unknown, env: Env): value is string {
@@ -714,10 +728,9 @@ async function handleProxy(request: Request, url: URL, env: Env): Promise<Respon
     return jsonResponse({ error: "A valid url parameter is required" }, 400);
   }
   if (!isSafePublicRssUrl(target)) return jsonResponse({ error: "Only public HTTPS URLs can be proxied" }, 400);
-  let body: string | undefined;
   if (request.method === "POST") {
-    body = await request.text();
-    if (body.length > PROXY_MAX_REQUEST_BYTES) return jsonResponse({ error: "Request too large" }, 413);
+    const contentLength = Number(request.headers.get("Content-Length"));
+    if (Number.isFinite(contentLength) && contentLength > PROXY_MAX_REQUEST_BYTES) return jsonResponse({ error: "Request too large" }, 413);
   }
   try {
     const limit = await proxyRateLimited(request, env);
@@ -727,6 +740,15 @@ async function handleProxy(request: Request, url: URL, env: Env): Promise<Respon
       response.headers.set(PROXY_RATE_LIMITED_HEADER, "1");
       response.headers.set("Access-Control-Expose-Headers", `Retry-After, ${PROXY_RATE_LIMITED_HEADER}`);
       return response;
+    }
+    let body: string | undefined;
+    if (request.method === "POST") {
+      try {
+        body = await readBoundedText(request, PROXY_MAX_REQUEST_BYTES, "Request too large");
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) return jsonResponse({ error: error.message }, 413);
+        throw error;
+      }
     }
     const upstream = await proxyUpstream(target, request.method, body, request.headers);
     const headers = proxyCorsHeaders(corsOrigin);
@@ -841,29 +863,48 @@ export default {
       if (!isAllowedAudioShareOrigin(requestAppOrigin, env)) return audioShareJson({ error: "Request must come from the configured app origin" }, 403);
       const responseOrigin = corsOrigin ?? requestAppOrigin;
       if (!(request.headers.get("Content-Type") ?? "").toLowerCase().includes("application/json")) return audioShareJson({ error: "Expected application/json" }, 415, responseOrigin);
-      const rawBody = await request.text();
-      if (rawBody.length > AUDIO_SHARE_MAX_PATH_LENGTH + 128) return audioShareJson({ error: "Audio detail link is too large" }, 413, responseOrigin);
+      let rawBody: string;
+      try {
+        rawBody = await readBoundedText(request, AUDIO_SHARE_MAX_PATH_LENGTH + 128, "Audio detail link is too large");
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) return audioShareJson({ error: error.message }, 413, responseOrigin);
+        throw error;
+      }
       let body: unknown;
       try {
         body = JSON.parse(rawBody) as unknown;
       } catch {
         return audioShareJson({ error: "Invalid JSON" }, 400, responseOrigin);
       }
-      if (!body || typeof body !== "object" || Array.isArray(body) || !("path" in body) || !isSafeAudioSharePath(body.path, env)) {
+      if (!body || typeof body !== "object" || Array.isArray(body) || !("path" in body) || typeof body.path !== "string") {
+        return audioShareJson({ error: "A valid allowlisted Ostrify audio detail URL is required" }, 400, responseOrigin);
+      }
+      const rateLimitResponse = () => {
+        const response = audioShareJson({ error: "Too many share links created. Please try again later." }, 429, responseOrigin);
+        response.headers.set("Retry-After", String(AUDIO_SHARE_RATE_WINDOW_SECONDS));
+        return response;
+      };
+      let rateChecked = false;
+      try {
+        // Rate-limit fallback payloads before lz-string decompression runs inside isSafeAudioSharePath.
+        if (hasAudioShareFallback(body.path, env)) {
+          rateChecked = true;
+          if (await audioShareRateLimited(request, env)) return rateLimitResponse();
+        }
+      } catch {
+        return audioShareJson({ error: "Short links are temporarily unavailable" }, 503, responseOrigin);
+      }
+      if (!isSafeAudioSharePath(body.path, env)) {
         return audioShareJson({ error: "A valid allowlisted Ostrify audio detail URL is required" }, 400, responseOrigin);
       }
       let normalizedPath: URL;
       try {
-        normalizedPath = new URL(body.path as string);
+        normalizedPath = new URL(body.path);
       } catch {
         return audioShareJson({ error: "Invalid audio detail URL" }, 400, responseOrigin);
       }
       try {
-        if (await audioShareRateLimited(request, env)) {
-          const response = audioShareJson({ error: "Too many share links created. Please try again later." }, 429, responseOrigin);
-          response.headers.set("Retry-After", String(AUDIO_SHARE_RATE_WINDOW_SECONDS));
-          return response;
-        }
+        if (!rateChecked && await audioShareRateLimited(request, env)) return rateLimitResponse();
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const code = createShareCode();
           const key = `link:${code}`;
