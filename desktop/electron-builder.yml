@@ -25,6 +25,9 @@ files:
 
 asar: true
 
+# Puts the launcher in front of the engine for the Linux packages (after-pack.js).
+afterPack: after-pack.js
+
 linux:
   target:
     - AppImage

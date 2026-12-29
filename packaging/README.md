@@ -11,7 +11,7 @@ changes.
 
 | Path | Contents |
 | --- | --- |
-| `desktop/` | The shell itself: window, menu, link handling (`main.js`), the mini-player (`mini-player.*` and `player-adapter.js`), the icons, and the packaging settings |
+| `desktop/` | The shell itself: window, menu, link handling (`main.js`), the mini-player (`mini-player.*` and `player-adapter.js`), the icons, and the packaging settings (with `after-pack.js`, which adds the Linux launcher) |
 | `packaging/appimage/` | `build-appimage.sh` for the AppImage |
 | `packaging/deb/` | `build-deb.sh` for the Debian/Ubuntu package |
 | `packaging/rpm/` | `build-rpm.sh` for the Fedora/RHEL/openSUSE package |
@@ -52,6 +52,13 @@ changes.
   is part of the shell only: it reads the site's own player bar and uses its
   controls from the outside, so the site is not changed for it and the page
   still gets no bridge. Its only bridge is to the shell's own mini-player page.
+  On Linux the packages start the shell through X11 (XWayland) when a display
+  is available, since only that path lets a window stay above others and be
+  placed in a corner; on a Wayland session without one the shell starts the
+  native way and the mini-player is an ordinary window there. Pass
+  `--ozone-platform=wayland`, or set `OSTRIFY_OZONE_PLATFORM=wayland` before
+  starting, to choose the native way yourself (`desktop/after-pack.js` and
+  `packaging/flatpak/us.studio314.ostrify` hold the rule).
 - Shows `About Ostrify` in the app menu: the app version, the Electron and
   Chromium versions, and the release notes for the installed version (kept
   in `desktop/main.js` under `RELEASE_NOTES`, so a new version should add its
@@ -87,7 +94,8 @@ Output:
 The version is the one in `desktop/package.json`.
 
 The `.deb` and `.rpm` packages install the app under `/opt/Ostrify` with a
-`/usr/bin/ostrify` command, a desktop entry and the icon. The `.rpm` build
+desktop entry and the icon; the engine is `/opt/Ostrify/ostrify.bin`, started
+through the small `/opt/Ostrify/ostrify` launcher. The `.rpm` build
 needs `rpmbuild` and `xz` (`rpm-build` and `xz` on Fedora, `rpm` and `xz-utils`
 on Debian/Ubuntu); on an immutable system run it inside a Distrobox or Toolbox
 container that has them. The `.deb` build needs `ar` from binutils (present on
@@ -115,10 +123,10 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 Linux:
 
 ```sh
-chmod +x Ostrify_1.2.0_amd64.AppImage && ./Ostrify_1.2.0_amd64.AppImage
-sudo apt install ./Ostrify_1.2.0_amd64.deb
-sudo dnf install ./Ostrify_1.2.0_x86_64.rpm
-flatpak install --user Ostrify-flatpak-x86_64-1.2.0.flatpak && flatpak run us.studio314.ostrify
+chmod +x Ostrify_1.2.1_amd64.AppImage && ./Ostrify_1.2.1_amd64.AppImage
+sudo apt install ./Ostrify_1.2.1_amd64.deb
+sudo dnf install ./Ostrify_1.2.1_x86_64.rpm
+flatpak install --user Ostrify-flatpak-x86_64-1.2.1.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built
@@ -126,7 +134,7 @@ on, which comes from Flathub. The `.deb` and `.rpm` packages pull in the
 system libraries the engine uses (GTK 3, NSS, libnotify, XScrnSaver,
 at-spi2 and friends) from the distribution's own repository.
 
-Windows: run `Ostrify_1.2.0_x64-setup.exe`. It installs for the current user
+Windows: run `Ostrify_1.2.1_x64-setup.exe`. It installs for the current user
 only (no administrator password), lets you choose the folder, and adds a Start
 Menu entry and a desktop shortcut.
 

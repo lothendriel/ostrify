@@ -2,7 +2,19 @@
 # Starts the shell inside the sandbox helper that the Electron base app
 # provides, so the page's processes stay sandboxed within the Flatpak.
 #
-# On a Wayland session the window is shown the native way, as other Flatpaks
-# are. Set ELECTRON_OZONE_PLATFORM_HINT=x11 to use the X11 path instead.
-export ELECTRON_OZONE_PLATFORM_HINT="${ELECTRON_OZONE_PLATFORM_HINT:-auto}"
+# On a Wayland session the shell starts through X11 (XWayland) when a display
+# is available: the mini-player is kept above other windows and placed in its
+# corner the X11 way, and the native Wayland way lets an app ask for neither.
+# Choose the native way by passing --ozone-platform=wayland, or by setting
+# OSTRIFY_OZONE_PLATFORM=wayland. The AppImage and the .deb and .rpm packages
+# start the same way (desktop/after-pack.js).
+chosen=0
+for arg in "$@"; do
+  case "$arg" in --ozone-platform=*) chosen=1 ;; esac
+done
+if [ "$chosen" -eq 0 ]; then
+  platform="${OSTRIFY_OZONE_PLATFORM:-}"
+  if [ -z "$platform" ] && [ -n "${DISPLAY:-}" ]; then platform=x11; fi
+  if [ -n "$platform" ]; then set -- "--ozone-platform=$platform" "$@"; fi
+fi
 exec zypak-wrapper.sh /app/electron/electron /app/ostrify "$@"

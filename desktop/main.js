@@ -703,6 +703,9 @@ let updateCheckRunning = false;
 
 /// Short release notes for each desktop version, so About works offline.
 const RELEASE_NOTES = {
+  '1.2.1': [
+    'On Linux the shell now starts through X11 (XWayland) on a Wayland session, so the mini-player stays above other windows and appears in its corner; the native Wayland way lets an app ask for neither. Pass --ozone-platform=wayland, or set OSTRIFY_OZONE_PLATFORM=wayland, to start the native way.',
+  ],
   '1.2.0': [
     'Mini-Player: a small window that stays above other windows and shows the cover, title and artist of the track, with a seek bar, previous, play or pause, next, mute and volume. It controls the player in the main window.',
     'Compact Mini-Player: a slim bar with the cover, the track, play or pause and a volume slider that opens above it. Double-click the bar, or select the arrow, to expand it.',

@@ -17,6 +17,11 @@
   <url type="homepage">https://ostrify.studio314.us/</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.1" date="2026-12-29">
+      <description>
+        <p>The shell now starts through X11 (XWayland) on a Wayland session, so the mini-player stays above other windows and appears in its corner. The native Wayland way lets an app ask for neither.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-29">
       <description>
         <p>A mini-player: a small window that stays above other windows and shows the cover, title and artist of the track, with a seek bar, previous, play or pause, next, mute and volume. It controls the player in the main window and closes without stopping the music.</p>
