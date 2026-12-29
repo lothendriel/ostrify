@@ -266,4 +266,47 @@ describe("party room sync: hosted rooms the reader would reject", () => {
       expect(readHostedRooms(ME).map(room => room.id)).toEqual([HOSTED_ID]);
     });
   });
+
+  it("does not overwrite a remote record that cannot be parsed (e.g. newer schema version)", async () => {
+    const dTag = partyRoomDTag(HOST, PHONE_ID);
+    saveJoinedRoom(ME, joinedRoom(PHONE_ID, 50));
+    remoteEvents.push({
+      id: "9".repeat(64),
+      pubkey: ME,
+      kind: PARTY_ROOM_SYNC_KIND,
+      created_at: 100,
+      tags: [["d", dTag], ["t", PARTY_ROOM_SYNC_TAG]],
+      content: JSON.stringify({ v: 2, updatedAt: 200, deleted: false }),
+      sig: "0".repeat(128),
+    });
+
+    renderSync();
+
+    await waitFor(() => {
+      expect(syncState.status).toBe("synced");
+    });
+    expect(published.map(event => event.tags[0][1])).not.toContain(dTag);
+  });
+
+  it("does not overwrite a remote record whose decryption throws", async () => {
+    const dTag = partyRoomDTag(HOST, PHONE_ID);
+    saveJoinedRoom(ME, joinedRoom(PHONE_ID, 50));
+    remoteEvents.push({
+      id: "8".repeat(64),
+      pubkey: ME,
+      kind: PARTY_ROOM_SYNC_KIND,
+      created_at: 100,
+      tags: [["d", dTag], ["t", PARTY_ROOM_SYNC_TAG]],
+      content: "ciphertext-from-future-key",
+      sig: "0".repeat(128),
+    });
+    user.signer.nip44.decrypt.mockRejectedValueOnce(new Error("decrypt failed"));
+
+    renderSync();
+
+    await waitFor(() => {
+      expect(syncState.status).toBe("synced");
+    });
+    expect(published.map(event => event.tags[0][1])).not.toContain(dTag);
+  });
 });
