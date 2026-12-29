@@ -181,6 +181,11 @@ body.mode-compact .window-actions {
   display: none;
 }
 
+/* `display: grid` above would keep the placeholder on top of the picture. */
+.artwork-fallback[hidden] {
+  display: none;
+}
+
 .artwork-fallback {
   position: absolute;
   inset: 0;
