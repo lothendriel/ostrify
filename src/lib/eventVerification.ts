@@ -75,7 +75,12 @@ export class EventVerifier {
     // Relays cannot check gift-wrap signatures because the wrap is signed by a throwaway key;
     // only the id hash is verified, matching the previous synchronous behaviour.
     if (event.kind === 1059 || event.kind === 21059) {
-      const ok = event.id === getEventHash(event);
+      let ok: boolean;
+      try {
+        ok = event.id === getEventHash(event);
+      } catch {
+        return Promise.resolve(false);
+      }
       if (ok) rememberVerified(event);
       return Promise.resolve(ok);
     }

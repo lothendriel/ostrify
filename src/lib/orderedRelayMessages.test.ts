@@ -74,6 +74,23 @@ describe('OrderedRelayMessages', () => {
     expect(dispatched).toEqual([]);
   });
 
+  it('drops an event when its verification throws synchronously and keeps going', async () => {
+    const dispatched: string[] = [];
+    const queue = new OrderedRelayMessages(
+      (event) => {
+        if (event.id === 'throws') throw new Error('sync crash');
+        return Promise.resolve(true);
+      },
+      (msg) => dispatched.push(msg[0] === 'EVENT' ? msg[2].id : msg[0]),
+    );
+
+    expect(() => queue.accept(eventMsg('sub', 'throws'))).not.toThrow();
+    queue.accept(eventMsg('sub', 'good'));
+    await flush();
+
+    expect(dispatched).toEqual(['good']);
+  });
+
   it('holds EOSE until the events before it in the same subscription are verified', async () => {
     const verdict = deferred<boolean>();
     const dispatched: string[] = [];

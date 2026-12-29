@@ -186,4 +186,46 @@ describe('EventVerifier', () => {
     worker.crash();
     await expect(verdict).resolves.toBe(true);
   });
+
+  it('resolves false instead of throwing synchronously for malformed gift wraps', async () => {
+    const worker = new FakeWorker();
+    const verifier = new EventVerifier({
+      createWorker: () => worker,
+      workerCount: 1,
+      schedule: (flush) => flush(),
+    });
+    const malformed = {
+      id: '0'.repeat(64),
+      pubkey: '0'.repeat(64),
+      sig: '0'.repeat(128),
+      kind: 1059,
+      created_at: 'not-a-number',
+      tags: 'not-an-array',
+      content: 5,
+    } as unknown as NostrEvent;
+
+    await expect(verifier.verify(malformed)).resolves.toBe(false);
+    expect(worker.posted).toHaveLength(0);
+  });
+
+  it('rejects a cache-hit triplet whose fields throw during id hashing', async () => {
+    const worker = new FakeWorker();
+    const verifier = new EventVerifier({
+      createWorker: () => worker,
+      workerCount: 1,
+      schedule: (flush) => flush(),
+    });
+    const valid = signedEvent(60);
+    const first = verifier.verify(valid);
+    worker.respond(0, [true]);
+    await expect(first).resolves.toBe(true);
+
+    const poisoned = {
+      ...valid,
+      tags: 'not-an-array',
+    } as unknown as NostrEvent;
+    const second = verifier.verify(poisoned);
+    worker.respond(1, [false]);
+    await expect(second).resolves.toBe(false);
+  });
 });

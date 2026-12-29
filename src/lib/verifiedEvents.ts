@@ -23,7 +23,11 @@ function keyFor(event: NostrEvent): string {
  * event's fields so a relay cannot reuse a verified event's id and signature with different content.
  */
 export function isVerifiedCached(event: NostrEvent): boolean {
-  return verified.has(keyFor(event)) && event.id === getEventHash(event);
+  try {
+    return verified.has(keyFor(event)) && event.id === getEventHash(event);
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -38,7 +38,11 @@ export class OrderedRelayMessages {
     }
     const entry: PendingMessage = { msg };
     if (msg[0] === 'EVENT') {
-      entry.verdict = this.verify(msg[2]).catch(() => false);
+      try {
+        entry.verdict = this.verify(msg[2]).catch(() => false);
+      } catch {
+        entry.verdict = Promise.resolve(false);
+      }
     }
     queue.push(entry);
     this.drain(subId);
