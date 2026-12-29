@@ -11,6 +11,7 @@ const tabs = [
 ] as const;
 
 const LIBRARY_ROUTES = [
+  "/library",
   "/liked",
   "/saved-albums",
   "/playlist",
@@ -19,6 +20,7 @@ const LIBRARY_ROUTES = [
   "/audiobook-library",
   "/radio-favorites",
   "/ostrify-playlist",
+  "/artists",
 ];
 
 function isLibraryRoute(pathname: string): boolean {
@@ -49,7 +51,7 @@ export function MobileBottomNav() {
             <span>{label}</span>
           </NavLink>
         ))}
-        <Link to="/liked" aria-current={libraryActive ? "page" : undefined} className={tabClass(libraryActive)}>
+        <Link to="/library" aria-current={libraryActive ? "page" : undefined} className={tabClass(libraryActive)}>
           <Library className="size-5" aria-hidden="true" />
           <span>Library</span>
         </Link>

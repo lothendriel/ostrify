@@ -7,6 +7,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - On phones, the player bar is now a single compact row showing artwork, track information, like/save, play/pause, unmute, audio-only stream controls and playback errors. Seeking, skipping, shuffle, repeat, queue, audiobook controls, zap, radio favorites and sharing remain available in the Listening Room, and the full player bar is unchanged on desktop.
 - Phones now have a bottom navigation bar for Home, Search, Library, Rooms and More. The More sheet opens the full sidebar so every destination stays reachable.
 - Chat, queue, notifications and friends activity panels fill the full height of the screen on phones, with their headers and close buttons kept clear of the top and bottom safe areas.
+- The Library tab on phones now opens a dedicated Library page listing Favorite Radio, Party Rooms, Followed Artists, Saved Music, Streams, Saved Audiobooks, Saved Podcasts and playlists, with the sidebar’s filters, sorting, playlist creation and organization tools.
 
 ## Updates — 2026-12-27
 
