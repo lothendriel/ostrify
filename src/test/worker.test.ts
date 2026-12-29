@@ -1145,4 +1145,70 @@ describe("/api/fountain/*", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "Invalid RSS feed URL" });
   });
+
+  it("serves an HTML upstream response on /api/fountain/rss as a sandboxed opaque binary response", async () => {
+    const upstreamFetch = vi.fn(async () => new Response("<html><script>alert(1)</script></html>", {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    }));
+    vi.stubGlobal("fetch", upstreamFetch);
+    const { env } = mockEnv();
+
+    const response = await worker.fetch(
+      makeRequest("/api/fountain/rss?url=https%3A%2F%2Ffeeds.fountain.fm%2FAbCdEfGhIjKlMnOpQrSt"),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(upstreamFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves RSS content type with a sandbox CSP on /api/fountain/rss", async () => {
+    const upstreamFetch = vi.fn(async () => new Response("<rss version=\"2.0\"></rss>", {
+      headers: { "Content-Type": "application/rss+xml; charset=utf-8" },
+    }));
+    vi.stubGlobal("fetch", upstreamFetch);
+    const { env } = mockEnv();
+
+    const response = await worker.fetch(
+      makeRequest("/api/fountain/rss?url=https%3A%2F%2Ffeeds.fountain.fm%2FAbCdEfGhIjKlMnOpQrSt"),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/rss+xml; charset=utf-8");
+    expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("serves an HTML upstream response on /api/fountain/rss/by-guid as a sandboxed opaque binary response", async () => {
+    const upstreamFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const target = String(input);
+      if (target.startsWith("https://api.fountain.fm/")) {
+        return new Response(JSON.stringify({
+          hits: [{ _type: "SHOW", _guid: "test-guid", info: { rss: "https://feed.example.com/feed.xml" } }],
+        }), { headers: { "Content-Type": "application/json" } });
+      }
+      if (target.startsWith("https://cloudflare-dns.com/")) {
+        const type = new URL(target).searchParams.get("type");
+        return new Response(JSON.stringify({
+          Answer: type === "A" ? [{ type: 1, data: "93.184.216.34" }] : [],
+        }), { headers: { "Content-Type": "application/dns-json" } });
+      }
+      return new Response("<svg onload=alert(1)></svg>", {
+        headers: { "Content-Type": "image/svg+xml" },
+      });
+    });
+    vi.stubGlobal("fetch", upstreamFetch);
+    const { env } = mockEnv();
+
+    const response = await worker.fetch(makeRequest("/api/fountain/rss/by-guid?guid=test-guid"), env);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
 });

@@ -1076,7 +1076,8 @@ export default {
         return new Response(fetched.body, {
           status: 200,
           headers: {
-            "Content-Type": fetched.contentType,
+            "Content-Type": proxySafeContentType(fetched.contentType),
+            "Content-Security-Policy": PROXY_CSP,
             "Access-Control-Allow-Origin": "*",
             "Cache-Control": "public, max-age=600, stale-while-revalidate=300",
             "X-Content-Type-Options": "nosniff",
