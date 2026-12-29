@@ -1,25 +1,13 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
-import { Home, Search, Music, Mic, Users, BookOpen, BarChart3, TrendingUp, ChevronDown, Radio, HardDrive } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { useDndTheme } from "@/hooks/useDndTheme";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { LibraryPanel } from "./LibraryPanel";
-
-const navItems = [
-  { to: "/", label: "Home", icon: Home, end: true },
-  { to: "/search", label: "Search", icon: Search },
-  { to: "/music", label: "Music", icon: Music },
-  { to: "/local", label: "Local Files", icon: HardDrive },
-  { to: "/radio", label: "Radio", icon: Radio },
-  { to: "/podcasts", label: "Podcasts", icon: Mic },
-  { to: "/audiobooks", label: "Audiobooks", icon: BookOpen },
-  { to: "/friends", label: "Friends", icon: Users },
-  { to: "/analytics", label: "Analytics", icon: BarChart3 },
-  { to: "/artist-dashboard", label: "Artist Stats", icon: TrendingUp },
-];
+import { navItems } from "./navigationItems";
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
