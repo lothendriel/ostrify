@@ -11,7 +11,7 @@ changes.
 
 | Path | Contents |
 | --- | --- |
-| `desktop/` | The shell itself: window, menu, link handling (`main.js`), the icons, and the packaging settings |
+| `desktop/` | The shell itself: window, menu, link handling (`main.js`), the mini-player (`mini-player.*` and `player-adapter.js`), the icons, and the packaging settings |
 | `packaging/appimage/` | `build-appimage.sh` for the AppImage |
 | `packaging/deb/` | `build-deb.sh` for the Debian/Ubuntu package |
 | `packaging/rpm/` | `build-rpm.sh` for the Fedora/RHEL/openSUSE package |
@@ -41,10 +41,21 @@ changes.
   running, and the tray icon shows the window again, opens the site in the
   browser, or quits the app (also `Hide to Tray` in the app menu). `Close to
   Tray` in the app menu can be switched off so closing the window quits.
+- Offers a mini-player (`Mini-Player` and `Compact Mini-Player` in the tray
+  menu and the app menu): a small window that stays above other windows and
+  shows the track, with a seek bar, previous, play or pause, next, mute and
+  volume. The compact one is a slim bar with a volume slider that opens above
+  it; double-click the bar to expand it. Closing the mini-player keeps the
+  music playing. It appears by itself when the window is hidden to the tray
+  while a track is loaded, and steps back when the window returns
+  (`Show Mini-Player When Hidden to Tray` switches this off). The mini-player
+  is part of the shell only: it reads the site's own player bar and uses its
+  controls from the outside, so the site is not changed for it and the page
+  still gets no bridge. Its only bridge is to the shell's own mini-player page.
 - Shows `About Ostrify` in the app menu: the app version, the Electron and
   Chromium versions, and the release notes for the installed version (kept
   in `desktop/main.js` under `RELEASE_NOTES`, so a new version should add its
-  notes there too).
+  notes there too, and in `packaging/flatpak/us.studio314.ostrify.metainfo.xml`).
 - Checks GitHub for new releases (`Check for Updates…` in the app menu, or
   the opt-in automatic check). On Windows and as an AppImage it downloads the
   package, verifies its SHA-256 and installs it; in the Flatpak and the
@@ -104,10 +115,10 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 Linux:
 
 ```sh
-chmod +x Ostrify_1.1.4_amd64.AppImage && ./Ostrify_1.1.4_amd64.AppImage
-sudo apt install ./Ostrify_1.1.4_amd64.deb
-sudo dnf install ./Ostrify_1.1.4_x86_64.rpm
-flatpak install --user Ostrify-flatpak-x86_64-1.1.4.flatpak && flatpak run us.studio314.ostrify
+chmod +x Ostrify_1.2.0_amd64.AppImage && ./Ostrify_1.2.0_amd64.AppImage
+sudo apt install ./Ostrify_1.2.0_amd64.deb
+sudo dnf install ./Ostrify_1.2.0_x86_64.rpm
+flatpak install --user Ostrify-flatpak-x86_64-1.2.0.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built
@@ -115,14 +126,15 @@ on, which comes from Flathub. The `.deb` and `.rpm` packages pull in the
 system libraries the engine uses (GTK 3, NSS, libnotify, XScrnSaver,
 at-spi2 and friends) from the distribution's own repository.
 
-Windows: run `Ostrify_1.1.4_x64-setup.exe`. It installs for the current user
+Windows: run `Ostrify_1.2.0_x64-setup.exe`. It installs for the current user
 only (no administrator password), lets you choose the folder, and adds a Start
 Menu entry and a desktop shortcut.
 
 ## Releasing
 
 1. Raise the version in `desktop/package.json` and add this version's release
-   notes under `RELEASE_NOTES` in `desktop/main.js`.
+   notes under `RELEASE_NOTES` in `desktop/main.js` and as a `<release>` entry
+   in `packaging/flatpak/us.studio314.ostrify.metainfo.xml`.
 2. Commit the changes and push the commit.
 3. Push a tag for that version:
 
@@ -132,7 +144,7 @@ git tag "v$version"
 git push origin "v$version"
 ```
 
-The Release workflow builds the three packages, writes `SHA256SUMS.txt` for
+The Release workflow builds the five packages, writes `SHA256SUMS.txt` for
 the built-in updater and publishes the GitHub Release. The tag must be `v`
 followed by the exact version in `desktop/package.json`; the workflow stops
 if they differ.
@@ -140,7 +152,7 @@ if they differ.
 The workflow can also be run by hand from the Actions page on any branch to
 test the build without publishing a release.
 
-To build and publish by hand instead, build all three packages from the
+To build and publish by hand instead, build all five packages from the
 commit and run:
 
 ```sh

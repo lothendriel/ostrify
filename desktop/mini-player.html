@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; font-src 'self'; connect-src 'none'">
+<title>Ostrify Mini-Player</title>
+<link rel="stylesheet" href="mini-player.css">
+</head>
+<body class="mode-full">
+<main id="card" class="mode-full" aria-label="Ostrify mini-player">
+  <div class="window-actions">
+    <button id="collapse" class="icon-button" type="button" aria-label="Collapse mini-player" title="Collapse">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <button id="close" class="icon-button" type="button" aria-label="Close mini-player" title="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <section class="full" aria-label="Mini-player">
+    <button id="cover" class="cover" type="button" aria-label="Open Ostrify" title="Open Ostrify">
+      <img id="artwork" alt="" referrerpolicy="no-referrer">
+      <span id="artwork-fallback" class="artwork-fallback" aria-hidden="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </span>
+    </button>
+    <button id="meta" class="meta" type="button" aria-label="Open Ostrify">
+      <span id="title" class="title"></span>
+      <span id="artist" class="artist"></span>
+    </button>
+    <div class="progress-row">
+      <span id="time-current" class="time">0:00</span>
+      <input id="seek" class="range" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek">
+      <span id="time-total" class="time">0:00</span>
+    </div>
+    <div class="controls">
+      <button id="previous" class="control" type="button" aria-label="Previous" title="Previous">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 20 9 12l10-8v16Z"/><path d="M5 19V5"/></svg>
+      </button>
+      <button id="play" class="play-button" type="button" aria-label="Play" title="Play">
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8V4Z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+      </button>
+      <button id="next" class="control" type="button" aria-label="Next" title="Next">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 4 10 8-10 8V4Z"/><path d="M19 5v14"/></svg>
+      </button>
+    </div>
+    <div class="volume-row">
+      <button id="mute" class="icon-button volume-button" type="button" data-level="high" aria-label="Mute" title="Mute">
+        <svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
+        <svg class="icon-low" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+        <svg class="icon-high" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+      </button>
+      <input id="volume" class="range volume-range" type="range" min="0" max="100" value="80" aria-label="Volume">
+    </div>
+  </section>
+
+  <section class="compact" aria-label="Compact mini-player">
+    <button id="cover-compact" class="cover-compact" type="button" aria-label="Open Ostrify" title="Open Ostrify">
+      <img id="artwork-compact" alt="" referrerpolicy="no-referrer">
+      <span id="artwork-fallback-compact" class="artwork-fallback" aria-hidden="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </span>
+    </button>
+    <button id="meta-compact" class="meta-compact" type="button" aria-label="Open Ostrify">
+      <span id="title-compact" class="title-compact"></span>
+      <span id="artist-compact" class="artist-compact"></span>
+    </button>
+    <button id="play-compact" class="play-button" type="button" aria-label="Play" title="Play">
+      <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8V4Z"/></svg>
+      <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+    </button>
+    <div id="volume-wrap" class="volume-wrap">
+      <button id="mute-compact" class="icon-button volume-button" type="button" data-level="high" aria-label="Mute" title="Mute">
+        <svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
+        <svg class="icon-low" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+        <svg class="icon-high" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+      </button>
+      <div id="volume-popover" class="volume-popover" role="group" aria-label="Volume">
+        <input id="volume-compact" class="range volume-range" type="range" min="0" max="100" value="80" aria-label="Volume">
+      </div>
+    </div>
+    <button id="expand" class="icon-button" type="button" aria-label="Expand mini-player" title="Expand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+    </button>
+    <button id="close-compact" class="icon-button" type="button" aria-label="Close mini-player" title="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </section>
+</main>
+<script src="mini-player.js"></script>
+</body>
+</html>

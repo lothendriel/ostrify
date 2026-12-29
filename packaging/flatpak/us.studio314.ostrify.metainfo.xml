@@ -17,6 +17,13 @@
   <url type="homepage">https://ostrify.studio314.us/</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.0" date="2026-12-29">
+      <description>
+        <p>A mini-player: a small window that stays above other windows and shows the cover, title and artist of the track, with a seek bar, previous, play or pause, next, mute and volume. It controls the player in the main window and closes without stopping the music.</p>
+        <p>A compact mini-player: a slim bar with the cover, the track, play or pause and a volume slider that opens above it. Double-click the bar to expand it.</p>
+        <p>The mini-player appears by itself when the window is hidden to the tray while a track is loaded, and steps back when the window returns. Show Mini-Player When Hidden to Tray, in the tray menu, switches this off.</p>
+      </description>
+    </release>
     <release version="1.1.4" date="2026-12-29">
       <description>
         <p>Clear Cache and Reload in the View menu clears cached files and service worker data without touching the login or settings; the retry page also offers Clear Cache and Try Again.</p>

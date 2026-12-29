@@ -7,13 +7,16 @@
 // The page is remote, so the shell gives it nothing: its JavaScript runs in
 // the engine's own sandbox, with no bridge to this computer. The shell only
 // provides a menu, hands external links to the default browser, asks where
-// downloads are saved, and remembers where the window was.
+// downloads are saved, remembers where the window was, and offers a mini-player
+// of its own: a small window that reads the page's player bar and drives its
+// controls from the outside, the way a listener would.
 
 const {
   app,
   BrowserWindow,
   clipboard,
   dialog,
+  ipcMain,
   Menu,
   Notification,
   screen,
@@ -24,6 +27,7 @@ const {
 const fs = require('node:fs');
 const path = require('node:path');
 const updater = require('./updater');
+const player = require('./player-adapter');
 
 /// The live Ostrify site.
 const APP_URL = 'https://ostrify.studio314.us/';
@@ -68,6 +72,32 @@ const MAX_CRASHES_PER_MINUTE = 3;
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
 const ZOOM_STEP = 1.2;
+
+/// The mini-player's two sizes, in pixels of its card. The compact bar grows
+/// while its volume slider is open, so the slider can sit above the bar.
+const MINI_PLAYER_SIZE = {
+  full: { width: 300, height: 390 },
+  compact: { width: 340, height: 64 },
+};
+/// Room left around the card for its shadow.
+const MINI_PLAYER_SHADOW = 12;
+/// Space between the mini-player and the edges of the screen.
+const MINI_PLAYER_MARGIN = 8;
+const MINI_PLAYER_POPOVER_HEIGHT = 32;
+
+/// The mini-player page may only ask for these.
+const MINI_PLAYER_COMMANDS = new Set([
+  'toggle-play',
+  'next',
+  'previous',
+  'toggle-mute',
+  'seek',
+  'volume',
+  'mode',
+  'close',
+  'open-main',
+  'popover',
+]);
 
 /// Whether an address belongs to the app itself.
 function isAppUrl(url) {
@@ -205,6 +235,7 @@ function openInBrowser() {
 }
 
 /// Shows and focuses the window, restoring it if it was minimized or hidden in the tray.
+/// The mini-player that took over while the window was away steps back.
 function showWindow() {
   if (!mainWindow) {
     createWindow();
@@ -216,6 +247,7 @@ function showWindow() {
 }
 
 /// Hides the window to the tray. Playback keeps running; the tray icon brings the window back.
+/// The mini-player takes over while the window is away when a track is loaded.
 function hideToTray() {
   if (!mainWindow) return;
   writeWindowState(mainWindow);
@@ -224,10 +256,68 @@ function hideToTray() {
     explainedTray = true;
     new Notification({ title: 'Ostrify', body: 'Still running in the tray. Select the Ostrify icon to show the window again.' }).show();
   }
+  if (showMiniPlayerWhenHidden()) void autoShowMiniPlayer();
 }
 
-/// The tray icon: brings the window back, opens the site in the browser, or quits for real.
-/// Without a tray (some desktops have none) closing the window keeps quitting the app as before.
+async function autoShowMiniPlayer() {
+  const snapshot = await player.snapshot(mainWindow);
+  // The window may have come back while the page was asked.
+  if (!snapshot || !snapshot.hasTrack) return;
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) return;
+  showMiniPlayer(null, { automatic: true });
+}
+
+/// The tray icon: brings the window back, shows the mini-player, opens the site
+/// in the browser, or quits for real. Without a tray (some desktops have none)
+/// closing the window keeps quitting the app as before.
+/// The mini-player entries, shared by the app menu and the tray menu. The
+/// automatic mini-player needs the tray, since it follows a window hidden there.
+function miniPlayerMenuItems() {
+  const items = [
+    {
+      label: 'Mini-Player',
+      type: 'checkbox',
+      checked: isMiniPlayerShownIn('full'),
+      click: () => toggleMiniPlayer('full'),
+    },
+    {
+      label: 'Compact Mini-Player',
+      type: 'checkbox',
+      checked: isMiniPlayerShownIn('compact'),
+      click: () => toggleMiniPlayer('compact'),
+    },
+  ];
+  if (tray) {
+    items.push({
+      label: 'Show Mini-Player When Hidden to Tray',
+      type: 'checkbox',
+      checked: showMiniPlayerWhenHidden(),
+      click: (item) => writeSettings({ ...readSettings(), showMiniPlayerWhenHidden: item.checked }),
+    });
+  }
+  return items;
+}
+
+function trayMenuTemplate() {
+  return [
+    { label: 'Show Ostrify', click: showWindow },
+    ...miniPlayerMenuItems(),
+    { type: 'separator' },
+    { label: 'Open in Browser', click: openInBrowser },
+    { type: 'separator' },
+    { label: 'Quit Ostrify', click: () => app.quit() },
+  ];
+}
+
+/// Applies the tray menu again after the mini-player changed. The menu that was
+/// just clicked is given a moment to close first.
+function updateTrayMenu() {
+  setTimeout(() => {
+    if (!tray) return;
+    tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
+  }, 100);
+}
+
 function createTray() {
   if (tray) return;
   const file = process.platform === 'win32' ? 'tray-windows.ico' : 'tray-linux.png';
@@ -239,20 +329,13 @@ function createTray() {
     return;
   }
   tray.setToolTip('Ostrify');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Show Ostrify', click: showWindow },
-      { label: 'Open in Browser', click: openInBrowser },
-      { type: 'separator' },
-      { label: 'Quit Ostrify', click: () => app.quit() },
-    ]),
-  );
+  tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
   tray.on('click', showWindow);
   tray.on('double-click', showWindow);
 }
 
 /// Settings kept beside the window state: the update preference, the version
-/// the user chose to skip, close-to-tray and the zoom factor.
+/// the user chose to skip, close-to-tray, the zoom factor and the mini-player.
 const SETTINGS_FILE = 'settings.json';
 
 function readSettings() {
@@ -298,12 +381,333 @@ function currentZoomFactor() {
   return mainWindow.webContents.getZoomFactor();
 }
 
+/// The mini-player: a small window of the shell's own, above every other window,
+/// that shows the track in the main window and controls it. It only talks to the
+/// shell; the site is not changed and learns nothing about it.
+
+let miniPlayerWindow = null;
+/// Whether the mini-player is shown, and whether it came up because the window
+/// was hidden to the tray (it steps back when the window returns).
+let miniPlayerShown = false;
+let miniPlayerAutoShown = false;
+/// Set once the mini-player is dragged off its corner, so it stays where it was put.
+let miniPlayerAnchored = true;
+/// Where the hand left the mini-player, for when it is shown again.
+let miniPlayerLastBounds = null;
+let miniPlayerPopoverOpen = false;
+let miniPlayerPollTimer = null;
+let miniPlayerProgrammaticMove = 0;
+/// The artwork for local tracks is a `blob:` address of the page, which this
+/// shell's own page cannot load. The last one converted to a picture is kept here.
+let miniPlayerArtwork = { source: '', data: '' };
+let miniPlayerArtworkPending = null;
+/// Set while the mini-player window is being made (see `guardContents`).
+let creatingMiniPlayerWindow = false;
+
+function miniPlayerMode() {
+  return readSettings().miniPlayerMode === 'compact' ? 'compact' : 'full';
+}
+
+function showMiniPlayerWhenHidden() {
+  return readSettings().showMiniPlayerWhenHidden !== false;
+}
+
+function isMiniPlayerShownIn(mode) {
+  return miniPlayerShown && miniPlayerMode() === mode;
+}
+
+/// Brings the mini-player up in a mode, or hides it when it is already up in
+/// that mode. Without a mode, the last mode is kept.
+function showMiniPlayer(mode, { automatic = false } = {}) {
+  if (mode) setMiniPlayerMode(mode);
+  if (!miniPlayerWindow || miniPlayerWindow.isDestroyed()) {
+    miniPlayerAnchored = true;
+    miniPlayerLastBounds = null;
+    miniPlayerPopoverOpen = false;
+    miniPlayerWindow = createMiniPlayerWindow();
+  }
+  if (!miniPlayerWindow) return;
+  miniPlayerShown = true;
+  miniPlayerAutoShown = automatic;
+  if (!miniPlayerWindow.isVisible()) miniPlayerWindow.showInactive();
+  settleMiniPlayer();
+  // Placed again once the window is up: a window shown for the first time, or
+  // shown again after being hidden, may come up wherever the desktop puts it,
+  // and the desktop may place it after the call above.
+  setTimeout(() => {
+    if (miniPlayerShown) settleMiniPlayer();
+  }, 150);
+  startMiniPlayerPoll();
+  refreshMiniPlayerMenus();
+}
+
+/// Puts the mini-player where it belongs: in its corner, or where it was left.
+function settleMiniPlayer() {
+  if (miniPlayerAnchored) placeMiniPlayer();
+  else if (miniPlayerLastBounds && isOnScreen(miniPlayerLastBounds)) setMiniPlayerBounds(miniPlayerLastBounds);
+}
+
+/// Hides the mini-player; the track keeps playing.
+function hideMiniPlayer() {
+  miniPlayerShown = false;
+  miniPlayerAutoShown = false;
+  stopMiniPlayerPoll();
+  if (miniPlayerWindow && !miniPlayerWindow.isDestroyed()) miniPlayerWindow.hide();
+  refreshMiniPlayerMenus();
+}
+
+function toggleMiniPlayer(mode) {
+  if (isMiniPlayerShownIn(mode)) hideMiniPlayer();
+  else showMiniPlayer(mode);
+}
+
+/// Switches between the card and the compact bar, and remembers it. A window
+/// that is up keeps its corner, so only the edges facing away from it move.
+function setMiniPlayerMode(mode) {
+  if (mode !== miniPlayerMode()) writeSettings({ ...readSettings(), miniPlayerMode: mode });
+  miniPlayerPopoverOpen = false;
+  if (!miniPlayerWindow || miniPlayerWindow.isDestroyed()) return;
+  miniPlayerWindow.webContents.send('mini-player-mode', mode);
+  placeMiniPlayer();
+  refreshMiniPlayerMenus();
+}
+
+/// Closes the mini-player window for good, so that the app can still end when
+/// the main window is closed.
+function closeMiniPlayerWindow() {
+  miniPlayerShown = false;
+  miniPlayerAutoShown = false;
+  stopMiniPlayerPoll();
+  if (miniPlayerWindow && !miniPlayerWindow.isDestroyed()) miniPlayerWindow.destroy();
+  miniPlayerWindow = null;
+}
+
+function refreshMiniPlayerMenus() {
+  updateTrayMenu();
+  // The application menu is set again once the menu that was clicked has closed.
+  setTimeout(buildMenu, 100);
+}
+
+function createMiniPlayerWindow() {
+  const mode = miniPlayerMode();
+  const card = MINI_PLAYER_SIZE[mode];
+  // Set while the window is made, so the guard that runs in every page knows
+  // which one this is.
+  creatingMiniPlayerWindow = true;
+  try {
+    return makeMiniPlayerWindow(mode, card);
+  } finally {
+    creatingMiniPlayerWindow = false;
+  }
+}
+
+function makeMiniPlayerWindow(mode, card) {
+  const window = new BrowserWindow({
+    width: card.width + MINI_PLAYER_SHADOW * 2,
+    height: card.height + MINI_PLAYER_SHADOW * 2,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    title: 'Ostrify Mini-Player',
+    webPreferences: {
+      preload: path.join(__dirname, 'mini-player-preload.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  window.on('closed', () => {
+    miniPlayerWindow = null;
+    miniPlayerShown = false;
+    miniPlayerAutoShown = false;
+    stopMiniPlayerPoll();
+  });
+  // Only a drag by the hand leaves the corner; the window is also resized by
+  // the shell when it changes mode or shows its volume slider.
+  window.on('moved', () => {
+    if (Date.now() - miniPlayerProgrammaticMove > 250) {
+      miniPlayerAnchored = false;
+      miniPlayerLastBounds = window.getBounds();
+    }
+  });
+  window.loadFile(path.join(__dirname, 'mini-player.html'), { query: { mode } }).catch((error) => {
+    console.error(`The mini-player could not be opened: ${error}`);
+  });
+  return window;
+}
+
+/// The screen the mini-player belongs to: the one showing the main window, or
+/// the one under the pointer when there is no window.
+function miniPlayerDisplay() {
+  if (mainWindow && !mainWindow.isDestroyed()) return screen.getDisplayMatching(mainWindow.getBounds());
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+}
+
+/// The corner the mini-player sits in: the bottom-right of the work area, above
+/// the taskbar. The card's shadow margin is left out so the card itself keeps
+/// its distance from the edges.
+function miniPlayerCorner(display) {
+  const area = display.workArea;
+  return {
+    x: area.x + area.width - MINI_PLAYER_MARGIN - MINI_PLAYER_SHADOW,
+    y: area.y + area.height - MINI_PLAYER_MARGIN - MINI_PLAYER_SHADOW,
+  };
+}
+
+/// Sizes and places the mini-player for its mode. A window the user moved keeps
+/// its bottom-right corner, where the card is, so only the top and left change.
+function placeMiniPlayer() {
+  const window = miniPlayerWindow;
+  if (!window || window.isDestroyed()) return;
+  const card = MINI_PLAYER_SIZE[miniPlayerMode()];
+  const popover = miniPlayerMode() === 'compact' && miniPlayerPopoverOpen ? MINI_PLAYER_POPOVER_HEIGHT : 0;
+  const width = card.width + MINI_PLAYER_SHADOW * 2;
+  const height = card.height + MINI_PLAYER_SHADOW * 2 + popover;
+  const display = miniPlayerDisplay();
+  const current = window.getBounds();
+  const corner = miniPlayerAnchored
+    ? miniPlayerCorner(display)
+    : { x: current.x + current.width - MINI_PLAYER_SHADOW, y: current.y + current.height - MINI_PLAYER_SHADOW };
+  const bounds = {
+    x: Math.round(corner.x - card.width - MINI_PLAYER_SHADOW),
+    y: Math.round(corner.y - card.height - MINI_PLAYER_SHADOW - popover),
+    width,
+    height,
+  };
+  if (!isOnScreen(bounds)) {
+    const reset = miniPlayerCorner(display);
+    Object.assign(bounds, {
+      x: Math.round(reset.x - card.width - MINI_PLAYER_SHADOW),
+      y: Math.round(reset.y - card.height - MINI_PLAYER_SHADOW - popover),
+    });
+    miniPlayerAnchored = true;
+  }
+  setMiniPlayerBounds(bounds);
+}
+
+/// Moves or resizes the window without that counting as a drag by the hand.
+function setMiniPlayerBounds(bounds) {
+  const window = miniPlayerWindow;
+  if (!window || window.isDestroyed()) return;
+  const current = window.getBounds();
+  if (bounds.x !== current.x || bounds.y !== current.y || bounds.width !== current.width || bounds.height !== current.height) {
+    miniPlayerProgrammaticMove = Date.now();
+    window.setBounds(bounds);
+  }
+}
+
+/// Keeps the bottom-right corner while the compact bar grows for its volume
+/// slider, so the bar stays put and the slider appears above it.
+function setMiniPlayerPopover(open) {
+  open = Boolean(open) && miniPlayerMode() === 'compact';
+  if (miniPlayerPopoverOpen === open) return;
+  miniPlayerPopoverOpen = open;
+  placeMiniPlayer();
+}
+
+function startMiniPlayerPoll() {
+  if (miniPlayerPollTimer) return;
+  const tick = async () => {
+    const snapshot = await player.snapshot(mainWindow);
+    if (!miniPlayerPollTimer) return;
+    pushMiniPlayerState(snapshot);
+    miniPlayerPollTimer = setTimeout(tick, player.POLL_INTERVAL_MS);
+  };
+  miniPlayerPollTimer = setTimeout(tick, 0);
+}
+
+function stopMiniPlayerPoll() {
+  if (miniPlayerPollTimer) clearTimeout(miniPlayerPollTimer);
+  miniPlayerPollTimer = null;
+}
+
+/// Sends the page's player to the mini-player. Artwork of a local track is
+/// fetched through the page and comes as a picture; until it is ready the
+/// mini-player shows its placeholder.
+function pushMiniPlayerState(snapshot) {
+  if (!miniPlayerWindow || miniPlayerWindow.isDestroyed() || !miniPlayerShown) return;
+  const source = snapshot && snapshot.hasTrack ? snapshot.artwork : '';
+  let state = snapshot;
+  if (source && !/^https:\/\//.test(source)) {
+    state = { ...snapshot, artwork: miniPlayerArtwork.source === source ? miniPlayerArtwork.data : '' };
+    if (miniPlayerArtwork.source !== source && !miniPlayerArtworkPending) {
+      miniPlayerArtworkPending = player
+        .artwork(mainWindow, source)
+        .then((data) => {
+          miniPlayerArtwork = { source, data };
+        })
+        .catch((error) => {
+          console.error(`The artwork could not be read: ${error}`);
+        })
+        .finally(() => {
+          miniPlayerArtworkPending = null;
+        });
+    }
+  }
+  miniPlayerWindow.webContents.send('player-state', state);
+}
+
+/// Answers the mini-player page. Only the shell's own mini-player window may
+/// ask, from its main frame, and only for known commands.
+function handleMiniPlayerCommands() {
+  ipcMain.on('mini-player-command', (event, payload) => {
+    if (!miniPlayerWindow || miniPlayerWindow.isDestroyed()) return;
+    if (event.sender !== miniPlayerWindow.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    const name = payload && typeof payload === 'object' ? payload.command : '';
+    if (typeof name !== 'string' || !MINI_PLAYER_COMMANDS.has(name)) return;
+    const value = payload.value;
+    switch (name) {
+      case 'toggle-play':
+      case 'next':
+      case 'previous':
+      case 'toggle-mute':
+        void player.command(mainWindow, name);
+        return;
+      case 'seek':
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) void player.command(mainWindow, 'seek', value);
+        return;
+      case 'volume':
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          void player.command(mainWindow, 'volume', Math.min(1, Math.max(0, value)));
+        }
+        return;
+      case 'mode':
+        setMiniPlayerMode(value === 'compact' ? 'compact' : 'full');
+        return;
+      case 'close':
+        hideMiniPlayer();
+        return;
+      case 'open-main':
+        showWindow();
+        return;
+      case 'popover':
+        setMiniPlayerPopover(value === true);
+        return;
+      default:
+    }
+  });
+}
+
 /// Where the newest release is read from. Overridable for testing only.
 const UPDATE_API_URL = process.env.OSTRIFY_UPDATE_API_URL || updater.RELEASES_API;
 let updateCheckRunning = false;
 
 /// Short release notes for each desktop version, so About works offline.
 const RELEASE_NOTES = {
+  '1.2.0': [
+    'Mini-Player: a small window that stays above other windows and shows the cover, title and artist of the track, with a seek bar, previous, play or pause, next, mute and volume. It controls the player in the main window.',
+    'Compact Mini-Player: a slim bar with the cover, the track, play or pause and a volume slider that opens above it. Double-click the bar, or select the arrow, to expand it.',
+    'The mini-player appears by itself when the window is hidden to the tray while a track is loaded, and steps back when the window returns. Show Mini-Player When Hidden to Tray switches this off.',
+  ],
   '1.1.4': [
     'Clear Cache and Reload in the View menu clears cached files and service worker data; the login and settings are kept.',
     'Right-click menus offer cut, copy, paste and select all in text fields, and open or copy links.',
@@ -504,6 +908,7 @@ function buildMenu() {
               },
             },
           ] : []),
+          ...miniPlayerMenuItems(),
           { type: 'separator' },
           { label: 'Check for Updates…', click: () => { void checkForUpdates(true); } },
           {
@@ -659,8 +1064,14 @@ function createWindow() {
       hideToTray();
     }
   });
+  window.on('show', () => {
+    // The window is back, so the mini-player that stood in for it steps aside.
+    if (miniPlayerAutoShown) hideMiniPlayer();
+  });
   window.on('closed', () => {
     mainWindow = null;
+    // There is no player left to show, and the app must still be able to end.
+    closeMiniPlayerWindow();
   });
 
   watchPage(window);
@@ -700,8 +1111,10 @@ function buildContextMenu(contents, params) {
 }
 
 /// Runs in every page before any of its own code: navigation stays inside the
-/// app, and nothing else can be embedded.
+/// app, and nothing else can be embedded. The shell's own mini-player page gets
+/// the same guards, but no right-click menu.
 function guardContents(contents) {
+  const isMiniPlayer = creatingMiniPlayerWindow;
   contents.on('will-navigate', (event, url) => {
     // The retry page's Clear Cache button.
     if (url.startsWith('ostrify-clear-cache:') && contents.getURL().startsWith('data:text/html')) {
@@ -717,6 +1130,7 @@ function guardContents(contents) {
     return { action: 'deny' };
   });
   contents.on('will-attach-webview', (event) => event.preventDefault());
+  if (isMiniPlayer) return;
   contents.on('context-menu', (_event, params) => {
     const menu = buildContextMenu(contents, params);
     menu.popup({ window: BrowserWindow.fromWebContents(contents) ?? undefined });
@@ -748,6 +1162,13 @@ if (!app.requestSingleInstanceLock()) {
     });
     session.defaultSession.setPermissionCheckHandler((_contents, permission) => PERMISSIONS.has(permission));
     handleDownloads();
+    handleMiniPlayerCommands();
+    // A screen that changed or went away must not leave the mini-player out of sight.
+    for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) {
+      screen.on(event, () => {
+        if (miniPlayerShown) placeMiniPlayer();
+      });
+    }
     createTray();
     buildMenu();
     createWindow();

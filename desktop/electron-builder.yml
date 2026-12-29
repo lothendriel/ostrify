@@ -10,10 +10,16 @@ directories:
   output: ../packaging/dist/electron-builder
   buildResources: icons
 
-# The shell has one file and no runtime dependencies.
+# The shell has no runtime dependencies: the window, the updater, and the
+# mini-player (its page, the small bridge for it, and the reader of the player).
 files:
   - main.js
   - updater.js
+  - player-adapter.js
+  - mini-player.html
+  - mini-player.css
+  - mini-player.js
+  - mini-player-preload.js
   - package.json
   - tray/**
 
