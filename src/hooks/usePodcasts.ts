@@ -2046,9 +2046,98 @@ interface FountainShowsPageParam {
   pendingFeedGuids: string[];
 }
 
+interface FountainShowsPage {
+  shows: PodcastShow[];
+  nextPage?: FountainShowsPageParam;
+  lookupFailures: FountainShowLookupFailure[];
+}
+
+// Last good first page of Fountain shows, per relay set. Keeps shows visible while
+// a refresh or pagination lookup is slow, and never shrinks a loaded page.
+const FOUNTAIN_SHOW_CACHE_PREFIX = "ostrify-fountain-shows-v1:";
+const FOUNTAIN_SHOW_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const FOUNTAIN_SHOW_CACHE_MAX_SHOWS = 200;
+
+function fountainShowsCacheKey(relayKey: string): string {
+  return `${FOUNTAIN_SHOW_CACHE_PREFIX}${relayKey}`;
+}
+
+function readCachedFountainNextPage(value: unknown): FountainShowsPageParam | undefined {
+  if (!isRecord(value)) return undefined;
+  if (typeof value.feedDone !== "boolean" || typeof value.itemDone !== "boolean" || typeof value.taggedDone !== "boolean" || !Array.isArray(value.pendingFeedGuids)) return undefined;
+  const cursor = (candidate: unknown) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0 ? candidate : undefined;
+  return {
+    feedUntil: cursor(value.feedUntil),
+    itemUntil: cursor(value.itemUntil),
+    taggedUntil: cursor(value.taggedUntil),
+    feedDone: value.feedDone,
+    itemDone: value.itemDone,
+    taggedDone: value.taggedDone,
+    pendingFeedGuids: value.pendingFeedGuids.filter((guid): guid is string => typeof guid === "string" && EPISODE_GUID_RE.test(guid)).slice(0, 256),
+  };
+}
+
+function readFountainShowsCache(relayKey: string): { savedAt: number; shows: PodcastShow[]; nextPage?: FountainShowsPageParam } | undefined {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(fountainShowsCacheKey(relayKey)) ?? "null");
+    if (!isRecord(raw) || typeof raw.savedAt !== "number" || !Array.isArray(raw.shows)) return undefined;
+    if (Date.now() - raw.savedAt > FOUNTAIN_SHOW_CACHE_MAX_AGE_MS || raw.savedAt > Date.now() + NOSTR_SHOW_FUTURE_SKEW_S * 1000) return undefined;
+    const shows: PodcastShow[] = [];
+    const seen = new Set<string>();
+    for (const value of raw.shows.slice(0, FOUNTAIN_SHOW_CACHE_MAX_SHOWS)) {
+      if (!isRecord(value) || typeof value.id !== "string" || !/^fountain:show:id:[A-Za-z0-9]{20}$/.test(value.id) || typeof value.title !== "string") continue;
+      const title = clampText(text(value.title), NOSTR_SHOW_TITLE_MAX);
+      const feedGuid = typeof value.feedGuid === "string" && EPISODE_GUID_RE.test(value.feedGuid) ? value.feedGuid : undefined;
+      const feedUrl = sanitizeUrl(typeof value.feedUrl === "string" ? value.feedUrl : undefined);
+      if (!title || !feedGuid || !feedUrl || seen.has(value.id)) continue;
+      seen.add(value.id);
+      shows.push({
+        id: value.id,
+        title,
+        image: sanitizeUrl(typeof value.image === "string" ? value.image : undefined),
+        description: clampText(typeof value.description === "string" ? value.description : undefined, NOSTR_SHOW_DESCRIPTION_MAX),
+        publisher: clampText(typeof value.publisher === "string" ? value.publisher : undefined, 200),
+        source: "fountain",
+        episodeCount: typeof value.episodeCount === "number" && Number.isFinite(value.episodeCount) ? value.episodeCount : undefined,
+        feedGuid,
+        feedUrl,
+        website: sanitizeUrl(typeof value.website === "string" ? value.website : undefined),
+      });
+    }
+    const nextPage = readCachedFountainNextPage(raw.nextPage);
+    return shows.length ? { savedAt: raw.savedAt, shows, nextPage } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeFountainShowsCache(relayKey: string, page: { savedAt: number; shows: PodcastShow[]; nextPage?: FountainShowsPageParam }): void {
+  try {
+    localStorage.setItem(fountainShowsCacheKey(relayKey), JSON.stringify({
+      savedAt: page.savedAt,
+      shows: page.shows.slice(0, FOUNTAIN_SHOW_CACHE_MAX_SHOWS).map(show => ({
+        id: show.id,
+        title: show.title,
+        image: show.image,
+        description: show.description,
+        publisher: show.publisher,
+        episodeCount: show.episodeCount,
+        feedGuid: show.feedGuid,
+        feedUrl: show.feedUrl,
+        website: show.website,
+      })),
+      nextPage: page.nextPage,
+    }));
+  } catch {
+    // Storage may be full or disabled; the cache is an optimization only.
+  }
+}
+
 /** NIP-73 show GUIDs discovered in Nostr notes, resolved to Fountain records. */
 export function useFountainPodcastShows(enabled = true) {
   const { nostr } = useNostr();
+  const { config } = useAppContext();
+  const relayKey = podcastReadRelays(config).join('|');
   const queryClient = useQueryClient();
   const [isRetryingLookups, setIsRetryingLookups] = useState(false);
   const initialPageParam: FountainShowsPageParam = {
@@ -2057,8 +2146,8 @@ export function useFountainPodcastShows(enabled = true) {
     taggedDone: false,
     pendingFeedGuids: [],
   };
-  const queryKey = ["podcast-shows", "fountain"] as const;
-  const progressKey = ["podcast-shows", "fountain", "progress"] as const;
+  const queryKey = ["podcast-shows", "fountain", relayKey] as const;
+  const progressKey = ["podcast-shows", "fountain", "progress", relayKey] as const;
   // Shows the progress another query saves; `skipToken` marks it as a query that never fetches itself.
   const progressQuery = useQuery<FountainShowProgress>({ queryKey: progressKey, queryFn: skipToken, initialData: EMPTY_SHOW_PROGRESS });
   const progress = progressQuery.data ?? EMPTY_SHOW_PROGRESS;
@@ -2069,9 +2158,28 @@ export function useFountainPodcastShows(enabled = true) {
     enabled,
     initialPageParam,
     retry: 1,
-    queryFn: async ({ pageParam, signal: querySignal }) => {
+    // Seed the first page from the last good copy so a repeat visit renders immediately.
+    initialData: () => {
+      const cached = readFountainShowsCache(relayKey);
+      if (!cached) return undefined;
+      return {
+        pages: [{ shows: cached.shows, nextPage: cached.nextPage, lookupFailures: [] }],
+        pageParams: [initialPageParam],
+      };
+    },
+    initialDataUpdatedAt: () => readFountainShowsCache(relayKey)?.savedAt,
+    queryFn: async ({ pageParam, signal: querySignal }): Promise<FountainShowsPage> => {
       const pageTimeoutSignal = AbortSignal.timeout(FOUNTAIN_PAGE_BUDGET_MS);
       const pageSignal = AbortSignal.any([querySignal, pageTimeoutSignal]);
+      const relayList = relayKey.split('|').filter(Boolean);
+      const isFirstPage = !pageParam.feedUntil && !pageParam.itemUntil && !pageParam.taggedUntil && !pageParam.feedDone && !pageParam.itemDone && !pageParam.taggedDone && pageParam.pendingFeedGuids.length === 0;
+      const existingData = queryClient.getQueryData<InfiniteData<FountainShowsPage, FountainShowsPageParam>>(queryKey);
+      const existingIndex = existingData?.pageParams.findIndex(param => JSON.stringify(param) === JSON.stringify(pageParam)) ?? -1;
+      const existingPage = existingIndex >= 0 ? existingData?.pages[existingIndex] : isFirstPage ? existingData?.pages[0] : undefined;
+      const savedPage = isFirstPage ? readFountainShowsCache(relayKey) : undefined;
+      const carriedShows = new Map<string, PodcastShow>();
+      for (const show of existingPage?.shows ?? []) carriedShows.set(show.id, show);
+      for (const show of savedPage?.shows ?? []) carriedShows.set(show.id, show);
       let feedUntil = pageParam.feedUntil;
       let itemUntil = pageParam.itemUntil;
       let taggedUntil = pageParam.taggedUntil;
@@ -2107,36 +2215,48 @@ export function useFountainPodcastShows(enabled = true) {
           && lookupAttempts < FOUNTAIN_MAX_LOOKUP_ATTEMPTS_PER_PAGE
         ) {
           if (!pendingFeedGuids.length) {
-            let requests: [NostrEvent[], NostrEvent[], NostrEvent[]];
-            try {
-              requests = await Promise.all([
-                feedDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(feedUntil ? { until: feedUntil } : {}) }], { signal: pageSignal }),
-                itemDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:item:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(itemUntil ? { until: itemUntil } : {}) }], { signal: pageSignal }),
-                taggedDone ? Promise.resolve([]) : nostr.query([{ kinds: [NOSTR_NOTE_KIND], "#t": ["podcast"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(taggedUntil ? { until: taggedUntil } : {}) }], { signal: pageSignal }),
-              ]);
-            } catch (error) {
-              if (querySignal.aborted || !pageTimeoutSignal.aborted) throw error;
-              break;
-            }
-            const [feedEvents, itemEvents, taggedEvents] = requests;
-            if (!feedEvents.length && !itemEvents.length && !taggedEvents.length) {
-              feedDone = true;
-              itemDone = true;
-              taggedDone = true;
+            const scanFilter = (filter: NostrFilter, done: boolean) => {
+              if (done) return Promise.resolve(undefined);
+              return queryPodcastRelays(nostr, relayList, [filter], pageSignal).catch(error => {
+                if (querySignal.aborted) throw error;
+                // A failed filter stays unfinished so another filter's results are still used.
+                return undefined;
+              });
+            };
+            const [feedResult, itemResult, taggedResult] = await Promise.all([
+              scanFilter({ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(feedUntil ? { until: feedUntil } : {}) }, feedDone),
+              scanFilter({ kinds: [NOSTR_NOTE_KIND], "#k": ["podcast:item:guid"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(itemUntil ? { until: itemUntil } : {}) }, itemDone),
+              scanFilter({ kinds: [NOSTR_NOTE_KIND], "#t": ["podcast"], limit: FOUNTAIN_REFERENCE_SCAN_PAGE, ...(taggedUntil ? { until: taggedUntil } : {}) }, taggedDone),
+            ]);
+            const feedEvents = feedResult?.events ?? [];
+            const itemEvents = itemResult?.events ?? [];
+            const taggedEvents = taggedResult?.events ?? [];
+            const feedIncomplete = !feedDone && (!feedResult || feedResult.incompleteRelays.length > 0);
+            const itemIncomplete = !itemDone && (!itemResult || itemResult.incompleteRelays.length > 0);
+            const taggedIncomplete = !taggedDone && (!taggedResult || taggedResult.incompleteRelays.length > 0);
+            if (!feedEvents.length && !itemEvents.length && !taggedEvents.length && (feedIncomplete || itemIncomplete || taggedIncomplete)) {
+              if (querySignal.aborted) throw querySignal.reason;
+              if (pageTimeoutSignal.aborted) break;
+              // Keep any partial results already found; only a cold empty answer is retried.
+              if (shows.length || carriedShows.size || progressShowMap.size) break;
+              // A fast empty relay must not turn a slow catalog relay into an empty catalog.
+              throw new Error("Podcast relays did not finish answering.");
             }
             const scannedEvents = [feedEvents, itemEvents, taggedEvents];
+            const incompleteFlags = [feedIncomplete, itemIncomplete, taggedIncomplete];
             for (const [index, events] of scannedEvents.entries()) {
               const oldest = events.length ? Math.min(...events.map(event => event.created_at)) : undefined;
               const cursor = oldest !== undefined ? oldest - 1 : undefined;
+              const done = events.length ? events.length < FOUNTAIN_REFERENCE_SCAN_PAGE && !incompleteFlags[index] : !incompleteFlags[index];
               if (index === 0) {
                 feedUntil = cursor ?? feedUntil;
-                feedDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
+                feedDone = done;
               } else if (index === 1) {
                 itemUntil = cursor ?? itemUntil;
-                itemDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
+                itemDone = done;
               } else {
                 taggedUntil = cursor ?? taggedUntil;
-                taggedDone = events.length < FOUNTAIN_REFERENCE_SCAN_PAGE;
+                taggedDone = done;
               }
               for (const event of events) {
                 const itemReference = event.tags.find(([name, value]) => name === "i" && value?.startsWith("podcast:item:guid:"))?.[1];
@@ -2197,8 +2317,8 @@ export function useFountainPodcastShows(enabled = true) {
         throw error;
       }
 
-      const deduped = new Map(shows.map(show => [show.id, show]));
-      const pageShows = [...deduped.values()].sort((a, b) => a.title.localeCompare(b.title));
+      for (const show of shows) carriedShows.set(show.id, show);
+      const pageShows = [...carriedShows.values()].sort((a, b) => a.title.localeCompare(b.title));
       const hasMore = pendingFeedGuids.length > 0 || !feedDone || !itemDone || !taggedDone;
       const nextPage: FountainShowsPageParam | undefined = hasMore ? {
         feedUntil,
@@ -2209,6 +2329,9 @@ export function useFountainPodcastShows(enabled = true) {
         taggedDone,
         pendingFeedGuids,
       } : undefined;
+      if (isFirstPage && pageShows.length > 0) {
+        writeFountainShowsCache(relayKey, { savedAt: Date.now(), shows: pageShows, nextPage });
+      }
       updateProgress(false);
       return { shows: pageShows, nextPage, lookupFailures };
     },
