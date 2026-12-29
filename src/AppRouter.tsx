@@ -26,6 +26,7 @@ const FreshOnNostrPage = lazy(() => import("./pages/FreshOnNostrPage"));
 const PlaylistPage = lazy(() => import("./pages/PlaylistPage"));
 const PublicMusicPlaylistPage = lazy(() => import("./pages/PublicMusicPlaylistPage"));
 const SavedMusicPage = lazy(() => import("./pages/LikedSongs"));
+const LibraryPage = lazy(() => import("./pages/LibraryPage"));
 const StreamsLibraryPage = lazy(() => import("./pages/StreamsLibraryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const PairDevicePage = lazy(() => import("./pages/PairDevicePage"));
@@ -133,6 +134,7 @@ export function AppRouter() {
                     <Route path="/category/:id/albums" element={<CategoryCollectionsPage type="albums" />} />
                     <Route path="/playlist/:id" element={<PlaylistPage />} />
                     <Route path="/ostrify-playlist/:pubkey" element={<PublicMusicPlaylistPage />} />
+                    <Route path="/library" element={<LibraryPage />} />
                     <Route path="/liked" element={<SavedMusicPage section="songs" />} />
                     <Route path="/streams" element={<StreamsLibraryPage />} />
                     <Route path="/tunestr-library" element={<Navigate to="/streams" replace />} />
