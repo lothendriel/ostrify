@@ -222,9 +222,11 @@ export function planLocalRooms(
 export function recordsToPublish(
   local: Map<string, PartyRoomSyncRecord>,
   remote: Map<string, PartyRoomSyncRecord>,
+  skipDTags?: ReadonlySet<string>,
 ): Array<{ dTag: string; record: PartyRoomSyncRecord }> {
   const out: Array<{ dTag: string; record: PartyRoomSyncRecord }> = [];
   for (const [dTag, record] of local) {
+    if (skipDTags?.has(dTag)) continue;
     const other = remote.get(dTag);
     if (!other) {
       out.push({ dTag, record });
