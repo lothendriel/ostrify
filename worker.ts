@@ -82,12 +82,14 @@ const FOUNTAIN_API = "https://api.fountain.fm/v1";
 const FOUNTAIN_LOOKUP_URL = `${FOUNTAIN_API}/search/lookup`;
 /**
  * Fountain lookups are repeated on every reload and shared by many visitors.
- * Keeping the answers in KV avoids hammering Fountain (and getting throttled)
- * when several show or episode GUIDs are resolved at once.
+ * Keeping short-lived answers in the Workers edge cache (and a bounded isolate
+ * memory cache) avoids hammering Fountain without spending the tiny free-tier
+ * KV read/write budget on every show and episode GUID.
  */
-const FOUNTAIN_LOOKUP_CACHE_PREFIX = "fountain:lookup:cache:";
+const FOUNTAIN_LOOKUP_CACHE_PATH = "/__ostrify-cache/fountain-lookup/";
 const FOUNTAIN_LOOKUP_CACHE_SECONDS = 30 * 60;
 const FOUNTAIN_LOOKUP_MISS_CACHE_SECONDS = 2 * 60;
+const FOUNTAIN_LOOKUP_MEMORY_CACHE_MAX_ENTRIES = 500;
 const CONTENT_ID_RE = /^episode:id:\S{20}$/;
 const CONTENT_PATH_PREFIX = "/api/fountain/content/";
 const MAX_BODY_LENGTH = 2048;
@@ -354,26 +356,86 @@ async function writePodcastIndexCached(env: Env, key: string, value: string): Pr
   }
 }
 
-async function fountainLookupCacheKey(id: string, parent: string | undefined): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${id}\n${parent ?? ""}`));
-  const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  return `${FOUNTAIN_LOOKUP_CACHE_PREFIX}${hash}`;
+interface FountainLookupCacheKey {
+  memoryKey: string;
+  cacheRequest: Request;
 }
 
-async function readFountainLookupCached(env: Env, key: string): Promise<string | undefined> {
+interface FountainLookupMemoryEntry {
+  text: string;
+  expiresAt: number;
+}
+
+const fountainLookupMemoryCache = new Map<string, FountainLookupMemoryEntry>();
+
+function defaultEdgeCache(): Cache | undefined {
+  if (typeof caches === "undefined") return undefined;
+  return (caches as CacheStorage & { default?: Cache }).default;
+}
+
+function readFountainLookupMemoryCache(key: string): string | undefined {
+  const entry = fountainLookupMemoryCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    fountainLookupMemoryCache.delete(key);
+    return undefined;
+  }
+  return entry.text;
+}
+
+function writeFountainLookupMemoryCache(key: string, text: string, ttlSeconds: number): void {
+  fountainLookupMemoryCache.delete(key);
+  fountainLookupMemoryCache.set(key, { text, expiresAt: Date.now() + ttlSeconds * 1000 });
+  while (fountainLookupMemoryCache.size > FOUNTAIN_LOOKUP_MEMORY_CACHE_MAX_ENTRIES) {
+    const oldestKey = fountainLookupMemoryCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    fountainLookupMemoryCache.delete(oldestKey);
+  }
+}
+
+async function fountainLookupCacheKey(id: string, parent: string | undefined, origin: string): Promise<FountainLookupCacheKey> {
+  const memoryKey = `${id}\n${parent ?? ""}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(memoryKey));
+  const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  return {
+    memoryKey,
+    cacheRequest: new Request(new URL(`${FOUNTAIN_LOOKUP_CACHE_PATH}${hash}`, origin).toString(), { method: "GET" }),
+  };
+}
+
+async function readFountainLookupCached(key: FountainLookupCacheKey): Promise<string | undefined> {
+  const memory = readFountainLookupMemoryCache(key.memoryKey);
+  if (memory !== undefined) return memory;
+  const cache = defaultEdgeCache();
+  if (!cache) return undefined;
   try {
-    return (await env.AUDIO_SHARE_LINKS.get(key)) ?? undefined;
+    const cached = await cache.match(key.cacheRequest);
+    if (!cached) return undefined;
+    const parsed: unknown = await cached.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const entry = parsed as Record<string, unknown>;
+    if (typeof entry.expiresAt !== "number" || typeof entry.text !== "string" || entry.expiresAt <= Date.now()) return undefined;
+    writeFountainLookupMemoryCache(key.memoryKey, entry.text, Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 1000)));
+    return entry.text;
   } catch {
-    // Without the store the next step simply asks Fountain.
+    // Without the edge cache the next step simply asks Fountain.
     return undefined;
   }
 }
 
-async function writeFountainLookupCached(env: Env, key: string, value: string, ttlSeconds: number): Promise<void> {
+async function writeFountainLookupCached(key: FountainLookupCacheKey, value: string, ttlSeconds: number): Promise<void> {
+  writeFountainLookupMemoryCache(key.memoryKey, value, ttlSeconds);
+  const cache = defaultEdgeCache();
+  if (!cache) return;
   try {
-    await env.AUDIO_SHARE_LINKS.put(key, value, { expirationTtl: ttlSeconds });
+    await cache.put(key.cacheRequest, new Response(JSON.stringify({ expiresAt: Date.now() + ttlSeconds * 1000, text: value }), {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, max-age=${ttlSeconds}`,
+      },
+    }));
   } catch {
-    // A failed write only means Fountain is asked again on the next request.
+    // A failed edge-cache write only means Fountain is asked again on the next request.
   }
 }
 
@@ -1194,8 +1256,8 @@ export default {
         return jsonResponse({ error: "Invalid podcast feed GUID" }, 400);
       }
 
-      const cacheKey = await fountainLookupCacheKey(id, parent);
-      const cachedText = await readFountainLookupCached(env, cacheKey);
+      const cacheKey = await fountainLookupCacheKey(id, parent, url.origin);
+      const cachedText = await readFountainLookupCached(cacheKey);
       if (cachedText !== undefined) return jsonTextResponse(cachedText, 200, 600, "fresh");
 
       try {
@@ -1225,7 +1287,7 @@ export default {
         } catch {
           return jsonResponse({ error: "Fountain returned an invalid response" }, 502);
         }
-        await writeFountainLookupCached(env, cacheKey, text, ttlSeconds);
+        await writeFountainLookupCached(cacheKey, text, ttlSeconds);
         return jsonTextResponse(text, 200, 600, "miss");
       } catch {
         return jsonResponse({ error: "Fountain is temporarily unavailable" }, 502);

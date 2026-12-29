@@ -1159,6 +1159,27 @@ describe("/api/fountain/*", () => {
     expect(await response.json()).toEqual({ error: "A valid podcast feed or item GUID is required" });
   });
 
+  it("answers repeated Fountain lookups from the edge cache without using KV", async () => {
+    const { env, get, put } = mockEnv();
+    const upstreamFetch = vi.fn(async () => new Response(JSON.stringify({
+      hits: [{ _type: "SHOW", _guid: "fountain-cache-test", info: { title: "Cached Show" } }],
+    }), { headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", upstreamFetch);
+    const body = JSON.stringify({ id: "podcast:guid:fountain-cache-test" });
+
+    const first = await worker.fetch(jsonPost("/api/fountain/lookup", body), env);
+    const second = await worker.fetch(jsonPost("/api/fountain/lookup", body), env);
+
+    expect(first.status).toBe(200);
+    expect(first.headers.get("X-Ostrify-Cache")).toBe("miss");
+    expect(second.status).toBe(200);
+    expect(second.headers.get("X-Ostrify-Cache")).toBe("fresh");
+    expect(await second.json()).toEqual(await first.json());
+    expect(upstreamFetch).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it("allows only GET for Fountain RSS", async () => {
     const { env } = mockEnv();
 
