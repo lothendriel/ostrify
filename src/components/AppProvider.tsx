@@ -24,7 +24,7 @@ const SEASON_ART: Record<Season, Record<string, string>> = {
     '--december-art': 'url("/images/december-night.webp")',
     '--december-garland': 'url("/images/december-garland.webp")',
     '--december-bow': 'url("/images/december-bow.webp")',
-    '--december-player': 'url("/images/december-player.png")',
+    '--december-player': 'url("/images/december-player.webp")',
   },
   valentines: {
     '--valentines-art': 'url("/images/valentines-sunset.webp")',

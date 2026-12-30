@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-30
+
+- Home-page images are about half the size they were. The December decorations are stored at the size they are shown, and the genre backgrounds and the December night scene use a leaner encoding.
+
 ## Updates — 2026-12-29
 
 - Release notifications now open the release. When a followed artist publishes a new track on Nostr or Wavlake, or a followed Tuniverse show publishes a new episode, the notification names the track or episode, and selecting the notification opens that item on its audio page; the artist's name still opens the artist page. Notifications saved before this change keep opening the artist page.
