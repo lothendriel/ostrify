@@ -358,7 +358,7 @@ const PALETTE_ASSETS: Partial<Record<ColorTheme, { art?: string; header?: string
   vinyl: { header: '/images/vinyl-header.webp' },
   'stained-glass': { art: '/palettes/stained-glass.webp', header: '/palettes/stained-glass.webp' },
   // The tabletop artwork is the content header on every page, not only on Home.
-  dnd: { art: '/palettes/dnd-player-source.png', header: '/palettes/dnd-main-bg.png', playerArt: '/palettes/dnd-player-bg.png' },
+  dnd: { art: '/palettes/dnd-player-source.webp', header: '/palettes/dnd-main-bg.webp', playerArt: '/palettes/dnd-player-bg.webp' },
 };
 
 /**

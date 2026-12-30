@@ -68,7 +68,7 @@ function PlayerPlayButton({ isPlaying, disabled, title, isValentines, isDnd, onT
           <Heart aria-hidden="true" className="valentines-player-fill pointer-events-none absolute inset-0 size-full" />
           <img src="/images/valentines-heart.webp" alt="" aria-hidden="true" className="valentines-player-heart pointer-events-none absolute inset-0 size-full object-contain" />
         </>}
-        {isDnd && <img src="/palettes/dnd-d20.png" alt="" aria-hidden="true" className="dnd-player-die pointer-events-none absolute inset-0 m-auto size-12" />}
+        {isDnd && <img src="/palettes/dnd-d20.webp" alt="" aria-hidden="true" className="dnd-player-die pointer-events-none absolute inset-0 m-auto size-12" />}
         {isPlaying ? <Pause className={cn("size-5 fill-current", isDnd && "hidden")} /> : isDnd ? null : <SeasonalPlayIcon />}
       </Button>
     </span>

@@ -42,11 +42,11 @@ const SEASON_MONTHS: Record<string, string> = {
 
 /** Real app screenshots of each holiday look, shown as store thumbnails when available. */
 const THUMBNAILS: Partial<Record<string, string>> = {
-  halloween: '/holiday-thumbnails/halloween.jpg',
-  thanksgiving: '/holiday-thumbnails/thanksgiving.jpg',
-  christmas: '/holiday-thumbnails/christmas.jpg',
-  valentines: '/holiday-thumbnails/valentines.jpg',
-  dnd: '/holiday-thumbnails/dnd.png',
+  halloween: '/holiday-thumbnails/halloween.webp',
+  thanksgiving: '/holiday-thumbnails/thanksgiving.webp',
+  christmas: '/holiday-thumbnails/christmas.webp',
+  valentines: '/holiday-thumbnails/valentines.webp',
+  dnd: '/holiday-thumbnails/dnd.webp',
 };
 
 /** Only a plain Lightning invoice is linked, so unexpected provider output is never placed in a link. */
