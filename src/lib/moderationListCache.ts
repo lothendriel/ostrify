@@ -56,8 +56,8 @@ export interface ModerationListResult {
  *
  * `answered` counts relays that responded now; `fresh` is the same set (kept for clarity
  * at call sites); `covered` counts relays that answered now OR had unexpired cached data.
- * Editors should require `covered === total` before publishing a full list, and syncs
- * should only apply when `covered > 0`.
+ * Editors proceed as long as at least one relay answered, and syncs apply when
+ * `covered > 0`, so one unreachable relay never blocks moderation or state updates.
  */
 export async function fetchModerationLists(
   scope: string,

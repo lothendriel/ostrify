@@ -66,7 +66,8 @@ export function useAudiobookTakedownSync(): void {
   useEffect(() => {
     // A relay outage must not clear the store: when no relay answered the lists are
     // empty, and applying them would reopen every taken-down book until relays recover.
-    if (result && result.covered === result.total && result.total > 0) applyTakedownLists(queryClient, result.lists);
+    // A single unreachable relay must not stop the remaining relays' lists from applying.
+    if (result && result.covered > 0) applyTakedownLists(queryClient, result.lists);
   }, [result, queryClient]);
 }
 
@@ -92,8 +93,9 @@ export function useAudiobookTakedownEditor() {
     mutationFn: async ({ catalogId, action }: { catalogId: string; action: BlocklistEntry['action'] }) => {
       if (!user || !isBlocklistModerator(user.pubkey)) throw new Error('Only the moderators can take audiobooks down.');
       // Read the latest lists first so this write doesn't drop entries from another device.
-      const { lists, answered, fresh, total } = await fetchTakedownLists(nostr, relays);
-      if (fresh < total) throw new Error(`Only ${fresh} of ${total} relays responded with current data; the takedown list may be incomplete. Try again when all relays are reachable.`);
+      // Use the relays that answered (plus fresh cache data); one unreachable relay must not
+      // prevent a moderator from taking a book down.
+      const { lists, answered } = await fetchTakedownLists(nostr, relays);
       if (!answered) throw new Error('No relay responded, so the takedown list could not be updated. Try again.');
       const entries = new Map(lists.find(list => list.pubkey === user.pubkey)?.entries);
       entries.set(catalogId, { action, at: Math.floor(Date.now() / 1000) });
