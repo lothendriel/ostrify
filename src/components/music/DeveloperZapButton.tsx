@@ -8,6 +8,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useInvoiceExpired } from "@/hooks/useInvoiceExpired";
 import { useInvoiceSettled } from "@/hooks/useInvoiceSettled";
 import { invoiceExpiresAt } from "@/lib/bolt11";
+import { withTimeout, ZAP_SIGN_TIMEOUT_MS } from "@/lib/browserWallet";
 import { requestLnurlInvoice } from "@/lib/lnurlInvoice";
 import { lnurlToUrl, resolveLnurlPay } from "@/lib/lnurlPay";
 import { celebratePayment } from "@/lib/zapCelebration";
@@ -99,17 +100,21 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
           const lnurlUrl = lnurlToUrl({ lud16: DEVELOPER_LIGHTNING_ADDRESS });
           const lnurl = lnurlUrl ? bech32.encode("lnurl", bech32.toWords(new TextEncoder().encode(lnurlUrl)), false) : undefined;
           const relays = [...new Set(config.relayMetadata.relays.filter((relay) => relay.read || relay.write).map((relay) => relay.url))];
-          const signedRequest = await user.signer.signEvent({
-            kind: 9734,
-            content: "Supporting Ostrify development",
-            created_at: Math.floor(Date.now() / 1000),
-            tags: [
-              ["relays", ...relays],
-              ["amount", String(amountMsat)],
-              ["p", DEVELOPER_PUBKEY],
-              ...(lnurl ? [["lnurl", lnurl]] : []),
-            ],
-          });
+          const signedRequest = await withTimeout(
+            user.signer.signEvent({
+              kind: 9734,
+              content: "Supporting Ostrify development",
+              created_at: Math.floor(Date.now() / 1000),
+              tags: [
+                ["relays", ...relays],
+                ["amount", String(amountMsat)],
+                ["p", DEVELOPER_PUBKEY],
+                ...(lnurl ? [["lnurl", lnurl]] : []),
+              ],
+            }),
+            ZAP_SIGN_TIMEOUT_MS,
+            "The remote signer did not respond in time.",
+          );
           const requestJson = JSON.stringify(signedRequest);
           commitments.unshift(requestJson);
           query.nostr = requestJson;
@@ -133,9 +138,10 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
         try {
           result = await requestInvoice(true);
         } catch (error) {
-          // Some services can't attach a zap request (or return an invoice for something else). Retry as a
-          // plain Lightning payment, which must still charge the approved amount.
-          if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
+          // Some services can't attach a zap request (or return an invoice for something else), and a
+          // remote signer may not answer. Retry as a plain Lightning payment, which must still charge
+          // the approved amount. Only closing or replacing this dialog cancels the request.
+          if (controller.signal.aborted) throw error;
           result = await requestInvoice(false, true);
           plainFallback = true;
         }

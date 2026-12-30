@@ -166,7 +166,7 @@ export async function requestStreamTipInvoice({
     try {
       invoice = await requestInvoice(true);
     } catch (error) {
-      if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+      if (signal.aborted) throw error;
       invoice = await requestInvoice(false, true);
       plain = true;
     }

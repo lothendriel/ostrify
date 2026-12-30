@@ -32,3 +32,5 @@ export function hasUsableBrowserWallet(status: WalletStatus): boolean {
 
 export const WALLET_ENABLE_TIMEOUT_MS = 30_000;
 export const WALLET_PAYMENT_TIMEOUT_MS = 180_000;
+/** A remote signer that never answers must not keep a zap waiting for an invoice. */
+export const ZAP_SIGN_TIMEOUT_MS = 20_000;

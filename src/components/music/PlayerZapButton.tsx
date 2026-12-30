@@ -22,6 +22,7 @@ import {
   withTimeout,
   WALLET_ENABLE_TIMEOUT_MS,
   WALLET_PAYMENT_TIMEOUT_MS,
+  ZAP_SIGN_TIMEOUT_MS,
   type WalletStatus,
 } from "@/lib/browserWallet";
 import { requestLnurlInvoice } from "@/lib/lnurlInvoice";
@@ -375,7 +376,11 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
             const identifier = event.tags.find(([name]) => name === "d")?.[1];
             if (event.kind >= 30000 && event.kind < 40000 && identifier) tags.push(["a", `${event.kind}:${event.pubkey}:${identifier}`]);
           }
-          const request = await user.signer.signEvent({ kind: 9734, content: message, created_at: Math.floor(Date.now() / 1000), tags });
+          const request = await withTimeout(
+            user.signer.signEvent({ kind: 9734, content: message, created_at: Math.floor(Date.now() / 1000), tags }),
+            ZAP_SIGN_TIMEOUT_MS,
+            "The remote signer did not respond in time.",
+          );
           attachedNote = true;
           const requestJson = JSON.stringify(request);
           commitments.unshift(requestJson);
@@ -410,9 +415,10 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         try {
           result = await requestInvoice(true);
         } catch (error) {
-          // Some services can't attach a zap request (or return an invoice for something else). Retry as a
-          // plain Lightning payment, which must still charge the approved amount.
-          if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
+          // Some services can't attach a zap request (or return an invoice for something else), and a
+          // remote signer may not answer. Retry as a plain Lightning payment, which must still charge
+          // the approved amount. Only closing or replacing this dialog cancels the request.
+          if (controller.signal.aborted) throw error;
           result = await requestInvoice(false, true);
           plainFallback = true;
         }
