@@ -1,0 +1,21 @@
+# Build output and local machine settings.
+build/
+app/build/
+.gradle/
+local.properties
+# The signing key and its passwords never reach git.
+*.jks
+*.keystore
+keystore.properties
+.idea/
+*.iml
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.log

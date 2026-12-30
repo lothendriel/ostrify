@@ -1,0 +1,25 @@
+{
+	"appId": "us.studio314.ostrify",
+	"appName": "Ostrify",
+	"server": {
+		"url": "https://ostrify.studio314.us",
+		"cleartext": false
+	},
+	"android": {
+		"allowMixedContent": false,
+		"backgroundColor": "#121212",
+		"webContentsDebuggingEnabled": false
+	},
+	"plugins": {
+		"CapacitorCookies": {
+			"disabled": true
+		},
+		"CapacitorHttp": {
+			"disabled": true
+		},
+		"SystemBars": {
+			"disabled": true
+		}
+	},
+	"backgroundColor": "#121212"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "ostrify-mobile",
+  "version": "1.2.1",
+  "private": true,
+  "description": "Android shell that opens the live Ostrify web app",
+  "scripts": {
+    "sync": "cap sync android",
+    "open": "cap open android",
+    "build:debug": "cd android && ./gradlew assembleDebug",
+    "build:release": "cd android && ./gradlew assembleRelease"
+  },
+  "devDependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/cli": "9.2.1",
+    "@capacitor/core": "9.2.1"
+  }
+}

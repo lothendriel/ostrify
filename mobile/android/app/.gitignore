@@ -1,0 +1,5 @@
+/build
+# The signing key and its passwords never reach git.
+*.jks
+*.keystore
+keystore.properties
