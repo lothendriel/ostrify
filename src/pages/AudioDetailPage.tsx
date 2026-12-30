@@ -267,7 +267,8 @@ export default function AudioDetailPage() {
         : undefined;
   const podcastShowId = podcastIndexFallback?.episodeId ? podcastIndexEpisode.data?.showId : undefined;
   const nostrTrack = directLookup.data?.tracks.find(item => item.id.toLowerCase() === nostrLookupId.toLowerCase()) ?? directLookup.data?.tracks[0];
-  const resolvedTrack = radioStation.data?.track ?? chapter ?? bookTrack ?? (!radioId && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && !unsupportedExternalId ? nostrTrack : undefined) ?? fallbackEpisode ?? sharedTrack;
+  // A Wavlake link that carries only a track id (release notifications) is opened by the catalog lookup alone.
+  const resolvedTrack = radioStation.data?.track ?? chapter ?? bookTrack ?? (!radioId && !librivoxChapter && !gutenbergChapter && !fountainRss && !podcastIndexFallback && !unsupportedExternalId ? nostrTrack : undefined) ?? fallbackEpisode ?? sharedTrack ?? wavlakeDetailQuery.data ?? undefined;
   const tuneStrEventKind = resolvedTrack?.event?.kind ?? (trackId.startsWith("tunestr:n94:") ? 1053 : undefined);
   const trackWithFallbackPublisher = resolvedTrack;
   const fallbackArtistPubkey = searchParams.get("artistPubkey");

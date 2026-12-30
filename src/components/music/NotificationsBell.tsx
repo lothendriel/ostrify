@@ -36,6 +36,7 @@ import {
   planReleaseNotifications,
   planRoomNotifications,
   planZapNotifications,
+  releaseItemPath,
   type AppNotification,
   type NotificationStore,
   type OwnFollows,
@@ -45,6 +46,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SheetHeader } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
 
 const HEX_PUBKEY = /^[0-9a-f]{64}$/;
 const NOTIFICATIONS_UPDATED_EVENT = 'ostrify-notifications-updated';
@@ -227,6 +229,8 @@ function useNotificationsModel(active = false) {
             artistId: feed.feedId,
             artist: feed.title,
             ...(feed.newestItemAt ? { newestItemAt: feed.newestItemAt } : {}),
+            ...(feed.itemTitle ? { itemTitle: feed.itemTitle } : {}),
+            ...(feed.itemId ? { itemId: feed.itemId } : {}),
           };
         }),
         ...wavlakeIds.map(feedId => fetchWavlakeArtistRelease(feedId, signal)),
@@ -380,8 +384,9 @@ function useAuthorInfo(pubkey: string | undefined) {
   };
 }
 
+/** `relative` anchors the stretched item link of a release row (see `case 'release'` below). */
 function RowShell({ read, children }: { read: boolean; children: ReactNode }) {
-  return <article className="flex min-w-0 max-w-full items-center gap-3 rounded-xl border border-border/70 bg-card p-3">
+  return <article className="relative flex min-w-0 max-w-full items-center gap-3 rounded-xl border border-border/70 bg-card p-3">
     {children}
     {!read && <span aria-label="Unread" className="size-2 shrink-0 rounded-full bg-primary" />}
   </article>;
@@ -444,20 +449,28 @@ function NotificationRow({ notification, close }: { notification: AppNotificatio
         </div>
       </RowShell>;
     case 'release': {
-      const link = notification.source === 'tuniverse' ? `/tuniverse/artist/${notification.artistId}`
+      const artistLink = notification.source === 'tuniverse' ? `/tuniverse/artist/${notification.artistId}`
         : notification.source === 'wavlake' ? `/wavlake/artist/${notification.artistId}`
           : `/${nip19.npubEncode(notification.artistId)}`;
+      const itemPath = releaseItemPath(notification);
       const sourceText = notification.source === 'tuniverse' ? 'has something new on Tuniverse'
         : notification.source === 'wavlake' ? 'released something new on Wavlake'
           : 'released a new track on Nostr';
+      // The title link stretches over the whole row, so the notification opens the release from anywhere.
+      // The artist link is lifted above it to keep opening the artist page.
+      const linkFocus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
       return <RowShell read={notification.read}>
         {notification.source === 'nostr'
           ? <AuthorAvatar name={author.name} avatar={author.avatar} />
           : <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary"><Disc3 className="size-5 text-primary" /></div>}
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          <Link to={link} onClick={close} className="font-semibold hover:underline">{notification.source === 'nostr' ? author.name : notification.artist}</Link>
+          <Link to={artistLink} onClick={close} className={cn('font-semibold hover:underline', linkFocus, itemPath && 'relative z-10')}>{notification.source === 'nostr' ? author.name : notification.artist}</Link>
           <p className="text-sm text-muted-foreground">{sourceText}</p>
-          {notification.itemTitle && <p className="truncate text-sm">“{notification.itemTitle}”</p>}
+          {notification.itemTitle && <p className="truncate text-sm">
+            {itemPath
+              ? <Link to={itemPath} onClick={close} title={`Open “${notification.itemTitle}”`} className={cn("font-medium after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:underline", linkFocus)}>“{notification.itemTitle}”</Link>
+              : <>“{notification.itemTitle}”</>}
+          </p>}
           <NotificationTime createdAt={notification.createdAt} />
         </div>
       </RowShell>;

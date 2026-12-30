@@ -18,11 +18,12 @@ function text(value: unknown): string | undefined {
 /**
  * Newest dated track by one Wavlake artist from a `tracks?artistId=` response.
  * Returns undefined when the artist has no dated tracks or the response is malformed.
+ * The track's UUID becomes the item id the audio page looks up, when the response carries a valid one.
  */
 export function parseWavlakeArtistTracks(data: unknown, artistId: string): ReleaseSummary | undefined {
   if (!isRecord(data) || !Array.isArray(data.tracks)) return undefined;
   const wanted = artistId.toLowerCase();
-  let newest: { at: number; artist: string; title: string } | undefined;
+  let newest: { at: number; artist: string; title: string; id?: string } | undefined;
   for (const raw of data.tracks) {
     if (!isRecord(raw)) continue;
     if (text(raw.artistId)?.toLowerCase() !== wanted) continue;
@@ -31,7 +32,13 @@ export function parseWavlakeArtistTracks(data: unknown, artistId: string): Relea
     if (!Number.isFinite(ms) || ms <= 0) continue;
     const at = Math.floor(ms / 1000);
     if (newest && at <= newest.at) continue;
-    newest = { at, artist: text(raw.artist) ?? '', title: text(raw.title) ?? '' };
+    const trackId = text(raw.id);
+    newest = {
+      at,
+      artist: text(raw.artist) ?? '',
+      title: text(raw.title) ?? '',
+      ...(trackId && WAVLAKE_ARTIST_ID.test(trackId) ? { id: `wavlake:${trackId.toLowerCase()}` } : {}),
+    };
   }
   if (!newest) return undefined;
   return {
@@ -40,6 +47,7 @@ export function parseWavlakeArtistTracks(data: unknown, artistId: string): Relea
     artist: newest.artist || 'Wavlake artist',
     newestItemAt: newest.at,
     ...(newest.title ? { itemTitle: newest.title.slice(0, 200) } : {}),
+    ...(newest.id ? { itemId: newest.id } : {}),
   };
 }
 

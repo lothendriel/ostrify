@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2026-12-29
+
+- Release notifications now open the release. When a followed artist publishes a new track on Nostr or Wavlake, or a followed Tuniverse show publishes a new episode, the notification names the track or episode, and selecting the notification opens that item on its audio page; the artist's name still opens the artist page. Notifications saved before this change keep opening the artist page.
+- Tuniverse release alerts now fire. Podcast Index's feed record does not report a newest-item date, which the alert relied on, so the alert now reads the feed's episode list to find the newest episode; both requests come from the Worker's four-hour cache.
+
 ## Updates — 2026-12-28
 
 - On phones, the player bar is now a single compact row showing artwork, track information, like/save, play/pause, unmute, audio-only stream controls and playback errors. Seeking, skipping, shuffle, repeat, queue, audiobook controls, zap, radio favorites and sharing remain available in the Listening Room, and the full player bar is unchanged on desktop.

@@ -15,6 +15,7 @@ import {
   planReleaseNotifications,
   planRoomNotifications,
   planZapNotifications,
+  releaseItemPath,
   type AppNotification,
   type FollowNotification,
   type ModerationEntry,
@@ -277,10 +278,46 @@ describe('planReleaseNotifications', () => {
     expect(plan.notifications).toEqual([]);
     expect(plan.feedNewest).toEqual({ 'tuniverse:42': 500 });
   });
+
+  it('carries a well-formed item id so the notification can open the release, and drops malformed ones', () => {
+    const wavlakeId = '12345678-1234-1234-1234-123456789abc';
+    const otherWavlake = '07822f2e-bfb4-40a4-9ca5-d0afd74c3caf';
+    const plan = planReleaseNotifications([
+      { source: 'nostr', artistId: alice, artist: 'Nostr Artist', newestItemAt: 850, itemTitle: 'Second', itemId: 'c'.repeat(64) },
+      { source: 'wavlake', artistId: wavlakeId, artist: 'Lake Artist', newestItemAt: 800, itemId: `wavlake:${wavlakeId}` },
+      { source: 'tuniverse', artistId: '42', artist: 'Feed', newestItemAt: 820, itemId: 'podcast-index:episode:id:16795088' },
+      // Ids that do not match their source's shape are not stored; the release still notifies.
+      { source: 'nostr', artistId: bob, artist: 'Bob', newestItemAt: 830, itemId: 'https://evil.example/track' },
+      { source: 'wavlake', artistId: otherWavlake, artist: 'Other', newestItemAt: 840, itemId: 'a'.repeat(64) },
+    ], { feedNewest: { [`nostr:${alice}`]: 1, [`wavlake:${wavlakeId}`]: 1, 'tuniverse:42': 1, [`nostr:${bob}`]: 1, [`wavlake:${otherWavlake}`]: 1 }, feedsInitialized: true });
+    expect(plan.notifications).toEqual([
+      { type: 'release', id: `release:nostr:${alice}:850`, source: 'nostr', artistId: alice, artist: 'Nostr Artist', itemTitle: 'Second', itemId: 'c'.repeat(64), createdAt: 850, read: false },
+      { type: 'release', id: `release:wavlake:${otherWavlake}:840`, source: 'wavlake', artistId: otherWavlake, artist: 'Other', createdAt: 840, read: false },
+      { type: 'release', id: `release:nostr:${bob}:830`, source: 'nostr', artistId: bob, artist: 'Bob', createdAt: 830, read: false },
+      { type: 'release', id: 'release:tuniverse:42:820', source: 'tuniverse', artistId: '42', artist: 'Feed', itemId: 'podcast-index:episode:id:16795088', createdAt: 820, read: false },
+      { type: 'release', id: `release:wavlake:${wavlakeId}:800`, source: 'wavlake', artistId: wavlakeId, artist: 'Lake Artist', itemId: `wavlake:${wavlakeId}`, createdAt: 800, read: false },
+    ]);
+  });
+});
+
+describe('releaseItemPath', () => {
+  it('opens a release item on the audio page by its id', () => {
+    expect(releaseItemPath({ source: 'nostr', itemId: 'c'.repeat(64) })).toBe(`/audio?track=${'c'.repeat(64)}`);
+    expect(releaseItemPath({ source: 'wavlake', itemId: 'wavlake:12345678-1234-1234-1234-123456789abc' })).toBe('/audio?track=wavlake%3A12345678-1234-1234-1234-123456789abc');
+    expect(releaseItemPath({ source: 'tuniverse', itemId: 'podcast-index:episode:id:16795088' })).toBe('/audio?track=podcast-index%3Aepisode%3Aid%3A16795088');
+  });
+
+  it('refuses a missing id or one that does not match its source', () => {
+    expect(releaseItemPath({ source: 'nostr' })).toBeUndefined();
+    expect(releaseItemPath({ source: 'tuniverse', itemId: 'javascript:alert(1)' })).toBeUndefined();
+    expect(releaseItemPath({ source: 'wavlake', itemId: 'podcast-index:episode:id:1' })).toBeUndefined();
+    expect(releaseItemPath({ source: 'nostr', itemId: 'C'.repeat(64) })).toBeUndefined();
+  });
 });
 
 describe('parseNostrArtistReleases', () => {
-  const track = (overrides: Partial<{ pubkey: string; created_at: number; title: string; artist: string; url: string; kind: number }> = {}) => event({
+  const track = (overrides: Partial<{ pubkey: string; created_at: number; title: string; artist: string; url: string; kind: number; id: string }> = {}) => event({
+    id: overrides.id ?? 'd'.repeat(64),
     kind: overrides.kind ?? 32123,
     pubkey: overrides.pubkey ?? alice,
     created_at: overrides.created_at ?? 100,
@@ -292,11 +329,11 @@ describe('parseNostrArtistReleases', () => {
     ],
   });
 
-  it('takes the newest audio track per followed Nostr artist', () => {
+  it('takes the newest audio track per followed Nostr artist, with the event id that opens it', () => {
     const releases = parseNostrArtistReleases([
-      track({ created_at: 100, title: 'Old Song' }),
-      track({ created_at: 300, title: 'New Song', artist: 'Alice' }),
-      track({ pubkey: bob, created_at: 400, title: 'Bob Track' }),
+      track({ id: '1'.repeat(64), created_at: 100, title: 'Old Song' }),
+      track({ id: '2'.repeat(64), created_at: 300, title: 'New Song', artist: 'Alice' }),
+      track({ id: '3'.repeat(64), pubkey: bob, created_at: 400, title: 'Bob Track' }),
       // Not followed (people set only is not passed here) and self are ignored.
       track({ pubkey: carol, created_at: 500, title: 'Carol Track' }),
       track({ pubkey: self, created_at: 600, title: 'Own Track' }),
@@ -304,8 +341,15 @@ describe('parseNostrArtistReleases', () => {
       event({ kind: 31337, pubkey: alice, created_at: 700, tags: [['d', 'score'], ['title', 'Game score: 99']], content: 'score' }),
     ], { artists: [alice, bob, self], self });
     expect(releases).toEqual([
-      { source: 'nostr', artistId: bob, artist: 'Alice', newestItemAt: 400, itemTitle: 'Bob Track' },
-      { source: 'nostr', artistId: alice, artist: 'Alice', newestItemAt: 300, itemTitle: 'New Song' },
+      { source: 'nostr', artistId: bob, artist: 'Alice', newestItemAt: 400, itemTitle: 'Bob Track', itemId: '3'.repeat(64) },
+      { source: 'nostr', artistId: alice, artist: 'Alice', newestItemAt: 300, itemTitle: 'New Song', itemId: '2'.repeat(64) },
+    ]);
+  });
+
+  it('omits the item id when an event does not carry a hex id', () => {
+    const releases = parseNostrArtistReleases([track({ id: 'not-an-event-id' })], { artists: [alice], self });
+    expect(releases).toEqual([
+      { source: 'nostr', artistId: alice, artist: 'Alice', newestItemAt: 100, itemTitle: 'Song' },
     ]);
   });
 
@@ -411,15 +455,23 @@ describe('notification store', () => {
   });
 
   it('keeps release notifications for known sources and drops unknown ones', () => {
+    const wavlakeId = '12345678-1234-1234-1234-123456789abc';
     const store = parseNotificationStore(JSON.stringify({
       notifications: [
         { type: 'release', id: 'r1', source: 'spotify', artistId: 'x', artist: 'y', createdAt: 1, read: false },
-        { type: 'release', id: 'r2', source: 'nostr', artistId: alice, artist: 'Alice', itemTitle: 'Song', createdAt: 2, read: false },
+        { type: 'release', id: 'r2', source: 'nostr', artistId: alice, artist: 'Alice', itemTitle: 'Song', itemId: 'c'.repeat(64), createdAt: 2, read: false },
         { type: 'release', id: 'r3', source: 'wavlake', artistId: 'not-a-uuid', artist: 'Lake', createdAt: 3, read: false },
+        { type: 'release', id: 'r4', source: 'wavlake', artistId: wavlakeId, artist: 'Lake', itemId: `wavlake:${wavlakeId}`, createdAt: 4, read: true },
+        // An item id that does not match its source is not kept.
+        { type: 'release', id: 'r5', source: 'tuniverse', artistId: '42', artist: 'Feed', itemTitle: 'Episode', itemId: 'https://evil.example/episode', createdAt: 5, read: false },
+        { type: 'release', id: 'r6', source: 'tuniverse', artistId: '42', artist: 'Feed', itemId: 'podcast-index:episode:id:16795088', createdAt: 6, read: false },
       ],
     }));
     expect(store.notifications).toEqual([
-      { type: 'release', id: 'r2', source: 'nostr', artistId: alice, artist: 'Alice', itemTitle: 'Song', createdAt: 2, read: false },
+      { type: 'release', id: 'r2', source: 'nostr', artistId: alice, artist: 'Alice', itemTitle: 'Song', itemId: 'c'.repeat(64), createdAt: 2, read: false },
+      { type: 'release', id: 'r4', source: 'wavlake', artistId: wavlakeId, artist: 'Lake', itemId: `wavlake:${wavlakeId}`, createdAt: 4, read: true },
+      { type: 'release', id: 'r5', source: 'tuniverse', artistId: '42', artist: 'Feed', itemTitle: 'Episode', createdAt: 5, read: false },
+      { type: 'release', id: 'r6', source: 'tuniverse', artistId: '42', artist: 'Feed', itemId: 'podcast-index:episode:id:16795088', createdAt: 6, read: false },
     ]);
   });
 

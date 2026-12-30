@@ -58,6 +58,25 @@ export interface ZapNotification extends BaseNotification {
 
 export type ReleaseSource = 'tuniverse' | 'wavlake' | 'nostr';
 
+const HEX_EVENT_ID = /^[0-9a-f]{64}$/;
+// Same shapes the audio page resolves in AudioDetailPage (`wavlake:<uuid>` and `podcast-index:episode:id:<id>`).
+const WAVLAKE_ITEM_ID = /^wavlake:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TUNIVERSE_ITEM_ID = /^podcast-index:episode:id:[1-9]\d{0,11}$/;
+
+/** The ids the audio page can open for each release source; stored ids are checked again before use. */
+export function isReleaseItemId(source: ReleaseSource, value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  return source === 'nostr' ? HEX_EVENT_ID.test(value)
+    : source === 'wavlake' ? WAVLAKE_ITEM_ID.test(value)
+      : TUNIVERSE_ITEM_ID.test(value);
+}
+
+/** Path that opens a release's newest item on the audio page; undefined for a release saved without a usable item id. */
+export function releaseItemPath(release: Pick<ReleaseNotification, 'source' | 'itemId'>): string | undefined {
+  if (!isReleaseItemId(release.source, release.itemId)) return undefined;
+  return `/audio?${new URLSearchParams({ track: release.itemId }).toString()}`;
+}
+
 export interface ReleaseNotification extends BaseNotification {
   type: 'release';
   source: ReleaseSource;
@@ -65,6 +84,8 @@ export interface ReleaseNotification extends BaseNotification {
   artistId: string;
   artist: string;
   itemTitle?: string;
+  /** The newest item, when its source reported one: a Nostr event id, `wavlake:<uuid>` or `podcast-index:episode:id:<id>`. */
+  itemId?: string;
 }
 
 export type ModerationList = 'artists' | 'audiobooks';
@@ -193,6 +214,7 @@ function parseNotification(value: unknown): AppNotification | undefined {
         typeof value.artistId !== 'string' || !isReleaseArtistId(value.source, value.artistId) ||
         typeof value.artist !== 'string') return undefined;
       const itemTitle = typeof value.itemTitle === 'string' && value.itemTitle ? value.itemTitle.slice(0, 200) : undefined;
+      const itemId = isReleaseItemId(value.source, value.itemId) ? value.itemId : undefined;
       return {
         type,
         id,
@@ -200,6 +222,7 @@ function parseNotification(value: unknown): AppNotification | undefined {
         artistId: value.artistId,
         artist: value.artist.slice(0, 200),
         ...(itemTitle ? { itemTitle } : {}),
+        ...(itemId ? { itemId } : {}),
         createdAt,
         read,
       };
@@ -547,6 +570,8 @@ export interface ReleaseSummary {
   artist: string;
   newestItemAt?: number;
   itemTitle?: string;
+  /** The newest item, when its source reported one; see `ReleaseNotification.itemId` for the accepted shapes. */
+  itemId?: string;
 }
 
 /** Store key for one followed artist's release watermark. */
@@ -557,6 +582,7 @@ export function releaseKey(release: Pick<ReleaseSummary, 'source' | 'artistId'>)
 /**
  * Notify when a followed artist (Tuniverse, Wavlake or Nostr) publishes something newer than the last check saw.
  * An artist seen for the first time is only recorded: following them does not announce their back catalogue.
+ * The notification carries the item id when the source reported a well-formed one, so it can open the release.
  */
 export function planReleaseNotifications(
   releases: ReleaseSummary[],
@@ -569,6 +595,7 @@ export function planReleaseNotifications(
     const key = releaseKey(release);
     const known = newest[key];
     if (prev.feedsInitialized && known !== undefined && release.newestItemAt > known) {
+      const itemId = isReleaseItemId(release.source, release.itemId) ? release.itemId : undefined;
       notifications.push({
         type: 'release',
         id: `release:${key}:${release.newestItemAt}`,
@@ -576,6 +603,7 @@ export function planReleaseNotifications(
         artistId: release.artistId,
         artist: release.artist.slice(0, 200),
         ...(release.itemTitle ? { itemTitle: release.itemTitle.slice(0, 200) } : {}),
+        ...(itemId ? { itemId } : {}),
         createdAt: release.newestItemAt,
         read: false,
       });
@@ -589,13 +617,13 @@ export function planReleaseNotifications(
 /** The newest audio track per followed Nostr artist, from track events already fetched by the bell. */
 export function parseNostrArtistReleases(events: NostrEvent[], opts: { artists: string[]; self: string }): ReleaseSummary[] {
   const artists = new Set(opts.artists.filter(artist => artist !== opts.self));
-  const newest = new Map<string, { at: number; artist: string; title: string }>();
+  const newest = new Map<string, { at: number; artist: string; title: string; id: string }>();
   for (const event of [...events].sort((left, right) => right.created_at - left.created_at)) {
     if (!NOSTR_TRACK_KINDS.includes(event.kind) || !artists.has(event.pubkey)) continue;
     if (!isValidTimestamp(event.created_at) || newest.has(event.pubkey)) continue;
     const track = eventToTrack(event);
     if (!track) continue;
-    newest.set(event.pubkey, { at: event.created_at, artist: track.artist ?? '', title: track.title });
+    newest.set(event.pubkey, { at: event.created_at, artist: track.artist ?? '', title: track.title, id: event.id });
   }
   return [...newest].map(([artistId, item]) => ({
     source: 'nostr' as const,
@@ -603,6 +631,8 @@ export function parseNostrArtistReleases(events: NostrEvent[], opts: { artists: 
     artist: item.artist.slice(0, 200),
     newestItemAt: item.at,
     ...(item.title ? { itemTitle: item.title.slice(0, 200) } : {}),
+    // The track's event id, the same id track lists link to the audio page.
+    ...(isReleaseItemId('nostr', item.id) ? { itemId: item.id } : {}),
   })).sort((left, right) => (right.newestItemAt ?? 0) - (left.newestItemAt ?? 0));
 }
 
