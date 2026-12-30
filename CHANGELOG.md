@@ -4,6 +4,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 ## Updates — 2026-12-30
 
+- Nostr Wallet Connect connections created for other apps now work even when the wallet does not allow the optional `get_info` method, such as a connection that only grants `pay_invoice`. Zap invoices also no longer fail when a Lightning service refuses a Nostr zap request or returns an opaque description hash (Primal lightning addresses do this); Ostrify retries as a checked plain Lightning payment instead.
 - Home-page images are about half the size they were. The December decorations are stored at the size they are shown, and the genre backgrounds and the December night scene use a leaner encoding.
 - The artwork for the October, November, Valentine's Day and Dungeons & Dragons themes, the backgrounds of the color palettes, the audiobooks picture and the theme preview pictures are about 80% smaller in total. Small decorations are stored at the size they are shown, and the larger pictures use a leaner encoding.
 

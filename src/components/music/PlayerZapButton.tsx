@@ -24,7 +24,7 @@ import {
   WALLET_PAYMENT_TIMEOUT_MS,
   type WalletStatus,
 } from "@/lib/browserWallet";
-import { InvoiceCommitmentMismatch, requestLnurlInvoice } from "@/lib/lnurlInvoice";
+import { requestLnurlInvoice } from "@/lib/lnurlInvoice";
 import { lnurlToUrl, resolveLnurlPay, type LnurlPayParams, type LnurlSource } from "@/lib/lnurlPay";
 import type { Track } from "@/lib/music";
 import { useWavlakeLightningAddress } from "@/hooks/useWavlake";
@@ -347,7 +347,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       const nostrPubkey = params.nostrPubkey;
       const canAttachZap = !!(user && params.allowsNostr && nostrPubkey && HEX_KEY.test(nostrPubkey) && HEX_KEY.test(recipient.pubkey));
       // Builds one invoice request. `withZap` attaches the signed NIP-57 zap request when the recipient supports it.
-      const requestInvoice = async (withZap: boolean) => {
+      const requestInvoice = async (withZap: boolean, allowOpaqueCommitment = false) => {
         const query: Record<string, string> = {};
         // An invoice may commit to the zap request or, if the service ignored it, to LUD-06 metadata.
         const commitments = [params.metadata];
@@ -395,6 +395,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           amountMsat,
           params: query,
           commitments,
+          allowOpaqueCommitment,
           fetchOptions: { signal: controller.signal, onRetry, shouldContinue },
         });
         return { ...result, watch, attachedNote };
@@ -402,14 +403,19 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
 
       let result: Awaited<ReturnType<typeof requestInvoice>>;
       let plainFallback = false;
-      try {
-        result = await requestInvoice(true);
-      } catch (error) {
-        // Some services can't attach a zap request and return an invoice for something else. Retry as a
-        // plain Lightning payment, which must still match the recipient's metadata and the approved amount.
-        if (!(error instanceof InvoiceCommitmentMismatch) || !canAttachZap) throw error;
-        result = await requestInvoice(false);
-        plainFallback = true;
+      if (!canAttachZap) {
+        // An opaque description hash from the service is accepted here; the approved amount is still checked.
+        result = await requestInvoice(false, true);
+      } else {
+        try {
+          result = await requestInvoice(true);
+        } catch (error) {
+          // Some services can't attach a zap request (or return an invoice for something else). Retry as a
+          // plain Lightning payment, which must still charge the approved amount.
+          if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
+          result = await requestInvoice(false, true);
+          plainFallback = true;
+        }
       }
       if (session === dialogSession.current) {
         setInvoice(result.pr);

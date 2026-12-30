@@ -8,7 +8,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useInvoiceExpired } from "@/hooks/useInvoiceExpired";
 import { useInvoiceSettled } from "@/hooks/useInvoiceSettled";
 import { invoiceExpiresAt } from "@/lib/bolt11";
-import { InvoiceCommitmentMismatch, requestLnurlInvoice } from "@/lib/lnurlInvoice";
+import { requestLnurlInvoice } from "@/lib/lnurlInvoice";
 import { lnurlToUrl, resolveLnurlPay } from "@/lib/lnurlPay";
 import { celebratePayment } from "@/lib/zapCelebration";
 import { Button } from "@/components/ui/button";
@@ -91,7 +91,7 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
       }
       const nostrPubkey = params.nostrPubkey;
       const canAttachZap = !!(user && params.allowsNostr && nostrPubkey && /^[0-9a-f]{64}$/i.test(nostrPubkey));
-      const requestInvoice = async (withZap: boolean) => {
+      const requestInvoice = async (withZap: boolean, allowOpaqueCommitment = false) => {
         const query: Record<string, string> = {};
         // An invoice may commit to the zap request or, if the service ignored it, to LUD-06 metadata.
         const commitments = [params.metadata];
@@ -120,20 +120,25 @@ export function DeveloperZapDialog({ open, onOpenChange }: { open: boolean; onOp
           amountMsat,
           params: query,
           commitments,
+          allowOpaqueCommitment,
           fetchOptions: { signal: controller.signal, onRetry, shouldContinue },
         });
       };
 
       let result: Awaited<ReturnType<typeof requestInvoice>>;
       let plainFallback = false;
-      try {
-        result = await requestInvoice(true);
-      } catch (error) {
-        // Some services can't attach a zap request and return an invoice for something else. Retry as a
-        // plain Lightning payment, which must still match the developer address's metadata and amount.
-        if (!(error instanceof InvoiceCommitmentMismatch) || !canAttachZap) throw error;
-        result = await requestInvoice(false);
-        plainFallback = true;
+      if (!canAttachZap) {
+        result = await requestInvoice(false, true);
+      } else {
+        try {
+          result = await requestInvoice(true);
+        } catch (error) {
+          // Some services can't attach a zap request (or return an invoice for something else). Retry as a
+          // plain Lightning payment, which must still charge the approved amount.
+          if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
+          result = await requestInvoice(false, true);
+          plainFallback = true;
+        }
       }
       if (session === dialogSession.current) {
         setInvoiceSats(sats);

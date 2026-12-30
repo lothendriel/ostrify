@@ -201,9 +201,15 @@ export function useNWCInternal() {
           'The wallet did not respond. Check that the connection is active and its relay is reachable.',
         );
       } catch (error) {
-        // NIP-47 get_info is optional. A wallet that explicitly does not implement it can
-        // still pay invoices, so accept it and let payment report any other limitation.
-        if (walletErrorCode(error, sdk.Nip47WalletError) !== 'NOT_IMPLEMENTED') throw error;
+        // NIP-47 get_info is optional and connections created for other apps often only ask
+        // for pay_invoice. A wallet that does not implement get_info, restricts it, or does
+        // not answer it can still pay invoices, so accept the connection and let payment
+        // report any other limitation.
+        const code = walletErrorCode(error, sdk.Nip47WalletError);
+        const optionalInfoFailure = code === 'NOT_IMPLEMENTED'
+          || code === 'RESTRICTED'
+          || error instanceof sdk.Nip47ReplyTimeoutError;
+        if (!optionalInfoFailure) throw error;
       }
       if (Array.isArray(info?.methods) && !info.methods.includes('pay_invoice')) {
         throw new Error('This wallet connection does not allow paying invoices. Create a new connection with the pay_invoice permission.');

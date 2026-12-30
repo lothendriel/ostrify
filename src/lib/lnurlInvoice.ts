@@ -40,6 +40,14 @@ export interface RequestLnurlInvoiceOptions {
   commitments: string[];
   /** Retry, cancellation, and progress options for the callback request. */
   fetchOptions?: LightningFetchOptions;
+  /**
+   * Accept an invoice whose description hash matches neither commitment.
+   *
+   * Some Lightning services set an opaque or unrelated description hash even when
+   * they issue the invoice for the requested amount (Primal does this). The amount
+   * check still guarantees the invoice charges exactly what the user approved.
+   */
+  allowOpaqueCommitment?: boolean;
 }
 
 /**
@@ -56,6 +64,7 @@ export async function requestLnurlInvoice({
   params = {},
   commitments,
   fetchOptions,
+  allowOpaqueCommitment = false,
 }: RequestLnurlInvoiceOptions): Promise<LnurlInvoice> {
   const url = new URL(callback);
   url.searchParams.set('amount', String(amountMsat));
@@ -85,6 +94,6 @@ export async function requestLnurlInvoice({
   }
 
   const decoded = assertInvoiceAmount(body.pr, amountMsat);
-  if (!invoiceCommitsTo(decoded, commitments)) throw new InvoiceCommitmentMismatch();
+  if (!allowOpaqueCommitment && !invoiceCommitsTo(decoded, commitments)) throw new InvoiceCommitmentMismatch();
   return { pr: body.pr, decoded, verifyUrl: lnurlVerifyUrl(body.verify) };
 }

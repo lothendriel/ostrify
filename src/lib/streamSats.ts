@@ -3,7 +3,7 @@ import type { NUser } from '@nostrify/react/login';
 import type { PaymentRecipient } from '@/hooks/usePaymentMethod';
 import type { LnurlPayParams } from '@/lib/lnurlPay';
 import { lnurlToUrl, resolveLnurlPay } from '@/lib/lnurlPay';
-import { InvoiceCommitmentMismatch, requestLnurlInvoice, type LnurlInvoice } from '@/lib/lnurlInvoice';
+import { requestLnurlInvoice, type LnurlInvoice } from '@/lib/lnurlInvoice';
 import { isAuthorizedStreamRecipient, isStreamEvent, isVerifiedStreamEvent } from '@/lib/streamRecipients';
 
 export const STREAM_INTERVAL_MS = 60_000;
@@ -134,7 +134,7 @@ export async function requestStreamTipInvoice({
     }
   }
 
-  const requestInvoice = async (withZap: boolean) => {
+  const requestInvoice = async (withZap: boolean, allowOpaqueCommitment = false) => {
     const query: Record<string, string> = {};
     const commitments = [params.metadata];
     if (withZap && zapRequest) {
@@ -150,6 +150,7 @@ export async function requestStreamTipInvoice({
       amountMsat,
       params: query,
       commitments,
+      allowOpaqueCommitment,
       fetchOptions: {
         signal,
         attempts: 2,
@@ -165,12 +166,12 @@ export async function requestStreamTipInvoice({
     try {
       invoice = await requestInvoice(true);
     } catch (error) {
-      if (!(error instanceof InvoiceCommitmentMismatch)) throw error;
-      invoice = await requestInvoice(false);
+      if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+      invoice = await requestInvoice(false, true);
       plain = true;
     }
   } else {
-    invoice = await requestInvoice(false);
+    invoice = await requestInvoice(false, true);
     plain = true;
   }
 
