@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useNostr } from "@nostrify/react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Wallet, Zap } from "lucide-react";
+import { Check, Coins, Copy, ExternalLink, Wallet, Zap } from "lucide-react";
 import { nip19, verifyEvent } from "nostr-tools";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
@@ -13,7 +13,9 @@ import { usePaymentMethod } from "@/hooks/usePaymentMethod";
 import { useStreamRecipient } from "@/hooks/useStreamRecipient";
 import { isAuthorizedStreamRecipient, isStreamEvent } from "@/lib/streamRecipients";
 import { useOptionalNWC } from "@/hooks/useNWCContext";
+import { useOptionalListeningSats } from "@/hooks/useListeningSatsContext";
 import { NWCPaymentError, type NWCConnection } from "@/hooks/useNWC";
+import { ListeningSatsPanel } from "@/components/music/ListeningSatsPanel";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { assertInvoiceAmount, invoiceExpiresAt, verifyPaymentPreimage } from "@/lib/bolt11";
 import { buildBoostagramNote, type BoostagramContext } from "@/lib/boostagram";
@@ -35,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { QRCodeCanvas } from "@/components/ui/qrcode";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -81,7 +84,7 @@ export interface WavlakeArtistTip {
   nostrPubkey?: string;
 }
 
-export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, zapEvent, tipMessage, boost = false, boostagram, showLabel = false, onProfilePaymentAvailable, open: controlledOpen, onOpenChange, onAvailabilityChange }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** A Nostr event (e.g. a playlist) the zap should reference with e/a tags. */ zapEvent?: NostrEvent; /** Custom tip message; defaults to the profile tip message. */ tipMessage?: string; /** Open as a Podcasting 2.0 boostagram with a custom message. Podcast tracks and feed Lightning recipients enable this automatically. */ boost?: boolean; /** Podcast episode/show references for the public boostagram note when there is no track. */ boostagram?: BoostagramContext; /** Show a text label beside the icon. */ showLabel?: boolean; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void; /** Controlled payment dialog state; omit to let the trigger manage it. */ open?: boolean; onOpenChange?: (open: boolean) => void; /** Reports whether a zap control is currently available for this recipient set. */ onAvailabilityChange?: (available: boolean) => void }) {
+export function PlayerZapButton({ track, className, iconClassName, video = false, chatEvent, chatRelays = [], profilePubkey, wavlakeArtist, feedLightning, zapEvent, tipMessage, boost = false, boostagram, showLabel = false, streamingSats = false, onProfilePaymentAvailable, open: controlledOpen, onOpenChange, onAvailabilityChange }: { track?: Track | null; className?: string; iconClassName?: string; video?: boolean; chatEvent?: NostrEvent; chatRelays?: string[]; /** Tip an artist or publisher directly from their profile page. */ profilePubkey?: string; /** Tip a Wavlake artist from their Wavlake page. */ wavlakeArtist?: WavlakeArtistTip; /** Tip a Podcasting 2.0 show host from its feed value block (no Nostr identity). */ feedLightning?: { name: string; lightningAddress: string }; /** A Nostr event (e.g. a playlist) the zap should reference with e/a tags. */ zapEvent?: NostrEvent; /** Custom tip message; defaults to the profile tip message. */ tipMessage?: string; /** Open as a Podcasting 2.0 boostagram with a custom message. Podcast tracks and feed Lightning recipients enable this automatically. */ boost?: boolean; /** Podcast episode/show references for the public boostagram note when there is no track. */ boostagram?: BoostagramContext; /** Show a text label beside the icon. */ showLabel?: boolean; /** Offer streaming sats for the currently playing track inside this dialog. */ streamingSats?: boolean; /** Reports whether a profile can receive payments, once its lookup has finished. */ onProfilePaymentAvailable?: (available: boolean, settled: boolean) => void; /** Controlled payment dialog state; omit to let the trigger manage it. */ open?: boolean; onOpenChange?: (open: boolean) => void; /** Reports whether a zap control is currently available for this recipient set. */ onAvailabilityChange?: (available: boolean) => void }) {
   const fixedMessage = chatEvent ? "Thanks for your message on Ostrify!" : video ? "I was watching your video on Ostrify. Love it!" : tipMessage ?? (profilePubkey || wavlakeArtist ? PROFILE_TIP_MESSAGE : ARTIST_ZAP_MESSAGE);
   const isBoostagram = boost || !!feedLightning || track?.kind === "podcast";
   const [internalOpen, setInternalOpen] = useState(false);
@@ -93,6 +96,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     openRefs.current.onOpenChange?.(next);
   }, []);
   const [amount, setAmount] = useState("100");
+  const [tipMode, setTipMode] = useState<"once" | "stream">("once");
   const [boostMessage, setBoostMessage] = useState("");
   const message = isBoostagram ? boostMessage.trim() : fixedMessage;
   const [invoice, setInvoice] = useState<string | null>(null);
@@ -123,8 +127,11 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   const currentUserRef = useRef(user);
   useLayoutEffect(() => { publishNoteRef.current = publishNote; currentUserRef.current = user; });
   const nwc = useOptionalNWC();
+  const listening = useOptionalListeningSats();
   const nwcConnections = nwc?.connections ?? [];
   const boostNoteDraft = useRef<BoostNoteDraft | null>(null);
+  const streamingRunning = streamingSats && !!listening && listening.status !== "idle";
+  const showingStream = streamingSats && !!listening && (streamingRunning || tipMode === "stream");
 
   /** Celebrate a confirmed payment for this invoice. The shared celebration ignores repeats. */
   const confirmPayment = useCallback((invoice: string) => {
@@ -312,6 +319,7 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
       boostNoteDraft.current = null;
       setIsCreating(false);
       setRetryNote(null);
+      setTipMode("once");
     }
   };
 
@@ -561,12 +569,13 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
   useEffect(() => {
     onAvailabilityChange?.(available);
   }, [available, onAvailabilityChange]);
-  if (!available || !recipient) return null;
+  if (!available && !streamingRunning) return null;
+  if (!recipient && !streamingRunning) return null;
   // A dialog opened from an external menu still needs a recipient locked in for the payment.
-  if (open && !lockedRecipient) setLockedRecipient(recipient);
-  const paramsKnown = !!recipient.params.callback;
-  const canAttachZap = !!(user && recipient.params.allowsNostr && recipient.params.nostrPubkey && HEX_KEY.test(recipient.params.nostrPubkey) && HEX_KEY.test(recipient.pubkey));
-  const canAttachComment = paramsKnown && recipient.params.commentAllowed > 0 && recipient.params.commentAllowed >= message.length;
+  if (open && !lockedRecipient && recipient) setLockedRecipient(recipient);
+  const paramsKnown = !!recipient?.params.callback;
+  const canAttachZap = !!(user && recipient && recipient.params.allowsNostr && recipient.params.nostrPubkey && HEX_KEY.test(recipient.params.nostrPubkey) && HEX_KEY.test(recipient.pubkey));
+  const canAttachComment = paramsKnown && !!recipient && recipient.params.commentAllowed > 0 && recipient.params.commentAllowed >= message.length;
   const attachmentHint = canAttachZap
     ? "Included in your public Nostr zap request."
     : canAttachComment
@@ -583,14 +592,51 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
     ? isBoostagram ? "Add a message for the host to send a boostagram." : attachmentHint
     : `${attachmentHint}${publicPostHint}`;
   const actionLabel = isBoostagram ? "Boost" : "Zap";
+  const recipientName = recipient?.name ?? listening?.currentTrack?.artist ?? "this creator";
+  const recipientRole = recipient?.role ?? "creator";
+  const streamingStatusLabel = listening?.status === "active"
+    ? (listening.paying ? "paying" : "active")
+    : listening?.status === "error"
+      ? "paused"
+      : listening?.pauseReason === "playback"
+        ? "playback paused"
+        : listening?.pauseReason === "unsupported"
+          ? "waiting for a supported track"
+          : listening?.pauseReason === "resolving"
+            ? "checking the Lightning address"
+            : listening?.status === "paused"
+              ? "paused"
+              : "starting";
+  const triggerLabel = streamingRunning
+    ? `Streaming sats: ${listening?.session?.amountSats ?? 0} sats per minute, ${streamingStatusLabel}. Open streaming sats.`
+    : `${actionLabel} ${recipientName}`;
+  const openDialog = () => {
+    if (streamingRunning) {
+      setTipMode("stream");
+      setOpen(true);
+      return;
+    }
+    if (!recipient) return;
+    setLockedRecipient(recipient);
+    setOpen(true);
+  };
   return <>
-    <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size={showLabel ? "default" : "icon"} className={cn(!showLabel && "size-8 shrink-0 rounded-full", "text-muted-foreground hover:text-foreground", showLabel && "gap-2", className)} aria-label={`${actionLabel} ${recipient.name}`} ref={triggerRef} onClick={() => { setLockedRecipient(recipient); setOpen(true); }}><Zap className={cn("size-4 fill-yellow-400 text-yellow-400", iconClassName)} />{showLabel && <span>{actionLabel}</span>}</Button></TooltipTrigger><TooltipContent>{isBoostagram ? "Send a boostagram" : `Zap ${recipient.role.toLowerCase()}`}</TooltipContent></Tooltip>
+    <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size={showLabel ? "default" : "icon"} className={cn(!showLabel && "size-8 shrink-0 rounded-full", "text-muted-foreground hover:text-foreground", showLabel && "gap-2", streamingRunning && "text-primary", className)} aria-label={triggerLabel} ref={triggerRef} onClick={openDialog}><span className="relative inline-flex"><Zap className={cn("size-4 fill-yellow-400 text-yellow-400", iconClassName)} />{streamingRunning && <span aria-hidden="true" className={cn("absolute -right-1 -top-1 size-1.5 rounded-full ring-2 ring-background", listening?.status === "active" ? "bg-primary motion-safe:animate-pulse" : listening?.status === "error" ? "bg-destructive" : "bg-amber-500")} />}</span>{showLabel && <span>{actionLabel}</span>}</Button></TooltipTrigger><TooltipContent>{streamingRunning ? `Streaming sats ${listening?.session?.amountSats ?? 0}/min` : isBoostagram ? "Send a boostagram" : `Zap ${recipientRole.toLowerCase()}`}</TooltipContent></Tooltip>
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-sm", video && "z-[80]")}>
+      <DialogContent className={cn("max-h-[90dvh] overflow-y-auto", showingStream ? "sm:max-w-md" : "sm:max-w-sm", video && "z-[80]")}>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-primary" /> {isBoostagram ? "Send a boostagram" : `Support ${recipient.role.toLowerCase()}`}</DialogTitle>
-          <DialogDescription>Paying {recipient.role.toLowerCase()}: <strong className="break-words text-foreground">{recipient.name}</strong><br />{chatEvent ? "For their chat message" : zapEvent?.kind === 30003 ? "For their playlist on Ostrify" : isBoostagram && (profileKey || wavlakeArtist) ? "For their podcast on Ostrify" : profileKey || wavlakeArtist ? "For their music on Ostrify" : track?.title ? `For “${track.title}”` : feedLightning ? `For “${feedLightning.name}”` : "For their podcast"}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2">{showingStream ? <Coins className="size-5 text-primary" /> : <Zap className="size-5 text-primary" />} {showingStream ? "Streaming sats" : isBoostagram ? "Send a boostagram" : `Support ${recipientRole.toLowerCase()}`}</DialogTitle>
+          <DialogDescription>{showingStream ? (listening?.currentTrack?.title ? <>Stream sats automatically while you listen to <strong className="break-words text-foreground">{listening.currentTrack.title}</strong>.</> : "Stream sats automatically while you listen.") : <>Paying {recipientRole.toLowerCase()}: <strong className="break-words text-foreground">{recipientName}</strong><br />{chatEvent ? "For their chat message" : zapEvent?.kind === 30003 ? "For their playlist on Ostrify" : isBoostagram && (profileKey || wavlakeArtist) ? "For their podcast on Ostrify" : profileKey || wavlakeArtist ? "For their music on Ostrify" : track?.title ? `For “${track.title}”` : feedLightning ? `For “${feedLightning.name}”` : "For their podcast"}</>}</DialogDescription>
         </DialogHeader>
+        {streamingSats && listening && !streamingRunning && (
+          <Tabs value={tipMode} onValueChange={(value) => setTipMode(value === "stream" ? "stream" : "once")}>
+            <TabsList aria-label="Payment mode" className="grid w-full grid-cols-2">
+              <TabsTrigger value="once">Tip once</TabsTrigger>
+              <TabsTrigger value="stream">Stream per minute</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+        {showingStream ? <ListeningSatsPanel onMinimize={() => close(false)} /> : <>
         <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground" role="status" aria-live="polite">
           <p className="font-medium text-foreground">{walletStatus === "sidecar" ? "Sidecar wallet detected" : walletStatus === "available" ? "Browser Lightning wallet detected" : walletStatus === "unsupported" ? "Browser wallet detected, but it does not support payments" : "No browser Lightning wallet detected"}</p>
           <p className="mt-1">{hasBrowserWallet ? "Ostrify can request a payment; your wallet may ask for approval." : "Unlock your wallet extension and check its site access. You can still pay an invoice manually."}</p>
@@ -628,11 +674,12 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
         </div> : <div className="space-y-4">
           <div className="grid grid-cols-4 gap-2">{AMOUNTS.map((sats) => <Button key={sats} type="button" variant={amount === String(sats) ? "default" : "outline"} onClick={() => setAmount(String(sats))}>{sats}</Button>)}</div>
           <div className="space-y-2"><Label htmlFor="player-zap-amount">Amount in sats</Label><Input id="player-zap-amount" type="number" min="1" step="1" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric" /></div>
-          {isBoostagram ? <div className="space-y-2"><div className="flex items-center justify-between gap-2"><Label htmlFor="player-zap-boost-message">Boostagram message</Label><span className="text-xs text-muted-foreground">{boostMessage.length}/{MAX_BOOST_MESSAGE_LENGTH}</span></div><Textarea id="player-zap-boost-message" value={boostMessage} onChange={(event) => setBoostMessage(event.target.value)} maxLength={MAX_BOOST_MESSAGE_LENGTH} rows={3} placeholder={`Write a message for ${recipient.name} (optional)`} /><p className="text-xs text-muted-foreground">{messageHint}</p></div> : <div className="space-y-1"><p className="text-sm font-medium">Message to {recipient.role.toLowerCase()}</p><p className="rounded-lg border bg-muted/30 p-3 text-sm">{message}</p><p className="text-xs text-muted-foreground">{messageHint}</p></div>}
+          {isBoostagram ? <div className="space-y-2"><div className="flex items-center justify-between gap-2"><Label htmlFor="player-zap-boost-message">Boostagram message</Label><span className="text-xs text-muted-foreground">{boostMessage.length}/{MAX_BOOST_MESSAGE_LENGTH}</span></div><Textarea id="player-zap-boost-message" value={boostMessage} onChange={(event) => setBoostMessage(event.target.value)} maxLength={MAX_BOOST_MESSAGE_LENGTH} rows={3} placeholder={`Write a message for ${recipientName} (optional)`} /><p className="text-xs text-muted-foreground">{messageHint}</p></div> : <div className="space-y-1"><p className="text-sm font-medium">Message to {recipientRole.toLowerCase()}</p><p className="rounded-lg border bg-muted/30 p-3 text-sm">{message}</p><p className="text-xs text-muted-foreground">{messageHint}</p></div>}
           <Button type="button" className="w-full" onClick={() => void createInvoice()} disabled={isCreating}><Zap className="size-4" /> {isCreating ? (retryNote ? "Retrying…" : "Creating invoice…") : `Continue with ${amount || "0"} sats`}</Button>
           {retryNote && <p role="status" aria-live="polite" className="text-center text-xs text-muted-foreground">{retryNote}</p>}
           <p className="text-center text-xs text-muted-foreground">{canAttachZap ? "A signed Nostr zap request will be sent to the recipient’s provider." : "This will be a Lightning payment, completed in your wallet."}</p>
         </div>}
+        </>}
       </DialogContent>
     </Dialog>
   </>;

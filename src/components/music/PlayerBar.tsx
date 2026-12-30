@@ -187,7 +187,7 @@ export function PlayerBar({ onQueueToggle, queueOpen = false, nowPlayingOpen, on
           </span>
         </div>
 
-        {current && !isLocal && <PlayerZapButton key={current.id} track={current} className="hidden md:inline-flex" />}
+        {current && !isLocal && <PlayerZapButton key={current.id} track={current} streamingSats className="hidden md:inline-flex" />}
         {audioOnlyStream?.event && verifyEvent(audioOnlyStream.event) && (
           <div className="flex shrink-0 items-center empty:hidden [&>button]:min-h-11 [&>button]:min-w-11 md:[&>button]:min-h-0 md:[&>button]:min-w-0">
             <StreamSatsControl stream={audioOnlyStream} minimized={false} />

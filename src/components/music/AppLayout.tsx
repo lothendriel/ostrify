@@ -40,6 +40,7 @@ import { useFriendStatuses } from '@/hooks/useFriendLibrary';
 import { useQueryClient } from '@tanstack/react-query';
 import { HomeSessionProvider } from '@/contexts/HomeSessionContext';
 import { DeviceLinkHost } from '@/contexts/DeviceLinkHost';
+import { ListeningSatsProvider } from '@/contexts/ListeningSatsContext';
 import { LiveDeviceSync } from '@/hooks/useLiveDeviceSync';
 import { DeviceStateSync } from '@/hooks/useDeviceStateSync';
 import { DevicePickerChip } from './DevicePickerChip';
@@ -848,6 +849,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const chatLabel = `Ostrify Chat${chatUnread > 0 ? `, ${chatUnread > 9 ? '9+' : chatUnread} unread` : ''}`;
 
   return (
+    <ListeningSatsProvider>
     <DeviceLinkHost>
     <div className="ostrify-shell fixed inset-x-0 top-0 flex h-svh flex-col overflow-hidden text-foreground" data-listening-room-open={nowPlayingOpen ? 'true' : undefined}>
       <div className="flex-1 flex min-h-0 gap-0 md:gap-2 md:p-2">
@@ -973,5 +975,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       {!nowPlayingOpen && <MobileBottomNav />}
     </div>
     </DeviceLinkHost>
+    </ListeningSatsProvider>
   );
 }
