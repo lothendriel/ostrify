@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { QRCodeCanvas } from "@/components/ui/qrcode";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -627,11 +628,13 @@ export function PlayerZapButton({ track, className, iconClassName, video = false
           <DialogTitle className="flex items-center gap-2">{showingStream ? <Coins className="size-5 text-primary" /> : <Zap className="size-5 text-primary" />} {showingStream ? "Streaming sats" : isBoostagram ? "Send a boostagram" : `Support ${recipientRole.toLowerCase()}`}</DialogTitle>
           <DialogDescription>{showingStream ? (listening?.currentTrack?.title ? <>Stream sats automatically while you listen to <strong className="break-words text-foreground">{listening.currentTrack.title}</strong>.</> : "Stream sats automatically while you listen.") : <>Paying {recipientRole.toLowerCase()}: <strong className="break-words text-foreground">{recipientName}</strong><br />{chatEvent ? "For their chat message" : zapEvent?.kind === 30003 ? "For their playlist on Ostrify" : isBoostagram && (profileKey || wavlakeArtist) ? "For their podcast on Ostrify" : profileKey || wavlakeArtist ? "For their music on Ostrify" : track?.title ? `For “${track.title}”` : feedLightning ? `For “${feedLightning.name}”` : "For their podcast"}</>}</DialogDescription>
         </DialogHeader>
-        {streamingSats && listening && !isBoostagram && !streamingRunning && (
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="Payment mode">
-            <button type="button" role="tab" aria-selected={tipMode === "once"} onClick={() => setTipMode("once")} className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", tipMode === "once" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>Tip once</button>
-            <button type="button" role="tab" aria-selected={tipMode === "stream"} onClick={() => setTipMode("stream")} className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", tipMode === "stream" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>Stream per minute</button>
-          </div>
+        {streamingSats && listening && !streamingRunning && (
+          <Tabs value={tipMode} onValueChange={(value) => setTipMode(value === "stream" ? "stream" : "once")}>
+            <TabsList aria-label="Payment mode" className="grid w-full grid-cols-2">
+              <TabsTrigger value="once">Tip once</TabsTrigger>
+              <TabsTrigger value="stream">Stream per minute</TabsTrigger>
+            </TabsList>
+          </Tabs>
         )}
         {showingStream ? <ListeningSatsPanel onMinimize={() => close(false)} /> : <>
         <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground" role="status" aria-live="polite">

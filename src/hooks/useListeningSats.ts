@@ -534,6 +534,9 @@ export function useListeningSatsInternal({
       if (controller.signal.aborted) return;
       if (activeSessionIdRef.current !== sessionId) return;
       if (stopRequestedRef.current) return;
+      // The track, recipient, or playback state changed while the invoice was being
+      // prepared. The tick already pauses the session for that, so this is not an error.
+      if (!sameTarget()) return;
       const raw = caught instanceof Error ? caught.message : 'The payment could not be completed.';
       if (paymentStartedRef.current) {
         const uncertain = isUncertainPaymentError(caught);
