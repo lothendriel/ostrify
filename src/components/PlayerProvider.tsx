@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Hls from "hls.js";
+// hls.js is loaded on demand (see startHls); only its type is needed here.
+import type Hls from "hls.js";
 import { isLocalTrack, localTrackId, sanitizeAudioFallbacks, type Track } from "@/lib/music";
 import { PlayerContext, type RepeatMode, type SleepTimer } from "@/contexts/PlayerContext";
 import { recordListeningSeconds, recordListeningStart } from "@/lib/listeningAnalytics";
@@ -461,7 +462,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const autoplayEpochRef = useRef(0);
   const wantsPlaybackRef = useRef(false);
   const sourceRef = useRef<{ urls: string[]; index: number; trackId?: string }>({ urls: [], index: 0 });
-  const hlsRef = useRef<{ url: string; player?: Hls; ready: boolean; failed: boolean } | null>(null);
+  const hlsRef = useRef<{ url: string; player?: Hls; ready: boolean; failed: boolean; pending: boolean } | null>(null);
   const [hlsRetry, setHlsRetry] = useState(0);
   const fallbackSeekRef = useRef(0);
   const playAudioRef = useRef<(audio: HTMLAudioElement) => void>(() => {});
@@ -706,6 +707,13 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setPlaybackError(local ? "Local file unavailable. It may have been moved out of this browser or removed from the list." : "This audio source is not a safe HTTPS URL.");
       return;
     }
+    if (hls?.pending) {
+      // hls.js is still downloading for this station: remember that playback is wanted,
+      // and startHls starts it once the player is attached.
+      wantsPlaybackRef.current = true;
+      setPlaybackError(undefined);
+      return;
+    }
     wantsPlaybackRef.current = true;
     setPlaybackError(undefined);
     const fail = (error: unknown) => {
@@ -753,10 +761,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
-    const session: NonNullable<typeof hlsRef.current> = { url, ready: false, failed: false };
+    const session: NonNullable<typeof hlsRef.current> = { url, ready: false, failed: false, pending: false };
     hlsRef.current = session;
     const failHls = (message: string) => {
       if (hlsRef.current !== session) return;
+      session.pending = false;
       session.failed = true;
       handlePlaybackFailure(audio, false, message);
       audio.pause();
@@ -768,36 +777,49 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       audio.src = url;
       audio.load();
       if (shouldPlay) playAudio(audio);
-    } else if (Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: false,
-        xhrSetup: (xhr, resource) => {
-          const safe = sanitizeUrl(resource);
-          if (!safe) { xhr.abort(); return; }
-          xhr.open("GET", safe, true);
-          xhr.withCredentials = false;
-        },
-        fetchSetup: (context, init) => {
-          const safe = sanitizeUrl(context.url);
-          if (!safe) throw new Error("Unsafe HLS URL");
-          return new Request(safe, { ...init, credentials: "omit", referrerPolicy: "no-referrer" });
-        },
-      });
-      session.player = hls;
-      hls.on(Hls.Events.MEDIA_ATTACHED, () => {
-        if (hlsRef.current !== session) return;
-        session.ready = true;
-        if (!wantsPlaybackRef.current) hls.stopLoad();
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) failHls("Could not play this HLS station. It may be offline, restricted, or incompatible. Press Play to retry.");
-      });
-      hls.loadSource(url);
-      hls.attachMedia(audio);
-      // Call play in the station click handler, while user activation is still valid.
-      if (shouldPlay) playAudio(audio);
     } else {
-      failHls("Your browser does not support this HLS station.");
+      // hls.js is about 180 KB compressed, and only HLS radio stations need it, so it is
+      // downloaded on first use instead of on every page load.
+      session.pending = true;
+      void import("hls.js").then(({ default: Hls }) => {
+        // Another station was selected, or playback stopped, while hls.js was downloading.
+        if (hlsRef.current !== session) return;
+        session.pending = false;
+        if (!Hls.isSupported()) {
+          failHls("Your browser does not support this HLS station.");
+          return;
+        }
+        const hls = new Hls({
+          enableWorker: false,
+          xhrSetup: (xhr, resource) => {
+            const safe = sanitizeUrl(resource);
+            if (!safe) { xhr.abort(); return; }
+            xhr.open("GET", safe, true);
+            xhr.withCredentials = false;
+          },
+          fetchSetup: (context, init) => {
+            const safe = sanitizeUrl(context.url);
+            if (!safe) throw new Error("Unsafe HLS URL");
+            return new Request(safe, { ...init, credentials: "omit", referrerPolicy: "no-referrer" });
+          },
+        });
+        session.player = hls;
+        hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+          if (hlsRef.current !== session) return;
+          session.ready = true;
+          if (!wantsPlaybackRef.current) hls.stopLoad();
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (data.fatal) failHls("Could not play this HLS station. It may be offline, restricted, or incompatible. Press Play to retry.");
+        });
+        hls.loadSource(url);
+        hls.attachMedia(audio);
+        // Starts playback if it is still wanted; playAudio remembers a play pressed while
+        // hls.js was downloading, and a pause in that time clears the request.
+        if (wantsPlaybackRef.current) playAudio(audio);
+      }, () => {
+        failHls("The HLS player could not be loaded. Check the connection, then press Play to try again.");
+      });
     }
     return session;
   }, [handlePlaybackFailure, playAudio, stopHls]);
@@ -1499,7 +1521,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
           const session = hlsRef.current;
           if (session?.player) {
             if (session.ready) session.player.startLoad(-1);
-          } else {
+          } else if (!session?.pending) {
             audio.load();
           }
         }
@@ -1676,7 +1698,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         }
         if (session.player) {
           if (session.ready) session.player.startLoad(-1);
-        } else audio.load();
+        } else if (!session.pending) audio.load();
       } else if (track.source === "radio-browser") {
         pendingSeekRef.current = 0;
         audio.load();

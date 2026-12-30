@@ -3,6 +3,56 @@ import { Button } from "@/components/ui/button";
 
 const appBuildId = new URL(import.meta.url).pathname;
 
+/** Longest the task waits for the page's load event, which slow remote images can hold back. */
+const LOAD_WAIT_LIMIT_MS = 5000;
+
+/**
+ * Runs a task once the page has loaded and the main thread is idle. Work that is not needed
+ * for the first paint, such as caching the app shell, then does not compete with the page's
+ * own requests. Returns a function that cancels the task while it has not started yet.
+ */
+function whenPageIdle(task: () => void): () => void {
+  let loadTimer: number | undefined;
+  let idleCallback: number | undefined;
+  let idleTimer: number | undefined;
+  let cancelled = false;
+  let scheduled = false;
+
+  const run = () => {
+    if (!cancelled) task();
+  };
+  const whenIdle = () => {
+    if (cancelled) return;
+    if (typeof window.requestIdleCallback === "function" && typeof window.cancelIdleCallback === "function") {
+      // The deadline keeps the task from being put off for long behind constant activity.
+      idleCallback = window.requestIdleCallback(run, { timeout: 3000 });
+    } else {
+      idleTimer = window.setTimeout(run, 3000);
+    }
+  };
+  const afterLoad = () => {
+    if (scheduled || cancelled) return;
+    scheduled = true;
+    window.removeEventListener("load", afterLoad);
+    if (loadTimer !== undefined) window.clearTimeout(loadTimer);
+    whenIdle();
+  };
+
+  if (document.readyState === "complete") afterLoad();
+  else {
+    window.addEventListener("load", afterLoad);
+    loadTimer = window.setTimeout(afterLoad, LOAD_WAIT_LIMIT_MS);
+  }
+
+  return () => {
+    cancelled = true;
+    window.removeEventListener("load", afterLoad);
+    if (loadTimer !== undefined) window.clearTimeout(loadTimer);
+    if (idleCallback !== undefined) window.cancelIdleCallback(idleCallback);
+    if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+  };
+}
+
 export function ServiceWorkerUpdateNotice() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -59,22 +109,28 @@ export function ServiceWorkerUpdateNotice() {
 
     const serviceWorkerUrl = new URL("/service-worker.js", window.location.origin);
     serviceWorkerUrl.searchParams.set("build", appBuildId);
-    void navigator.serviceWorker.register(serviceWorkerUrl.toString(), { scope: "/" })
-      .then((nextRegistration) => {
-        if (disposed) return;
-        registration = nextRegistration;
-        registrationRef.current = nextRegistration;
-        registration.addEventListener("updatefound", handleUpdateFound);
-        showWaitingUpdate();
-        checkForUpdates();
-        updateCheckTimer = window.setInterval(checkForUpdates, 15 * 60 * 1000);
-      })
-      .catch(() => {
-        // PWA updates are an enhancement; the app remains usable if registration fails.
-      });
+    // Registering downloads the worker and caches the app shell, so it waits until the
+    // page itself has loaded. An update already waiting is still picked up by that time.
+    const cancelRegistration = whenPageIdle(() => {
+      if (disposed) return;
+      void navigator.serviceWorker.register(serviceWorkerUrl.toString(), { scope: "/" })
+        .then((nextRegistration) => {
+          if (disposed) return;
+          registration = nextRegistration;
+          registrationRef.current = nextRegistration;
+          registration.addEventListener("updatefound", handleUpdateFound);
+          showWaitingUpdate();
+          checkForUpdates();
+          updateCheckTimer = window.setInterval(checkForUpdates, 15 * 60 * 1000);
+        })
+        .catch(() => {
+          // PWA updates are an enhancement; the app remains usable if registration fails.
+        });
+    });
 
     return () => {
       disposed = true;
+      cancelRegistration();
       navigator.serviceWorker.removeEventListener("controllerchange", handleControllerChange);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       registration?.removeEventListener("updatefound", handleUpdateFound);
