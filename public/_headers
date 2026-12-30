@@ -5,3 +5,9 @@
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'
   Cross-Origin-Opener-Policy: same-origin
+
+# Build output has a content hash in every file name, so a URL never changes its
+# contents. Browsers keep these without asking the server again; index.html, which
+# names the current files, stays revalidated through the rule above.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

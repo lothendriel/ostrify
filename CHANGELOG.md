@@ -6,6 +6,9 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 
 - Release notifications now open the release. When a followed artist publishes a new track on Nostr or Wavlake, or a followed Tuniverse show publishes a new episode, the notification names the track or episode, and selecting the notification opens that item on its audio page; the artist's name still opens the artist page. Notifications saved before this change keep opening the artist page.
 - Tuniverse release alerts now fire. Podcast Index's feed record does not report a newest-item date, which the alert relied on, so the alert now reads the feed's episode list to find the newest episode; both requests come from the Worker's four-hour cache.
+- The app starts faster in the browser, the desktop app and the Android app. The HLS radio player library (about 180 KB compressed) now downloads only when an HLS station starts, and an unused Buffer polyfill no longer ships, which makes the JavaScript loaded on startup about a quarter smaller.
+- Returning visitors no longer re-check every script and stylesheet with the server on each visit, because built files are now kept in the browser cache for a year.
+- Caching the app for offline use now waits until the page has finished loading, so it no longer competes with the first paint.
 
 ## Updates — 2026-12-28
 
