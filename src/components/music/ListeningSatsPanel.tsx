@@ -69,12 +69,12 @@ function TipRow({ tip }: { tip: StreamTipRecord }) {
   const time = new Date(tip.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const label = tip.status === "paid" ? `${tip.sats.toLocaleString()} sats` : tip.status === "unknown" ? "Unknown" : "Failed";
   return (
-    <li className="flex items-center justify-between gap-3 text-xs">
+    <li className="flex min-w-0 items-center justify-between gap-3 text-xs">
       <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
         {tip.status === "paid" ? <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-primary" /> : tip.status === "unknown" ? <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300" /> : <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />}
         <Clock aria-hidden="true" className="size-3 shrink-0" />
-        <span className="tabular-nums">{time}</span>
-        {tip.note && <span className="truncate" title={tip.note}>{tip.note}</span>}
+        <span className="shrink-0 tabular-nums">{time}</span>
+        {tip.note && <span className="min-w-0 truncate" title={tip.note}>{tip.note}</span>}
       </span>
       <span className="shrink-0 font-medium tabular-nums">{label}</span>
     </li>
@@ -167,7 +167,7 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
     const pausedUnsupported = listening.status === "paused" && listening.pauseReason === "unsupported";
     const resolving = listening.status === "paused" && listening.pauseReason === "resolving";
     return (
-      <div className="space-y-4">
+      <div className="w-full min-w-0 max-w-full space-y-4">
         <p className="sr-only" role="status" aria-live="polite">
           {listening.status === "error"
             ? "Streaming sats paused"
@@ -175,8 +175,8 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
               ? `Paying ${session.amountSats.toLocaleString()} sats`
               : `Streaming sats ${statusLabel(listening.status, listening.pauseReason, listening.paying).toLowerCase()}`}
         </p>
-        <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
-          <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-3 rounded-lg border bg-muted/30 p-4">
+          <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-2xl font-semibold tabular-nums">
                 {session.amountSats.toLocaleString()} <span className="text-sm font-normal text-muted-foreground">sats / minute</span>
@@ -187,19 +187,19 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
             </div>
             <Badge
               variant={listening.status === "error" ? "destructive" : active ? "default" : "secondary"}
-              className="shrink-0"
+              className="max-w-[45%] shrink-0 truncate"
             >
               {statusLabel(listening.status, listening.pauseReason, listening.paying)}
             </Badge>
           </div>
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            <div>
+          <div className="grid min-w-0 grid-cols-2 gap-3 text-sm">
+            <div className="min-w-0">
               <p className="text-xs text-muted-foreground">Next payment</p>
-              <p className="font-medium tabular-nums">{nextPaymentLabel(listening)}</p>
+              <p className="break-words font-medium tabular-nums">{nextPaymentLabel(listening)}</p>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs text-muted-foreground">Paid so far</p>
-              <p className="font-medium tabular-nums">
+              <p className="break-words font-medium tabular-nums">
                 {paidSats.toLocaleString()} sats
                 <span className="block text-xs font-normal text-muted-foreground">
                   {paidCount} {paidCount === 1 ? "payment" : "payments"}
@@ -239,37 +239,37 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
         </div>
 
         {listening.status === "error" && listening.error && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="min-w-0">
             <AlertTriangle />
             <AlertTitle>Payment paused</AlertTitle>
-            <AlertDescription>{listening.error}</AlertDescription>
+            <AlertDescription className="min-w-0 break-words [overflow-wrap:anywhere]">{listening.error}</AlertDescription>
           </Alert>
         )}
 
         {session.tips.length > 0 && (
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <p className="text-xs font-medium text-muted-foreground">Recent payments</p>
-            <ul className="space-y-1.5 rounded-lg border p-3">
+            <ul className="min-w-0 space-y-1.5 rounded-lg border p-3">
               {session.tips.slice(-5).reverse().map((tip) => <TipRow key={tip.id} tip={tip} />)}
             </ul>
           </div>
         )}
 
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
           {active && (
-            <Button type="button" variant="outline" className="flex-1" onClick={listening.pause}>
+            <Button type="button" variant="outline" className="min-w-0 flex-1" onClick={listening.pause}>
               <Pause aria-hidden="true" className="size-4" /> Pause
             </Button>
           )}
           {canResume && (
-            <Button type="button" className="flex-1" onClick={listening.resume}>
+            <Button type="button" className="min-w-0 flex-1" onClick={listening.resume}>
               <Play aria-hidden="true" className="size-4" /> Resume
             </Button>
           )}
           <Button
             type="button"
             variant={active ? "destructive" : "outline"}
-            className="flex-1"
+            className="min-w-0 flex-1"
             onClick={() => listening.stop()}
             disabled={listening.stopping}
           >
@@ -279,7 +279,7 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
             {listening.stopping ? "Stopping after payment…" : "Stop"}
           </Button>
           {onMinimize && (
-            <Button type="button" variant="ghost" className="flex-1" onClick={onMinimize}>
+            <Button type="button" variant="ghost" className="min-w-0 flex-1" onClick={onMinimize}>
               <Minus aria-hidden="true" className="size-4" /> Minimize
             </Button>
           )}
@@ -293,15 +293,15 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
 
   if (listening.status === "starting") {
     return (
-      <div className="space-y-4">
-        <div className="flex flex-col items-center gap-2 rounded-lg border bg-muted/30 p-6 text-center" role="status" aria-live="polite">
+      <div className="w-full min-w-0 max-w-full space-y-4">
+        <div className="flex min-w-0 flex-col items-center gap-2 rounded-lg border bg-muted/30 p-6 text-center" role="status" aria-live="polite">
           <Loader2 aria-hidden="true" className="size-5 animate-spin text-primary" />
           <p className="text-sm font-medium">Starting streaming sats…</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="break-words text-xs text-muted-foreground">
             Resolving {recipientName}’s Lightning address and preparing your payment method. No payment is made until the first minute is up.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex min-w-0 gap-2">
           <Button type="button" variant="outline" className="flex-1" onClick={() => listening.stop()}>
             Cancel
           </Button>
@@ -316,7 +316,7 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
   }
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 max-w-full space-y-5">
       {listening.lastSummary && (
         <div className="rounded-lg border bg-muted/30 p-3 text-sm">
           Last session tipped <strong>{listening.lastSummary.paidSats.toLocaleString()} sats</strong> in{" "}
@@ -325,10 +325,10 @@ export function ListeningSatsPanel({ onMinimize }: { onMinimize?: () => void }) 
       )}
 
       {listening.error && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="min-w-0">
           <AlertTriangle />
           <AlertTitle>Could not start streaming</AlertTitle>
-          <AlertDescription>{listening.error}</AlertDescription>
+          <AlertDescription className="min-w-0 break-words [overflow-wrap:anywhere]">{listening.error}</AlertDescription>
         </Alert>
       )}
 
