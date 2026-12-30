@@ -9,6 +9,7 @@ import { isBlocklistModerator, BLOCKLIST_MODERATOR_PUBKEYS, type BlocklistEntry,
 import { audiobookReportFromRumor, audiobookReportRumorFields, fetchTakedownLists, resolveTakedowns, setTakenDownAudiobooks, takedownTemplate, type AudiobookReport } from '@/lib/audiobookTakedowns';
 import { hasWrapFailure, readRumor, readSeal, rememberWrapFailure, rememberWrapLabel, wrapLedgerFor } from '@/lib/wrapLedger';
 import { queryLibraryEvents } from '@/lib/libraryQuery';
+import { activateModerationRelayRetries, publishModerationEvent } from '@/lib/moderationRelayDelivery';
 
 const QUERY_ROOT = 'audiobook-takedowns';
 /** Wraps fetched per page when scanning the moderator inbox for reports. */
@@ -41,8 +42,8 @@ function usePublishToModerationRelays() {
     if (!user) throw new Error('Log in first.');
     const event = await user.signer.signEvent(template);
     if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
-    const outcomes = await Promise.allSettled(relays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
-    if (!outcomes.some(outcome => outcome.status === 'fulfilled')) throw new Error('No relay confirmed it. It may still have arrived; check before retrying.');
+    const { accepted } = await publishModerationEvent(nostr, relays, event);
+    if (!accepted) throw new Error('No relay confirmed it yet. It will be retried automatically when a relay is reachable.');
     return event;
   };
 }
@@ -61,8 +62,12 @@ function useTakedownListsQuery(enabled = true) {
 
 /** Keeps the shared takedown store in sync with the relays. Mount once, app-wide. */
 export function useAudiobookTakedownSync(): void {
+  const { nostr } = useNostr();
   const queryClient = useQueryClient();
   const result = useTakedownListsQuery().data;
+  useEffect(() => {
+    activateModerationRelayRetries(nostr);
+  }, [nostr]);
   useEffect(() => {
     // A relay outage must not clear the store: when no relay answered the lists are
     // empty, and applying them would reopen every taken-down book until relays recover.

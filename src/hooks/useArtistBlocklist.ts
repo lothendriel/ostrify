@@ -16,6 +16,7 @@ import {
   type BlocklistEntry,
   type BlocklistList,
 } from '@/lib/artistBlocklist';
+import { activateModerationRelayRetries, publishModerationEvent } from '@/lib/moderationRelayDelivery';
 
 const QUERY_ROOT = 'artist-blocklist';
 
@@ -57,8 +58,12 @@ export function useArtistBlocklistQuery(enabled = true) {
 
 /** Keeps the shared blocked-artist store in sync with the relays. Mount once, app-wide. */
 export function useArtistBlocklistSync(): void {
+  const { nostr } = useNostr();
   const queryClient = useQueryClient();
   const result = useArtistBlocklistQuery().data;
+  useEffect(() => {
+    activateModerationRelayRetries(nostr);
+  }, [nostr]);
   useEffect(() => {
     // A relay outage must not clear the store: when no relay answered the lists are
     // empty, and applying them would unblock every blocked artist until relays recover.
@@ -89,9 +94,8 @@ export function useArtistBlocklistEditor() {
 
       const event = await user.signer.signEvent(blocklistTemplate(entries));
       if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
-      const outcomes = await Promise.allSettled(relays.map(relay => nostr.relay(relay).event(event, { signal: AbortSignal.timeout(5000) })));
-      const accepted = outcomes.filter(outcome => outcome.status === 'fulfilled').length;
-      if (!accepted) throw new Error('No relay confirmed the change. It may still have arrived; check before retrying.');
+      const { accepted } = await publishModerationEvent(nostr, relays, event);
+      if (!accepted) throw new Error('No relay confirmed the change yet. It will be retried automatically when a relay is reachable.');
 
       const updated: BlocklistList = { pubkey: user.pubkey, createdAt: event.created_at, entries };
       return { lists: [...lists.filter(list => list.pubkey !== user.pubkey), updated], accepted, total: relays.length };
