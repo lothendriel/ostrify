@@ -13,6 +13,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 - The app starts faster in the browser, the desktop app and the Android app. The HLS radio player library (about 180 KB compressed) now downloads only when an HLS station starts, and an unused Buffer polyfill no longer ships, which makes the JavaScript loaded on startup about a quarter smaller.
 - Returning visitors no longer re-check every script and stylesheet with the server on each visit, because built files are now kept in the browser cache for a year.
 - Caching the app for offline use now waits until the page has finished loading, so it no longer competes with the first paint.
+- The Audio option of a live stream's video player now plays in the Android app. The player had handed the stream to the browser's own HLS player, which desktop Chrome can play but the Android app's browser cannot; the stream now plays through the same HLS player library the video player uses. A browser whose own HLS player fails a stream it claims to support now retries that stream through the library instead of showing an error.
 
 ## Updates — 2026-12-28
 

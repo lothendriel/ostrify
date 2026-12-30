@@ -148,8 +148,12 @@ function musicIdentity(track: Track | undefined): string | undefined {
   return sanitizeUrl(track.url);
 }
 
-function isHlsRadio(track: Track): boolean {
-  if (track.source !== "radio-browser") return false;
+/**
+ * Streams played through an HLS session (hls.js, or the browser's own HLS player) instead of as a plain
+ * audio source: HLS radio stations and live stream recordings, which a plain `<audio src>` cannot demux.
+ */
+function isHlsStream(track: Track): boolean {
+  if (isLocalTrack(track)) return false;
   if (track.mimeType === "application/vnd.apple.mpegurl") return true;
   try { return /\.m3u8$/i.test(new URL(track.url).pathname); } catch { return false; }
 }
@@ -462,7 +466,11 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
   const autoplayEpochRef = useRef(0);
   const wantsPlaybackRef = useRef(false);
   const sourceRef = useRef<{ urls: string[]; index: number; trackId?: string }>({ urls: [], index: 0 });
-  const hlsRef = useRef<{ url: string; player?: Hls; ready: boolean; failed: boolean; pending: boolean } | null>(null);
+  const hlsRef = useRef<{ url: string; player?: Hls; ready: boolean; failed: boolean; pending: boolean; native: boolean } | null>(null);
+  // Set once the browser's own HLS player fails a stream it claimed to support. Chrome and the Android
+  // WebView both answer "maybe" to canPlayType for HLS, but the native player then fails some live
+  // streams (hls.js#7827), so hls.js is used for the rest of the session once that has happened.
+  const nativeHlsFailedRef = useRef(false);
   const [hlsRetry, setHlsRetry] = useState(0);
   const fallbackSeekRef = useRef(0);
   const playAudioRef = useRef<(audio: HTMLAudioElement) => void>(() => {});
@@ -669,6 +677,20 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const local = isLocalTrack(track);
     const sourceMatches = hls?.url === activeSource || (local ? audio.src === activeSource : sanitizeUrl(audio.src) === activeSource);
     if (audioRef.current !== audio || !track || sources.trackId !== track.id || !activeSource || (local ? !sourceMatches : sanitizeUrl(track.url) !== sources.urls[0] || !sourceMatches)) return;
+    // A failure raised while hls.js is still loading belongs to the source it is replacing.
+    if (hls?.pending) return;
+    if (!blocked && hls?.native && !nativeHlsFailedRef.current) {
+      // The browser claimed HLS support but its native player could not play this stream, as on the
+      // Android WebView. Retry through hls.js rather than reporting a failure: the retry re-runs the
+      // source effect, which now skips the native player for this stream.
+      nativeHlsFailedRef.current = true;
+      hls.native = false;
+      hls.pending = true;
+      console.warn(`[player] native HLS failed (media error ${audio.error?.code ?? "none"}); retrying with hls.js`);
+      setPlaybackError(undefined);
+      setHlsRetry(value => value + 1);
+      return;
+    }
     playAttemptRef.current++;
     if (!blocked && !hls && sources.index + 1 < sources.urls.length) {
       const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
@@ -761,7 +783,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
-    const session: NonNullable<typeof hlsRef.current> = { url, ready: false, failed: false, pending: false };
+    const session: NonNullable<typeof hlsRef.current> = { url, ready: false, failed: false, pending: false, native: false };
     hlsRef.current = session;
     const failHls = (message: string) => {
       if (hlsRef.current !== session) return;
@@ -772,21 +794,24 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       session.player?.destroy();
       session.player = undefined;
     };
-    if (audio.canPlayType("application/vnd.apple.mpegurl")) {
+    // Native HLS is tried first where the browser offers it, which avoids downloading hls.js on desktop
+    // Chrome and Safari; after it has failed once here, hls.js plays every stream for this session.
+    if (audio.canPlayType("application/vnd.apple.mpegurl") && !nativeHlsFailedRef.current) {
       session.ready = true;
+      session.native = true;
       audio.src = url;
       audio.load();
       if (shouldPlay) playAudio(audio);
     } else {
-      // hls.js is about 180 KB compressed, and only HLS radio stations need it, so it is
+      // hls.js is about 180 KB compressed, and only HLS streams need it, so it is
       // downloaded on first use instead of on every page load.
       session.pending = true;
       void import("hls.js").then(({ default: Hls }) => {
-        // Another station was selected, or playback stopped, while hls.js was downloading.
+        // Another stream was selected, or playback stopped, while hls.js was downloading.
         if (hlsRef.current !== session) return;
         session.pending = false;
         if (!Hls.isSupported()) {
-          failHls("Your browser does not support this HLS station.");
+          failHls("Your browser does not support this HLS stream.");
           return;
         }
         const hls = new Hls({
@@ -810,7 +835,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
           if (!wantsPlaybackRef.current) hls.stopLoad();
         });
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) failHls("Could not play this HLS station. It may be offline, restricted, or incompatible. Press Play to retry.");
+          if (data.fatal) failHls("Could not play this HLS stream. It may be offline, restricted, or incompatible. Press Play to retry.");
         });
         hls.loadSource(url);
         hls.attachMedia(audio);
@@ -981,7 +1006,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       return;
     }
     audio.playbackRate = current.kind === "audiobook" ? audiobookSpeed : 1;
-    const alreadyStartedHls = isHlsRadio(current) && hlsRef.current?.url === sanitizeUrl(current.url);
+    const alreadyStartedHls = isHlsStream(current) && hlsRef.current?.url === sanitizeUrl(current.url);
     if (!alreadyStartedHls) {
       playAttemptRef.current++;
       setIsPlaying(false);
@@ -1096,7 +1121,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       setPlaybackError("This audio source is not a safe HTTPS URL.");
       return;
     }
-    if (isHlsRadio(current)) {
+    if (isHlsStream(current)) {
       const shouldPlay = wantsPlaybackRef.current;
       // Radio resumes at the live edge, not at a saved position.
       restoredStateRef.current = false;
@@ -1222,7 +1247,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     commitQueue(nextQueue, nextIndex);
     // Adjacent queue entries can refer to the same track, so a change of index
     // alone may not trigger the source effect.
-    if (sameSource && autoplaySameSource && audioRef.current && !isHlsRadio(target)) {
+    if (sameSource && autoplaySameSource && audioRef.current && !isHlsStream(target)) {
       try { audioRef.current.currentTime = 0; } catch { /* The media is not seekable yet. */ }
       playAudio(audioRef.current);
     }
@@ -1509,14 +1534,14 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
       pendingSeekRef.current = 0;
       pendingAutoplayRef.current = false;
       wantsPlaybackRef.current = false;
-      if (!isHlsRadio(targetTrack)) {
+      if (!isHlsStream(targetTrack)) {
         try { audio.currentTime = position; } catch { /* The media is not seekable yet. */ }
         setProgress(position);
       } else {
         setProgress(0);
       }
       if (autoplay) {
-        if (isHlsRadio(targetTrack)) {
+        if (isHlsStream(targetTrack)) {
           wantsPlaybackRef.current = true;
           const session = hlsRef.current;
           if (session?.player) {
@@ -1568,7 +1593,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
     const url = sanitizeUrl(station.url);
     if (audio && url) {
       sourceRef.current = { urls: [url], index: 0, trackId: station.id };
-      if (isHlsRadio(station)) {
+      if (isHlsStream(station)) {
         wantsPlaybackRef.current = true;
         startHls(audio, url, true);
       } else {
@@ -1687,7 +1712,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
         setHlsRetry(value => value + 1);
         return;
       }
-      if (isHlsRadio(track)) {
+      if (isHlsStream(track)) {
         const session = hlsRef.current;
         wantsPlaybackRef.current = true;
         setPlaybackError(undefined);
@@ -1845,7 +1870,7 @@ function PlayerSession({ children, owner }: { children: React.ReactNode; owner: 
           duration: audio.duration,
         }
         : null,
-      isStream: track => isHlsRadio(track) || track.source === "radio-browser",
+      isStream: track => isHlsStream(track) || track.source === "radio-browser",
     });
     if (plan.ignored) return false;
 
