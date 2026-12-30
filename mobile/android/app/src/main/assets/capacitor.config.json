@@ -18,7 +18,7 @@
 			"disabled": true
 		},
 		"SystemBars": {
-			"disabled": true
+			"insetsHandling": "native"
 		}
 	},
 	"backgroundColor": "#121212"

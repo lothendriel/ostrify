@@ -8,8 +8,10 @@ import com.getcapacitor.BridgeActivity;
 
 /**
  * The Ostrify shell: the live site in a window of the app's own. The page gets
- * no access to the device (no plugins are installed), so the shell only has
- * to behave like a browser in the places the site is not one: the back button.
+ * no access to the device (no third-party plugins are installed; only
+ * Capacitor's built-in SystemBars plugin runs, for Android safe-area insets),
+ * so the shell only has to behave like a browser in the places the site is not
+ * one: the back button.
  */
 public class MainActivity extends BridgeActivity {
 

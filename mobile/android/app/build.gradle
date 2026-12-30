@@ -19,7 +19,7 @@ android {
     defaultConfig {
         applicationId "us.studio314.ostrify"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 10201
+        versionCode 10202
         versionName "1.2.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
