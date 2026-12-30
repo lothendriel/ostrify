@@ -11,6 +11,19 @@ export function paymentMethodQueryKey(pubkey: string | undefined, lud16: string 
   return ["player-payment-method", pubkey, lud16, lud06] as const;
 }
 
+/** Resolve the LNURL-pay parameters for a Lightning address or LNURL pointer. */
+export function useLnurlPayParams(source: LnurlSource | undefined) {
+  const lud16 = source?.lud16?.trim() ?? '';
+  const lud06 = source?.lud06?.trim() ?? '';
+  return useQuery({
+    queryKey: ["lnurl-pay-params", lud06, lud16] as const,
+    enabled: !!(lud16 || lud06),
+    queryFn: ({ signal }) => resolveLnurlPay(source ?? {}, AbortSignal.any([signal, AbortSignal.timeout(8000)])),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+}
+
 export async function fetchPaymentMethod(
   metadata: { lud16?: string; lud06?: string } | undefined,
   signal: AbortSignal,

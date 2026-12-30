@@ -1058,7 +1058,7 @@ export function NowPlaying({ open, onOpenChange, onQueueToggle }: { open: boolea
             {!isLocal && player.recommendedQueueIndexes.has(player.index) && <ListeningRoomRecommendationActions track={current} onNotForMe={() => player.dismissRecommendation(player.index)} />}
             {!isLocal && <ShareTrackButton track={current} className={actionClass} iconClassName="size-5" />}
             {/* Isolate the keyed zap dialog so its payment state resets without replacing sibling actions. */}
-            {!isLocal && <div className="contents"><PlayerZapButton key={current.id} track={current} className={actionClass} iconClassName="size-5" /></div>}
+            {!isLocal && <div className="contents"><PlayerZapButton key={current.id} track={current} streamingSats className={actionClass} iconClassName="size-5" /></div>}
           </div>
           {player.playbackError && <p role="status" className="mt-3 text-sm text-red-300">{player.playbackError}</p>}
         </div>
