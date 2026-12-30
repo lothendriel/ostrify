@@ -5,6 +5,7 @@ All notable user-facing changes to Ostrify are recorded here, newest first.
 ## Updates — 2026-12-30
 
 - Home-page images are about half the size they were. The December decorations are stored at the size they are shown, and the genre backgrounds and the December night scene use a leaner encoding.
+- The artwork for the October, November, Valentine's Day and Dungeons & Dragons themes, the backgrounds of the color palettes, the audiobooks picture and the theme preview pictures are about 80% smaller in total. Small decorations are stored at the size they are shown, and the larger pictures use a leaner encoding.
 
 ## Updates — 2026-12-29
 
