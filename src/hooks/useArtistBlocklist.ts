@@ -3,7 +3,7 @@ import { useNostr } from '@nostrify/react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { verifyEvent } from 'nostr-tools';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useChatRelays } from '@/hooks/useChatRelays';
+import { useModerationRelays } from '@/hooks/useModerationRelays';
 import {
   blocklistTemplate,
   fetchBlocklists,
@@ -16,7 +16,7 @@ import {
   type BlocklistEntry,
   type BlocklistList,
 } from '@/lib/artistBlocklist';
-import { activateModerationRelayRetries, publishModerationEvent } from '@/lib/moderationRelayDelivery';
+import { activateModerationRelayRetries, isAbortError, publishModerationEvent } from '@/lib/moderationRelayDelivery';
 
 const QUERY_ROOT = 'artist-blocklist';
 
@@ -45,7 +45,7 @@ export function applyBlocklistLists(queryClient: QueryClient, lists: BlocklistLi
 /** Reads both moderators' blocklists. Any visitor may read; only the moderators can write. */
 export function useArtistBlocklistQuery(enabled = true) {
   const { nostr } = useNostr();
-  const relays = useChatRelays();
+  const relays = useModerationRelays();
   return useQuery({
     queryKey: [QUERY_ROOT, relays.join('|')],
     enabled,
@@ -76,7 +76,7 @@ export function useArtistBlocklistSync(): void {
 export function useArtistBlocklistEditor() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const relays = useChatRelays();
+  const relays = useModerationRelays();
   const queryClient = useQueryClient();
   const queryKey = [QUERY_ROOT, relays.join('|')];
 
@@ -92,13 +92,18 @@ export function useArtistBlocklistEditor() {
       const entries = new Map(own?.entries);
       entries.set(pubkey, { action, at: Math.floor(Date.now() / 1000) });
 
-      const event = await user.signer.signEvent(blocklistTemplate(entries));
+      let event;
+      try {
+        event = await user.signer.signEvent(blocklistTemplate(entries));
+      } catch (error) {
+        if (isAbortError(error)) throw new Error('Your signer did not answer in time. Make sure your signer is connected and approve the request, then try again.', { cause: error });
+        throw error;
+      }
       if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
-      const { accepted } = await publishModerationEvent(nostr, relays, event);
-      if (!accepted) throw new Error('No relay confirmed the change yet. It will be retried automatically when a relay is reachable.');
+      const { accepted, total, queued } = await publishModerationEvent(nostr, relays, event);
 
       const updated: BlocklistList = { pubkey: user.pubkey, createdAt: event.created_at, entries };
-      return { lists: [...lists.filter(list => list.pubkey !== user.pubkey), updated], accepted, total: relays.length };
+      return { lists: [...lists.filter(list => list.pubkey !== user.pubkey), updated], accepted, total, queued };
     },
     onSuccess: ({ lists }) => {
       const prior = queryClient.getQueryData<{ lists: BlocklistList[]; answered: number; covered: number; fresh: number; total: number }>(queryKey);

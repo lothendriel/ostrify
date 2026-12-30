@@ -40,8 +40,14 @@ export function ModeratorBlocklist() {
   const run = async (pubkey: string, action: 'block' | 'unblock') => {
     setMessage(null);
     try {
-      await editor.save(pubkey, action);
-      setMessage({ text: action === 'block' ? 'Artist blocked. Their tracks are removed from Ostrify.' : 'Artist unblocked.', error: false });
+      const result = await editor.save(pubkey, action);
+      const base = action === 'block' ? 'Artist blocked. Their tracks are removed from Ostrify.' : 'Artist unblocked.';
+      setMessage({
+        text: result.queued > 0
+          ? `${base} ${result.accepted} of ${result.total} relays accepted it; the rest will be retried automatically.`
+          : base,
+        error: false,
+      });
       if (action === 'block') setInput('');
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : 'Could not update the blocklist.', error: true });

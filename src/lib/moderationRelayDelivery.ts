@@ -80,6 +80,15 @@ function retryDelay(attempts: number): number {
   return RETRY_DELAYS_MS[Math.min(Math.max(attempts - 1, 0), RETRY_DELAYS_MS.length - 1)];
 }
 
+/** True for abort/timeout errors from a signer or relay, which are safe to report as a timeout. */
+export function isAbortError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { name, message } = error as { name?: unknown; message?: unknown };
+  return name === 'AbortError'
+    || name === 'TimeoutError'
+    || (typeof message === 'string' && /signal has been aborted|operation was aborted due to timeout/i.test(message));
+}
+
 let pending: PendingPublish[] = readPending();
 let activeNostr: ModerationRelayNostr | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -114,9 +123,9 @@ async function retryDuePublishes(): Promise<void> {
   retrying = true;
   try {
     const nostr = activeNostr;
-    const outcomes = await Promise.allSettled(due.map(record => nostr.relay(record.relay).event(record.event, {
+    const outcomes = await Promise.allSettled(due.map(record => Promise.resolve().then(() => nostr.relay(record.relay).event(record.event, {
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    })));
+    }))));
     const finishedAt = Date.now();
     for (const [index, outcome] of outcomes.entries()) {
       const record = due[index];
@@ -151,12 +160,12 @@ export async function publishModerationEvent(
   nostr: ModerationRelayNostr,
   relays: string[],
   event: NostrEvent,
-): Promise<{ accepted: number; total: number }> {
+): Promise<{ accepted: number; total: number; queued: number }> {
   const uniqueRelays = [...new Set(relays)];
   activeNostr = nostr;
-  const outcomes = await Promise.allSettled(uniqueRelays.map(relay => nostr.relay(relay).event(event, {
+  const outcomes = await Promise.allSettled(uniqueRelays.map(relay => Promise.resolve().then(() => nostr.relay(relay).event(event, {
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-  })));
+  }))));
 
   const acceptedRelays = new Set<string>();
   const failedRelays: string[] = [];
@@ -179,7 +188,7 @@ export async function publishModerationEvent(
   savePending();
   scheduleRetry();
 
-  return { accepted: acceptedRelays.size, total: uniqueRelays.length };
+  return { accepted: acceptedRelays.size, total: uniqueRelays.length, queued: failedRelays.length };
 }
 
 if (typeof window !== 'undefined') {

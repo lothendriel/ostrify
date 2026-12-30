@@ -5,11 +5,12 @@ import { finalizeEvent, generateSecretKey, getEventHash, nip44, verifyEvent } fr
 import type { NostrEvent } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useChatRelays } from '@/hooks/useChatRelays';
+import { useModerationRelays } from '@/hooks/useModerationRelays';
 import { isBlocklistModerator, BLOCKLIST_MODERATOR_PUBKEYS, type BlocklistEntry, type BlocklistList } from '@/lib/artistBlocklist';
 import { audiobookReportFromRumor, audiobookReportRumorFields, fetchTakedownLists, resolveTakedowns, setTakenDownAudiobooks, takedownTemplate, type AudiobookReport } from '@/lib/audiobookTakedowns';
 import { hasWrapFailure, readRumor, readSeal, rememberWrapFailure, rememberWrapLabel, wrapLedgerFor } from '@/lib/wrapLedger';
 import { queryLibraryEvents } from '@/lib/libraryQuery';
-import { activateModerationRelayRetries, publishModerationEvent } from '@/lib/moderationRelayDelivery';
+import { activateModerationRelayRetries, isAbortError, publishModerationEvent } from '@/lib/moderationRelayDelivery';
 
 const QUERY_ROOT = 'audiobook-takedowns';
 /** Wraps fetched per page when scanning the moderator inbox for reports. */
@@ -37,20 +38,25 @@ function randomTime(): number {
 function usePublishToModerationRelays() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const relays = useChatRelays();
+  const relays = useModerationRelays();
   return async (template: Pick<NostrEvent, 'kind' | 'content' | 'tags' | 'created_at'>): Promise<NostrEvent> => {
     if (!user) throw new Error('Log in first.');
-    const event = await user.signer.signEvent(template);
+    let event;
+    try {
+      event = await user.signer.signEvent(template);
+    } catch (error) {
+      if (isAbortError(error)) throw new Error('Your signer did not answer in time. Make sure your signer is connected and approve the request, then try again.', { cause: error });
+      throw error;
+    }
     if (event.pubkey !== user.pubkey || !verifyEvent(event)) throw new Error('The signer returned an invalid event or a different account.');
-    const { accepted } = await publishModerationEvent(nostr, relays, event);
-    if (!accepted) throw new Error('No relay confirmed it yet. It will be retried automatically when a relay is reachable.');
+    await publishModerationEvent(nostr, relays, event);
     return event;
   };
 }
 
 function useTakedownListsQuery(enabled = true) {
   const { nostr } = useNostr();
-  const relays = useChatRelays();
+  const relays = useModerationRelays();
   return useQuery({
     queryKey: [QUERY_ROOT, 'lists', relays.join('|')],
     enabled,
@@ -89,7 +95,7 @@ export function useTakenDownAudiobooks() {
 export function useAudiobookTakedownEditor() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const relays = useChatRelays();
+  const relays = useModerationRelays();
   const queryClient = useQueryClient();
   const publish = usePublishToModerationRelays();
   const queryKey = [QUERY_ROOT, 'lists', relays.join('|')];

@@ -64,7 +64,7 @@ export async function fetchModerationLists(
   relays: string[],
   query: (relay: string) => Promise<NostrEvent[]>,
 ): Promise<ModerationListResult> {
-  const results = await Promise.allSettled(relays.map(relay => query(relay)));
+  const results = await Promise.allSettled(relays.map(relay => Promise.resolve().then(() => query(relay))));
   const cache = cacheFor(scope);
   const now = Date.now();
 
