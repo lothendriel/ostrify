@@ -2,30 +2,28 @@ import { useMemo } from "react";
 import type { Track } from "@/lib/music";
 import { TrackCard } from "@/components/music/TrackCard";
 import { Skeleton } from "@/components/ui/skeleton";
+import { HomeSectionHeader } from "@/components/music/HomeSectionHeader";
 import { HorizontalCarousel } from "@/components/music/HorizontalCarousel";
-import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
 
 interface FreshTracksCarouselProps {
   tracks: Track[];
   isLoading?: boolean;
+  /** How the carousel sizes its cards; "container" suits placement in a narrow column. */
+  fit?: "viewport" | "container";
 }
 
-export function FreshTracksCarousel({ tracks, isLoading = false }: FreshTracksCarouselProps) {
+export function FreshTracksCarousel({ tracks, isLoading = false, fit = "viewport" }: FreshTracksCarouselProps) {
   const freshTracks = useMemo(() => tracks.slice(0, 15), [tracks]);
 
   return (
     <section aria-labelledby="fresh-on-nostr-heading" className="w-full min-w-0 space-y-3">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h2 id="fresh-on-nostr-heading" className="text-2xl font-bold tracking-tight">Fresh on Nostr</h2>
-          <p className="text-sm text-muted-foreground">The newest tracks hitting the relays, across your tastes and beyond</p>
-        </div>
-        <Link to="/fresh-on-nostr" className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-          See all <ChevronRight className="size-4" />
-        </Link>
-      </div>
-      <HorizontalCarousel label="Fresh tracks from Nostr">
+      <HomeSectionHeader
+        titleId="fresh-on-nostr-heading"
+        title="Fresh on Nostr"
+        subtitle="The newest tracks hitting the relays, across your tastes and beyond"
+        seeAllHref="/fresh-on-nostr"
+      />
+      <HorizontalCarousel label="Fresh tracks from Nostr" fit={fit}>
         {isLoading
           ? Array.from({ length: 8 }, (_, index) => (
               <div key={index} className="min-w-0 snap-start rounded-lg bg-card p-2 sm:p-3">

@@ -37,7 +37,7 @@ function nextSelection(candidates: Track[], previous: Track[]): Track[] {
   return [...fresh, ...familiar].slice(0, SHELF_SIZE);
 }
 
-export function HomePodcastsSection({ enabled, sessionScope }: { enabled: boolean; sessionScope?: string }) {
+export function HomePodcastsSection({ enabled, sessionScope, fit = "viewport" }: { enabled: boolean; sessionScope?: string; /** How the shelf carousel sizes its cards; "container" suits placement in a narrow column. */ fit?: "viewport" | "container" }) {
   const { user } = useCurrentUser();
   const snapshotKey = `podcasts:${user?.pubkey ?? "public"}`;
   const stored = useMemo(() => readHomeSessionSnapshot(snapshotKey, isPodcastSnapshot), [snapshotKey]);
@@ -74,5 +74,5 @@ export function HomePodcastsSection({ enabled, sessionScope }: { enabled: boolea
     }
   };
 
-  return <Shelf title="Podcasts" subtitle="Episodes from Nostr and Fountain.fm" tracks={snapshot ?? []} isLoading={!snapshot && (!enabled || podcasts.isFetching)} dense seeAllHref="/podcasts/episodes" onRefresh={() => void refresh()} refreshDisabled={refreshing || !enabled || (!snapshot && podcasts.isFetching)} emptyMessage="No episodes available right now. Try refreshing or check your relay connections." />;
+  return <Shelf title="Podcasts" subtitle="Episodes from Nostr and Fountain.fm" tracks={snapshot ?? []} isLoading={!snapshot && (!enabled || podcasts.isFetching)} dense seeAllHref="/podcasts/episodes" onRefresh={() => void refresh()} refreshDisabled={refreshing || !enabled || (!snapshot && podcasts.isFetching)} emptyMessage="No episodes available right now. Try refreshing or check your relay connections." fit={fit} />;
 }

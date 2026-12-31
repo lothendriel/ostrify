@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { Link } from "react-router-dom";
 import { nip19 } from "nostr-tools";
-import { ArrowRight, CalendarDays, MapPin, Newspaper, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarDays, MapPin, Newspaper } from "lucide-react";
 import { useAuthor } from "@/hooks/useAuthor";
 import { calendarIdentifier, calendarItem, calendarTagValue, isMusicNewsEvent, useMusicCalendar, useMusicNews, type CalendarItem } from "@/hooks/useMusicNews";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -12,6 +12,7 @@ import { genUserName } from "@/lib/sanitize";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PageStatusIssue } from "@/components/music/PageStatusBadge";
 import { newsTitle } from "@/lib/newsTitle";
+import { HomeSectionHeader } from "@/components/music/HomeSectionHeader";
 
 function newsExcerpt(event: NostrEvent): string {
   const summary = event.tags.find(([name]) => name === "summary")?.[1]?.trim();
@@ -187,18 +188,16 @@ export function MusicNewsSection({ enabled = true, home = false, sessionScope, o
 
   return (
     <section className="w-full min-w-0 max-w-full space-y-3 overflow-hidden" aria-labelledby="music-news-heading">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="music-news-heading" className="text-2xl font-bold tracking-tight">Music news & events on Nostr</h2>
-        <div className="flex shrink-0 items-center gap-2">
-          <button type="button" onClick={() => void refresh()} disabled={!enabled || refreshing} aria-label={refreshing ? "Refreshing music news and events" : "Refresh music news and events"} title="Refresh music news and events" className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
-            <RefreshCw className={`size-4 ${refreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
-          </button>
-          <Link to="/music-news" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
-            See all <span aria-hidden="true">→</span>
-          </Link>
-        </div>
-      </div>
-      <p className="text-sm text-muted-foreground">Recent music updates and upcoming events shared across your relays.</p>
+      <HomeSectionHeader
+        titleId="music-news-heading"
+        title="Music news & events on Nostr"
+        subtitle="Recent music updates and upcoming events shared across your relays."
+        onRefresh={() => void refresh()}
+        refreshLabel={refreshing ? "Refreshing music news and events" : "Refresh music news and events"}
+        refreshDisabled={!enabled || refreshing}
+        refreshing={refreshing}
+        seeAllHref="/music-news"
+      />
       <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {!enabled || (news.isLoading && newsItems.length === 0) ? (
           Array.from({ length: 2 }, (_, index) => <Skeleton key={`news-loading-${index}`} className="h-36 rounded-xl" />)
