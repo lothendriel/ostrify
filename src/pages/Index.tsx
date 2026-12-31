@@ -373,13 +373,14 @@ const Index = () => {
           {user && <HomeGreetingHero greeting={greeting} name={profileName} icon={greetingIcon} status={statusBadge} lastTrack={recentHistory[0]} />}
 
           <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
-          <WeeklyDigest unframed candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
-          <LiveStreamPills />
 
           <HomeIndexBar>
             {!user && statusBadge}
             <Link to="/?layout=current" className={layoutSwitchClass}>Compare with current layout</Link>
           </HomeIndexBar>
+
+          <WeeklyDigest unframed candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
+          <LiveStreamPills />
 
           <div id="home-jump-back-in" className="scroll-mt-16">
             <Shelf title="Jump back in" subtitle="Your recent listening" tracks={recentHistory} dense compactCards />
