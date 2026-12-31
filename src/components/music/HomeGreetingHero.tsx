@@ -27,7 +27,7 @@ export function HomeGreetingHero({ greeting, name, icon, status, lastTrack }: Ho
   return (
     <section aria-labelledby="home-greeting-heading" className="home-hero relative isolate space-y-4 pt-6 pb-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h1 id="home-greeting-heading" className="home-greeting flex min-w-0 items-center gap-3 text-3xl font-bold tracking-tight sm:text-5xl">
+        <h1 id="home-greeting-heading" className="home-greeting flex min-w-0 items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
           {icon}
           <span className="min-w-0 truncate">{greeting}{name && <>, {name}</>}</span>
         </h1>

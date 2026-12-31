@@ -301,7 +301,7 @@ const Index = () => {
   const homeRetrying = homeTracksQuery.isFetching || wavlake.isFetching || tuniverse.isFetching || tuniverse.catalogLoading || genreCatalogQueries.some(query => query.isFetching) || homeNewsRetrying;
 
   const statusBadge = <PageStatusBadge className="home-relay-status" showRelaySettingsLink issues={homeIssues} onRetry={retryHome} isRetrying={homeRetrying} />;
-  const greetingIcon = isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />;
+  const greetingIcon = isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-8 shrink-0 text-primary sm:size-10" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-8 shrink-0 object-contain sm:size-10" />;
 
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
