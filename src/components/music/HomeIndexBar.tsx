@@ -40,7 +40,7 @@ export function HomeIndexBar({ className, children }: { className?: string; chil
       <nav
         aria-label="Jump to a Home section"
         className={cn(
-          "sticky top-0 z-20 -mx-2 flex items-center gap-1 overflow-x-auto px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          "sticky top-0 z-20 -mx-2 flex items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0",
           "motion-safe:transition-colors",
           stuck && "bg-card/90 backdrop-blur-md",
           className,

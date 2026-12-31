@@ -413,10 +413,10 @@ const Index = () => {
             <div id="browse-genres" className="scroll-mt-16">
               <GenreChips decorations={isOctober && <img src="/images/october-ghost.webp" alt="" aria-hidden="true" className="october-ghost pointer-events-none absolute left-0 top-0 hidden w-20 lg:block" />} />
             </div>
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
               {orderedCategoryShelves.map(({ category, tracks: categoryTracks }) => (
                 <DeferredHomeSection key={category.id} title={category.label} rootMargin="600px 0px">
-                  <Shelf title={category.label} artwork={category.artwork} tracks={categoryTracks} dense compactCards carouselRows={2} seeAllHref={`/category/${category.id}`} carouselClassName="grid-rows-2" onRefresh={() => refreshGenreShelf(category.id)} />
+                  <Shelf title={category.label} tracks={categoryTracks} dense compactCards carouselRows={2} seeAllHref={`/category/${category.id}`} onRefresh={() => refreshGenreShelf(category.id)} />
                 </DeferredHomeSection>
               ))}
             </div>
