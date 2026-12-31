@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSeoMeta } from "@unhead/react";
-import { Link, useLocation } from "react-router-dom";
-import { ChevronRight, Leaf, Sun } from "lucide-react";
+import { Leaf, Sun } from "lucide-react";
 import { useHomeTracks } from "@/hooks/useHomeTracks";
 import { useWavlakeCatalog, useWavlakeGenreCatalog } from "@/hooks/useWavlake";
 import { useFreshNostrTracks } from "@/hooks/useFreshNostrTracks";
@@ -25,7 +24,6 @@ import { FeaturedAudiobooks } from "@/components/music/FeaturedAudiobooks";
 import { useActiveSeason } from "@/hooks/useActiveSeason";
 import { HomeHero } from "@/components/music/HomeHero";
 import { WeeklyDigest } from "@/components/music/WeeklyDigest";
-import { HomeGreetingBanner } from "@/components/music/HomeGreetingBanner";
 import { HomeGreetingHero } from "@/components/music/HomeGreetingHero";
 import { HomeIndexBar } from "@/components/music/HomeIndexBar";
 import { GenreChips } from "@/components/music/GenreChips";
@@ -141,9 +139,6 @@ const Index = () => {
   const { ref: discoveryTriggerRef, isNearViewport: discoveryEnabled } = useNearViewport<HTMLDivElement>("100px 0px");
   const { ref: featuredAudiobooksRef, isNearViewport: featuredAudiobooksEnabled } = useNearViewport<HTMLDivElement>("300px 0px");
   const { user } = useCurrentUser();
-  const { search } = useLocation();
-  // Mock-up switch for review: ?layout=current shows the Home layout as it is on main.
-  const showCurrentLayout = new URLSearchParams(search).get("layout") === "current";
   const author = useAuthor(user?.pubkey);
   const profileName = author.data?.metadata?.display_name || author.data?.metadata?.name;
   // Greeting artwork follows the active seasonal look, including a purchased or previewed holiday theme.
@@ -305,124 +300,59 @@ const Index = () => {
   const homeRetrying = homeTracksQuery.isFetching || wavlake.isFetching || tuniverse.isFetching || tuniverse.catalogLoading || genreCatalogQueries.some(query => query.isFetching) || homeNewsRetrying;
 
   const statusBadge = <PageStatusBadge className="home-relay-status" showRelaySettingsLink issues={homeIssues} onRetry={retryHome} isRetrying={homeRetrying} />;
-  const layoutSwitchClass = "ml-auto shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold text-muted-foreground underline decoration-dashed underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
-  const greetingIcon = isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />;
+  const greetingIcon =isNovember ? <Leaf aria-hidden="true" className="size-8 shrink-0 fill-orange-500 text-orange-300" /> : !activeSeason && !isValentines ? <Sun aria-hidden="true" className="home-greeting-sun size-10 shrink-0 text-primary" /> : <img src={isOctober ? "/images/october-pumpkin.webp" : isDecember ? "/images/december-hat.webp" : isValentines ? "/images/valentines-heart.webp" : greetingImage} alt="" aria-hidden="true" fetchPriority="high" decoding="async" className="size-10 shrink-0 object-contain" />;
 
   return (
     <div className="home-page w-full min-w-0 max-w-full space-y-8 overflow-x-clip p-4 sm:p-6">
-      {showCurrentLayout ? (
-      <>
-      {!user && <HomeHero tracks={allMusic} onStartListening={() => document.getElementById('browse-genres-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />}
-      <div className="home-hero relative isolate space-y-8 pt-6 pb-2">
-      <div className="flex flex-wrap items-center gap-3">
-      <h1 className="home-greeting flex items-center gap-3 text-3xl font-bold tracking-tight">
-        <span>{greeting}</span>
-        {greetingIcon}
-      </h1>
-      {statusBadge}
-      {showCurrentLayout && <Link to="/" className={layoutSwitchClass}>View proposed layout</Link>}
-      </div>
+      {!user && <HomeHero tracks={allMusic} onStartListening={() => document.getElementById('home-jump-back-in')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />}
+      {user && <HomeGreetingHero greeting={greeting} name={profileName} icon={greetingIcon} status={statusBadge} lastTrack={recentHistory[0]} />}
 
-      <HomeGreetingBanner />
+      <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
 
-      <section aria-labelledby="browse-genres-heading" className="home-genres relative space-y-3 text-center">
-        {isOctober && <img src="/images/october-ghost.webp" alt="" aria-hidden="true" className="october-ghost pointer-events-none absolute left-0 top-0 hidden w-20 lg:block" />}
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-          <h2 id="browse-genres-heading" className="text-sm font-semibold text-muted-foreground">Browse genres</h2>
-          <Link to="/music" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">All music <ChevronRight className="size-3.5" /></Link>
-        </div>
-        <nav aria-label="Browse music genres" className="flex flex-wrap justify-center gap-2 pb-1">
-          {CATEGORIES.map(category => <Link key={category.id} to={`/category/${category.id}`} className="genre-pill rounded-full border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">{category.label}</Link>)}
-        </nav>
-      </section>
-      </div>
+      <HomeIndexBar>{!user && statusBadge}</HomeIndexBar>
 
-      <div ref={discoveryTriggerRef} aria-hidden="true" className="mt-0! h-px" />
-      <WeeklyDigest className="mt-4!" candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
+      <WeeklyDigest candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       <LiveStreamPills />
-      <div id="home-jump-back-in" className="scroll-mt-4">
+
+      <div id="home-jump-back-in" className="scroll-mt-16">
         <Shelf title="Jump back in" subtitle="Your recent listening" tracks={recentHistory} dense compactCards />
       </div>
-      <div id="home-made-for-you" className="scroll-mt-4">
+      <div id="home-made-for-you" className="scroll-mt-16">
         <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
       </div>
-      <div id="home-audiobooks" ref={featuredAudiobooksRef} className="scroll-mt-4">
+      <div id="home-audiobooks" ref={featuredAudiobooksRef} className="scroll-mt-16">
         <FeaturedAudiobooks enabled={featuredAudiobooksEnabled} />
       </div>
-      <div id="home-discover" className="scroll-mt-4">
+      <div id="home-discover" className="scroll-mt-16">
         <DeferredHomeSection title="Discover something new">{near => <DailyDiscoverySection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading || !near} active={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
       </div>
 
-      <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} onIssuesChange={handleHomeSectionIssues} onRetryingChange={handleHomeNewsRetrying} retrySignal={homeNewsRetrySignal} />}</DeferredHomeSection>
-      <DeferredHomeSection title="Fresh on Nostr">{near => <HomeFreshTracks candidates={tracks} enabled={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
-      <div id="home-podcasts" className="scroll-mt-4">
-        <DeferredHomeSection title="Podcasts">{near => <HomePodcastsSection enabled={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
+      <div id="home-news" className="scroll-mt-16">
+        <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} onIssuesChange={handleHomeSectionIssues} onRetryingChange={handleHomeNewsRetrying} retrySignal={homeNewsRetrySignal} />}</DeferredHomeSection>
       </div>
 
-      <section aria-label="Browse music by genre" className="grid grid-cols-1 gap-6 sm:grid-cols-2 2xl:grid-cols-3">
-        {orderedCategoryShelves.map(({ category, tracks: categoryTracks }) => (
-          <DeferredHomeSection key={category.id} title={category.label} rootMargin="600px 0px">
-            <Shelf title={category.label} artwork={category.artwork} tracks={categoryTracks} dense compactCards carouselRows={2} seeAllHref={`/category/${category.id}`} carouselClassName="grid-rows-2" onRefresh={() => refreshGenreShelf(category.id)} />
-          </DeferredHomeSection>
-        ))}
+      {/* Two simple shelves side by side, to break up the full-width rows. */}
+      <div className="grid grid-cols-1 items-start gap-8 xl:grid-cols-2">
+        <div id="home-fresh" className="@container scroll-mt-16">
+          <DeferredHomeSection title="Fresh on Nostr">{near => <HomeFreshTracks candidates={tracks} enabled={near} sessionScope={homeAccountScope} fit="container" />}</DeferredHomeSection>
+        </div>
+        <div id="home-podcasts" className="@container scroll-mt-16">
+          <DeferredHomeSection title="Podcasts">{near => <HomePodcastsSection enabled={near} sessionScope={homeAccountScope} fit="container" />}</DeferredHomeSection>
+        </div>
+      </div>
+
+      <section aria-label="Browse music by genre" className="space-y-4">
+        <div id="browse-genres" className="scroll-mt-16">
+          <GenreChips decorations={isOctober && <img src="/images/october-ghost.webp" alt="" aria-hidden="true" className="october-ghost pointer-events-none absolute left-0 top-0 hidden w-20 lg:block" />} />
+        </div>
+        <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
+          {orderedCategoryShelves.map(({ category, tracks: categoryTracks }) => (
+            <DeferredHomeSection key={category.id} title={category.label} rootMargin="600px 0px">
+              <Shelf title={category.label} tracks={categoryTracks} dense compactCards carouselRows={2} seeAllHref={`/category/${category.id}`} onRefresh={() => refreshGenreShelf(category.id)} />
+            </DeferredHomeSection>
+          ))}
+        </div>
       </section>
-      </>
-      ) : (
-        <>
-          {!user && <HomeHero tracks={allMusic} onStartListening={() => document.getElementById('home-jump-back-in')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />}
-          {user && <HomeGreetingHero greeting={greeting} name={profileName} icon={greetingIcon} status={statusBadge} lastTrack={recentHistory[0]} />}
-
-          <div ref={discoveryTriggerRef} aria-hidden="true" className="h-px" />
-
-          <HomeIndexBar>
-            {!user && statusBadge}
-            <Link to="/?layout=current" className={layoutSwitchClass}>Compare with current layout</Link>
-          </HomeIndexBar>
-
-          <WeeklyDigest unframed candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
-          <LiveStreamPills />
-
-          <div id="home-jump-back-in" className="scroll-mt-16">
-            <Shelf title="Jump back in" subtitle="Your recent listening" tracks={recentHistory} dense compactCards />
-          </div>
-          <div id="home-made-for-you" className="scroll-mt-16">
-            <MadeForYouSection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading} sessionScope={homeAccountScope} />
-          </div>
-          <div id="home-audiobooks" ref={featuredAudiobooksRef} className="scroll-mt-16">
-            <FeaturedAudiobooks enabled={featuredAudiobooksEnabled} />
-          </div>
-          <div id="home-discover" className="scroll-mt-16">
-            <DeferredHomeSection title="Discover something new">{near => <DailyDiscoverySection candidates={allMusic} isLoading={!discoveryEnabled || musicSourcesLoading || neededCatalogStillLoading || !near} active={near} sessionScope={homeAccountScope} />}</DeferredHomeSection>
-          </div>
-
-          <div id="home-news" className="scroll-mt-16">
-            <DeferredHomeSection title="Music news">{near => <MusicNewsSection enabled={near} home sessionScope={homeAccountScope} onIssuesChange={handleHomeSectionIssues} onRetryingChange={handleHomeNewsRetrying} retrySignal={homeNewsRetrySignal} />}</DeferredHomeSection>
-          </div>
-
-          {/* Mock-up: two simple shelves side by side to break up the full-width rows. */}
-          <div className="grid grid-cols-1 items-start gap-8 xl:grid-cols-2">
-            <div id="home-fresh" className="@container scroll-mt-16">
-              <DeferredHomeSection title="Fresh on Nostr">{near => <HomeFreshTracks candidates={tracks} enabled={near} sessionScope={homeAccountScope} fit="container" />}</DeferredHomeSection>
-            </div>
-            <div id="home-podcasts" className="@container scroll-mt-16">
-              <DeferredHomeSection title="Podcasts">{near => <HomePodcastsSection enabled={near} sessionScope={homeAccountScope} fit="container" />}</DeferredHomeSection>
-            </div>
-          </div>
-
-          <section aria-label="Browse music by genre" className="space-y-4">
-            <div id="browse-genres" className="scroll-mt-16">
-              <GenreChips decorations={isOctober && <img src="/images/october-ghost.webp" alt="" aria-hidden="true" className="october-ghost pointer-events-none absolute left-0 top-0 hidden w-20 lg:block" />} />
-            </div>
-            <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-              {orderedCategoryShelves.map(({ category, tracks: categoryTracks }) => (
-                <DeferredHomeSection key={category.id} title={category.label} rootMargin="600px 0px">
-                  <Shelf title={category.label} tracks={categoryTracks} dense compactCards carouselRows={2} seeAllHref={`/category/${category.id}`} onRefresh={() => refreshGenreShelf(category.id)} />
-                </DeferredHomeSection>
-              ))}
-            </div>
-          </section>
-        </>
-      )}
 
       {discoveryEnabled && !tracksLoading && !wavlake.isLoading && !tuniverse.catalogLoading && !tuniverse.feedsPending && allMusic.length === 0 && (
         <div className="rounded-lg border border-dashed border-border px-8 py-16 text-center">
