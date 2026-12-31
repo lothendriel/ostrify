@@ -8,9 +8,11 @@ interface HorizontalCarouselProps {
   className?: string;
   rows?: 1 | 2;
   centerWhenFits?: boolean;
+  /** "container" sizes cards from the carousel's own width instead of the viewport, for carousels in narrow columns. */
+  fit?: "viewport" | "container";
 }
 
-export function HorizontalCarousel({ label, children, className, rows = 1, centerWhenFits = false }: HorizontalCarouselProps) {
+export function HorizontalCarousel({ label, children, className, rows = 1, centerWhenFits = false, fit = "viewport" }: HorizontalCarouselProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
@@ -42,14 +44,18 @@ export function HorizontalCarousel({ label, children, className, rows = 1, cente
     element.scrollBy({ left: direction * element.clientWidth * 0.9, behavior: "smooth" });
   };
 
+  const columns = fit === "container"
+    ? "@md:auto-cols-[calc((100%-1rem)/3)] @2xl:auto-cols-[calc((100%-2.5rem)/6)]"
+    : "sm:auto-cols-[calc((100%-1rem)/3)] lg:auto-cols-[calc((100%-2.5rem)/6)]";
+
   return (
-    <div className="relative min-w-0">
+    <div className={cn("relative min-w-0", fit === "container" && "@container")}>
       <div
         ref={scrollRef}
         role="region"
         aria-label={label}
         tabIndex={0}
-        className={cn("grid auto-cols-[calc((100%-1rem)/2.25)] grid-flow-col gap-2 overflow-x-auto overscroll-x-contain scroll-smooth snap-x snap-mandatory pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:auto-cols-[calc((100%-1rem)/3)] lg:auto-cols-[calc((100%-2.5rem)/6)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", rows === 2 ? "grid-rows-2 auto-rows-fr auto-cols-[calc((100%-0.5rem)/2)] sm:auto-cols-[calc((100%-0.5rem)/2)] lg:auto-cols-[calc((100%-0.5rem)/2)]" : "grid-rows-1", centerWhenFits && !canScrollPrev && !canScrollNext && "justify-center", className)}
+        className={cn("grid auto-cols-[calc((100%-1rem)/2.25)] grid-flow-col gap-2 overflow-x-auto overscroll-x-contain scroll-smooth snap-x snap-mandatory pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", columns, rows === 2 ? "grid-rows-2 auto-rows-fr auto-cols-[calc((100%-0.5rem)/2)] sm:auto-cols-[calc((100%-0.5rem)/2)] lg:auto-cols-[calc((100%-0.5rem)/2)]" : "grid-rows-1", centerWhenFits && !canScrollPrev && !canScrollNext && "justify-center", className)}
       >
         {children}
       </div>

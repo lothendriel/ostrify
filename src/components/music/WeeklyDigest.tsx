@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Play, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { HomeSectionHeader } from "@/components/music/HomeSectionHeader";
 import { TrackCard } from "@/components/music/TrackCard";
 import { QueueCollectionActions } from "@/components/music/QueueCollectionActions";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -35,7 +36,7 @@ function isWeeklyPicks(value: unknown): value is WeeklyPicks {
  * once from the same sources as Discover, saved for this session, and shown until the
  * user dismisses them for the current week.
  */
-export function WeeklyDigest({ candidates, isLoading, active = true, sessionScope, className }: { candidates: Track[]; isLoading: boolean; active?: boolean; sessionScope?: string; className?: string }) {
+export function WeeklyDigest({ candidates, isLoading, active = true, sessionScope, className, unframed = false }: { candidates: Track[]; isLoading: boolean; active?: boolean; sessionScope?: string; className?: string; /** Omit the card border and background, for pages whose header supplies the framing. */ unframed?: boolean }) {
   const player = usePlayer();
   const { user } = useCurrentUser();
   const owner = user?.pubkey ?? "anonymous";
@@ -108,7 +109,27 @@ export function WeeklyDigest({ candidates, isLoading, active = true, sessionScop
   };
 
   return (
-    <section aria-labelledby="weekly-digest-heading" className={`relative space-y-3 rounded-2xl border border-primary/30 bg-card/70 p-4 sm:p-5 ${className ?? ""}`}>
+    <section aria-labelledby="weekly-digest-heading" className={unframed ? `relative space-y-4 ${className ?? ""}` : `relative space-y-3 rounded-2xl border border-primary/30 bg-card/70 p-4 sm:p-5 ${className ?? ""}`}>
+      {unframed ? (
+        <HomeSectionHeader
+          titleId="weekly-digest-heading"
+          eyebrow="This week"
+          title="Your weekly picks"
+          subtitle="Five fresh finds based on what you like and follow."
+          actions={
+            <>
+              <Button type="button" size="sm" className="rounded-full" disabled={tracks.length === 0} onClick={() => player.playQueue(tracks, 0)}>
+                <Play className="size-4 fill-current" aria-hidden="true" />
+                Play picks
+              </Button>
+              <QueueCollectionActions tracks={tracks} label="Weekly picks" />
+              <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Dismiss weekly picks" title="Hide until next week">
+                <X className="size-4" />
+              </Button>
+            </>
+          }
+        />
+      ) : (
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300">This week</p>
@@ -126,6 +147,7 @@ export function WeeklyDigest({ candidates, isLoading, active = true, sessionScop
           </Button>
         </div>
       </header>
+      )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {loading
           ? Array.from({ length: DIGEST_SIZE }, (_, index) => <div key={index} className="min-w-0 space-y-2 rounded-lg p-2"><Skeleton className="aspect-square rounded-md" /><Skeleton className="h-3 w-3/4" /></div>)

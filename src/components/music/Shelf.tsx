@@ -1,6 +1,7 @@
 import type { Track } from "@/lib/music";
 import { Link } from "react-router-dom";
 import { ChevronRight, RefreshCw } from "lucide-react";
+import { HomeSectionHeader } from "@/components/music/HomeSectionHeader";
 import { TrackCard } from "./TrackCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HorizontalCarousel } from "@/components/music/HorizontalCarousel";
@@ -20,11 +21,14 @@ interface ShelfProps {
   refreshDisabled?: boolean;
   /** Optional banner image shown above the shelf title. Omit for the plain shelf. */
   artwork?: string;
+  /** How the carousel sizes its cards; "container" suits shelves placed in narrow columns. */
+  fit?: "viewport" | "container";
 }
 
-export function Shelf({ title, subtitle, tracks, isLoading, dense = false, compactCards = false, seeAllHref, emptyMessage, carouselRows = 1, carouselClassName, onRefresh, refreshDisabled = false, artwork }: ShelfProps) {
+export function Shelf({ title, subtitle, tracks, isLoading, dense = false, compactCards = false, seeAllHref, emptyMessage, carouselRows = 1, carouselClassName, onRefresh, refreshDisabled = false, artwork, fit = "viewport" }: ShelfProps) {
   if (!isLoading && tracks.length === 0 && !emptyMessage) return null;
 
+  const titleId = `home-shelf-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const actions = (onRefresh || seeAllHref) && (
     <div className="flex shrink-0 items-center gap-2">
       {onRefresh && <button type="button" onClick={onRefresh} disabled={refreshDisabled} aria-label={`Refresh ${title} tracks`} title={`Show another ${title} selection`} className={artwork ? "inline-flex size-8 items-center justify-center rounded-full bg-black/40 text-white transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50" : "inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"}><RefreshCw className="size-4" /></button>}
@@ -37,7 +41,7 @@ export function Shelf({ title, subtitle, tracks, isLoading, dense = false, compa
   );
 
   return (
-    <section className="w-full min-w-0 max-w-full space-y-3 overflow-hidden">
+    <section aria-labelledby={artwork ? undefined : titleId} className="w-full min-w-0 max-w-full space-y-3 overflow-hidden">
       {artwork ? (
         <div className="relative h-28 overflow-hidden rounded-xl border sm:h-36">
           <img src={artwork} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover object-right" onError={event => { event.currentTarget.style.display = 'none'; }} />
@@ -46,16 +50,10 @@ export function Shelf({ title, subtitle, tracks, isLoading, dense = false, compa
           <h2 className="absolute bottom-3 left-4 text-2xl font-bold tracking-tight text-white drop-shadow sm:text-3xl">{title}</h2>
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
-            {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-          </div>
-          {actions}
-        </div>
+        <HomeSectionHeader titleId={titleId} title={title} subtitle={subtitle} seeAllHref={seeAllHref} onRefresh={onRefresh} refreshLabel={`Refresh ${title} tracks`} refreshDisabled={refreshDisabled} />
       )}
       {artwork && subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-      {tracks.length === 0 && !isLoading && emptyMessage ? <div className="rounded-lg border border-dashed border-border px-4 py-5 text-sm text-muted-foreground">{emptyMessage}</div> : <HorizontalCarousel label={`${title} tracks`} rows={carouselRows} className={carouselClassName}>
+      {tracks.length === 0 && !isLoading && emptyMessage ? <div className="rounded-lg border border-dashed border-border px-4 py-5 text-sm text-muted-foreground">{emptyMessage}</div> : <HorizontalCarousel label={`${title} tracks`} rows={carouselRows} className={carouselClassName} fit={fit}>
         {isLoading
           ? Array.from({ length: 8 }, (_, index) => (
               <div key={index} className="min-w-0 snap-start space-y-3 p-2 sm:p-3">

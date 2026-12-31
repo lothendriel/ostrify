@@ -916,7 +916,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <div ref={setContentPane} className="relative z-10 flex min-h-0 min-w-0 flex-1">
             <div className={nowPlayingOpen ? 'hidden' : 'flex min-h-0 min-w-0 flex-1'} inert={expanded || nowPlayingOpen} aria-hidden={expanded || nowPlayingOpen}>
               <ScrollArea type="always" className="app-content-scroll relative min-w-0 max-w-full flex-1 min-h-0 bg-transparent">
-                <div className="min-w-0 max-w-full overflow-x-hidden pb-6">
+                {/* clip rather than hidden: hidden would make this wrapper a scroll container, which breaks position: sticky inside the page */}
+                <div className="min-w-0 max-w-full overflow-x-clip pb-6">
                   <LiveDeviceSync />
                   <DeviceStateSync />
                   <HostSharingBanner />

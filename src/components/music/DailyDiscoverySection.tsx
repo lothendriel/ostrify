@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Heart, RefreshCw, Sparkles, ThumbsDown } from "lucide-react";
+import { Ban, Heart, Sparkles, ThumbsDown } from "lucide-react";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { useTracksByIds } from "@/hooks/useTracksByIds";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrackCard } from "./TrackCard";
 import { HorizontalCarousel } from "@/components/music/HorizontalCarousel";
+import { HomeSectionHeader } from "@/components/music/HomeSectionHeader";
 
 interface DiscoverySnapshot {
   items: DailyDiscoveryTrack[];
@@ -129,16 +130,15 @@ export function DailyDiscoverySection({ candidates, isLoading, excludeTrackIds =
 
   return (
     <section aria-labelledby="daily-discovery-heading" className="space-y-3">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 id="daily-discovery-heading" className="text-xl font-bold tracking-tight">Discover something new</h2>
-          <span className="hidden text-xs font-medium text-emerald-300 sm:inline">Fresh · {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <p className="hidden text-xs text-muted-foreground sm:block">Fresh finds shaped by your listening · feedback stays local</p>
-          <Button type="button" variant="ghost" size="icon" onClick={refreshDiscoveries} disabled={!snapshot || isLoading || pending} aria-label="Refresh discoveries" title="Show another set of discoveries" className="size-8 rounded-full text-muted-foreground hover:text-foreground"><RefreshCw className="size-4" /></Button>
-        </div>
-      </header>
+      <HomeSectionHeader
+        titleId="daily-discovery-heading"
+        eyebrow={`Fresh · ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+        title="Discover something new"
+        subtitle="Fresh finds shaped by your listening · feedback stays local"
+        onRefresh={refreshDiscoveries}
+        refreshLabel="Refresh discoveries"
+        refreshDisabled={!snapshot || isLoading || pending}
+      />
 
       {!snapshot ? (
         <HorizontalCarousel label="Loading daily discoveries">
