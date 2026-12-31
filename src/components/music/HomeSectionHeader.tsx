@@ -29,8 +29,8 @@ interface HomeSectionHeaderProps {
  */
 export function HomeSectionHeader({ titleId, title, subtitle, eyebrow, actions, seeAllHref, seeAllLabel = "See all", onRefresh, refreshLabel = "Refresh", refreshDisabled = false, refreshing = false, className }: HomeSectionHeaderProps) {
   return (
-    <div className={cn("flex flex-wrap items-end justify-between gap-x-4 gap-y-2 [text-shadow:0_1px_2px_color-mix(in_srgb,var(--card)_90%,transparent),0_0_8px_color-mix(in_srgb,var(--card)_60%,transparent)]", className)}>
-      <div className="min-w-0 space-y-1">
+    <div className={cn("flex flex-wrap items-end justify-between gap-x-4 gap-y-2", className)}>
+      <div className="min-w-0 space-y-1 [text-shadow:0_1px_2px_color-mix(in_srgb,var(--card)_90%,transparent),0_0_8px_color-mix(in_srgb,var(--card)_60%,transparent)]">
         {eyebrow && <p className="text-xs font-semibold uppercase tracking-wider text-foreground/85">{eyebrow}</p>}
         <h2 id={titleId} className="text-2xl font-bold tracking-tight">{title}</h2>
         {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}

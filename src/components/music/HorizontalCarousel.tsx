@@ -44,8 +44,11 @@ export function HorizontalCarousel({ label, children, className, rows = 1, cente
     element.scrollBy({ left: direction * element.clientWidth * 0.9, behavior: "smooth" });
   };
 
-  const columns = fit === "container"
-    ? "@md:auto-cols-[calc((100%-1rem)/3)] @2xl:auto-cols-[calc((100%-2.5rem)/6)]"
+  // A carousel in a narrow column (fit="container") shows three cards and only moves to four once
+  // the column is wide enough for them to stay a useful size. Two-row carousels keep their own
+  // two-column sizing, so they take no column rules from either mode.
+  const columns = rows === 2 ? "" : fit === "container"
+    ? "@md:auto-cols-[calc((100%-1rem)/3)] @4xl:auto-cols-[calc((100%-1.5rem)/4)]"
     : "sm:auto-cols-[calc((100%-1rem)/3)] lg:auto-cols-[calc((100%-2.5rem)/6)]";
 
   return (

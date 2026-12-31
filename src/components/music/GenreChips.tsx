@@ -15,7 +15,7 @@ export function GenreChips({ decorations }: { decorations?: ReactNode }) {
       <nav aria-label="Browse music genres" className="flex flex-wrap gap-2 pb-1">
         {CATEGORIES.map(category => (
           <Link key={category.id} to={`/category/${category.id}`} className="genre-pill inline-flex items-center gap-2 rounded-full border border-primary bg-primary py-1 pr-3.5 pl-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary">
-            {category.artwork && <img src={category.artwork} alt="" loading="lazy" decoding="async" className="size-6 rounded-full object-cover" />}
+            {category.artwork && <img src={category.artwork} alt="" loading="lazy" decoding="async" onError={event => { event.currentTarget.style.display = 'none'; }} className="size-6 rounded-full object-cover" />}
             {category.label}
           </Link>
         ))}

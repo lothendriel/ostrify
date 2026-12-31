@@ -109,7 +109,7 @@ export function WeeklyDigest({ candidates, isLoading, active = true, sessionScop
   };
 
   return (
-    <section aria-labelledby="weekly-digest-heading" className="relative space-y-4">
+    <section id="home-weekly-picks" aria-labelledby="weekly-digest-heading" className="relative scroll-mt-16 space-y-4">
       <HomeSectionHeader
         titleId="weekly-digest-heading"
         eyebrow="This week"

@@ -33,8 +33,8 @@ export function HomeGreetingHero({ greeting, name, icon, status, lastTrack }: Ho
         </h1>
         {status}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 [text-shadow:0_1px_2px_color-mix(in_srgb,var(--card)_90%,transparent),0_0_8px_color-mix(in_srgb,var(--card)_60%,transparent)]">
-        <p className="min-w-0 text-base text-muted-foreground sm:text-lg">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <p className="min-w-0 text-base text-muted-foreground [text-shadow:0_1px_2px_color-mix(in_srgb,var(--card)_90%,transparent),0_0_8px_color-mix(in_srgb,var(--card)_60%,transparent)] sm:text-lg">
           {lastTrack
             ? <>Last played: <span className="font-semibold text-foreground">{lastTrack.title}</span>{lastTrack.artist && <> · {lastTrack.artist}</>}</>
             : "Start listening and the music you play will show up here."}
