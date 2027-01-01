@@ -208,10 +208,10 @@ function MainApp() {
 /** Standalone embed routes render without the app shell or the global player/sync providers. */
 function EmbedRoute({ children }: { children: ReactNode }) {
   return <RouteErrorBoundary>
-    <Suspense fallback={<div role="status" className="dark relative flex h-svh w-full flex-col items-center justify-center gap-3 bg-card p-5 text-center text-sm text-muted-foreground">
+    <Suspense fallback={<div role="status" className="dark relative flex h-svh w-full items-center justify-center bg-card text-muted-foreground">
       <EmbedBrandAccent />
       <EmbedBrandMark />
-      Loading embed…
+      <span className="sr-only">Loading embed…</span>
     </div>}>
       {children}
     </Suspense>

@@ -175,7 +175,7 @@ export function EmbedArtistPage() {
 
   if (!pubkey || !profileHref) return <EmbedArtistStatus style={style} message={unavailableMessage} />;
   if (blocked) return <EmbedArtistStatus style={style} message={unavailableMessage} />;
-  if (authorQuery.isLoading) return <EmbedArtistStatus style={style} loading message="Loading artist…" />;
+  if (authorQuery.isPending) return <EmbedArtistStatus style={style} loading message="Loading artist…" />;
   if (authorQuery.isError && !authorQuery.data) return <EmbedArtistStatus style={style} message={unavailableMessage} />;
   return <EmbedArtistBadge style={style} name={name} image={image} href={profileHref} />;
 }

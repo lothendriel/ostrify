@@ -46,10 +46,7 @@ function EmbedArtistShell({ style, children }: { style: EmbedArtistStyle; childr
     </div>;
   }
 
-  return <div className={cn(
-    'dark relative h-svh w-full overflow-hidden bg-card text-card-foreground',
-    pill ? 'rounded-full' : 'rounded-xl',
-  )}>
+  return <div className="dark relative h-svh w-full overflow-hidden bg-card text-card-foreground">
     {content}
   </div>;
 }
@@ -95,7 +92,7 @@ export function EmbedArtistBadge({ style, name, image, href }: {
       </span>
       <span className="min-w-0 flex-1">
         <span className={cn('block truncate font-bold leading-tight', pill ? 'text-xs' : 'text-sm')} title={name}>{name}</span>
-        {!pill && <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">Artist on Ostrify</span>}
+        {!pill && <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">Artist on Ostrify</span>}
       </span>
       <EmbedBrandWordmark size={pill ? 'sm' : 'md'} className="shrink-0" />
     </a>
@@ -115,7 +112,7 @@ export function EmbedArtistStatus({ style, loading, message }: {
       className={cn('flex h-full w-full items-center justify-center text-muted-foreground', pill ? 'gap-1.5 px-2' : 'gap-2 px-3')}
     >
       {loading && <Skeleton className={cn('shrink-0 rounded-full', pill ? 'size-6' : 'size-9')} />}
-      <span className={cn('min-w-0 truncate', pill ? 'text-[10px]' : 'text-xs')}>{message}</span>
+      <span className="min-w-0 truncate text-xs">{message}</span>
       <EmbedBrandWordmark size="sm" className="shrink-0" />
     </div>
   </EmbedArtistShell>;
