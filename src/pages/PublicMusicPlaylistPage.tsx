@@ -15,6 +15,8 @@ import { CollectionHeader } from '@/components/music/CollectionHeader';
 import { TrackList } from '@/components/music/TrackList';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SharePlaylistButton } from '@/components/music/SharePlaylistButton';
+import { EmbedButton } from '@/components/music/EmbedButton';
+import { EMBED_COLLECTION_HEIGHT, embedPlaylistUrl } from '@/lib/embed';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
 
 export default function PublicMusicPlaylistPage() {
@@ -65,6 +67,15 @@ export default function PublicMusicPlaylistPage() {
       gradient="linear-gradient(to bottom, hsl(160 45% 24%), transparent)"
       tracks={tracks}
       actions={<>
+        <EmbedButton
+          src={embedPlaylistUrl(playlist.pubkey, playlist.id)}
+          title={playlist.title}
+          height={EMBED_COLLECTION_HEIGHT}
+          label="Embed playlist player"
+          variant="outline"
+          className="size-11"
+          iconClassName="size-5"
+        />
         <SharePlaylistButton
           playlist={{ id: ownerDTag, pubkey: playlist.pubkey, title: playlist.title, image, isListed: true }}
           curatorName={isOwnPlaylist ? undefined : name}

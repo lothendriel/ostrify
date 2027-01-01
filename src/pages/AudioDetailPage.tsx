@@ -16,6 +16,8 @@ import { LikeButton, PodcastEpisodeSaveButton } from "@/components/music/LikeBut
 import { AddToPlaylistMenu } from "@/components/music/AddToPlaylistMenu";
 import { QueueActionsMenu } from "@/components/music/QueueActionsMenu";
 import { ShareTrackButton } from "@/components/music/ShareTrackButton";
+import { EmbedButton } from "@/components/music/EmbedButton";
+import { EMBED_TRACK_HEIGHT, embedTrackUrl } from "@/lib/embed";
 import { RadioFavoriteButton } from "@/components/music/NowPlaying";
 import { PlayerZapButton } from "@/components/music/PlayerZapButton";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -378,6 +380,7 @@ export default function AudioDetailPage() {
       {track.kind === "music" && track.source !== "tunestr" && track.source !== "radio-browser" && <LikeButton trackId={track.id} />}
       {track.kind === "podcast" && <PodcastEpisodeSaveButton track={track} showLabel />}
       <ShareTrackButton track={shareTrack} />
+      <EmbedButton src={embedTrackUrl(shareTrack)} title={shareTrack.title} height={EMBED_TRACK_HEIGHT} label="Embed track player" className="size-8 text-muted-foreground hover:text-foreground" />
       {track.kind !== "audiobook" && track.source !== "tunestr" && track.source !== "radio-browser" && <QueueActionsMenu track={track} />}
       {track.source !== "radio-browser" && <PlayerZapButton key={track.id} track={track} showLabel={track.kind === "podcast"} className={track.kind === "podcast" ? "rounded-full border border-border hover:bg-accent" : "size-10 rounded-full border border-border hover:bg-accent"} iconClassName="size-4" />}
       {track.source !== "librivox" && track.source !== "gutenberg" && track.source !== "tunestr" && track.source !== "radio-browser" && <AddToPlaylistMenu trackId={track.id} />}

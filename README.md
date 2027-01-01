@@ -45,6 +45,7 @@ There is no Ostrify account server. Sign in with a Nostr-compatible signer to pu
 - **Music track fades:** optionally fade music in over five seconds and out over the last five seconds when another music track follows. Tracks play sequentially without overlapping; short tracks use shorter fades, skips remain immediate, and other formats are unaffected. Enable it in Settings; support depends on the device allowing app-controlled volume.
 - **Queue and history:** manage upcoming tracks, revisit recent listening, and resume playback from this browser. Playback sessions and the queue are scoped to the active Nostr account.
 - **Track actions and sharing:** like tracks, add supported audio to playlists, use queue actions while browsing, and share audio or pages to Nostr. Audio shares use compact links and can resolve back to a playable track.
+- **Embeddable player:** copy an iframe snippet from a track, public playlist, or album page to put a compact Ostrify player on another website. Embedded players are self-contained, support playlists/albums with next/previous, and link back to Ostrify; only `/embed` pages are frameable by third-party sites.
 - **Video player:** play supported TuneStr live streams and recordings and Odysee music videos in an expanded or docked player, with adjustable sizes. Video playback coordinates with the audio player; save TuneStr recordings to your library.
 - **Shared volume:** the player-bar volume and mute controls also apply to videos played directly by Ostrify, and native video volume controls update the shared setting. Odysee and other third-party embedded players use their own controls and cannot be muted from Ostrify’s player bar.
 - **Support creators:** send Lightning payments or Nostr zaps to available artist or publisher recipients from the player, using a compatible browser wallet or a Lightning invoice. The video player offers a zap button for Nostr stream publishers with a usable Lightning payment method. Odysee videos do not currently provide a verified Nostr payment recipient in Ostrify. Availability depends on recipient and wallet support.
@@ -130,6 +131,16 @@ Use relays you trust to retain application data. Features vary with relay availa
 Ostrify combines Nostr events with the Wavlake catalog, the shared DROPS relay, Odysee, Radio Browser, Fountain, Podcast Index, LibriVox, Project Gutenberg, and Internet Archive. Each source has its own availability and terms. Podcast Index discovery requires API credentials and a reachable server-side proxy. Fountain and other services can be affected by upstream availability. Nostr discovery depends on the relays you enable and the event formats publishers use. Relay samples and search results are not guaranteed to be complete or global.
 
 For event kinds, tags, and Ostrify-specific conventions, see **[NIP.md](NIP.md)**.
+
+### Embedding players
+
+The embed button on a track, public playlist, or album page copies an `<iframe>` snippet sized for that route:
+
+- **Track:** `/embed/track?fallback=...` (the fallback packs the track metadata so playback does not need a relay lookup; the route also accepts the same `track`, `url`, `title`, and `kind` parameters as `/audio`)
+- **Public playlist:** `/embed/playlist/<npub>?d=<playlist-id>`
+- **Album:** `/embed/album/<npub>?title=<album-title>` with an optional `albumId`
+
+The embed pages render without the app shell, login, or global sync providers, apply the site-wide artist blocklist, and send `frame-ancestors *` only for `/embed/*`; every other app page remains protected from framing.
 
 ## Local development
 

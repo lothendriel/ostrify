@@ -67,6 +67,9 @@ const AudioDetailPage = lazy(() => import("./pages/AudioDetailPage"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const ArtistDashboardPage = lazy(() => import("./pages/ArtistDashboardPage"));
 const ModeratorHubPage = lazy(() => import("./pages/ModeratorHubPage"));
+const EmbedTrackPage = lazy(() => import("./pages/EmbedPage").then(module => ({ default: module.EmbedTrackPage })));
+const EmbedPlaylistPage = lazy(() => import("./pages/EmbedPage").then(module => ({ default: module.EmbedPlaylistPage })));
+const EmbedAlbumPage = lazy(() => import("./pages/EmbedPage").then(module => ({ default: module.EmbedAlbumPage })));
 
 /**
  * Profiles now live at the root (`/:nip19`). Older `/artist/:id` and `/friends/:id` links
@@ -104,22 +107,20 @@ function ArtistBlocklistSync() {
 }
 
 
-export function AppRouter() {
+/** The full Ostrify application: player providers, layout chrome, and app routes. */
+function MainApp() {
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <ArtistBlocklistSync />
-      <PlayerProvider>
-        <RadioProvider>
-          <TunestrPlayerProvider>
-            <ListeningStatusSync />
-            <CollabPlaylistSync />
-            <HolidayThemeSync />
-            <NavigationHistoryProvider>
-              <AppLayout>
-                <RouteErrorBoundary>
-                <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading page…</div>}>
-                  <Routes>
+    <PlayerProvider>
+      <RadioProvider>
+        <TunestrPlayerProvider>
+          <ListeningStatusSync />
+          <CollabPlaylistSync />
+          <HolidayThemeSync />
+          <NavigationHistoryProvider>
+            <AppLayout>
+              <RouteErrorBoundary>
+              <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading page…</div>}>
+                <Routes>
                     <Route path="/" element={<Index />} />
                     <Route path="/audio" element={<AudioDetailPage />} />
                     <Route path="/listen" element={<ListenPage />} />
@@ -189,14 +190,46 @@ export function AppRouter() {
                     <Route path="/:nip19" element={<NIP19Page />} />
                     {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                     <Route path="*" element={<NotFound />} />
-                  </Routes>
-                </Suspense>
-                </RouteErrorBoundary>
-              </AppLayout>
-            </NavigationHistoryProvider>
-          </TunestrPlayerProvider>
-        </RadioProvider>
-      </PlayerProvider>
+                </Routes>
+              </Suspense>
+              </RouteErrorBoundary>
+            </AppLayout>
+          </NavigationHistoryProvider>
+        </TunestrPlayerProvider>
+      </RadioProvider>
+    </PlayerProvider>
+  );
+}
+
+/** Standalone embed routes render without the app shell or the global player/sync providers. */
+function EmbedRoute({ children }: { children: ReactNode }) {
+  return <RouteErrorBoundary>
+    <Suspense fallback={<div role="status" className="dark flex h-svh w-full items-center justify-center bg-card text-sm text-muted-foreground">Loading player…</div>}>
+      {children}
+    </Suspense>
+  </RouteErrorBoundary>;
+}
+
+function EmbedNotFound() {
+  return <div className="dark flex h-svh w-full flex-col items-center justify-center gap-2 bg-card p-4 text-center text-sm text-muted-foreground">
+    <p>This Ostrify embed link isn’t valid.</p>
+    <a href="https://ostrify.studio314.us" target="_blank" rel="noopener noreferrer" className="rounded font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Open Ostrify</a>
+  </div>;
+}
+
+export function AppRouter() {
+  return (
+    <BrowserRouter>
+      <ScrollToTop />
+      <ArtistBlocklistSync />
+      <Routes>
+        <Route path="/embed/track" element={<EmbedRoute><EmbedTrackPage /></EmbedRoute>} />
+        <Route path="/embed/playlist/:pubkey" element={<EmbedRoute><EmbedPlaylistPage /></EmbedRoute>} />
+        <Route path="/embed/album/:nip19" element={<EmbedRoute><EmbedAlbumPage /></EmbedRoute>} />
+        <Route path="/embed" element={<EmbedNotFound />} />
+        <Route path="/embed/*" element={<EmbedNotFound />} />
+        <Route path="*" element={<MainApp />} />
+      </Routes>
     </BrowserRouter>
   );
 }
