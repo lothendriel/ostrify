@@ -108,6 +108,13 @@ function isAppUrl(url) {
   }
 }
 
+/// Opens a web address in the user's default browser.
+function openInBrowser(url) {
+  shell.openExternal(url).catch((error) => {
+    console.error(`Failed to open ${url} outside the app: ${error}`);
+  });
+}
+
 /// Keeps everything that is not the app out of the window. Web addresses go to
 /// the default browser instead, as do the system's own link schemes. Returns
 /// `true` when the address was kept out.
@@ -122,9 +129,7 @@ function keepOutOfWindow(url) {
     return true;
   }
   if (/^https?:$/.test(scheme) || SYSTEM_SCHEMES.has(scheme)) {
-    shell.openExternal(url).catch((error) => {
-      console.error(`Failed to open ${url} outside the app: ${error}`);
-    });
+    openInBrowser(url);
   }
   return true;
 }
@@ -1127,9 +1132,12 @@ function guardContents(contents) {
     }
     if (keepOutOfWindow(url)) event.preventDefault();
   });
-  // Links with target="_blank" and window.open() calls.
+  // Links with target="_blank" and window.open() calls. These open in the
+  // default browser, including app links such as embed previews, because the
+  // shell keeps the app itself in one window.
   contents.setWindowOpenHandler(({ url }) => {
-    keepOutOfWindow(url);
+    if (isAppUrl(url)) openInBrowser(url);
+    else keepOutOfWindow(url);
     return { action: 'deny' };
   });
   contents.on('will-attach-webview', (event) => event.preventDefault());
