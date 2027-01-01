@@ -2,16 +2,55 @@ import { useState, type ReactNode } from 'react';
 import { UserRound } from 'lucide-react';
 import { EmbedBrandAccent, EmbedBrandWordmark } from '@/components/music/EmbedBrand';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { EmbedArtistStyle } from '@/lib/embed';
+import {
+  EMBED_ARTIST_CARD_HEIGHT,
+  EMBED_ARTIST_CARD_WIDTH,
+  EMBED_ARTIST_PILL_HEIGHT,
+  EMBED_ARTIST_PILL_WIDTH,
+  type EmbedArtistStyle,
+} from '@/lib/embed';
 import { cn } from '@/lib/utils';
 
+/** Direct preview tabs should show the badge at its real iframe size, not fill the window. */
+function isStandalonePreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self === window.top;
+  } catch {
+    return false;
+  }
+}
+
 function EmbedArtistShell({ style, children }: { style: EmbedArtistStyle; children: ReactNode }) {
-  return <div className={cn(
-    'dark relative h-svh w-full overflow-hidden bg-card text-card-foreground',
-    style === 'pill' ? 'rounded-full' : 'rounded-xl',
-  )}>
+  const pill = style === 'pill';
+  const standalone = isStandalonePreview();
+  const content = <>
     <EmbedBrandAccent />
     {children}
+  </>;
+
+  if (standalone) {
+    return <div className="dark flex min-h-svh w-full items-center justify-center bg-background p-6">
+      <div
+        className={cn(
+          'relative overflow-hidden bg-card text-card-foreground shadow-lg',
+          pill ? 'rounded-full' : 'rounded-xl',
+        )}
+        style={{
+          width: pill ? EMBED_ARTIST_PILL_WIDTH : EMBED_ARTIST_CARD_WIDTH,
+          height: pill ? EMBED_ARTIST_PILL_HEIGHT : EMBED_ARTIST_CARD_HEIGHT,
+        }}
+      >
+        {content}
+      </div>
+    </div>;
+  }
+
+  return <div className={cn(
+    'dark relative h-svh w-full overflow-hidden bg-card text-card-foreground',
+    pill ? 'rounded-full' : 'rounded-xl',
+  )}>
+    {content}
   </div>;
 }
 
