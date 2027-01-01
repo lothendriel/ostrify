@@ -6,6 +6,12 @@
   Content-Security-Policy: frame-ancestors 'none'
   Cross-Origin-Opener-Policy: same-origin
 
+# Embeddable player pages are the only documents allowed to be framed by other sites.
+/embed/*
+  ! X-Frame-Options
+  ! Content-Security-Policy
+  Content-Security-Policy: frame-ancestors *
+
 # Build output has a content hash in every file name, so a URL never changes its
 # contents. Browsers keep these without asking the server again; index.html, which
 # names the current files, stays revalidated through the rule above.

@@ -26,6 +26,8 @@ import { CollectionHeader, LibrarySyncStatus } from "@/components/music/Collecti
 import { TrackList } from "@/components/music/TrackList";
 import { CreatePlaylistDialog } from "@/components/music/CreatePlaylistDialog";
 import { SharePlaylistButton } from "@/components/music/SharePlaylistButton";
+import { EmbedButton } from "@/components/music/EmbedButton";
+import { EMBED_COLLECTION_HEIGHT, embedPlaylistUrl } from "@/lib/embed";
 import { PlaylistCollaboratorsSection } from "@/components/music/PlaylistCollaborators";
 import { PlaylistCursorMarker } from "@/components/music/PlaylistLivePresence";
 import { useCollabPlaylistLive } from "@/hooks/useCollabPlaylistLive";
@@ -229,6 +231,15 @@ const PlaylistPage = () => {
         actions={
           available && (
             <>
+              <EmbedButton
+                src={id && ownerPubkey && (isOwn ? (ownerPlaylist?.isListed ?? true) : true) ? embedPlaylistUrl(ownerPubkey, id) : undefined}
+                title={title}
+                height={EMBED_COLLECTION_HEIGHT}
+                label="Embed playlist player"
+                variant="ghost"
+                className="size-11 text-muted-foreground hover:text-foreground"
+                iconClassName="size-5"
+              />
               <SharePlaylistButton
                 playlist={{ id: id ?? "", pubkey: ownerPubkey, title, image, isListed: isOwn ? (ownerPlaylist?.isListed ?? true) : true }}
                 variant="ghost"

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHead, UnheadProvider } from '@unhead/react/client';
 import { InferSeoMetaPlugin } from 'unhead/plugins';
 import { Suspense, useEffect, type ReactNode } from 'react';
+import { BrowserRouter, useLocation } from 'react-router-dom';
 import NostrProvider from '@/components/NostrProvider';
 import { NostrSync } from '@/components/NostrSync';
 import { RelayAuthPrompt } from '@/components/RelayAuthPrompt';
@@ -76,34 +77,50 @@ function PublicPageCacheSync({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** Embed routes are standalone players and must not mount the app's global sync UI. */
+function isEmbedPath(pathname: string): boolean {
+  return pathname === '/embed' || pathname.startsWith('/embed/');
+}
+
+/** App-wide providers and background syncs for normal site routes. */
+function SiteProviders({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <NostrSync />
+      <RelayAuthPrompt />
+      <NWCProvider>
+        <TooltipProvider>
+          <Toaster />
+          <ZapCelebrationLayer />
+          <ServiceWorkerUpdateNotice />
+          <AudiobookSyncProvider>
+            <RadioFavoritesSyncProvider>
+              <PartyRoomSyncProvider>
+                <Suspense>
+                  <PublicPageCacheSync>
+                    {children}
+                  </PublicPageCacheSync>
+                </Suspense>
+              </PartyRoomSyncProvider>
+            </RadioFavoritesSyncProvider>
+          </AudiobookSyncProvider>
+        </TooltipProvider>
+      </NWCProvider>
+    </>
+  );
+}
+
 function AccountApp() {
   const { logins } = useNostrLogin();
+  const { pathname } = useLocation();
   const owner = logins[0]?.pubkey ?? 'anonymous';
   const storageKey = accountStorageKey(localStorage, 'nostr:app-config', owner);
+  const router = <AppRouter />;
   return (
     <AppProvider key={owner} storageKey={storageKey} defaultConfig={defaultConfig}>
       <QueryClientProvider client={queryClient}>
         <NostrProvider>
-          <NostrSync />
-          <RelayAuthPrompt />
-          <NWCProvider>
-            <TooltipProvider>
-              <Toaster />
-              <ZapCelebrationLayer />
-              <ServiceWorkerUpdateNotice />
-              <AudiobookSyncProvider>
-                <RadioFavoritesSyncProvider>
-                  <PartyRoomSyncProvider>
-                    <Suspense>
-                      <PublicPageCacheSync>
-                        <AppRouter />
-                      </PublicPageCacheSync>
-                    </Suspense>
-                  </PartyRoomSyncProvider>
-                </RadioFavoritesSyncProvider>
-              </AudiobookSyncProvider>
-            </TooltipProvider>
-          </NWCProvider>
+          {isEmbedPath(pathname) ? router : <SiteProviders>{router}</SiteProviders>}
         </NostrProvider>
       </QueryClientProvider>
     </AppProvider>
@@ -114,7 +131,9 @@ export function App() {
   return (
     <UnheadProvider head={head}>
       <NostrLoginProvider storageKey='nostr:login'>
-        <AccountApp />
+        <BrowserRouter>
+          <AccountApp />
+        </BrowserRouter>
       </NostrLoginProvider>
     </UnheadProvider>
   );

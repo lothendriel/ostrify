@@ -744,14 +744,25 @@ function proxySafeContentType(value: string | null): string {
 // ask, whatever a permission handler would answer.
 const APP_PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), midi=(), payment=(), usb=()";
 
-function withAppSecurityHeaders(response: Response): Response {
+function isEmbedPath(pathname: string): boolean {
+  return pathname.startsWith("/embed/");
+}
+
+function withAppSecurityHeaders(response: Response, pathname: string): Response {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("Permissions-Policy", APP_PERMISSIONS_POLICY);
   if ((headers.get("Content-Type") ?? "").toLowerCase().startsWith("text/html")) {
-    headers.set("X-Frame-Options", "DENY");
-    headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+    if (isEmbedPath(pathname)) {
+      // Embed pages are intentionally frameable by third-party sites. They carry no
+      // authenticated app controls; every other document stays locked against framing.
+      headers.delete("X-Frame-Options");
+      headers.set("Content-Security-Policy", "frame-ancestors *");
+    } else {
+      headers.set("X-Frame-Options", "DENY");
+      headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+    }
     // Documents may not be opened in a browsing context group that shares
     // cross-origin openers.
     headers.set("Cross-Origin-Opener-Policy", "same-origin");
@@ -1296,6 +1307,6 @@ export default {
 
     if (url.pathname === PROXY_PATH) return handleProxy(request, url, env);
 
-    return withAppSecurityHeaders(await env.ASSETS.fetch(request));
+    return withAppSecurityHeaders(await env.ASSETS.fetch(request), url.pathname);
   },
 };

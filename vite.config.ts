@@ -9,6 +9,11 @@ export default defineConfig(() => ({
   server: {
     host: "::",
     port: 8080,
+    watch: {
+      // Flatpak build folders contain symlinks to system directories, which can
+      // make the dev file watcher loop. They are never app sources.
+      ignored: ["**/packaging/**"],
+    },
   },
   plugins: [
     react(),
