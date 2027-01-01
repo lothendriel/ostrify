@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { ExternalLink, LoaderCircle, Music } from 'lucide-react';
@@ -74,13 +74,12 @@ export function EmbedPlaylistPage() {
   // Preserve the last rendered track list while a collaborator edit refetches the
   // track query, so the mounted player is not replaced by the loading state.
   const [lastTracks, setLastTracks] = useState<{ identity: string; tracks: Track[] } | undefined>(undefined);
+  const queryTracks = tracksQuery.data?.tracks;
+  if (queryTracks && tracksIdentity && (!lastTracks || lastTracks.identity !== tracksIdentity || lastTracks.tracks !== queryTracks)) {
+    setLastTracks({ identity: tracksIdentity, tracks: queryTracks });
+  }
   const preservedTracks = tracksIdentity && lastTracks && lastTracks.identity === tracksIdentity ? lastTracks.tracks : undefined;
-  const fetchedTracks = tracksQuery.data?.tracks ?? preservedTracks ?? EMPTY_TRACKS;
-  useEffect(() => {
-    if (tracksQuery.data?.tracks && tracksIdentity) {
-      setLastTracks({ identity: tracksIdentity, tracks: tracksQuery.data.tracks });
-    }
-  }, [tracksIdentity, tracksQuery.data]);
+  const fetchedTracks = queryTracks ?? preservedTracks ?? EMPTY_TRACKS;
   const tracks = useWithoutBlockedArtists(fetchedTracks);
   const authorQuery = useAuthor(playlist?.pubkey);
   const creator = authorQuery.data?.metadata?.display_name || authorQuery.data?.metadata?.name || (playlist ? genUserName(playlist.pubkey) : undefined);

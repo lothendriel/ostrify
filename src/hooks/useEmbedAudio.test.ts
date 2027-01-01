@@ -22,6 +22,14 @@ function makeTrack(id: string): Track {
   };
 }
 
+function loadCalls(): number {
+  return vi.mocked(HTMLMediaElement.prototype.load).mock.calls.length;
+}
+
+function playCalls(): number {
+  return vi.mocked(HTMLMediaElement.prototype.play).mock.calls.length;
+}
+
 function renderPlayer(initialTracks: Track[]) {
   let latest: EmbedAudio | undefined;
 
@@ -154,5 +162,67 @@ describe("useEmbedAudio", () => {
     expect(audio.paused).toBe(true);
     expect(audio.hasAttribute("src")).toBe(false);
     expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+  });
+
+  it("reloads and plays when next moves onto an adjacent copy of the current track", () => {
+    const player = renderPlayer([makeTrack("a"), makeTrack("a"), makeTrack("b")]);
+    const audio = player.audio();
+
+    act(() => player.value.togglePlay());
+    const loadsBefore = loadCalls();
+    const playsBefore = playCalls();
+
+    act(() => player.value.next());
+
+    expect(player.value.index).toBe(1);
+    expect(player.value.current?.id).toBe("a");
+    expect(loadCalls()).toBeGreaterThan(loadsBefore);
+    expect(playCalls()).toBeGreaterThan(playsBefore);
+    expect(audio.paused).toBe(false);
+  });
+
+  it("reloads and plays when an ended track advances onto a copy of itself", () => {
+    const player = renderPlayer([makeTrack("a"), makeTrack("a"), makeTrack("b")]);
+    const audio = player.audio();
+
+    act(() => player.value.togglePlay());
+    const loadsBefore = loadCalls();
+    const playsBefore = playCalls();
+
+    act(() => {
+      audio.dispatchEvent(new Event("ended"));
+    });
+
+    expect(player.value.index).toBe(1);
+    expect(player.value.current?.id).toBe("a");
+    expect(loadCalls()).toBeGreaterThan(loadsBefore);
+    expect(playCalls()).toBeGreaterThan(playsBefore);
+    expect(audio.paused).toBe(false);
+  });
+
+  it("loads the highlighted row when the current track is removed after a list shift", () => {
+    const player = renderPlayer([makeTrack("a"), makeTrack("b"), makeTrack("c"), makeTrack("d")]);
+
+    act(() => player.value.togglePlay());
+    player.update([makeTrack("x"), makeTrack("a"), makeTrack("b"), makeTrack("c"), makeTrack("d")]);
+    expect(player.value.index).toBe(1);
+    expect(player.value.current?.id).toBe("a");
+
+    const loadsBefore = loadCalls();
+    player.update([makeTrack("x"), makeTrack("b"), makeTrack("c"), makeTrack("d")]);
+
+    expect(player.value.index).toBe(1);
+    expect(player.value.current?.id).toBe("b");
+    expect(loadCalls()).toBeGreaterThan(loadsBefore);
+    expect(player.audio().paused).toBe(false);
+
+    act(() => player.value.togglePlay());
+    const playsBefore = playCalls();
+    player.update([makeTrack("x"), makeTrack("c"), makeTrack("d")]);
+
+    expect(player.value.index).toBe(1);
+    expect(player.value.current?.id).toBe("c");
+    expect(playCalls()).toBe(playsBefore);
+    expect(player.audio().paused).toBe(true);
   });
 });

@@ -205,6 +205,40 @@ describe("embed helpers", () => {
     });
   });
 
+  it("drops invalid radio ids, non-radio MIME types, and non-positive durations", () => {
+    const badRadioId = trackFromEmbedParams(new URLSearchParams({
+      track: "test",
+      url: "https://example.com/stream",
+      title: "Station",
+      kind: "music",
+      source: "radio-browser",
+      mimeType: "application/vnd.apple.mpegurl",
+    }));
+    expect(badRadioId?.source).toBeUndefined();
+    expect(badRadioId?.mimeType).toBeUndefined();
+
+    const nonRadioMime = trackFromEmbedParams(new URLSearchParams({
+      track: "test",
+      url: "https://example.com/audio/test.mp3",
+      title: "Track",
+      kind: "music",
+      source: "wavlake",
+      mimeType: "application/vnd.apple.mpegurl",
+    }));
+    expect(nonRadioMime?.mimeType).toBeUndefined();
+
+    for (const duration of ["0", "-5"]) {
+      const parsed = trackFromEmbedParams(new URLSearchParams({
+        track: "test",
+        url: "https://example.com/audio/test.mp3",
+        title: "Track",
+        kind: "music",
+        duration,
+      }));
+      expect(parsed?.duration).toBeUndefined();
+    }
+  });
+
   it("rejects a missing URL or an over-long title", () => {
     expect(trackFromEmbedParams(new URLSearchParams({
       track: "test",

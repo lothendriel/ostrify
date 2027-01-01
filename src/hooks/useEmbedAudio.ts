@@ -29,6 +29,7 @@ export function useEmbedAudio(tracks: Track[]) {
   const tracksRef = useRef(tracks);
   const indexRef = useRef(0);
   const pendingPlayRef = useRef(false);
+  const activeKeyRef = useRef(trackSourceKey(tracks[0]));
   const [index, setIndex] = useState(0);
   const [activeKey, setActiveKey] = useState(() => trackSourceKey(tracks[0]));
   const [isPlaying, setIsPlaying] = useState(false);
@@ -48,6 +49,9 @@ export function useEmbedAudio(tracks: Track[]) {
       ? tracks.findIndex(track => trackSourceKey(track) === activeKey)
       : -1;
   const resolvedIndex = matchedIndex >= 0 ? matchedIndex : clampedIndex;
+  if (resolvedIndex !== index) {
+    setIndex(resolvedIndex);
+  }
   const current = tracks[resolvedIndex];
   const currentKey = trackSourceKey(current);
 
@@ -61,9 +65,14 @@ export function useEmbedAudio(tracks: Track[]) {
 
   const goToIndex = useCallback((nextIndex: number) => {
     const nextTrack = tracksRef.current[nextIndex];
+    const nextKey = trackSourceKey(nextTrack);
+    if (nextKey && nextKey === activeKeyRef.current) {
+      setReloadToken(value => value + 1);
+    }
     indexRef.current = nextIndex;
     setIndex(nextIndex);
-    setActiveKey(trackSourceKey(nextTrack));
+    activeKeyRef.current = nextKey;
+    setActiveKey(nextKey);
   }, []);
 
   // Persistent media element listeners live for the whole embed session.
@@ -130,6 +139,7 @@ export function useEmbedAudio(tracks: Track[]) {
     const track = tracksRef.current[trackIndex];
     if (!track) {
       pendingPlayRef.current = false;
+      activeKeyRef.current = '';
       setActiveKey('');
       setError(undefined);
       setIsLoading(false);
@@ -139,7 +149,9 @@ export function useEmbedAudio(tracks: Track[]) {
       return;
     }
 
-    setActiveKey(trackSourceKey(track));
+    const trackKey = trackSourceKey(track);
+    activeKeyRef.current = trackKey;
+    setActiveKey(trackKey);
     let cancelled = false;
     let sourceAttempt = 0;
     let hls: Hls | undefined;
