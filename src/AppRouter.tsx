@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { lazyWithRetry as lazy } from "./lib/lazyWithRetry";
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { nip19 } from "nostr-tools";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ScrollToTop } from "./components/ScrollToTop";
@@ -8,6 +8,7 @@ import { NavigationHistoryProvider } from "./components/NavigationHistory";
 import { PlayerProvider } from "./components/PlayerProvider";
 import { RadioProvider } from "./components/RadioProvider";
 import { AppLayout } from "./components/music/AppLayout";
+import { EmbedBrandAccent, EmbedBrandMark } from "./components/music/EmbedBrand";
 import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
 import { CollabPlaylistSync } from "./components/music/CollabPlaylistSync";
 import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
@@ -117,6 +118,7 @@ function MainApp() {
           <ListeningStatusSync />
           <CollabPlaylistSync />
           <HolidayThemeSync />
+          <ScrollToTop />
           <NavigationHistoryProvider>
             <AppLayout>
               <RouteErrorBoundary>
@@ -205,14 +207,20 @@ function MainApp() {
 /** Standalone embed routes render without the app shell or the global player/sync providers. */
 function EmbedRoute({ children }: { children: ReactNode }) {
   return <RouteErrorBoundary>
-    <Suspense fallback={<div role="status" className="dark flex h-svh w-full items-center justify-center bg-card text-sm text-muted-foreground">Loading player…</div>}>
+    <Suspense fallback={<div role="status" className="dark relative flex h-svh w-full flex-col items-center justify-center gap-3 bg-card p-5 text-center text-sm text-muted-foreground">
+      <EmbedBrandAccent />
+      <EmbedBrandMark />
+      Loading player…
+    </div>}>
       {children}
     </Suspense>
   </RouteErrorBoundary>;
 }
 
 function EmbedNotFound() {
-  return <div className="dark flex h-svh w-full flex-col items-center justify-center gap-2 bg-card p-4 text-center text-sm text-muted-foreground">
+  return <div className="dark relative flex h-svh w-full flex-col items-center justify-center gap-3 bg-card p-4 text-center text-sm text-muted-foreground">
+    <EmbedBrandAccent />
+    <EmbedBrandMark />
     <p>This Ostrify embed link isn’t valid.</p>
     <a href={embedAppOrigin()} target="_blank" rel="noopener noreferrer" className="rounded font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Open Ostrify</a>
   </div>;
@@ -220,8 +228,7 @@ function EmbedNotFound() {
 
 export function AppRouter() {
   return (
-    <BrowserRouter>
-      <ScrollToTop />
+    <>
       <ArtistBlocklistSync />
       <Routes>
         <Route path="/embed/track" element={<EmbedRoute><EmbedTrackPage /></EmbedRoute>} />
@@ -231,7 +238,7 @@ export function AppRouter() {
         <Route path="/embed/*" element={<EmbedNotFound />} />
         <Route path="*" element={<MainApp />} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
 }
 export default AppRouter;

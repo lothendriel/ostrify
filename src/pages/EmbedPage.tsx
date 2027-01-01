@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { ExternalLink, LoaderCircle, Music } from 'lucide-react';
+import { EmbedBrandAccent, EmbedBrandMark } from '@/components/music/EmbedBrand';
 import { EmbedCollectionPlayer, EmbedTrackPlayer } from '@/components/music/EmbedPlayer';
 import { usePublicMusicPlaylist } from '@/hooks/usePublicMusicPlaylist';
 import { useCollabMergedTrackIds } from '@/hooks/useCollabPlaylists';
@@ -21,13 +22,17 @@ import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 const EMPTY_TRACKS: Track[] = [];
 
 function EmbedShell({ children }: { children: ReactNode }) {
-  return <div className="dark h-svh w-full overflow-hidden bg-card text-card-foreground">{children}</div>;
+  return <div className="dark relative h-svh w-full overflow-hidden bg-card text-card-foreground">
+    <EmbedBrandAccent />
+    {children}
+  </div>;
 }
 
 function EmbedStatus({ loading, message, path }: { loading?: boolean; message: string; path?: string }) {
   const href = path ? new URL(path, embedAppOrigin()).toString() : undefined;
   return <EmbedShell>
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-5 text-center">
+      <EmbedBrandMark className="mb-1" />
       {loading
         ? <LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-hidden="true" />
         : <Music className="size-5 text-muted-foreground" aria-hidden="true" />}

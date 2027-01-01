@@ -1,23 +1,16 @@
 import { useMemo } from 'react';
-import { AudioLines, ExternalLink, LoaderCircle, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { AudioLines, LoaderCircle, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { EmbedBrandLink } from '@/components/music/EmbedBrand';
 import { TrackArtwork } from '@/components/music/TrackArtwork';
 import { useEmbedAudio } from '@/hooks/useEmbedAudio';
 import { formatDuration, type Track } from '@/lib/music';
 import { cn } from '@/lib/utils';
 
-const OSTRIFY_LINK_CLASS = 'inline-flex shrink-0 items-center gap-1 rounded text-[11px] font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-
 function formatClock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const formatted = formatDuration(seconds);
   return formatted === '--:--' ? '0:00' : formatted;
-}
-
-function OstrifyLink({ href }: { href: string }) {
-  return <a href={href} target="_blank" rel="noopener noreferrer" className={OSTRIFY_LINK_CLASS} aria-label="Open on Ostrify">
-    Ostrify <ExternalLink className="size-3" aria-hidden="true" />
-  </a>;
 }
 
 function SeekControl({ progress, duration, onSeek, className }: {
@@ -88,7 +81,7 @@ export function EmbedTrackPlayer({ track, openHref }: { track: Track; openHref: 
           <p className="truncate text-sm font-bold leading-tight sm:text-base" title={track.title}>{track.title}</p>
           <p className="truncate text-xs text-muted-foreground sm:text-sm" title={track.artist}>{track.artist || 'Unknown artist'}</p>
         </div>
-        <OstrifyLink href={openHref} />
+        <EmbedBrandLink href={openHref} />
       </div>
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <PlayButton isPlaying={audio.isPlaying} isLoading={audio.isLoading} onClick={audio.togglePlay} className="size-10" />
@@ -117,14 +110,16 @@ export function EmbedCollectionPlayer({ kind, title, creator, image, tracks, ope
     <header className="flex shrink-0 items-center gap-3 border-b border-border/60 p-3 sm:p-4">
       <TrackArtwork track={cover} className="size-16 rounded-lg" priority />
       <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-violet">{kind}</p>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-violet">{kind}</p>
+          <EmbedBrandLink href={openHref} size="md" />
+        </div>
         <h1 className="truncate text-base font-bold leading-tight" title={title}>{title}</h1>
         <p className="truncate text-xs text-muted-foreground">
           {creator ? `${creator} · ` : ''}{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
         </p>
       </div>
       <PlayButton isPlaying={audio.isPlaying} isLoading={audio.isLoading} onClick={audio.togglePlay} className="size-10" />
-      <OstrifyLink href={openHref} />
     </header>
 
     <ol className="min-h-0 flex-1 overflow-y-auto p-1.5 sm:p-2" aria-label={`${title} tracks`}>
