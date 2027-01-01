@@ -8,6 +8,13 @@ interface EmbedBrandProps {
   className?: string;
 }
 
+/** Ostrify wordmark with the violet dot, without the round logo mark. */
+export function EmbedBrandWordmark({ size = 'sm', className }: EmbedBrandProps) {
+  return <span className={cn('font-black leading-none tracking-tight text-foreground', size === 'sm' ? 'text-xs' : 'text-sm', className)}>
+    Ostrify<span aria-hidden="true" className="text-brand-violet">.</span>
+  </span>;
+}
+
 function BrandContent({ size = 'sm' }: Pick<EmbedBrandProps, 'size'>) {
   const compact = size === 'sm';
   return <>
@@ -16,9 +23,7 @@ function BrandContent({ size = 'sm' }: Pick<EmbedBrandProps, 'size'>) {
       alt=""
       className={cn('shrink-0 rounded-full object-cover', compact ? 'size-5' : 'size-6')}
     />
-    <span className={cn('font-black leading-none tracking-tight', compact ? 'text-xs' : 'text-sm')}>
-      Ostrify<span aria-hidden="true" className="text-brand-violet">.</span>
-    </span>
+    <EmbedBrandWordmark size={size} />
   </>;
 }
 

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { ExternalLink, LoaderCircle, Music } from 'lucide-react';
+import { EmbedArtistBadge, EmbedArtistStatus } from '@/components/music/EmbedArtistBadge';
 import { EmbedBrandAccent, EmbedBrandMark } from '@/components/music/EmbedBrand';
 import { EmbedCollectionPlayer, EmbedTrackPlayer } from '@/components/music/EmbedPlayer';
 import { usePublicMusicPlaylist } from '@/hooks/usePublicMusicPlaylist';
@@ -10,11 +11,17 @@ import { useCollabMergedTrackIds } from '@/hooks/useCollabPlaylists';
 import { useTracksByIds } from '@/hooks/useTracksByIds';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
-import { useWithoutBlockedArtists } from '@/hooks/useArtistBlocklist';
+import { useIsBlockedArtist, useWithoutBlockedArtists } from '@/hooks/useArtistBlocklist';
 import { useLibriVoxBook } from '@/hooks/useLibriVox';
 import { useGutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
 import { decodeAudioDetailFallback, audioDetailPath } from '@/lib/audioDetail';
-import { albumPagePath, embedAppOrigin, parseEmbedTrackReference } from '@/lib/embed';
+import {
+  albumPagePath,
+  embedAppOrigin,
+  parseEmbedArtistIdentifier,
+  parseEmbedArtistStyle,
+  parseEmbedTrackReference,
+} from '@/lib/embed';
 import { fetchRadioStationDetails } from '@/lib/radio';
 import { type Track } from '@/lib/music';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
@@ -144,6 +151,33 @@ export function EmbedPlaylistPage() {
   return <EmbedShell>
     <EmbedCollectionPlayer kind="Playlist" title={playlist.title} creator={creator} image={sanitizeUrl(playlist.image)} tracks={tracks} openHref={openHref} />
   </EmbedShell>;
+}
+
+export function EmbedArtistPage() {
+  const { nip19: identifier } = useParams<{ nip19: string }>();
+  const [searchParams] = useSearchParams();
+  const style = parseEmbedArtistStyle(searchParams.get('style'));
+  const pubkey = useMemo(() => parseEmbedArtistIdentifier(identifier), [identifier]);
+  const authorQuery = useAuthor(pubkey);
+  const blocked = useIsBlockedArtist(pubkey);
+  const profileHref = useMemo(() => {
+    if (!pubkey) return undefined;
+    try {
+      return new URL(`/${nip19.npubEncode(pubkey)}`, embedAppOrigin()).toString();
+    } catch {
+      return undefined;
+    }
+  }, [pubkey]);
+  const metadata = authorQuery.data?.metadata;
+  const name = metadata?.display_name || metadata?.name || (pubkey ? genUserName(pubkey) : '');
+  const image = sanitizeUrl(metadata?.picture);
+  const unavailableMessage = style === 'pill' ? 'Artist unavailable' : 'Artist unavailable on Ostrify';
+
+  if (!pubkey || !profileHref) return <EmbedArtistStatus style={style} message={unavailableMessage} />;
+  if (blocked) return <EmbedArtistStatus style={style} message={unavailableMessage} />;
+  if (authorQuery.isPending) return <EmbedArtistStatus style={style} loading message="Loading artist…" />;
+  if (authorQuery.isError && !authorQuery.data) return <EmbedArtistStatus style={style} message={unavailableMessage} />;
+  return <EmbedArtistBadge style={style} name={name} image={image} href={profileHref} />;
 }
 
 export function EmbedAlbumPage() {

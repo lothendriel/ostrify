@@ -26,6 +26,13 @@ export const EMBED_TRACK_HEIGHT = 160;
 /** Matches the playlist and album players; the iframe snippet defaults to this height. */
 export const EMBED_COLLECTION_HEIGHT = 480;
 
+/** Artist badge variants and their fixed iframe dimensions. */
+export type EmbedArtistStyle = "card" | "pill";
+export const EMBED_ARTIST_CARD_WIDTH = 280;
+export const EMBED_ARTIST_CARD_HEIGHT = 72;
+export const EMBED_ARTIST_PILL_WIDTH = 200;
+export const EMBED_ARTIST_PILL_HEIGHT = 48;
+
 /** Encode an escape-safe HTML attribute value for the copyable iframe snippet. */
 function escapeHtmlAttribute(value: string): string {
   return value
@@ -136,9 +143,57 @@ export function embedAlbumUrl(identifier: string, title: string, albumId?: strin
   return new URL(embedAlbumPath(identifier, title, albumId), embedAppOrigin()).toString();
 }
 
+const EMBED_PUBKEY_RE = /^[0-9a-f]{64}$/i;
+
+/** Unknown or missing artist badge styles fall back to the standard card. */
+export function parseEmbedArtistStyle(value: string | null | undefined): EmbedArtistStyle {
+  return value?.trim().toLowerCase() === "pill" ? "pill" : "card";
+}
+
+/**
+ * Decode an artist embed identifier. Only npub and nprofile identifiers are accepted;
+ * the returned pubkey is always lowercase hex.
+ */
+export function parseEmbedArtistIdentifier(value: string | undefined): string | undefined {
+  const identifier = value?.trim();
+  if (!identifier || identifier.length > 4096) return undefined;
+  try {
+    const decoded = nip19.decode(identifier);
+    if (decoded.type === "npub" && EMBED_PUBKEY_RE.test(decoded.data)) return decoded.data.toLowerCase();
+    if (decoded.type === "nprofile" && EMBED_PUBKEY_RE.test(decoded.data.pubkey)) return decoded.data.pubkey.toLowerCase();
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/** Public embed URL for an artist badge linking to the artist's Ostrify profile. */
+export function embedArtistUrl(pubkey: string, style: EmbedArtistStyle = "card"): string | undefined {
+  const key = pubkey.trim().toLowerCase();
+  if (!EMBED_PUBKEY_RE.test(key)) return undefined;
+  try {
+    const identifier = nip19.npubEncode(key);
+    const url = new URL(`/embed/artist/${identifier}`, embedAppOrigin());
+    url.searchParams.set("style", style);
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 /** The copyable `<iframe>` snippet shown in the embed dialog. */
 export function embedIframeSnippet({ src, title, height }: { src: string; title: string; height: number }): string {
   const safeSrc = escapeHtmlAttribute(src);
   const safeTitle = escapeHtmlAttribute(`${title} — Ostrify`);
   return `<iframe src="${safeSrc}" width="100%" height="${height}" style="max-width:640px;border:0;border-radius:12px" title="${safeTitle}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+}
+
+/** Fixed-size `<iframe>` snippet for the artist card or compact pill badge. */
+export function embedArtistIframeSnippet({ src, title, style }: { src: string; title: string; style: EmbedArtistStyle }): string {
+  const safeSrc = escapeHtmlAttribute(src);
+  const safeTitle = escapeHtmlAttribute(`${title} — Ostrify`);
+  const width = style === "pill" ? EMBED_ARTIST_PILL_WIDTH : EMBED_ARTIST_CARD_WIDTH;
+  const height = style === "pill" ? EMBED_ARTIST_PILL_HEIGHT : EMBED_ARTIST_CARD_HEIGHT;
+  const radius = style === "pill" ? "9999px" : "12px";
+  return `<iframe src="${safeSrc}" width="${width}" height="${height}" style="max-width:100%;border:0;border-radius:${radius}" title="${safeTitle}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
 }

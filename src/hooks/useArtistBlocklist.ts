@@ -30,6 +30,12 @@ export function useWithoutBlockedArtists<T extends { pubkey: string }>(tracks: T
   return useMemo(() => (blocked.size ? tracks.filter(track => !blocked.has(track.pubkey.toLowerCase())) : tracks), [blocked, tracks]);
 }
 
+/** True when the artist is on the site-wide blocklist. Re-renders when the list changes. */
+export function useIsBlockedArtist(pubkey: string | undefined): boolean {
+  const blocked = useSyncExternalStore(subscribeBlockedArtists, getBlockedArtistsSnapshot, getBlockedArtistsSnapshot);
+  return !!pubkey && blocked.has(pubkey.toLowerCase());
+}
+
 /**
  * Push the resolved blocklist into the shared store. If it changed, cached discovery
  * results are refetched so already-loaded tracks from newly blocked artists disappear.

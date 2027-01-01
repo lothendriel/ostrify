@@ -45,7 +45,7 @@ There is no Ostrify account server. Sign in with a Nostr-compatible signer to pu
 - **Music track fades:** optionally fade music in over five seconds and out over the last five seconds when another music track follows. Tracks play sequentially without overlapping; short tracks use shorter fades, skips remain immediate, and other formats are unaffected. Enable it in Settings; support depends on the device allowing app-controlled volume.
 - **Queue and history:** manage upcoming tracks, revisit recent listening, and resume playback from this browser. Playback sessions and the queue are scoped to the active Nostr account.
 - **Track actions and sharing:** like tracks, add supported audio to playlists, use queue actions while browsing, and share audio or pages to Nostr. Audio shares use compact links and can resolve back to a playable track.
-- **Embeddable player:** copy an iframe snippet from a track, public playlist, or album page to put a compact Ostrify player on another website. Embedded players are self-contained, support playlists/albums with next/previous, and link back to Ostrify; only `/embed` pages are frameable by third-party sites.
+- **Embeddable player:** copy an iframe snippet from a track, public playlist, or album page to put a compact Ostrify player on another website. Embedded players are self-contained, support playlists/albums with next/previous, and link back to Ostrify; only `/embed` pages are frameable by third-party sites. Artist profiles with music also offer card and compact pill badges that link to the artist’s Ostrify profile.
 - **Video player:** play supported TuneStr live streams and recordings and Odysee music videos in an expanded or docked player, with adjustable sizes. Video playback coordinates with the audio player; save TuneStr recordings to your library.
 - **Shared volume:** the player-bar volume and mute controls also apply to videos played directly by Ostrify, and native video volume controls update the shared setting. Odysee and other third-party embedded players use their own controls and cannot be muted from Ostrify’s player bar.
 - **Support creators:** send Lightning payments or Nostr zaps to available artist or publisher recipients from the player, using a compatible browser wallet or a Lightning invoice. The video player offers a zap button for Nostr stream publishers with a usable Lightning payment method. Odysee videos do not currently provide a verified Nostr payment recipient in Ostrify. Availability depends on recipient and wallet support.
@@ -134,11 +134,13 @@ For event kinds, tags, and Ostrify-specific conventions, see **[NIP.md](NIP.md)*
 
 ### Embedding players
 
-The embed button on a track, public playlist, or album page copies an `<iframe>` snippet sized for that route:
+The embed button on a track, public playlist, or album page copies an `<iframe>` snippet sized for that route. Artist profiles with music also offer a badge dialog:
 
 - **Track:** `/embed/track?track=<track-id>` (resolves supported Nostr, Wavlake, podcast, radio, and audiobook track identifiers from relays or the corresponding catalog/directory; direct media URLs and packed fallback snapshots are not trusted for playback)
 - **Public playlist:** `/embed/playlist/<npub>?d=<playlist-id>`
 - **Album:** `/embed/album/<npub>?title=<album-title>` with an optional `albumId`
+- **Artist card:** `/embed/artist/<npub>?style=card` (280×72 clickable badge linking to the artist’s Ostrify profile)
+- **Artist compact pill:** `/embed/artist/<npub>?style=pill` (200×48 clickable badge linking to the artist’s Ostrify profile)
 
 The embed pages render without the app shell, login, or global sync providers, apply the site-wide artist blocklist, and send `frame-ancestors *` only for `/embed/*`; every other app page remains protected from framing. When the app is opened on `localhost`, `127.0.0.1`, or `::1`, generated embed URLs use that local origin so the copied snippet and preview link can be tested against the local server.
 
