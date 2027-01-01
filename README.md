@@ -136,7 +136,7 @@ For event kinds, tags, and Ostrify-specific conventions, see **[NIP.md](NIP.md)*
 
 The embed button on a track, public playlist, or album page copies an `<iframe>` snippet sized for that route:
 
-- **Track:** `/embed/track?fallback=...` (the fallback packs the track metadata so playback does not need a relay lookup; the route also accepts the same `track`, `url`, `title`, and `kind` parameters as `/audio`)
+- **Track:** `/embed/track?track=<track-id>` (resolves supported Nostr, Wavlake, podcast, radio, and audiobook track identifiers from relays or the corresponding catalog/directory; direct media URLs and packed fallback snapshots are not trusted for playback)
 - **Public playlist:** `/embed/playlist/<npub>?d=<playlist-id>`
 - **Album:** `/embed/album/<npub>?title=<album-title>` with an optional `albumId`
 

@@ -1,7 +1,6 @@
 import { nip19 } from "nostr-tools";
-import { audioDetailPath, encodeAudioDetailFallback } from "@/lib/audioDetail";
-import { AUDIO_EXT_RE, cleanPodcastGuid, isLocalTrack, sanitizeAudioFallbacks, type Track } from "@/lib/music";
-import { sanitizeUrl } from "@/lib/sanitize";
+import { isLocalTrack, type Track } from "@/lib/music";
+import { RADIO_STATION_ID } from "@/lib/radio";
 
 /** Canonical production origin for every embed URL and iframe snippet. */
 export const EMBED_APP_ORIGIN = "https://ostrify.studio314.us";
@@ -36,26 +35,74 @@ function escapeHtmlAttribute(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
+/** A supported track identifier that the embed page can resolve from a trusted source. */
+export type EmbedTrackReference =
+  | { kind: "relay"; id: string }
+  | { kind: "radio"; stationId: string }
+  | { kind: "audiobook"; source: "librivox" | "gutenberg"; catalogId: string; fileName?: string };
+
+const EMBED_EVENT_ID_RE = /^[0-9a-f]{64}$/i;
+const EMBED_ADDRESSABLE_ID_RE = /^(?:30311|31337|36787|32123|30440):[0-9a-f]{64}:.+$/i;
+const EMBED_WAVLAKE_ID_RE = /^wavlake:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMBED_FOUNTAIN_ID_RE = /^fountain:episode:id:\S{20}$/;
+const EMBED_PODCAST_INDEX_ID_RE = /^podcast-index:episode:id:\d{1,12}$/;
+const EMBED_AUDIOBOOK_ID_RE = /^(librivox|gutenberg):(.+)$/i;
+const EMBED_AUDIOBOOK_CATALOG_ID_RE = /^[a-z0-9][a-z0-9_-]{0,159}$/i;
+
 /**
- * Self-contained embed URL for a single track. The packed metadata fallback covers every
- * source (Nostr, Wavlake, podcasts, radio, audiobooks) without needing a relay lookup.
- * A `track` id is kept alongside it so the embed can still resolve the item when the
- * fallback payload is not available.
+ * Parse a track identifier accepted by the embed route. Direct media URLs and unknown
+ * identifiers are rejected; the embed page only plays media fetched from an authoritative
+ * Nostr/catalog/directory resolver for one of these references.
+ */
+export function parseEmbedTrackReference(value: string): EmbedTrackReference | undefined {
+  const id = value.trim();
+  if (!id || id.length > 2048) return undefined;
+  if (EMBED_EVENT_ID_RE.test(id) || EMBED_ADDRESSABLE_ID_RE.test(id)) return { kind: "relay", id };
+  if (EMBED_WAVLAKE_ID_RE.test(id) || EMBED_FOUNTAIN_ID_RE.test(id) || EMBED_PODCAST_INDEX_ID_RE.test(id)) {
+    return { kind: "relay", id };
+  }
+  const radio = /^radio-browser:(.+)$/i.exec(id);
+  if (radio && RADIO_STATION_ID.test(radio[1])) return { kind: "radio", stationId: radio[1].toLowerCase() };
+  const audiobook = EMBED_AUDIOBOOK_ID_RE.exec(id);
+  if (audiobook) {
+    const rest = audiobook[2];
+    const separator = rest.indexOf(":");
+    const catalogId = separator < 0 ? rest : rest.slice(0, separator);
+    const fileName = separator < 0 ? undefined : rest.slice(separator + 1);
+    if (EMBED_AUDIOBOOK_CATALOG_ID_RE.test(catalogId) && (!fileName || fileName.length <= 512)) {
+      return {
+        kind: "audiobook",
+        source: audiobook[1].toLowerCase() as "librivox" | "gutenberg",
+        catalogId,
+        fileName,
+      };
+    }
+  }
+  return undefined;
+}
+
+export function isEmbeddableTrackId(value: string): boolean {
+  return !!parseEmbedTrackReference(value);
+}
+
+/** Read an accepted track identifier from embed route query parameters. */
+export function trackIdFromEmbedParams(searchParams: URLSearchParams): string | undefined {
+  const trackId = searchParams.get("track")?.trim();
+  return trackId && isEmbeddableTrackId(trackId) ? trackId : undefined;
+}
+
+/**
+ * Embed URL for a single track. The URL carries only a trusted track identifier so the
+ * embed page resolves playable media from relays or its catalog/directory instead of
+ * trusting a URL or metadata snapshot supplied by the caller.
  */
 export function embedTrackUrl(track: Track): string | undefined {
-  // Local files live only in the listener's browser, so they cannot be embedded on another site.
+  // Local files live only in the listener's browser, and direct URL tracks have no
+  // authoritative source to verify before playback.
   if (isLocalTrack(track)) return undefined;
+  if (!isEmbeddableTrackId(track.id)) return undefined;
   const url = new URL("/embed/track", embedAppOrigin());
-  const fallback = encodeAudioDetailFallback(track);
-  if (fallback) {
-    url.searchParams.set("fallback", fallback);
-    url.searchParams.set("track", track.id.slice(0, 2048));
-    return url.toString();
-  }
-  const detail = new URL(audioDetailPath(track), embedAppOrigin());
-  url.search = detail.search;
-  const directUrl = sanitizeUrl(track.url);
-  if (!directUrl || directUrl.length > 2048) return undefined;
+  url.searchParams.set("track", track.id);
   return url.toString();
 }
 
@@ -94,62 +141,4 @@ export function embedIframeSnippet({ src, title, height }: { src: string; title:
   const safeSrc = escapeHtmlAttribute(src);
   const safeTitle = escapeHtmlAttribute(`${title} — Ostrify`);
   return `<iframe src="${safeSrc}" width="100%" height="${height}" style="max-width:640px;border:0;border-radius:12px" title="${safeTitle}" loading="lazy" allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
-}
-
-function titleFromAudioUrl(url: string): string | undefined {
-  try {
-    const name = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() ?? '');
-    const base = name.replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[-_+]+/g, ' ').trim();
-    return base && base.length <= 500 ? base : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Parse the same metadata query parameters produced by `audioDetailPath`. */
-export function trackFromEmbedParams(searchParams: URLSearchParams): Track | undefined {
-  const trackId = searchParams.get('track')?.trim();
-  if (!trackId || trackId.length > 2048) return undefined;
-  const urlParam = searchParams.get('url');
-  const idIsAudioUrl = urlParam === null && /^https:\/\//i.test(trackId) && AUDIO_EXT_RE.test(trackId);
-  if (urlParam === null && !idIsAudioUrl) return undefined;
-  const url = sanitizeUrl(urlParam ?? trackId);
-  if (!url || url.length > 2048) return undefined;
-  const title = searchParams.get('title')?.trim() || (idIsAudioUrl ? titleFromAudioUrl(url) : undefined);
-  if (!title || title.length > 500) return undefined;
-  const kindParam = searchParams.get('kind');
-  const kind: Track['kind'] = kindParam === 'podcast' || kindParam === 'audiobook' ? kindParam : 'music';
-  const rawEventKind = Number(searchParams.get('eventKind'));
-  const eventKind = Number.isInteger(rawEventKind) && [1, 54, 1063, 1053, 31337, 36787, 32123, 30440, 30311].includes(rawEventKind) ? rawEventKind : undefined;
-  const sourceValue = searchParams.get('source');
-  const source = sourceValue === 'radio-browser' && /^radio-browser:[\da-f-]{36}$/i.test(trackId)
-    ? 'radio-browser'
-    : (['wavlake', 'librivox', 'gutenberg', 'tunestr', 'fountain', 'podcast-index'] as const).find(value => value === sourceValue);
-  const rawDuration = Number(searchParams.get('duration'));
-  const duration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : undefined;
-  const rawCreatedAt = Number(searchParams.get('createdAt'));
-  const rawArtistPubkey = searchParams.get('artistPubkey');
-  const rawPubkey = searchParams.get('pubkey');
-  return {
-    id: trackId,
-    source,
-    eventKind,
-    artistId: searchParams.get('artistId')?.slice(0, 100) || undefined,
-    artistPubkey: rawArtistPubkey && /^[0-9a-f]{64}$/i.test(rawArtistPubkey) ? rawArtistPubkey.toLowerCase() : undefined,
-    showId: searchParams.get('showId')?.slice(0, 256) || undefined,
-    podcastGuid: cleanPodcastGuid(searchParams.get('podcastGuid') ?? undefined),
-    episodeGuid: cleanPodcastGuid(searchParams.get('episodeGuid') ?? undefined),
-    url,
-    fallbackUrls: sanitizeAudioFallbacks(searchParams.getAll('audioFallback'), url),
-    mimeType: source === 'radio-browser' && searchParams.get('mimeType') === 'application/vnd.apple.mpegurl' ? 'application/vnd.apple.mpegurl' : undefined,
-    title,
-    artist: searchParams.get('artist')?.slice(0, 300) || undefined,
-    album: searchParams.get('album')?.slice(0, 300) || undefined,
-    image: sanitizeUrl(searchParams.get('image')),
-    duration,
-    kind,
-    pubkey: rawPubkey && /^[0-9a-f]{64}$/i.test(rawPubkey) ? rawPubkey.toLowerCase() : '',
-    topics: (searchParams.get('topics') ?? '').slice(0, 700).split(',').filter(topic => /^[a-z0-9_-]{1,50}$/i.test(topic)).slice(0, 12),
-    createdAt: Number.isFinite(rawCreatedAt) && rawCreatedAt > 0 ? rawCreatedAt : 0,
-  };
 }

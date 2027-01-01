@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { ExternalLink, LoaderCircle, Music } from 'lucide-react';
@@ -9,13 +10,15 @@ import { useTracksByIds } from '@/hooks/useTracksByIds';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
 import { useWithoutBlockedArtists } from '@/hooks/useArtistBlocklist';
+import { useLibriVoxBook } from '@/hooks/useLibriVox';
+import { useGutenbergAudiobook } from '@/hooks/useGutenbergAudiobooks';
 import { decodeAudioDetailFallback, audioDetailPath } from '@/lib/audioDetail';
-import { albumPagePath, embedAppOrigin, trackFromEmbedParams } from '@/lib/embed';
+import { albumPagePath, embedAppOrigin, parseEmbedTrackReference } from '@/lib/embed';
+import { fetchRadioStationDetails } from '@/lib/radio';
 import { type Track } from '@/lib/music';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 
 const EMPTY_TRACKS: Track[] = [];
-const RESUMABLE_ID = /^(?:[0-9a-f]{64}|(?:30311|31337|36787|32123|30440):[0-9a-f]{64}:.+|wavlake:[0-9a-f-]{36}|fountain:episode:id:[A-Za-z0-9]{20}|podcast-index:episode:id:\d{1,12})$/i;
 
 function EmbedShell({ children }: { children: ReactNode }) {
   return <div className="dark h-svh w-full overflow-hidden bg-card text-card-foreground">{children}</div>;
@@ -38,18 +41,52 @@ function EmbedStatus({ loading, message, path }: { loading?: boolean; message: s
 
 export function EmbedTrackPage() {
   const [searchParams] = useSearchParams();
-  const fallback = useMemo(() => decodeAudioDetailFallback(searchParams.get('fallback')), [searchParams]);
-  const paramTrack = useMemo(() => trackFromEmbedParams(searchParams), [searchParams]);
-  const rawId = searchParams.get('track')?.trim() ?? '';
-  const needsLookup = !fallback && !paramTrack && rawId.length > 0 && RESUMABLE_ID.test(rawId);
-  const lookup = useTracksByIds(needsLookup ? [rawId] : undefined);
-  const resolved = fallback ?? paramTrack ?? lookup.data?.tracks[0];
+  const trackParam = searchParams.get('track')?.trim() ?? '';
+  // Older links may omit `track`; recover only the identifier from the snapshot. Its
+  // media URL and metadata are never trusted, and the identifier still has to resolve.
+  const fallback = useMemo(() => trackParam ? undefined : decodeAudioDetailFallback(searchParams.get('fallback')), [searchParams, trackParam]);
+  const rawId = trackParam || fallback?.id?.trim() || '';
+  const reference = useMemo(() => parseEmbedTrackReference(rawId), [rawId]);
+
+  const relayId = reference?.kind === 'relay' ? reference.id : undefined;
+  const relayLookup = useTracksByIds(relayId ? [relayId] : undefined);
+  const radioId = reference?.kind === 'radio' ? reference.stationId : undefined;
+  const radioQuery = useQuery({
+    queryKey: ['radio-browser', 'station', radioId],
+    enabled: !!radioId,
+    queryFn: async ({ signal }) => (await fetchRadioStationDetails(radioId!, signal)) ?? null,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const librivoxRef = reference?.kind === 'audiobook' && reference.source === 'librivox' ? reference : undefined;
+  const gutenbergRef = reference?.kind === 'audiobook' && reference.source === 'gutenberg' ? reference : undefined;
+  const librivoxBook = useLibriVoxBook(librivoxRef?.catalogId);
+  const gutenbergBook = useGutenbergAudiobook(gutenbergRef?.catalogId);
+
+  const resolved = useMemo<Track | undefined>(() => {
+    if (!reference) return undefined;
+    if (reference.kind === 'relay') return relayLookup.data?.tracks[0];
+    if (reference.kind === 'radio') return radioQuery.data?.track;
+    const book = reference.source === 'librivox' ? librivoxBook.data : gutenbergBook.data;
+    if (!book) return undefined;
+    const exact = book.chapters.find(chapter => chapter.id.toLowerCase() === rawId.toLowerCase());
+    const chapter = exact ?? (!reference.fileName ? book.chapters[0] : undefined);
+    if (!chapter) return undefined;
+    return !reference.fileName && chapter.id.toLowerCase() !== rawId.toLowerCase()
+      ? { ...chapter, id: rawId, title: book.title, artist: book.author, album: book.title, duration: book.duration }
+      : chapter;
+  }, [gutenbergBook.data, librivoxBook.data, radioQuery.data, rawId, reference, relayLookup.data]);
+
   const candidateTracks = useMemo(() => resolved ? [resolved] : EMPTY_TRACKS, [resolved]);
   const track = useWithoutBlockedArtists(candidateTracks)[0];
 
   const openHref = useMemo(() => track ? new URL(audioDetailPath(track), embedAppOrigin()).toString() : undefined, [track]);
 
-  const isLoading = needsLookup && lookup.isLoading && !resolved;
+  const isLoading = !!reference && (
+    (reference.kind === 'relay' && relayLookup.isLoading)
+    || (reference.kind === 'radio' && radioQuery.isLoading)
+    || (reference.kind === 'audiobook' && (reference.source === 'librivox' ? librivoxBook.isLoading : gutenbergBook.isLoading))
+  );
   if (isLoading) return <EmbedStatus loading message="Loading track…" />;
   if (!track || !openHref) return <EmbedStatus message="This track isn’t available right now. It may have been removed, or its source could not be reached." path="/music" />;
   return <EmbedShell><EmbedTrackPlayer track={track} openHref={openHref} /></EmbedShell>;
