@@ -95,6 +95,41 @@ afterEach(() => {
 });
 
 describe("useEmbedAudio", () => {
+  it("does not load or play media until the user asks to play", () => {
+    const player = renderPlayer([makeTrack("a"), makeTrack("b")]);
+    const audio = player.audio();
+
+    expect(audio.hasAttribute("src")).toBe(false);
+    expect(loadCalls()).toBe(0);
+    expect(playCalls()).toBe(0);
+    expect(player.value.isLoading).toBe(false);
+
+    act(() => player.value.togglePlay());
+
+    expect(audio.getAttribute("src")).toBe("https://example.com/a.mp3");
+    expect(loadCalls()).toBe(1);
+    expect(playCalls()).toBe(1);
+    expect(audio.paused).toBe(false);
+  });
+
+  it("does not fetch a replaced first track before the first play", () => {
+    const player = renderPlayer([makeTrack("a"), makeTrack("b")]);
+    const audio = player.audio();
+
+    player.update([makeTrack("x"), makeTrack("b")]);
+
+    expect(player.value.current?.id).toBe("x");
+    expect(audio.hasAttribute("src")).toBe(false);
+    expect(loadCalls()).toBe(0);
+    expect(playCalls()).toBe(0);
+
+    act(() => player.value.togglePlay());
+
+    expect(audio.getAttribute("src")).toBe("https://example.com/x.mp3");
+    expect(loadCalls()).toBe(1);
+    expect(playCalls()).toBe(1);
+  });
+
   it("keeps the current source when the track array is rebuilt", () => {
     const player = renderPlayer([makeTrack("a"), makeTrack("b")]);
     const audio = player.audio();

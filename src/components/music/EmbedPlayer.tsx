@@ -80,7 +80,7 @@ export function EmbedTrackPlayer({ track, openHref }: { track: Track; openHref: 
   const audio = useEmbedAudio(tracks);
 
   return <div className="flex h-svh w-full items-center gap-3 overflow-hidden bg-card p-3 text-card-foreground sm:gap-4 sm:p-4">
-    <audio ref={audio.audioRef} className="hidden" preload="metadata" />
+    <audio ref={audio.audioRef} className="hidden" preload="none" />
     <TrackArtwork track={track} className="size-20 rounded-lg sm:size-24" priority />
     <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
       <div className="flex min-w-0 items-start justify-between gap-2">
@@ -113,7 +113,7 @@ export function EmbedCollectionPlayer({ kind, title, creator, image, tracks, ope
   const cover = useMemo(() => ({ id: `embed-cover:${title}`, title, kind: 'music' as const, image }), [image, title]);
 
   return <div className="flex h-svh w-full flex-col overflow-hidden bg-card text-card-foreground">
-    <audio ref={audio.audioRef} className="hidden" preload="metadata" />
+    <audio ref={audio.audioRef} className="hidden" preload="none" />
     <header className="flex shrink-0 items-center gap-3 border-b border-border/60 p-3 sm:p-4">
       <TrackArtwork track={cover} className="size-16 rounded-lg" priority />
       <div className="min-w-0 flex-1">

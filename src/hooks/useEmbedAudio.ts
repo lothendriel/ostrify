@@ -29,6 +29,9 @@ export function useEmbedAudio(tracks: Track[]) {
   const tracksRef = useRef(tracks);
   const indexRef = useRef(0);
   const pendingPlayRef = useRef(false);
+  const startedRef = useRef(false);
+  const loadedKeyRef = useRef('');
+  const sessionCleanupRef = useRef<(() => void) | undefined>(undefined);
   const activeKeyRef = useRef(trackSourceKey(tracks[0]));
   const [index, setIndex] = useState(0);
   const [activeKey, setActiveKey] = useState(() => trackSourceKey(tracks[0]));
@@ -37,7 +40,6 @@ export function useEmbedAudio(tracks: Track[]) {
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string>();
-  const [reloadToken, setReloadToken] = useState(0);
 
   const clampedIndex = tracks.length > 0 ? Math.min(index, tracks.length - 1) : 0;
   const clampedKey = trackSourceKey(tracks[clampedIndex]);
@@ -63,81 +65,26 @@ export function useEmbedAudio(tracks: Track[]) {
     indexRef.current = resolvedIndex;
   }, [resolvedIndex]);
 
-  const goToIndex = useCallback((nextIndex: number) => {
-    const nextTrack = tracksRef.current[nextIndex];
-    const nextKey = trackSourceKey(nextTrack);
-    if (nextKey && nextKey === activeKeyRef.current) {
-      setReloadToken(value => value + 1);
-    }
-    indexRef.current = nextIndex;
-    setIndex(nextIndex);
-    activeKeyRef.current = nextKey;
-    setActiveKey(nextKey);
+  const endSession = useCallback(() => {
+    const cleanup = sessionCleanupRef.current;
+    sessionCleanupRef.current = undefined;
+    loadedKeyRef.current = '';
+    cleanup?.();
   }, []);
 
-  // Persistent media element listeners live for the whole embed session.
-  useEffect(() => {
+  /**
+   * Load the selected track, trying its published fallback URLs before failing.
+   * Called only after a user interaction (or a list edit during an active session),
+   * so an embed does not fetch media until someone asks it to play.
+   */
+  const beginLoad = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-
-    const onPlay = () => setIsPlaying(true);
-    const onPause = () => setIsPlaying(false);
-    const onPlaying = () => {
-      setIsLoading(false);
-      setIsPlaying(true);
-    };
-    const onWaiting = () => setIsLoading(true);
-    const onCanPlay = () => setIsLoading(false);
-    const onTimeUpdate = () => setProgress(Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
-    const onDurationChange = () => {
-      const mediaDuration = audio.duration;
-      setDuration(Number.isFinite(mediaDuration) && mediaDuration > 0
-        ? mediaDuration
-        : tracksRef.current[indexRef.current]?.duration ?? 0);
-    };
-    const onEnded = () => {
-      const list = tracksRef.current;
-      if (indexRef.current < list.length - 1) {
-        pendingPlayRef.current = true;
-        goToIndex(indexRef.current + 1);
-      } else {
-        pendingPlayRef.current = false;
-        setIsPlaying(false);
-        setProgress(0);
-      }
-    };
-
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('waiting', onWaiting);
-    audio.addEventListener('canplay', onCanPlay);
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('durationchange', onDurationChange);
-    audio.addEventListener('loadedmetadata', onDurationChange);
-    audio.addEventListener('ended', onEnded);
-    return () => {
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('waiting', onWaiting);
-      audio.removeEventListener('canplay', onCanPlay);
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('durationchange', onDurationChange);
-      audio.removeEventListener('loadedmetadata', onDurationChange);
-      audio.removeEventListener('ended', onEnded);
-    };
-  }, [goToIndex]);
-
-  // Load the selected track, trying its published fallback URLs before failing.
-  // The effect runs on a stable source key, and reads the newest track object from
-  // the ref so rebuilding the track array does not restart playback.
-  useEffect(() => {
-    const audio = audioRef.current;
+    endSession();
     if (!audio) return;
     const trackIndex = Math.max(0, Math.min(indexRef.current, tracksRef.current.length - 1));
     const track = tracksRef.current[trackIndex];
     if (!track) {
+      startedRef.current = false;
       pendingPlayRef.current = false;
       activeKeyRef.current = '';
       setActiveKey('');
@@ -150,6 +97,7 @@ export function useEmbedAudio(tracks: Track[]) {
     }
 
     const trackKey = trackSourceKey(track);
+    loadedKeyRef.current = trackKey;
     activeKeyRef.current = trackKey;
     setActiveKey(trackKey);
     let cancelled = false;
@@ -266,15 +214,89 @@ export function useEmbedAudio(tracks: Track[]) {
       setIsPlaying(false);
     };
 
-    audio.addEventListener('error', onError);
-    loadSource();
-
-    return () => {
+    sessionCleanupRef.current = () => {
       cancelled = true;
       audio.removeEventListener('error', onError);
       stopSource();
     };
-  }, [currentKey, reloadToken]);
+    audio.addEventListener('error', onError);
+    loadSource();
+  }, [endSession]);
+
+  useEffect(() => () => endSession(), [endSession]);
+
+  const goToIndex = useCallback((nextIndex: number) => {
+    const nextTrack = tracksRef.current[nextIndex];
+    const nextKey = trackSourceKey(nextTrack);
+    if (!nextKey) return;
+    indexRef.current = nextIndex;
+    setIndex(nextIndex);
+    activeKeyRef.current = nextKey;
+    setActiveKey(nextKey);
+    startedRef.current = true;
+    beginLoad();
+  }, [beginLoad]);
+
+  // Baseline media-element listeners live for the whole embed session.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+    const onPlaying = () => {
+      setIsLoading(false);
+      setIsPlaying(true);
+    };
+    const onWaiting = () => setIsLoading(true);
+    const onCanPlay = () => setIsLoading(false);
+    const onTimeUpdate = () => setProgress(Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
+    const onDurationChange = () => {
+      const mediaDuration = audio.duration;
+      setDuration(Number.isFinite(mediaDuration) && mediaDuration > 0
+        ? mediaDuration
+        : tracksRef.current[indexRef.current]?.duration ?? 0);
+    };
+    const onEnded = () => {
+      const list = tracksRef.current;
+      if (indexRef.current < list.length - 1) {
+        pendingPlayRef.current = true;
+        goToIndex(indexRef.current + 1);
+      } else {
+        pendingPlayRef.current = false;
+        setIsPlaying(false);
+        setProgress(0);
+      }
+    };
+
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('waiting', onWaiting);
+    audio.addEventListener('canplay', onCanPlay);
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('durationchange', onDurationChange);
+    audio.addEventListener('loadedmetadata', onDurationChange);
+    audio.addEventListener('ended', onEnded);
+    return () => {
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('waiting', onWaiting);
+      audio.removeEventListener('canplay', onCanPlay);
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('durationchange', onDurationChange);
+      audio.removeEventListener('loadedmetadata', onDurationChange);
+      audio.removeEventListener('ended', onEnded);
+    };
+  }, [goToIndex]);
+
+  // A list edit can remove the loaded source while its audio is already active.
+  // Load the newly highlighted track then, but never before the first interaction.
+  useEffect(() => {
+    if (!startedRef.current || currentKey === loadedKeyRef.current) return;
+    beginLoad();
+  }, [beginLoad, currentKey]);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
@@ -288,11 +310,16 @@ export function useEmbedAudio(tracks: Track[]) {
     if (!current) return;
     pendingPlayRef.current = true;
     setError(undefined);
+    if (!sessionCleanupRef.current || loadedKeyRef.current !== currentKey) {
+      startedRef.current = true;
+      beginLoad();
+      return;
+    }
     void audio.play().catch(error => {
       // The error listener reports real failures; clear the pending intent when blocked.
       if (error instanceof DOMException && error.name === 'NotAllowedError') pendingPlayRef.current = false;
     });
-  }, [current]);
+  }, [beginLoad, current, currentKey]);
 
   const selectTrack = useCallback((nextIndex: number) => {
     const nextTrack = tracksRef.current[nextIndex];
@@ -344,8 +371,9 @@ export function useEmbedAudio(tracks: Track[]) {
   const retry = useCallback(() => {
     pendingPlayRef.current = true;
     setError(undefined);
-    setReloadToken(value => value + 1);
-  }, []);
+    startedRef.current = true;
+    beginLoad();
+  }, [beginLoad]);
 
   return {
     audioRef,

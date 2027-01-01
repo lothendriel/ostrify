@@ -32,6 +32,10 @@ describe("embed helpers", () => {
     expect(snippet).toContain('src="https://ostrify.studio314.us/embed/track?fallback=a&amp;b=&quot;c&quot;"');
     expect(snippet).toContain('title="A &quot;Song&quot; &lt;Live&gt; — Ostrify"');
     expect(snippet).not.toContain("<Live>");
+    expect(snippet).not.toContain(" allow=");
+    expect(snippet).not.toContain("autoplay");
+    expect(snippet).not.toContain("encrypted-media");
+    expect(snippet).not.toContain("fullscreen");
   });
 
   it("builds the embed album path and the artist album page path", () => {

@@ -140,5 +140,5 @@ export function embedAlbumUrl(identifier: string, title: string, albumId?: strin
 export function embedIframeSnippet({ src, title, height }: { src: string; title: string; height: number }): string {
   const safeSrc = escapeHtmlAttribute(src);
   const safeTitle = escapeHtmlAttribute(`${title} — Ostrify`);
-  return `<iframe src="${safeSrc}" width="100%" height="${height}" style="max-width:640px;border:0;border-radius:12px" title="${safeTitle}" loading="lazy" allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+  return `<iframe src="${safeSrc}" width="100%" height="${height}" style="max-width:640px;border:0;border-radius:12px" title="${safeTitle}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
 }
