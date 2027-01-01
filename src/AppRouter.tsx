@@ -72,6 +72,7 @@ const ModeratorHubPage = lazy(() => import("./pages/ModeratorHubPage"));
 const EmbedTrackPage = lazy(() => import("./pages/EmbedPage").then(module => ({ default: module.EmbedTrackPage })));
 const EmbedPlaylistPage = lazy(() => import("./pages/EmbedPage").then(module => ({ default: module.EmbedPlaylistPage })));
 const EmbedAlbumPage = lazy(() => import("./pages/EmbedPage").then(module => ({ default: module.EmbedAlbumPage })));
+const EmbedArtistPage = lazy(() => import("./pages/EmbedPage").then(module => ({ default: module.EmbedArtistPage })));
 
 /**
  * Profiles now live at the root (`/:nip19`). Older `/artist/:id` and `/friends/:id` links
@@ -210,7 +211,7 @@ function EmbedRoute({ children }: { children: ReactNode }) {
     <Suspense fallback={<div role="status" className="dark relative flex h-svh w-full flex-col items-center justify-center gap-3 bg-card p-5 text-center text-sm text-muted-foreground">
       <EmbedBrandAccent />
       <EmbedBrandMark />
-      Loading player…
+      Loading embed…
     </div>}>
       {children}
     </Suspense>
@@ -234,6 +235,7 @@ export function AppRouter() {
         <Route path="/embed/track" element={<EmbedRoute><EmbedTrackPage /></EmbedRoute>} />
         <Route path="/embed/playlist/:pubkey" element={<EmbedRoute><EmbedPlaylistPage /></EmbedRoute>} />
         <Route path="/embed/album/:nip19" element={<EmbedRoute><EmbedAlbumPage /></EmbedRoute>} />
+        <Route path="/embed/artist/:nip19" element={<EmbedRoute><EmbedArtistPage /></EmbedRoute>} />
         <Route path="/embed" element={<EmbedNotFound />} />
         <Route path="/embed/*" element={<EmbedNotFound />} />
         <Route path="*" element={<MainApp />} />

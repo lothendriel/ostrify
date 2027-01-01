@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { nip19 } from "nostr-tools";
 import {
   albumPagePath,
   embedAlbumPath,
+  embedArtistIframeSnippet,
+  embedArtistUrl,
   embedIframeSnippet,
   embedTrackUrl,
   isEmbeddableTrackId,
+  parseEmbedArtistIdentifier,
+  parseEmbedArtistStyle,
   parseEmbedTrackReference,
   trackIdFromEmbedParams,
 } from "./embed";
@@ -42,6 +47,75 @@ describe("embed helpers", () => {
     expect(embedAlbumPath("npub123", "My Album", "album-1")).toBe("/embed/album/npub123?title=My+Album&albumId=album-1");
     expect(albumPagePath("npub123", "My Album", "album-1")).toBe("/artist/npub123/album?title=My+Album&albumId=album-1");
     expect(albumPagePath("npub123", "My Album")).toBe("/artist/npub123/album?title=My+Album");
+  });
+
+  it("parses artist badge styles with a card fallback", () => {
+    expect(parseEmbedArtistStyle("card")).toBe("card");
+    expect(parseEmbedArtistStyle("pill")).toBe("pill");
+    expect(parseEmbedArtistStyle(" PILL ")).toBe("pill");
+    expect(parseEmbedArtistStyle("wide")).toBe("card");
+    expect(parseEmbedArtistStyle("")).toBe("card");
+    expect(parseEmbedArtistStyle(null)).toBe("card");
+    expect(parseEmbedArtistStyle(undefined)).toBe("card");
+  });
+
+  it("builds artist embed URLs and rejects invalid pubkeys", () => {
+    const pubkey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const expectedNpub = nip19.npubEncode(pubkey);
+    const card = embedArtistUrl(pubkey);
+    const pill = embedArtistUrl(pubkey, "pill");
+    expect(card).toBeDefined();
+    expect(pill).toBeDefined();
+
+    const cardUrl = new URL(card!);
+    expect(cardUrl.pathname).toBe(`/embed/artist/${expectedNpub}`);
+    expect(cardUrl.searchParams.get("style")).toBe("card");
+    expect(cardUrl.searchParams.size).toBe(1);
+
+    const pillUrl = new URL(pill!);
+    expect(pillUrl.pathname).toBe(`/embed/artist/${expectedNpub}`);
+    expect(pillUrl.searchParams.get("style")).toBe("pill");
+    expect(pillUrl.searchParams.size).toBe(1);
+
+    expect(embedArtistUrl("not-a-pubkey")).toBeUndefined();
+    expect(embedArtistUrl("g".repeat(64))).toBeUndefined();
+  });
+
+  it("accepts only npub and nprofile artist identifiers", () => {
+    const pubkey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const npub = nip19.npubEncode(pubkey);
+    const nprofile = nip19.nprofileEncode({ pubkey, relays: ["wss://relay.example.com"] });
+    expect(parseEmbedArtistIdentifier(npub)).toBe(pubkey);
+    expect(parseEmbedArtistIdentifier(nprofile)).toBe(pubkey);
+    expect(parseEmbedArtistIdentifier("  ")).toBeUndefined();
+    expect(parseEmbedArtistIdentifier("not-an-identifier")).toBeUndefined();
+    expect(parseEmbedArtistIdentifier(nip19.noteEncode(pubkey))).toBeUndefined();
+    expect(parseEmbedArtistIdentifier(nip19.neventEncode({ id: pubkey }))).toBeUndefined();
+    expect(parseEmbedArtistIdentifier(`https://ostrify.studio314.us/${npub}`)).toBeUndefined();
+  });
+
+  it("builds fixed-size artist badge snippets with escaped attributes", () => {
+    const card = embedArtistIframeSnippet({
+      src: 'https://ostrify.studio314.us/embed/artist/npub1?style=card&x="y"',
+      title: 'A "Artist" <Live>',
+      style: "card",
+    });
+    expect(card).toContain('src="https://ostrify.studio314.us/embed/artist/npub1?style=card&amp;x=&quot;y&quot;"');
+    expect(card).toContain('width="280" height="72"');
+    expect(card).toContain('border-radius:12px');
+    expect(card).toContain('title="A &quot;Artist&quot; &lt;Live&gt; — Ostrify"');
+    expect(card).not.toContain("<Live>");
+    expect(card).not.toContain(" allow=");
+    expect(card).not.toContain("autoplay");
+
+    const pill = embedArtistIframeSnippet({
+      src: "https://ostrify.studio314.us/embed/artist/npub1?style=pill",
+      title: "Artist",
+      style: "pill",
+    });
+    expect(pill).toContain('width="200" height="48"');
+    expect(pill).toContain('border-radius:9999px');
+    expect(pill).not.toContain(" allow=");
   });
 
   it("builds a track embed URL with only the trusted track id", () => {
