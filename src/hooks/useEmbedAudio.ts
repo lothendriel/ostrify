@@ -12,6 +12,12 @@ function isHlsSource(url: string, mimeType: string | undefined): boolean {
   }
 }
 
+/** Stable per-track playback key; rebuilt track objects with the same sources do not reload. */
+function trackSourceKey(track: Track | undefined): string {
+  if (!track) return '';
+  return JSON.stringify([track.id, track.url, track.mimeType ?? '', track.fallbackUrls ?? []]);
+}
+
 /**
  * Small, self-contained audio engine for the embeddable player. It deliberately
  * does not depend on PlayerProvider, so an embedded iframe never loads the full
@@ -33,6 +39,7 @@ export function useEmbedAudio(tracks: Track[]) {
 
   const safeIndex = tracks.length > 0 ? Math.min(index, tracks.length - 1) : 0;
   const current = tracks[safeIndex];
+  const currentKey = trackSourceKey(current);
 
   useEffect(() => {
     tracksRef.current = tracks;
@@ -102,26 +109,33 @@ export function useEmbedAudio(tracks: Track[]) {
   }, [goToIndex]);
 
   // Load the selected track, trying its published fallback URLs before failing.
+  // The effect runs on a stable source key, and reads the newest track object from
+  // the ref so rebuilding the track array does not restart playback.
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!current) {
+    const trackIndex = Math.max(0, Math.min(indexRef.current, tracksRef.current.length - 1));
+    const track = tracksRef.current[trackIndex];
+    if (!track) {
+      pendingPlayRef.current = false;
       setError(undefined);
       setIsLoading(false);
       setIsPlaying(false);
+      setProgress(0);
+      setDuration(0);
       return;
     }
 
     let cancelled = false;
     let sourceAttempt = 0;
     let hls: Hls | undefined;
-    const sources = [current.url, ...(current.fallbackUrls ?? [])]
+    const sources = [track.url, ...(track.fallbackUrls ?? [])]
       .map(candidate => sanitizeUrl(candidate))
       .filter((candidate, position, all): candidate is string => !!candidate && all.indexOf(candidate) === position);
 
     setError(undefined);
     setProgress(0);
-    setDuration(current.duration && current.duration > 0 ? current.duration : 0);
+    setDuration(track.duration && track.duration > 0 ? track.duration : 0);
     setIsLoading(true);
 
     const attemptPlay = () => {
@@ -149,7 +163,7 @@ export function useEmbedAudio(tracks: Track[]) {
         setIsLoading(false);
         return;
       }
-      if (isHlsSource(src, current.mimeType)) {
+      if (isHlsSource(src, track.mimeType)) {
         if (audio.canPlayType('application/vnd.apple.mpegurl')) {
           audio.src = src;
           audio.load();
@@ -183,7 +197,7 @@ export function useEmbedAudio(tracks: Track[]) {
             if (!cancelled) attemptPlay();
           });
           player.on(HlsPlayer.Events.ERROR, (_event, data) => {
-            if (!data.fatal || cancelled) return;
+            if (!data.fatal || cancelled || hls !== player) return;
             if (sourceAttempt < sources.length - 1) {
               sourceAttempt += 1;
               stopSource();
@@ -210,7 +224,11 @@ export function useEmbedAudio(tracks: Track[]) {
     };
 
     const onError = () => {
-      if (cancelled || !audio.getAttribute('src')) return;
+      // hls.js reports fatal failures through its own ERROR event; ignore the audio
+      // element's error events while an instance is attached so one failure cannot
+      // advance two fallback URLs. A reset media element also clears `audio.error`.
+      if (cancelled || hls) return;
+      if (!audio.error || !audio.getAttribute('src')) return;
       if (sourceAttempt < sources.length - 1) {
         sourceAttempt += 1;
         stopSource();
@@ -230,7 +248,7 @@ export function useEmbedAudio(tracks: Track[]) {
       audio.removeEventListener('error', onError);
       stopSource();
     };
-  }, [current, reloadToken]);
+  }, [currentKey, reloadToken]);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;

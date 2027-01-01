@@ -11,6 +11,7 @@ import { AppLayout } from "./components/music/AppLayout";
 import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
 import { CollabPlaylistSync } from "./components/music/CollabPlaylistSync";
 import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
+import { embedAppOrigin } from "./lib/embed";
 import { useAudiobookTakedownSync } from "./hooks/useAudiobookTakedowns";
 import { TunestrPlayerProvider } from "./components/music/TunestrPlayer";
 import { HolidayThemeSync } from "./hooks/useHolidayThemes";
@@ -213,7 +214,7 @@ function EmbedRoute({ children }: { children: ReactNode }) {
 function EmbedNotFound() {
   return <div className="dark flex h-svh w-full flex-col items-center justify-center gap-2 bg-card p-4 text-center text-sm text-muted-foreground">
     <p>This Ostrify embed link isn’t valid.</p>
-    <a href="https://ostrify.studio314.us" target="_blank" rel="noopener noreferrer" className="rounded font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Open Ostrify</a>
+    <a href={embedAppOrigin()} target="_blank" rel="noopener noreferrer" className="rounded font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Open Ostrify</a>
   </div>;
 }
 

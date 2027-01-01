@@ -745,7 +745,7 @@ function proxySafeContentType(value: string | null): string {
 const APP_PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), midi=(), payment=(), usb=()";
 
 function isEmbedPath(pathname: string): boolean {
-  return pathname === "/embed" || pathname.startsWith("/embed/");
+  return pathname.startsWith("/embed/");
 }
 
 function withAppSecurityHeaders(response: Response, pathname: string): Response {

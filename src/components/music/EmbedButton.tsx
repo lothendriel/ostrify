@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Code2, Copy, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -27,6 +27,21 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
   const codeId = useId();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
+
+  const clearCopiedTimer = () => {
+    if (copiedTimerRef.current !== undefined) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = undefined;
+    }
+  };
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== undefined) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = undefined;
+    }
+  }, []);
 
   if (!src) return null;
 
@@ -37,7 +52,11 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
       await navigator.clipboard.writeText(snippet);
       setCopied(true);
       toast({ title: 'Embed code copied', description: 'Paste it into your website’s HTML.' });
-      window.setTimeout(() => setCopied(false), 2000);
+      clearCopiedTimer();
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = undefined;
+        setCopied(false);
+      }, 2000);
     } catch {
       toast({ title: 'Could not copy embed code', description: 'Select the code and copy it manually.', variant: 'destructive' });
     }
@@ -48,14 +67,14 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
       type="button"
       variant={variant}
       size="icon"
-      onClick={() => { setCopied(false); setOpen(true); }}
+      onClick={() => { clearCopiedTimer(); setCopied(false); setOpen(true); }}
       aria-label={label}
       title={label}
       className={cn('rounded-full', className)}
     >
       <Code2 className={cn('size-4', iconClassName)} />
     </Button>
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={value => { if (!value) clearCopiedTimer(); setOpen(value); }}>
       <DialogContent className="min-w-0 overflow-x-hidden">
         <DialogHeader>
           <DialogTitle>Embed player</DialogTitle>

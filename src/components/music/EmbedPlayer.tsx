@@ -138,8 +138,8 @@ export function EmbedCollectionPlayer({ kind, title, creator, image, tracks, ope
               onClick={() => audio.selectTrack(position)}
               aria-current={active ? 'true' : undefined}
               className={cn(
-                'flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary sm:gap-3 sm:px-2',
-                active && 'bg-accent/70',
+                'flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary sm:gap-3 sm:px-2',
+                active && 'bg-primary/15',
               )}
             >
               <span className="flex w-4 shrink-0 items-center justify-center text-[10px] tabular-nums text-muted-foreground" aria-hidden="true">

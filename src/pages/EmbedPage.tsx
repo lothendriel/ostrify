@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { ExternalLink, LoaderCircle, Music } from 'lucide-react';
@@ -10,8 +10,8 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
 import { useWithoutBlockedArtists } from '@/hooks/useArtistBlocklist';
 import { decodeAudioDetailFallback, audioDetailPath } from '@/lib/audioDetail';
-import { embedAppOrigin } from '@/lib/embed';
-import { AUDIO_EXT_RE, cleanPodcastGuid, sanitizeAudioFallbacks, type Track } from '@/lib/music';
+import { albumPagePath, embedAppOrigin, trackFromEmbedParams } from '@/lib/embed';
+import { type Track } from '@/lib/music';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 
 const EMPTY_TRACKS: Track[] = [];
@@ -34,64 +34,6 @@ function EmbedStatus({ loading, message, path }: { loading?: boolean; message: s
       </a>}
     </div>
   </EmbedShell>;
-}
-
-function titleFromAudioUrl(url: string): string | undefined {
-  try {
-    const name = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() ?? '');
-    const base = name.replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[-_+]+/g, ' ').trim();
-    return base && base.length <= 500 ? base : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Parse the same metadata query parameters produced by `audioDetailPath`. */
-function trackFromEmbedParams(searchParams: URLSearchParams): Track | undefined {
-  const trackId = searchParams.get('track')?.trim();
-  if (!trackId || trackId.length > 2048) return undefined;
-  const urlParam = searchParams.get('url');
-  const idIsAudioUrl = urlParam === null && /^https:\/\//i.test(trackId) && AUDIO_EXT_RE.test(trackId);
-  if (urlParam === null && !idIsAudioUrl) return undefined;
-  const url = sanitizeUrl(urlParam ?? trackId);
-  if (!url || url.length > 2048) return undefined;
-  const title = searchParams.get('title')?.trim() || (idIsAudioUrl ? titleFromAudioUrl(url) : undefined);
-  if (!title || title.length > 500) return undefined;
-  const kindParam = searchParams.get('kind');
-  const kind: Track['kind'] = kindParam === 'podcast' || kindParam === 'audiobook' ? kindParam : 'music';
-  const rawEventKind = Number(searchParams.get('eventKind'));
-  const eventKind = Number.isInteger(rawEventKind) && [1, 54, 1063, 1053, 31337, 36787, 32123, 30440, 30311].includes(rawEventKind) ? rawEventKind : undefined;
-  const sourceValue = searchParams.get('source');
-  const source = sourceValue === 'radio-browser' && /^radio-browser:[\da-f-]{36}$/i.test(trackId)
-    ? 'radio-browser'
-    : (['wavlake', 'librivox', 'gutenberg', 'tunestr', 'fountain', 'podcast-index'] as const).find(value => value === sourceValue);
-  const rawDuration = Number(searchParams.get('duration'));
-  const duration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : undefined;
-  const rawCreatedAt = Number(searchParams.get('createdAt'));
-  const rawArtistPubkey = searchParams.get('artistPubkey');
-  const rawPubkey = searchParams.get('pubkey');
-  return {
-    id: trackId,
-    source,
-    eventKind,
-    artistId: searchParams.get('artistId')?.slice(0, 100) || undefined,
-    artistPubkey: rawArtistPubkey && /^[0-9a-f]{64}$/i.test(rawArtistPubkey) ? rawArtistPubkey.toLowerCase() : undefined,
-    showId: searchParams.get('showId')?.slice(0, 256) || undefined,
-    podcastGuid: cleanPodcastGuid(searchParams.get('podcastGuid') ?? undefined),
-    episodeGuid: cleanPodcastGuid(searchParams.get('episodeGuid') ?? undefined),
-    url,
-    fallbackUrls: sanitizeAudioFallbacks(searchParams.getAll('audioFallback'), url),
-    mimeType: source === 'radio-browser' && searchParams.get('mimeType') === 'application/vnd.apple.mpegurl' ? 'application/vnd.apple.mpegurl' : undefined,
-    title,
-    artist: searchParams.get('artist')?.slice(0, 300) || undefined,
-    album: searchParams.get('album')?.slice(0, 300) || undefined,
-    image: sanitizeUrl(searchParams.get('image')),
-    duration,
-    kind,
-    pubkey: rawPubkey && /^[0-9a-f]{64}$/i.test(rawPubkey) ? rawPubkey.toLowerCase() : '',
-    topics: (searchParams.get('topics') ?? '').slice(0, 700).split(',').filter(topic => /^[a-z0-9_-]{1,50}$/i.test(topic)).slice(0, 12),
-    createdAt: Number.isFinite(rawCreatedAt) && rawCreatedAt > 0 ? rawCreatedAt : 0,
-  };
 }
 
 export function EmbedTrackPage() {
@@ -128,7 +70,18 @@ export function EmbedPlaylistPage() {
     appliedOpIds: playlist.appliedOpIds,
   } : undefined);
   const tracksQuery = useTracksByIds(playlist ? mergedTrackIds : undefined);
-  const fetchedTracks = useMemo(() => tracksQuery.data?.tracks ?? EMPTY_TRACKS, [tracksQuery.data]);
+  const tracksIdentity = playlist ? `${playlist.pubkey}:${playlist.id}` : undefined;
+  // Preserve the last rendered track list while a collaborator edit refetches the
+  // track query, so the mounted player is not replaced by the loading state.
+  const lastTracksRef = useRef<{ identity: string; tracks: Track[] } | undefined>(undefined);
+  const lastTracks = lastTracksRef.current;
+  const preservedTracks = tracksIdentity && lastTracks && lastTracks.identity === tracksIdentity ? lastTracks.tracks : undefined;
+  const fetchedTracks = tracksQuery.data?.tracks ?? preservedTracks ?? EMPTY_TRACKS;
+  useEffect(() => {
+    if (tracksQuery.data?.tracks && tracksIdentity) {
+      lastTracksRef.current = { identity: tracksIdentity, tracks: tracksQuery.data.tracks };
+    }
+  }, [tracksIdentity, tracksQuery.data]);
   const tracks = useWithoutBlockedArtists(fetchedTracks);
   const authorQuery = useAuthor(playlist?.pubkey);
   const creator = authorQuery.data?.metadata?.display_name || authorQuery.data?.metadata?.name || (playlist ? genUserName(playlist.pubkey) : undefined);
@@ -144,7 +97,8 @@ export function EmbedPlaylistPage() {
     }
   }, [identifier, id]);
 
-  const isLoading = (!playlist && playlistQuery.isLoading) || (!!playlist && tracksQuery.isLoading && tracks.length === 0 && mergedTrackIds.length > 0);
+  const hasLoadedTracks = tracksQuery.data !== undefined || preservedTracks !== undefined;
+  const isLoading = (!playlist && playlistQuery.isLoading) || (!!playlist && tracksQuery.isLoading && !hasLoadedTracks && mergedTrackIds.length > 0);
   if (isLoading) return <EmbedStatus loading message="Loading playlist…" />;
   if (!playlist || !openHref) return <EmbedStatus message="This playlist isn’t available. It may be private, deleted, or not yet synced to public relays." path="/music/playlists" />;
   return <EmbedShell>
@@ -178,11 +132,7 @@ export function EmbedAlbumPage() {
   const openHref = useMemo(() => {
     if (!identifier || !title) return undefined;
     try {
-      const path = `/${encodeURIComponent(identifier)}/album`;
-      const url = new URL(path, embedAppOrigin());
-      url.searchParams.set('title', title);
-      if (albumId) url.searchParams.set('albumId', albumId);
-      return url.toString();
+      return new URL(albumPagePath(identifier, title, albumId || undefined), embedAppOrigin()).toString();
     } catch {
       return undefined;
     }
