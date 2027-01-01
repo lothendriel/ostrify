@@ -90,13 +90,13 @@ async function readerRequest(user: NUser): Promise<Request> {
   return request;
 }
 
-function readSummary(response: Response): UsageSummary {
+async function readSummary(response: Response): Promise<UsageSummary> {
   if (response.status === 401) throw new Error("The signed request for the usage totals was refused. Approve a new request in your signer.");
   if (response.status === 403) throw new Error("This account cannot read usage totals.");
   if (!response.ok) throw new Error("The usage totals could not be loaded.");
   let body: unknown;
   try {
-    body = response.json();
+    body = await response.json();
   } catch {
     body = undefined;
   }

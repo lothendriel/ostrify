@@ -8,6 +8,7 @@ import {
   type UsageBreakdown,
   type UsageCounts,
   type UsageDayPoint,
+  type UsagePeriodSummary,
   type UsagePlatform,
   type UsageRangeDays,
   type UsageSection,
@@ -64,6 +65,16 @@ function comparison(current: number, previous: number, previousLabel: string): s
   return change > 0
     ? `${change}% more than ${previousLabel} (${previous.toLocaleString()}).`
     : `${Math.abs(change)}% fewer than ${previousLabel} (${previous.toLocaleString()}).`;
+}
+
+/** How many of a period's browsers were seen for the first time and how many had been seen before. */
+function firstSeenSentence(period: UsagePeriodSummary): string {
+  const { visitors } = period.current;
+  const seenBefore = Math.max(0, visitors - period.firstSeen);
+  if (visitors === 0) return "No browsers in this period.";
+  if (period.firstSeen === 0) return `All ${visitors.toLocaleString()} were seen before this period.`;
+  if (seenBefore === 0) return `All ${visitors.toLocaleString()} were seen for the first time in this period.`;
+  return `${period.firstSeen.toLocaleString()} seen for the first time in this period and ${seenBefore.toLocaleString()} seen before.`;
 }
 
 function share(value: number, total: number): number {
@@ -219,8 +230,7 @@ export function UsageDashboardPanel() {
             <h3 className="text-sm font-semibold">{title}</h3>
             <CountRow counts={period.current} />
             <Note>
-              {period.current.visitors.toLocaleString()} first seen in this period and {(period.current.visitors - period.firstSeen).toLocaleString()} seen before.{" "}
-              {comparison(period.current.visitors, period.previous.visitors, previousLabel)}
+              {firstSeenSentence(period)} {comparison(period.current.visitors, period.previous.visitors, previousLabel)}
             </Note>
           </div>
         ))}
