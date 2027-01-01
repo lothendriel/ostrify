@@ -10,7 +10,7 @@ import { useAuthor } from '@/hooks/useAuthor';
 import { useArtistTracks, groupIntoAlbums } from '@/hooks/useArtistTracks';
 import { useWithoutBlockedArtists } from '@/hooks/useArtistBlocklist';
 import { decodeAudioDetailFallback, audioDetailPath } from '@/lib/audioDetail';
-import { EMBED_APP_ORIGIN } from '@/lib/embed';
+import { embedAppOrigin } from '@/lib/embed';
 import { AUDIO_EXT_RE, cleanPodcastGuid, sanitizeAudioFallbacks, type Track } from '@/lib/music';
 import { genUserName, sanitizeUrl } from '@/lib/sanitize';
 
@@ -22,7 +22,7 @@ function EmbedShell({ children }: { children: ReactNode }) {
 }
 
 function EmbedStatus({ loading, message, path }: { loading?: boolean; message: string; path?: string }) {
-  const href = path ? new URL(path, EMBED_APP_ORIGIN).toString() : undefined;
+  const href = path ? new URL(path, embedAppOrigin()).toString() : undefined;
   return <EmbedShell>
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-5 text-center">
       {loading
@@ -105,7 +105,7 @@ export function EmbedTrackPage() {
   const candidateTracks = useMemo(() => resolved ? [resolved] : EMPTY_TRACKS, [resolved]);
   const track = useWithoutBlockedArtists(candidateTracks)[0];
 
-  const openHref = useMemo(() => track ? new URL(audioDetailPath(track), EMBED_APP_ORIGIN).toString() : undefined, [track]);
+  const openHref = useMemo(() => track ? new URL(audioDetailPath(track), embedAppOrigin()).toString() : undefined, [track]);
 
   const isLoading = needsLookup && lookup.isLoading && !resolved;
   if (isLoading) return <EmbedStatus loading message="Loading track…" />;
@@ -136,7 +136,7 @@ export function EmbedPlaylistPage() {
   const openHref = useMemo(() => {
     if (!identifier || !id) return undefined;
     try {
-      const url = new URL(`/ostrify-playlist/${encodeURIComponent(identifier)}`, EMBED_APP_ORIGIN);
+      const url = new URL(`/ostrify-playlist/${encodeURIComponent(identifier)}`, embedAppOrigin());
       url.searchParams.set('d', id);
       return url.toString();
     } catch {
@@ -179,7 +179,7 @@ export function EmbedAlbumPage() {
     if (!identifier || !title) return undefined;
     try {
       const path = `/${encodeURIComponent(identifier)}/album`;
-      const url = new URL(path, EMBED_APP_ORIGIN);
+      const url = new URL(path, embedAppOrigin());
       url.searchParams.set('title', title);
       if (albumId) url.searchParams.set('albumId', albumId);
       return url.toString();

@@ -140,7 +140,7 @@ The embed button on a track, public playlist, or album page copies an `<iframe>`
 - **Public playlist:** `/embed/playlist/<npub>?d=<playlist-id>`
 - **Album:** `/embed/album/<npub>?title=<album-title>` with an optional `albumId`
 
-The embed pages render without the app shell, login, or global sync providers, apply the site-wide artist blocklist, and send `frame-ancestors *` only for `/embed/*`; every other app page remains protected from framing.
+The embed pages render without the app shell, login, or global sync providers, apply the site-wide artist blocklist, and send `frame-ancestors *` only for `/embed/*`; every other app page remains protected from framing. When the app is opened on `localhost`, `127.0.0.1`, or `::1`, generated embed URLs use that local origin so the copied snippet and preview link can be tested against the local server.
 
 ## Local development
 

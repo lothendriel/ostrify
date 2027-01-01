@@ -68,7 +68,7 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
             readOnly
             value={snippet}
             rows={4}
-            onFocus={event => event.currentTarget.select()}
+            onClick={event => event.currentTarget.select()}
             className="h-28 resize-none font-mono text-xs [overflow-wrap:anywhere]"
           />
           <p className="text-xs text-muted-foreground">The player is keyboard accessible and includes a link back to Ostrify. Works on any HTTPS website.</p>
