@@ -46,6 +46,18 @@
       "id": "1a9d5b6863e9487d9cb03f9421927d02"
     }
   ],
+  // Anonymous usage counts. The Worker creates its own tables on first use.
+  "d1_databases": [
+    {
+      "binding": "USAGE_DB",
+      "database_name": "ostrify-usage",
+      "database_id": "b73ad034-1f29-4c75-9233-6f71aa6f0f1c"
+    }
+  ],
+  // Once a day, the Worker's `scheduled` handler deletes usage-count rows older than 90 days.
+  "triggers": {
+    "crons": ["41 3 * * *"]
+  },
   // Workers Previews needs this block to run `npx wrangler preview` on non-production
   // branches. Previews do not inherit production bindings; add preview-safe bindings
   // here if a preview needs them.
@@ -54,6 +66,6 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/s/*", "/api/audio-shares", "/api/device-signal/*", "/api/party-signal/*", "/api/fountain/*", "/api/podcast-index/*", "/api/proxy"]
+    "run_worker_first": ["/s/*", "/api/audio-shares", "/api/device-signal/*", "/api/party-signal/*", "/api/fountain/*", "/api/podcast-index/*", "/api/proxy", "/api/usage/*"]
   }
 }

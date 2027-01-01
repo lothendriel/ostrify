@@ -13,6 +13,7 @@ import {
 } from "./src/lib/partySignalProtocol";
 export { DeviceSignalRoom } from "./deviceSignalRoom";
 export { PartySignalRoom } from "./partySignalRoom";
+import { handleUsageRequest, runUsageRetention, type UsageDatabase } from "./usageService";
 
 interface AssetFetcher {
   fetch(request: Request): Promise<Response>;
@@ -48,6 +49,8 @@ interface Env {
   PODCAST_INDEX_API_SECRET?: string;
   /** Per-client budget for Podcast Index requests that reach upstream. Optional: unset means no limit. */
   PODCAST_INDEX_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /** The `ostrify-usage` D1 database behind the anonymous usage counts. */
+  USAGE_DB?: UsageDatabase;
 }
 
 /**
@@ -1307,6 +1310,14 @@ export default {
 
     if (url.pathname === PROXY_PATH) return handleProxy(request, url, env);
 
+    const usage = await handleUsageRequest(request, url, env);
+    if (usage) return usage;
+
     return withAppSecurityHeaders(await env.ASSETS.fetch(request), url.pathname);
+  },
+
+  /** Cron Trigger: deletes usage-count rows older than the retention period once a day. */
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    await runUsageRetention(env);
   },
 };

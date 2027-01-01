@@ -5,6 +5,7 @@ import { LoginArea } from "@/components/auth/LoginArea";
 import { AudioCatalogCapturePanel } from "@/components/AudioCatalogCapturePanel";
 import { SignerLogPanel } from "@/components/SignerLogPanel";
 import { ChatModerationPanel } from "@/components/moderator/ChatModerationPanel";
+import { UsageDashboardPanel } from "@/components/moderator/UsageDashboardPanel";
 import { ModeratorBlocklist } from "@/pages/ArtistBlocklistPage";
 import { Moderation as AudiobookTakedowns } from "@/pages/AudiobookModerationPage";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -46,6 +47,14 @@ export default function ModeratorHubPage() {
       <Card>
         <CardHeader><CardTitle>Chat moderation</CardTitle><CardDescription>Messages hidden in Ostrify Chat.</CardDescription></CardHeader>
         <CardContent><ChatModerationPanel /></CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Active usage</CardTitle>
+          <CardDescription>How many browsers used Ostrify, and when. Anonymous totals only: no names, accounts, tracks or pages. Your signer will be asked to approve one request to read them.</CardDescription>
+        </CardHeader>
+        <CardContent><UsageDashboardPanel /></CardContent>
       </Card>
 
       <Card>

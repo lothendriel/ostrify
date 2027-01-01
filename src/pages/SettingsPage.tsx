@@ -1,6 +1,6 @@
 import { useSeoMeta } from "@unhead/react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Smartphone, ShieldCheck, Wallet } from "lucide-react";
+import { Radio, Sun, Moon, UserRound, Heart, Music2, Library, Users, Mic, HardDriveUpload, Disc3, Gift, Smartphone, ShieldCheck, Wallet, Activity } from "lucide-react";
 import { DeviceListPanel } from "@/components/music/DeviceListPanel";
 import { WalletSettings } from "@/components/WalletSettings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { useDirectoryEnrollment } from "@/hooks/useOstrifyDirectory";
 import { useToast } from "@/hooks/useToast";
 import { useProfilePrivacy } from "@/hooks/useProfilePrivacy";
+import { useUsageReporting } from "@/hooks/useUsageReporting";
 import { BlossomServerManager } from "@/components/BlossomServerManager";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePlayer } from "@/hooks/usePlayer";
@@ -46,6 +47,7 @@ const SettingsPage = () => {
   const paletteApplied = !seasonalShowing && colorTheme !== DEFAULT_COLOR_THEME;
   const directory = useDirectoryEnrollment();
   const privacy = useProfilePrivacy();
+  const usage = useUsageReporting();
   const { toast } = useToast();
   const { loudnessNormalization, setLoudnessNormalization, trackFades, setTrackFades } = usePlayer();
   const directoryIssues: PageStatusIssue[] = user && directory.hasReadRelays && directory.isError ? [{ label: "Could not check your current directory listing" }] : [];
@@ -337,6 +339,47 @@ const SettingsPage = () => {
               </Button>
             </div>
             {paletteApplied && <p className="text-xs text-muted-foreground">{selectedPalette.label} sets its own light or dark mode.</p>}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Activity className="size-5 text-primary" aria-hidden="true" /> Usage counts</CardTitle>
+          <CardDescription>Let Ostrify count that this browser is using the app, so the moderators can see how many people use Ostrify and when. Only totals are ever shown. This setting is kept in this browser only, is not published to Nostr, and is on unless you turn it off here.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center gap-3">
+            <Switch
+              id="usage-reporting"
+              checked={usage.enabled}
+              onCheckedChange={(active) => {
+                try {
+                  usage.setEnabled(active);
+                  toast({
+                    title: active ? "Usage counts are on" : "Usage counts are off",
+                    description: active
+                      ? "This browser counts as one active user of Ostrify. Only totals are shown."
+                      : "This browser is no longer counted, and its earlier visits were asked to be deleted from the server.",
+                  });
+                } catch (error) {
+                  toast({ title: "Could not save the usage setting", description: error instanceof Error ? error.message : "Try again in this browser.", variant: "destructive" });
+                }
+              }}
+              aria-describedby="usage-reporting-explained"
+            />
+            <label htmlFor="usage-reporting" className="text-sm font-medium">Count this browser as an active user</label>
+          </div>
+          <div id="usage-reporting-explained" className="space-y-2 text-sm text-muted-foreground">
+            <p>While the app is open, this browser reports now and then that it is here. Everything in that report is anonymous, and nothing is collected besides the fact of access:</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>A random ID made up by this browser. It is not derived from your account, and the server keeps only a scrambled copy of it, to tell a returning browser from a new one.</li>
+              <li>Whether this is the web app, the desktop app or the Android app, and the broad area of the app that is open, such as music or settings.</li>
+              <li>Whether you are signed in, and whether something is playing: yes or no only. Never which account, and never what is playing.</li>
+              <li>The time, and the country of the connection as a total. The server never stores your network address.</li>
+            </ul>
+            <p>Your name, Nostr keys, network address, the page, track, playlist or profile you have open, and your searches are never sent. The two Ostrify moderators can see only totals, such as how many browsers used Ostrify on a day. No one can see what any one browser did.</p>
+            <p>Records are deleted after 90 days. Turning this off stops all reports from this browser and asks the server to delete this browser’s earlier ones; if that request fails, it is retried the next time the app opens.</p>
           </div>
         </CardContent>
       </Card>

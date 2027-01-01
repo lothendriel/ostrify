@@ -11,6 +11,7 @@ import { AppLayout } from "./components/music/AppLayout";
 import { EmbedBrandAccent, EmbedBrandMark } from "./components/music/EmbedBrand";
 import { ListeningStatusSync } from "./components/music/ListeningStatusSync";
 import { CollabPlaylistSync } from "./components/music/CollabPlaylistSync";
+import { UsageReportingSync } from "./components/UsageReportingSync";
 import { useArtistBlocklistSync } from "./hooks/useArtistBlocklist";
 import { embedAppOrigin } from "./lib/embed";
 import { useAudiobookTakedownSync } from "./hooks/useAudiobookTakedowns";
@@ -118,6 +119,7 @@ function MainApp() {
         <TunestrPlayerProvider>
           <ListeningStatusSync />
           <CollabPlaylistSync />
+          <UsageReportingSync />
           <HolidayThemeSync />
           <ScrollToTop />
           <NavigationHistoryProvider>

@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Ostrify are recorded here, newest first.
 
+## Updates — 2027-01-01
+
+- Moderators can now see how many people use Ostrify and when. A new **Active usage** card on the moderator hub (`/moderator`) shows browsers online now, today so far beside yesterday, the last 7 and 30 days beside the periods before them, how many were seen for the first time, a chart by day for the last 30 or 90 days, today by hour, and which app, area of the app and country the use came from. Every figure is a count of browsers, never a name: one person on several devices counts more than once, and days and hours follow UTC. Reading the totals asks your signer to approve one request, which is then reused for up to about 11 hours.
+- The counts come from small anonymous reports that each open app (web, desktop and Android) sends while it is in use: on opening, every four minutes while the app is visible, every eight minutes while it is hidden with audio still playing, soon after you move to another area of the app, sign in or out, or start or stop playback (at most one extra report a minute), and a last one when the app closes. A report carries only a random ID made up by the browser, the kind of app, the broad area of the app that is open, whether you are signed in, and whether something is playing; the server adds the time and the country of the connection. It never carries an account, key, network address, track, page, playlist or search, and nothing is published to Nostr. The server keeps only a hash of the random ID and stores totals for 90 days.
+- **Settings > Privacy** has a new **Usage counts** switch, on by default and saved in the browser only. Turning it off stops the reports from that browser and asks the server to delete its earlier ones; if that request does not get through, it is retried the next time the app opens. Counting starts as this update reaches the apps, and embedded players on other sites are not counted.
+
 ## Updates — 2026-12-30
 
 - Nostr Wallet Connect connections created for other apps now work even when the wallet does not allow the optional `get_info` method, such as a connection that only grants `pay_invoice`. Zap invoices also no longer fail when a Lightning service refuses a Nostr zap request or returns an opaque description hash (Primal lightning addresses do this); Ostrify retries as a checked plain Lightning payment instead.
