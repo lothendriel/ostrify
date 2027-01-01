@@ -28,6 +28,7 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | undefined>(undefined);
+  const mountedRef = useRef(true);
 
   const clearCopiedTimer = () => {
     if (copiedTimerRef.current !== undefined) {
@@ -36,11 +37,15 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
     }
   };
 
-  useEffect(() => () => {
-    if (copiedTimerRef.current !== undefined) {
-      window.clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = undefined;
-    }
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copiedTimerRef.current !== undefined) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = undefined;
+      }
+    };
   }, []);
 
   if (!src) return null;
@@ -50,6 +55,7 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(snippet);
+      if (!mountedRef.current) return;
       setCopied(true);
       toast({ title: 'Embed code copied', description: 'Paste it into your website’s HTML.' });
       clearCopiedTimer();
@@ -58,7 +64,9 @@ export function EmbedButton({ src, title, height = EMBED_TRACK_HEIGHT, label = '
         setCopied(false);
       }, 2000);
     } catch {
-      toast({ title: 'Could not copy embed code', description: 'Select the code and copy it manually.', variant: 'destructive' });
+      if (mountedRef.current) {
+        toast({ title: 'Could not copy embed code', description: 'Select the code and copy it manually.', variant: 'destructive' });
+      }
     }
   };
 

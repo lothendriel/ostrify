@@ -30,6 +30,7 @@ export function useEmbedAudio(tracks: Track[]) {
   const indexRef = useRef(0);
   const pendingPlayRef = useRef(false);
   const [index, setIndex] = useState(0);
+  const [activeKey, setActiveKey] = useState(() => trackSourceKey(tracks[0]));
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -37,8 +38,17 @@ export function useEmbedAudio(tracks: Track[]) {
   const [error, setError] = useState<string>();
   const [reloadToken, setReloadToken] = useState(0);
 
-  const safeIndex = tracks.length > 0 ? Math.min(index, tracks.length - 1) : 0;
-  const current = tracks[safeIndex];
+  const clampedIndex = tracks.length > 0 ? Math.min(index, tracks.length - 1) : 0;
+  const clampedKey = trackSourceKey(tracks[clampedIndex]);
+  // Prefer the current highlight when it still points at the loaded source; after a
+  // list edit, follow the loaded source to its new position so playback continues.
+  const matchedIndex = clampedKey === activeKey
+    ? clampedIndex
+    : activeKey
+      ? tracks.findIndex(track => trackSourceKey(track) === activeKey)
+      : -1;
+  const resolvedIndex = matchedIndex >= 0 ? matchedIndex : clampedIndex;
+  const current = tracks[resolvedIndex];
   const currentKey = trackSourceKey(current);
 
   useEffect(() => {
@@ -46,12 +56,14 @@ export function useEmbedAudio(tracks: Track[]) {
   }, [tracks]);
 
   useEffect(() => {
-    indexRef.current = safeIndex;
-  }, [safeIndex]);
+    indexRef.current = resolvedIndex;
+  }, [resolvedIndex]);
 
   const goToIndex = useCallback((nextIndex: number) => {
+    const nextTrack = tracksRef.current[nextIndex];
     indexRef.current = nextIndex;
     setIndex(nextIndex);
+    setActiveKey(trackSourceKey(nextTrack));
   }, []);
 
   // Persistent media element listeners live for the whole embed session.
@@ -118,6 +130,7 @@ export function useEmbedAudio(tracks: Track[]) {
     const track = tracksRef.current[trackIndex];
     if (!track) {
       pendingPlayRef.current = false;
+      setActiveKey('');
       setError(undefined);
       setIsLoading(false);
       setIsPlaying(false);
@@ -126,6 +139,7 @@ export function useEmbedAudio(tracks: Track[]) {
       return;
     }
 
+    setActiveKey(trackSourceKey(track));
     let cancelled = false;
     let sourceAttempt = 0;
     let hls: Hls | undefined;
@@ -269,20 +283,26 @@ export function useEmbedAudio(tracks: Track[]) {
   }, [current]);
 
   const selectTrack = useCallback((nextIndex: number) => {
-    if (nextIndex === safeIndex) {
+    const nextTrack = tracksRef.current[nextIndex];
+    if (!nextTrack) return;
+    if (trackSourceKey(nextTrack) === activeKey) {
+      if (nextIndex !== resolvedIndex) {
+        indexRef.current = nextIndex;
+        setIndex(nextIndex);
+      }
       togglePlay();
       return;
     }
     pendingPlayRef.current = true;
     goToIndex(nextIndex);
-  }, [goToIndex, safeIndex, togglePlay]);
+  }, [activeKey, goToIndex, resolvedIndex, togglePlay]);
 
   const next = useCallback(() => {
-    if (safeIndex < tracks.length - 1) {
+    if (resolvedIndex < tracks.length - 1) {
       pendingPlayRef.current = true;
-      goToIndex(safeIndex + 1);
+      goToIndex(resolvedIndex + 1);
     }
-  }, [goToIndex, safeIndex, tracks.length]);
+  }, [goToIndex, resolvedIndex, tracks.length]);
 
   const previous = useCallback(() => {
     const audio = audioRef.current;
@@ -291,11 +311,11 @@ export function useEmbedAudio(tracks: Track[]) {
       setProgress(0);
       return;
     }
-    if (safeIndex > 0) {
+    if (resolvedIndex > 0) {
       pendingPlayRef.current = true;
-      goToIndex(safeIndex - 1);
+      goToIndex(resolvedIndex - 1);
     }
-  }, [goToIndex, safeIndex]);
+  }, [goToIndex, resolvedIndex]);
 
   const seek = useCallback((seconds: number) => {
     const audio = audioRef.current;
@@ -318,9 +338,9 @@ export function useEmbedAudio(tracks: Track[]) {
   return {
     audioRef,
     current,
-    index: safeIndex,
-    hasNext: safeIndex < tracks.length - 1,
-    hasPrevious: safeIndex > 0,
+    index: resolvedIndex,
+    hasNext: resolvedIndex < tracks.length - 1,
+    hasPrevious: resolvedIndex > 0,
     isPlaying,
     isLoading,
     progress,
