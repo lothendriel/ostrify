@@ -17,6 +17,11 @@
   <url type="homepage">https://ostrify.studio314.us/</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.2" date="2027-01-01">
+      <description>
+        <p>Links that open a new window or tab, such as Open preview in the embed dialogs, now open in the default browser.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-29">
       <description>
         <p>The shell now starts through X11 (XWayland) on a Wayland session, so the mini-player stays above other windows and appears in its corner. The native Wayland way lets an app ask for neither.</p>

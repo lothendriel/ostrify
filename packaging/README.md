@@ -123,10 +123,10 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 Linux:
 
 ```sh
-chmod +x Ostrify_1.2.1_amd64.AppImage && ./Ostrify_1.2.1_amd64.AppImage
-sudo apt install ./Ostrify_1.2.1_amd64.deb
-sudo dnf install ./Ostrify_1.2.1_x86_64.rpm
-flatpak install --user Ostrify-flatpak-x86_64-1.2.1.flatpak && flatpak run us.studio314.ostrify
+chmod +x Ostrify_1.2.2_amd64.AppImage && ./Ostrify_1.2.2_amd64.AppImage
+sudo apt install ./Ostrify_1.2.2_amd64.deb
+sudo dnf install ./Ostrify_1.2.2_x86_64.rpm
+flatpak install --user Ostrify-flatpak-x86_64-1.2.2.flatpak && flatpak run us.studio314.ostrify
 ```
 
 Installing the Flatpak also installs the small Electron base app it is built
@@ -134,7 +134,7 @@ on, which comes from Flathub. The `.deb` and `.rpm` packages pull in the
 system libraries the engine uses (GTK 3, NSS, libnotify, XScrnSaver,
 at-spi2 and friends) from the distribution's own repository.
 
-Windows: run `Ostrify_1.2.1_x64-setup.exe`. It installs for the current user
+Windows: run `Ostrify_1.2.2_x64-setup.exe`. It installs for the current user
 only (no administrator password), lets you choose the folder, and adds a Start
 Menu entry and a desktop shortcut.
 

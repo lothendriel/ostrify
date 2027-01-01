@@ -708,6 +708,9 @@ let updateCheckRunning = false;
 
 /// Short release notes for each desktop version, so About works offline.
 const RELEASE_NOTES = {
+  '1.2.2': [
+    'Links that open a new window or tab, such as Open preview in the embed dialogs, now open in your default browser.',
+  ],
   '1.2.1': [
     'On Linux the shell now starts through X11 (XWayland) on a Wayland session, so the mini-player stays above other windows and appears in its corner; the native Wayland way lets an app ask for neither. Pass --ozone-platform=wayland, or set OSTRIFY_OZONE_PLATFORM=wayland, to start the native way.',
   ],
