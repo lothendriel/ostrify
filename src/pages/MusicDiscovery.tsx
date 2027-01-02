@@ -404,7 +404,7 @@ export default function MusicDiscovery() {
   const [visibleRecordingCount, setVisibleRecordingCount] = useState(24);
   const [recordingsOpen, setRecordingsOpen] = useState(true);
   const source = searchParams.get('source');
-  // Legacy tab names redirect to Streams so old links keep working.
+  // Legacy tab names redirect to Music Streams so old links keep working.
   const requestedTab = source === 'tunestr' || source === 'other-streams' ? 'streams' : source;
   const activeTab = requestedTab === 'wavlake' || requestedTab === 'streams' || requestedTab === 'odysee' || requestedTab === 'podcast-index' || requestedTab === 'publish' ? requestedTab : 'nostr';
   const { user, metadata } = useCurrentUser();
@@ -552,8 +552,8 @@ export default function MusicDiscovery() {
         </div>
         <div role="group" aria-label="Video sources" className="min-w-0 space-y-2">
           <div aria-hidden="true" className="flex items-center gap-2 px-1 text-base font-bold tracking-wide text-foreground"><span className="flex size-8 items-center justify-center rounded-lg bg-primary/15 text-primary"><Video className="size-5" /></span> Video</div>
-          <div className="flex gap-1 rounded-lg bg-muted p-1">
-            <TabsTrigger value="streams" className="min-h-9">Streams</TabsTrigger>
+          <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+            <TabsTrigger value="streams" className="min-h-9">Music Streams</TabsTrigger>
             <TabsTrigger value="odysee" className="min-h-9">Odysee</TabsTrigger>
           </div>
         </div>
