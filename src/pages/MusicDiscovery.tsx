@@ -19,7 +19,7 @@ import { TrackList } from '@/components/music/TrackList';
 import { QueueCollectionActions } from '@/components/music/QueueCollectionActions';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMusicDiscovery } from '@/hooks/useMusicDiscovery';
-import { mergeTunestrPages, streamCollectionFor, useTunestrLiveStreams, useTunestrStreams, type TunestrStream } from '@/hooks/useTunestrStreams';
+import { mergeTunestrPages, streamCollectionFor, useTunestrLiveStreams, useTunestrStreams, type StreamScope, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { useAppContext } from '@/hooks/useAppContext';
 import { odyseeUrls, type OdyseeVideo } from '@/lib/odysee';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
@@ -397,20 +397,111 @@ export function TuniverseArtistPage() {
   </div>;
 }
 
+const STREAM_SCOPE_COPY: Record<StreamScope, { intro: string; liveDetail: string; liveEmpty: string; recordingsEmpty: string }> = {
+  music: {
+    intro: 'Music live streams and recordings published on Nostr by TuneStr and other hosts. HLS streams and supported video files play in Ostrify when the publisher’s server and your browser allow it.',
+    liveDetail: 'Music streams found on your read relays and TuneStr discovery relays. Checks automatically every minute.',
+    liveEmpty: 'No live music streams found in this relay sample right now.',
+    recordingsEmpty: 'No TuneStr recordings were found in the recent results.',
+  },
+  other: {
+    intro: 'Live streams and recordings published on Nostr by any host, other than the ones tagged as music or published through TuneStr. HLS streams and supported video files play in Ostrify when the publisher’s server and your browser allow it.',
+    liveDetail: 'Streams other than music, found on your read relays and stream discovery relays. Checks automatically every minute.',
+    liveEmpty: 'No live streams other than music were found in this relay sample right now.',
+    recordingsEmpty: 'No recordings other than music were found in the recent results.',
+  },
+};
+
+/** Section ids per list, so each tab's headings are labelled distinctly. */
+const STREAM_SCOPE_IDS: Record<StreamScope, { live: string; recordings: string; recordingsContent: string }> = {
+  music: { live: 'tunestr-live-heading', recordings: 'tunestr-recordings-heading', recordingsContent: 'tunestr-recordings-content' },
+  other: { live: 'other-streams-live-heading', recordings: 'other-streams-recordings-heading', recordingsContent: 'other-streams-recordings-content' },
+};
+
+type StreamScopePanelProps = {
+  scope: StreamScope;
+  live: ReturnType<typeof useTunestrLiveStreams>;
+  feed: ReturnType<typeof useTunestrStreams>;
+  recordingsOpen: boolean;
+  onToggleRecordings: () => void;
+  visibleRecordingCount: number;
+  onShowMore: () => void;
+};
+
+/** Live streams and recordings for one of the Music page's two stream lists, which never overlap. */
+function StreamScopePanel({ scope, live, feed, recordingsOpen, onToggleRecordings, visibleRecordingCount, onShowMore }: StreamScopePanelProps) {
+  const copy = STREAM_SCOPE_COPY[scope];
+  const ids = STREAM_SCOPE_IDS[scope];
+  const tunedStreams = useMemo(() => mergeTunestrPages(feed.data?.pages ?? [], scope), [feed.data, scope]);
+  const liveStreams = live.streams;
+  const recordings = tunedStreams.filter(stream => !stream.isLive);
+  const visibleRecordings = recordings.slice(0, visibleRecordingCount);
+  const { openStream } = useTunestrPlayer();
+
+  return (
+    <div className="@container space-y-8">
+      <div><p className="text-sm text-muted-foreground">{copy.intro}</p></div>
+      <section aria-labelledby={ids.live} className="space-y-4">
+        <div className="rounded-xl bg-gradient-to-br from-rose-900/60 via-slate-950 to-card p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-200 ring-1 ring-rose-400/30" aria-hidden="true"><Radio className="size-5" /></span>
+              <div className="min-w-0">
+                <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-rose-200"><span className="relative flex size-2" aria-hidden="true"><span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-400 opacity-75 motion-reduce:animate-none" /><span className="relative inline-flex size-2 rounded-full bg-rose-400" /></span>Live now</p>
+                <h2 id={ids.live} className="text-2xl font-bold tracking-tight">Live streams</h2>
+                <p className="text-sm text-muted-foreground">{copy.liveDetail}</p>
+              </div>
+            </div>
+            <Button type="button" variant="outline" size="sm" disabled={live.isFetching} onClick={() => void live.refetch()}><RefreshCw className={`size-4 ${live.isFetching ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" /> {live.isFetching ? 'Checking…' : 'Refresh live streams'}</Button>
+          </div>
+        </div>
+        {live.isLoading && liveStreams.length === 0 && live.completed === 0 && <StreamGridSkeletons label="Checking for live streams" />}
+        {(!live.isLoading || live.completed > 0) && !liveStreams.length && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{live.completed === 0 ? 'Live streams could not be checked right now. Try refreshing or checking your relay settings.' : live.isLoading ? 'No live streams found so far. Still checking other relays…' : live.incomplete ? 'No live streams found in the available relay results. Some relays did not finish, so results may be incomplete.' : copy.liveEmpty}</div>}
+        {liveStreams.length > 0 && <div className={STREAM_GRID_CLASS}>{liveStreams.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
+        {liveStreams.some(stream => stream.format === 'nip53' && stream.createdAt < Date.now() / 1000 - 60 * 60) && <p className="text-xs text-muted-foreground">Some live announcements have not been updated in over an hour and may have ended.</p>}
+      </section>
+
+      <section aria-labelledby={ids.recordings} className="space-y-4">
+        <div className="rounded-xl bg-gradient-to-br from-violet-900/60 via-slate-950 to-card p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-200 ring-1 ring-violet-400/30" aria-hidden="true"><Clapperboard className="size-5" /></span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-violet-200">On demand</p>
+                <h2 id={ids.recordings} className="text-2xl font-bold tracking-tight">Recordings</h2>
+                <p className="text-sm text-muted-foreground">Recent recordings appear first. Load older recordings to browse further back.</p>
+              </div>
+            </div>
+            <Button type="button" variant="outline" size="sm" aria-expanded={recordingsOpen} aria-controls={ids.recordingsContent} onClick={() => onToggleRecordings()}><ChevronDown className={`size-4 transition-transform motion-reduce:transition-none ${recordingsOpen ? 'rotate-180' : ''}`} aria-hidden="true" /> {recordingsOpen ? 'Hide recordings' : `Show recordings${recordings.length ? ` (${recordings.length})` : ''}`}</Button>
+          </div>
+        </div>
+        <div id={ids.recordingsContent} className="space-y-4" hidden={!recordingsOpen}>
+          {feed.isLoading && recordings.length === 0 && <StreamGridSkeletons label="Loading recordings" />}
+          {!feed.isLoading && !recordings.length && !feed.isError && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{copy.recordingsEmpty}</div>}
+          {recordings.length > 0 && <div className={STREAM_GRID_CLASS}>{visibleRecordings.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
+          {visibleRecordingCount < recordings.length && <Button variant="outline" onClick={() => onShowMore()}>Show more recordings</Button>}
+          {feed.hasNextPage && <Button variant="outline" onClick={() => { onShowMore(); void feed.fetchNextPage(); }} disabled={feed.isFetchingNextPage}>{feed.isFetchingNextPage ? 'Loading older recordings…' : 'Load older recordings'}</Button>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export default function MusicDiscovery() {
   useSeoMeta({ title: 'Music — Ostrify', description: 'Discover Nostr, TuneStr, Wavlake, and Odysee music in one place.' });
   const [searchParams, setSearchParams] = useSearchParams();
-  const { openStream } = useTunestrPlayer();
   const [visibleRecordingCount, setVisibleRecordingCount] = useState(24);
   const [recordingsOpen, setRecordingsOpen] = useState(true);
   const source = searchParams.get('source');
-  // Legacy tab names redirect to Music Streams so old links keep working.
+  // The old TuneStr and Other streams tab addresses open Music Streams, so links to them keep working.
   const requestedTab = source === 'tunestr' || source === 'other-streams' ? 'streams' : source;
-  const activeTab = requestedTab === 'wavlake' || requestedTab === 'streams' || requestedTab === 'odysee' || requestedTab === 'podcast-index' || requestedTab === 'publish' ? requestedTab : 'nostr';
+  const activeTab = requestedTab === 'wavlake' || requestedTab === 'streams' || requestedTab === 'non-music-streams' || requestedTab === 'odysee' || requestedTab === 'podcast-index' || requestedTab === 'publish' ? requestedTab : 'nostr';
   const { user, metadata } = useCurrentUser();
   const feed = useMusicDiscovery(activeTab === 'nostr');
   const tunestr = useTunestrStreams(activeTab === 'streams');
   const live = useTunestrLiveStreams(activeTab === 'streams');
+  const otherFeed = useTunestrStreams(activeTab === 'non-music-streams', 'other');
+  const otherLive = useTunestrLiveStreams(activeTab === 'non-music-streams', 'other');
   const [hideClips, setHideClips] = useState(true);
   const [nostrSearch, setNostrSearch] = useState('');
   const { config } = useAppContext();
@@ -453,16 +544,25 @@ export default function MusicDiscovery() {
   const liveNeverCompleted = !live.isLoading && live.completed === 0;
   const tunestrFailed = useMemo(() => uniqueCountedRelays(tunestr.data?.pages.flatMap(page => page.failed) ?? []), [tunestr.data]);
   const tunestrRevisionsUnconfirmed = tunestr.data?.pages.some(page => page.unconfirmed) ?? false;
+  const otherLiveFailedRelays = uniqueCountedRelays(otherLive.incompleteRelays);
+  const otherLiveNeverCompleted = !otherLive.isLoading && otherLive.completed === 0;
+  const otherFeedFailed = useMemo(() => uniqueCountedRelays(otherFeed.data?.pages.flatMap(page => page.failed) ?? []), [otherFeed.data]);
+  const otherFeedRevisionsUnconfirmed = otherFeed.data?.pages.some(page => page.unconfirmed) ?? false;
+  // The status badge and Retry follow whichever of the two stream lists is open.
+  const isStreamTab = activeTab === 'streams' || activeTab === 'non-music-streams';
+  const streamTab = activeTab === 'non-music-streams'
+    ? { live: otherLive, feed: otherFeed, liveFailedRelays: otherLiveFailedRelays, liveNeverCompleted: otherLiveNeverCompleted, feedFailed: otherFeedFailed, feedUnconfirmed: otherFeedRevisionsUnconfirmed, recordingsLabel: 'Other recordings' }
+    : { live, feed: tunestr, liveFailedRelays, liveNeverCompleted, feedFailed: tunestrFailed, feedUnconfirmed: tunestrRevisionsUnconfirmed, recordingsLabel: 'TuneStr recordings' };
 
   // Only the active tab's sources feed the badge, matching how the Podcasts page works.
   const pageIssues: PageStatusIssue[] = (() => {
     if (activeTab === 'nostr') return [
       ...(nostrHasFailed ? [{ label: nostrFailed.length ? `${nostrFailed.length} relay${nostrFailed.length === 1 ? '' : 's'} didn't respond` : "Nostr music couldn't be loaded", relays: nostrFailed }] : []),
     ];
-    if (activeTab === 'streams') return [
-      ...(liveFailedRelays.length > 0 || liveNeverCompleted ? [{ label: liveFailedRelays.length ? `${liveFailedRelays.length} live relay${liveFailedRelays.length === 1 ? '' : 's'} didn't finish` : 'Live streams could not be checked', relays: liveFailedRelays }] : []),
-      ...(tunestr.isError ? [{ label: "TuneStr recordings couldn't be loaded" }] : []),
-      ...(tunestrFailed.length || tunestrRevisionsUnconfirmed ? [{ label: tunestrFailed.length ? `${tunestrFailed.length} recording relay${tunestrFailed.length === 1 ? '' : 's'} didn't respond` : 'Some recording revisions could not be checked', relays: tunestrFailed }] : []),
+    if (isStreamTab) return [
+      ...(streamTab.liveFailedRelays.length > 0 || streamTab.liveNeverCompleted ? [{ label: streamTab.liveFailedRelays.length ? `${streamTab.liveFailedRelays.length} live relay${streamTab.liveFailedRelays.length === 1 ? '' : 's'} didn't finish` : 'Live streams could not be checked', relays: streamTab.liveFailedRelays }] : []),
+      ...(streamTab.feed.isError ? [{ label: `${streamTab.recordingsLabel} couldn't be loaded` }] : []),
+      ...(streamTab.feedFailed.length || streamTab.feedUnconfirmed ? [{ label: streamTab.feedFailed.length ? `${streamTab.feedFailed.length} recording relay${streamTab.feedFailed.length === 1 ? '' : 's'} didn't respond` : 'Some recording revisions could not be checked', relays: streamTab.feedFailed }] : []),
     ];
     if (activeTab === 'wavlake') return [
       ...(wavlakeCatalog.isError ? [{ label: "Wavlake tracks couldn't be loaded" }] : []),
@@ -485,10 +585,10 @@ export default function MusicDiscovery() {
       if (pending.length === 0) pending.push(feed.refetch());
       return Promise.all(pending);
     }
-    if (activeTab === 'streams') {
+    if (isStreamTab) {
       const pending: Promise<unknown>[] = [];
-      if (liveFailedRelays.length > 0 || liveNeverCompleted) pending.push(live.refetch());
-      if (tunestr.isError || tunestrFailed.length > 0 || tunestrRevisionsUnconfirmed) pending.push(tunestr.refetch());
+      if (streamTab.liveFailedRelays.length > 0 || streamTab.liveNeverCompleted) pending.push(streamTab.live.refetch());
+      if (streamTab.feed.isError || streamTab.feedFailed.length > 0 || streamTab.feedUnconfirmed) pending.push(streamTab.feed.refetch());
       return Promise.all(pending);
     }
     if (activeTab === 'wavlake') {
@@ -501,11 +601,7 @@ export default function MusicDiscovery() {
     if (activeTab === 'odysee') return odysee.isError ? odysee.refetch() : Promise.resolve();
     return Promise.resolve();
   };
-  const retryingActiveTab = activeTab === 'nostr' ? feed.isFetching || playlists.isFetching : activeTab === 'streams' ? live.isFetching || tunestr.isFetching : activeTab === 'wavlake' ? wavlakeCatalog.isFetching || wavlakeRankings.isFetching : activeTab === 'podcast-index' ? tuniverseReleases.isFetching : activeTab === 'odysee' ? odysee.isFetching : false;
-  const tunedStreams = useMemo(() => mergeTunestrPages(tunestr.data?.pages ?? []), [tunestr.data]);
-  const liveStreams = live.streams;
-  const recordings = tunedStreams.filter(stream => !stream.isLive);
-  const visibleRecordings = recordings.slice(0, visibleRecordingCount);
+  const retryingActiveTab = activeTab === 'nostr' ? feed.isFetching || playlists.isFetching : isStreamTab ? streamTab.live.isFetching || streamTab.feed.isFetching : activeTab === 'wavlake' ? wavlakeCatalog.isFetching || wavlakeRankings.isFetching : activeTab === 'podcast-index' ? tuniverseReleases.isFetching : activeTab === 'odysee' ? odysee.isFetching : false;
   const loadMusicTracks = async (requiredTrackCount: number) => {
     if (feed.isFetchingNextPage) return false;
     let loadedTracks = matchingTracks.length;
@@ -554,6 +650,7 @@ export default function MusicDiscovery() {
           <div aria-hidden="true" className="flex items-center gap-2 px-1 text-base font-bold tracking-wide text-foreground"><span className="flex size-8 items-center justify-center rounded-lg bg-primary/15 text-primary"><Video className="size-5" /></span> Video</div>
           <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
             <TabsTrigger value="streams" className="min-h-9">Music Streams</TabsTrigger>
+            <TabsTrigger value="non-music-streams" className="min-h-9">Other Streams</TabsTrigger>
             <TabsTrigger value="odysee" className="min-h-9">Odysee</TabsTrigger>
           </div>
         </div>
@@ -573,53 +670,8 @@ export default function MusicDiscovery() {
           {(filteredTracks.length > 0 || feed.hasNextPage) && <p className="text-xs text-muted-foreground">Results depend on relay availability and the formats each relay stores. Older batches appear after currently loaded tracks.</p>}
         </div>
       </TabsContent>
-      <TabsContent value="streams" className="mt-0">
-        <div className="@container space-y-8">
-          <div><p className="text-sm text-muted-foreground">Music live streams and recordings published on Nostr by TuneStr and other hosts. HLS streams and supported video files play in Ostrify when the publisher’s server and your browser allow it.</p></div>
-          <section aria-labelledby="tunestr-live-heading" className="space-y-4">
-            <div className="rounded-xl bg-gradient-to-br from-rose-900/60 via-slate-950 to-card p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-200 ring-1 ring-rose-400/30" aria-hidden="true"><Radio className="size-5" /></span>
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-rose-200"><span className="relative flex size-2" aria-hidden="true"><span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-400 opacity-75 motion-reduce:animate-none" /><span className="relative inline-flex size-2 rounded-full bg-rose-400" /></span>Live now</p>
-                    <h2 id="tunestr-live-heading" className="text-2xl font-bold tracking-tight">Live streams</h2>
-                    <p className="text-sm text-muted-foreground">Music streams found on your read relays and TuneStr discovery relays. Checks automatically every minute.</p>
-                  </div>
-                </div>
-                <Button type="button" variant="outline" size="sm" disabled={live.isFetching} onClick={() => void live.refetch()}><RefreshCw className={`size-4 ${live.isFetching ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" /> {live.isFetching ? 'Checking…' : 'Refresh live streams'}</Button>
-              </div>
-            </div>
-            {live.isLoading && liveStreams.length === 0 && live.completed === 0 && <StreamGridSkeletons label="Checking for live streams" />}
-            {(!live.isLoading || live.completed > 0) && !liveStreams.length && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{live.completed === 0 ? 'Live streams could not be checked right now. Try refreshing or checking your relay settings.' : live.isLoading ? 'No live streams found so far. Still checking other relays…' : live.incomplete ? 'No live streams found in the available relay results. Some relays did not finish, so results may be incomplete.' : 'No live music streams found in this relay sample right now.'}</div>}
-            {liveStreams.length > 0 && <div className={STREAM_GRID_CLASS}>{liveStreams.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
-            {liveStreams.some(stream => stream.format === 'nip53' && stream.createdAt < Date.now() / 1000 - 60 * 60) && <p className="text-xs text-muted-foreground">Some live announcements have not been updated in over an hour and may have ended.</p>}
-          </section>
-
-          <section aria-labelledby="tunestr-recordings-heading" className="space-y-4">
-            <div className="rounded-xl bg-gradient-to-br from-violet-900/60 via-slate-950 to-card p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-200 ring-1 ring-violet-400/30" aria-hidden="true"><Clapperboard className="size-5" /></span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-violet-200">On demand</p>
-                    <h2 id="tunestr-recordings-heading" className="text-2xl font-bold tracking-tight">Recordings</h2>
-                    <p className="text-sm text-muted-foreground">Recent recordings appear first. Load older recordings to browse further back.</p>
-                  </div>
-                </div>
-                <Button type="button" variant="outline" size="sm" aria-expanded={recordingsOpen} aria-controls="tunestr-recordings-content" onClick={() => setRecordingsOpen(open => !open)}><ChevronDown className={`size-4 transition-transform motion-reduce:transition-none ${recordingsOpen ? 'rotate-180' : ''}`} aria-hidden="true" /> {recordingsOpen ? 'Hide recordings' : `Show recordings${recordings.length ? ` (${recordings.length})` : ''}`}</Button>
-              </div>
-            </div>
-            <div id="tunestr-recordings-content" className="space-y-4" hidden={!recordingsOpen}>
-              {tunestr.isLoading && recordings.length === 0 && <StreamGridSkeletons label="Loading recordings" />}
-              {!tunestr.isLoading && !recordings.length && !tunestr.isError && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">No TuneStr recordings were found in the recent results.</div>}
-              {recordings.length > 0 && <div className={STREAM_GRID_CLASS}>{visibleRecordings.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
-              {visibleRecordingCount < recordings.length && <Button variant="outline" onClick={() => setVisibleRecordingCount(count => count + 24)}>Show more recordings</Button>}
-              {tunestr.hasNextPage && <Button variant="outline" onClick={() => { setVisibleRecordingCount(count => count + 24); void tunestr.fetchNextPage(); }} disabled={tunestr.isFetchingNextPage}>{tunestr.isFetchingNextPage ? 'Loading older recordings…' : 'Load older recordings'}</Button>}
-            </div>
-          </section>
-        </div>
-      </TabsContent>
+      <TabsContent value="streams" className="mt-0"><StreamScopePanel scope="music" live={live} feed={tunestr} recordingsOpen={recordingsOpen} onToggleRecordings={() => setRecordingsOpen(open => !open)} visibleRecordingCount={visibleRecordingCount} onShowMore={() => setVisibleRecordingCount(count => count + 24)} /></TabsContent>
+      <TabsContent value="non-music-streams" className="mt-0"><StreamScopePanel scope="other" live={otherLive} feed={otherFeed} recordingsOpen={recordingsOpen} onToggleRecordings={() => setRecordingsOpen(open => !open)} visibleRecordingCount={visibleRecordingCount} onShowMore={() => setVisibleRecordingCount(count => count + 24)} /></TabsContent>
       <TabsContent value="wavlake" className="mt-0"><WavlakeDiscovery embedded /></TabsContent>
       <TabsContent value="podcast-index" className="mt-0"><PodcastIndexMusicDiscovery /></TabsContent>
       <TabsContent value="odysee" className="mt-0"><OdyseeDiscovery /></TabsContent>

@@ -60,7 +60,7 @@ export interface TunestrStream {
   status: string;
   isLive: boolean;
   format: 'nip53' | 'n94';
-  /** TuneStr-published streams vs. other NIP-53 music streams. */
+  /** TuneStr-published streams vs. streams from other NIP-53 hosts. */
   origin: 'tunestr' | 'other';
   event?: NostrEvent;
   variant?: string;
@@ -76,8 +76,8 @@ function streamCoordinate(event: NostrEvent): string | undefined {
   return event.kind === 30311 && /^[0-9a-f]{64}$/.test(event.pubkey) && d ? `${event.pubkey}:${d}` : undefined;
 }
 
-/** Select addressable revisions before parsing, including non-playable replacements. */
-export function mergeTunestrPages(pages: { streams: TunestrStream[]; revisions: NostrEvent[] }[]): TunestrStream[] {
+/** Select addressable revisions before parsing, including non-playable replacements, for one stream list. */
+export function mergeTunestrPages(pages: { streams: TunestrStream[]; revisions: NostrEvent[] }[], scope: StreamScope = 'music'): TunestrStream[] {
   const revisions = new Map<string, NostrEvent>();
   const n94 = new Map<string, TunestrStream>();
   for (const page of pages) {
@@ -90,17 +90,16 @@ export function mergeTunestrPages(pages: { streams: TunestrStream[]; revisions: 
     }
   }
   const streams = [...revisions.values()].flatMap(event => {
-    const stream = parseTunestrStreamEvent(event);
+    const stream = parseStreamForScope(event, scope);
     return stream ? [stream] : [];
   });
   return [...n94.values(), ...streams].sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export function parseN94Stream(event: NostrEvent): TunestrStream | null {
+/** Any well-formed N94 live announcement (kind 1053), whatever its topic or publisher. */
+export function parseN94StreamEvent(event: NostrEvent): TunestrStream | null {
   if (event.kind !== 1053) return null;
   const hashtags = event.tags.flatMap(([name, value]) => name === 't' && value ? [value.toLowerCase()] : []);
-  const isTuneStr = STREAM_PUBKEYS.includes(event.pubkey) || event.tags.some(([name, value]) => name === 'p' && STREAM_PUBKEYS.includes(value ?? ''));
-  if (!hashtags.includes('music') && !hashtags.includes('radio') && !isTuneStr) return null;
 
   const title = tagValue(event, 'title')?.trim();
   if (!title || isOriginalSoundTitle(title)) return null;
@@ -126,7 +125,7 @@ export function parseN94Stream(event: NostrEvent): TunestrStream | null {
     source: 'tunestr',
     url: `nostr:${identifier}`,
     title,
-    artist: 'TuneStr live stream',
+    artist: isMusicStreamEvent(event) ? 'TuneStr live stream' : 'Nostr stream',
     image,
     mimeType: 'video/mp4',
     pubkey: event.pubkey,
@@ -171,13 +170,22 @@ export function isMusicStreamLabel(value: string | undefined): boolean {
   return isMusicLabel(value);
 }
 
-export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null {
-  if (event.kind !== 30311) return null;
-  const client = event.tags.find(([name]) => name === 'client')?.[1]?.toLowerCase();
+/** The two stream lists on the Music page. Together they cover every well-formed stream, and never overlap. */
+export type StreamScope = 'music' | 'other';
+
+/**
+ * Whether a stream is music, and so belongs to Music Streams rather than Other Streams: it carries
+ * a music topic or category, or it was published through TuneStr (by one of its accounts or its
+ * client, or mentioning it), even when it has no topic tag at all.
+ */
+export function isMusicStreamEvent(event: NostrEvent): boolean {
   const taggedMusic = event.tags.some(([name, value]) => (name === 't' || name === 'category') && isMusicLabel(value));
-  const mentionsTuneStr = event.tags.some(([name, value]) => name === 'p' && STREAM_PUBKEYS.includes(value));
-  const isTuneStr = STREAM_PUBKEYS.includes(event.pubkey) || client?.includes('tunestr') || taggedMusic || mentionsTuneStr;
-  if (!isTuneStr) return null;
+  return taggedMusic || isTuneStrStreamEvent(event);
+}
+
+/** Any well-formed NIP-53 live or recorded stream (kind 30311), whatever its topic or publisher. */
+export function parseNip53StreamEvent(event: NostrEvent): TunestrStream | null {
+  if (event.kind !== 30311) return null;
 
   const d = tagValue(event, 'd');
   const streamingUrl = sanitizeUrl(tagValue(event, 'streaming'));
@@ -203,7 +211,7 @@ export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null
     source: 'tunestr',
     url,
     title,
-    artist: 'TuneStr live stream',
+    artist: isMusicStreamEvent(event) ? 'TuneStr live stream' : 'Nostr stream',
     image,
     mimeType: 'video/mp4',
     pubkey: event.pubkey,
@@ -213,6 +221,30 @@ export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null
     createdAt: event.created_at,
   };
   return { id: `tunestr:${event.pubkey}:${d}`, title, summary, image, thumbnailSourceUrl, url, externalUrl: sourceUrl, createdAt: event.created_at, status, isLive, format: 'nip53', origin: isTuneStrStreamEvent(event) ? 'tunestr' : 'other', event, track };
+}
+
+/** A kind 30311 stream that belongs to the Music Streams list. */
+export function parseTunestrStreamEvent(event: NostrEvent): TunestrStream | null {
+  const stream = parseNip53StreamEvent(event);
+  return stream && isMusicStreamEvent(event) ? stream : null;
+}
+
+/** A kind 1053 announcement that belongs to the Music Streams list. */
+export function parseN94Stream(event: NostrEvent): TunestrStream | null {
+  const stream = parseN94StreamEvent(event);
+  return stream && isMusicStreamEvent(event) ? stream : null;
+}
+
+/** Any well-formed stream event of either kind, whatever its topic or publisher. */
+export function parseStreamEvent(event: NostrEvent): TunestrStream | null {
+  return event.kind === 1053 ? parseN94StreamEvent(event) : event.kind === 30311 ? parseNip53StreamEvent(event) : null;
+}
+
+/** A well-formed stream that belongs to the given list: the music ones, or all the others. */
+export function parseStreamForScope(event: NostrEvent, scope: StreamScope): TunestrStream | null {
+  const stream = parseStreamEvent(event);
+  if (!stream) return null;
+  return isMusicStreamEvent(event) === (scope === 'music') ? stream : null;
 }
 
 function useTunestrRelayUrls(): string[] {
@@ -263,12 +295,12 @@ async function readLiveRelay(nostr: NPool, relay: string, filters: NostrFilter[]
 /** Extra relays added from live stream `relays` hints. Bounded so one stream cannot fan out widely. */
 const MAX_HINTED_RELAYS = 8;
 
-/** Relay URLs a live stream advertises in its `relays` tag, filtered to new, valid wss endpoints. */
-export function relayHintsFromStreams(events: NostrEvent[], knownRelays: string[], excluded: string[] = []): string[] {
+/** Relay URLs a live stream of one list advertises in its `relays` tag, filtered to new, valid wss endpoints. */
+export function relayHintsFromStreams(events: NostrEvent[], knownRelays: string[], excluded: string[] = [], scope: StreamScope = 'music'): string[] {
   const known = new Set([...knownRelays, ...excluded].map(normalizeRelayAddress));
   const hints = new Map<string, string>();
   for (const event of events) {
-    if (event.kind !== 30311 || !parseTunestrStreamEvent(event)) continue;
+    if (event.kind !== 30311 || !parseStreamForScope(event, scope)) continue;
     for (const [name, ...values] of event.tags) {
       if (name !== 'relays') continue;
       for (const value of values) {
@@ -295,7 +327,9 @@ function liveRelayQuery(nostr: NPool, client: QueryClient, relay: string, enable
     queryFn: async ({ signal }: { signal: AbortSignal }): Promise<LiveRelayResult> => {
       const since = Math.floor(Date.now() / 1000) - LIVE_WINDOW_SECONDS;
       // Ask for live events separately from the much larger recording catalog.
-      // A status-only filter also finds music publishers that omit topic tags.
+      // A status-only filter also finds music publishers that omit topic tags, and
+      // every other topic, which the Other Streams list keeps. The last filter does
+      // the same for kind 1053 announcements, which carry no status tag.
       const filters: NostrFilter[] = [
         { kinds: [30311], '#status': ['live'], since, limit: PAGE_SIZE },
         { kinds: [30311], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
@@ -304,6 +338,7 @@ function liveRelayQuery(nostr: NPool, client: QueryClient, relay: string, enable
         { kinds: [1053], '#t': MUSIC_TAGS, since, limit: PAGE_SIZE },
         { kinds: [1053], authors: STREAM_PUBKEYS, since, limit: PAGE_SIZE },
         { kinds: [1053], '#p': STREAM_PUBKEYS, since, limit: PAGE_SIZE },
+        { kinds: [1053], since, limit: PAGE_SIZE },
       ];
       const found = await readLiveRelay(nostr, relay, filters, signal);
       const prior = client.getQueryData<LiveRelayResult>(['tunestr-live-relay', relay]);
@@ -343,7 +378,7 @@ export function useTunestrStreamById(id: string | undefined, enabled = true) {
         .filter(event => event.kind === 30311 || event.kind === 1053)
         .sort((a, b) => b.created_at - a.created_at);
       for (const event of newest) {
-        const stream = event.kind === 1053 ? parseN94Stream(event) : parseTunestrStreamEvent(event);
+        const stream = parseStreamEvent(event);
         if (stream) return stream;
       }
       return null;
@@ -351,14 +386,14 @@ export function useTunestrStreamById(id: string | undefined, enabled = true) {
   });
 }
 
-/** Live discovery is independent of the paginated recording feed. */
-export function useTunestrLiveStreams(enabled = true) {
+/** Live discovery is independent of the paginated recording feed. Both lists read the same live events and keep different ones. */
+export function useTunestrLiveStreams(enabled = true, scope: StreamScope = 'music') {
   const { nostr } = useNostr();
   const client = useQueryClient();
   const baseRelays = useTunestrRelayUrls();
   const baseResults = useQueries({ queries: baseRelays.map(relay => liveRelayQuery(nostr, client, relay, enabled)) });
   // Stage 2: follow `relays` hints from live streams found on the base relays.
-  const hintedRelays = relayHintsFromStreams(baseResults.flatMap(result => result.data?.events ?? []), baseRelays, [OSTRIFY_RELAY_URL]);
+  const hintedRelays = relayHintsFromStreams(baseResults.flatMap(result => result.data?.events ?? []), baseRelays, [OSTRIFY_RELAY_URL], scope);
   const hintedResults = useQueries({ queries: hintedRelays.map(relay => liveRelayQuery(nostr, client, relay, enabled)) });
   const relays = [...baseRelays, ...hintedRelays];
   const results = [...baseResults, ...hintedResults];
@@ -366,7 +401,7 @@ export function useTunestrLiveStreams(enabled = true) {
   for (const result of results) for (const event of result.data?.events ?? []) {
     const key = streamCoordinate(event);
     const d = tagValue(event, 'd');
-    if (key && d && tagValue(event, 'status')?.toLowerCase() === 'live' && parseTunestrStreamEvent(event)) coordinates.set(key, { pubkey: event.pubkey, d });
+    if (key && d && tagValue(event, 'status')?.toLowerCase() === 'live' && parseStreamForScope(event, scope)) coordinates.set(key, { pubkey: event.pubkey, d });
   }
   const byAuthor = new Map<string, string[]>();
   for (const { pubkey, d } of coordinates.values()) byAuthor.set(pubkey, [...(byAuthor.get(pubkey) ?? []), d]);
@@ -423,12 +458,12 @@ export function useTunestrLiveStreams(enabled = true) {
     const d = tagValue(event, 'd');
     const cached = d ? client.getQueryData<NostrEvent>(['library-read-event', `30311:${event.pubkey}:${d}`]) : undefined;
     const latest = cached && isNewerReplaceableEvent(cached, event) ? cached : event;
-    const stream = parseTunestrStreamEvent(latest);
+    const stream = parseStreamForScope(latest, scope);
     return stream?.isLive && latest.created_at >= since ? [stream] : [];
   }).sort((a, b) => b.createdAt - a.createdAt);
   // N94 events have no status updates; do not label older announcements as live.
   streams.push(...[...n94.values()].filter(event => event.created_at >= Date.now() / 1000 - LIVE_STALE_SECONDS).flatMap(event => {
-    const stream = parseN94Stream(event);
+    const stream = parseStreamForScope(event, scope);
     return stream ? [stream] : [];
   }).sort((a, b) => b.createdAt - a.createdAt));
   const completed = results.filter(result => result.data?.complete && !result.isError).length;
@@ -445,7 +480,12 @@ export function useTunestrLiveStreams(enabled = true) {
   };
 }
 
-export function useTunestrStreams(enabled = true) {
+/**
+ * Recordings feed for one stream list. Music Streams relies on TuneStr's topical relay filters.
+ * Other Streams is read without topic filters, because relays cannot ask for everything except a
+ * tag, and keeps the streams that turn out not to be music.
+ */
+export function useTunestrStreams(enabled = true, scope: StreamScope = 'music') {
   const { nostr } = useNostr();
   const client = useQueryClient();
   const { user } = useCurrentUser();
@@ -453,7 +493,7 @@ export function useTunestrStreams(enabled = true) {
   const relayKey = relays.join('|');
 
   return useInfiniteQuery({
-    queryKey: ['tunestr-live-streams', relayKey, 'v2'],
+    queryKey: ['tunestr-live-streams', scope, relayKey, 'v2'],
     initialPageParam: undefined as number | undefined,
     enabled: enabled && relays.length > 0,
     retry: false,
@@ -472,11 +512,14 @@ export function useTunestrStreams(enabled = true) {
           // OR the publisher/host filters with TuneStr's topical feed filters.
           // Don't require known authors alone: the streams themselves are often
           // published by individual musicians and venues.
-          const filters = [
+          const filters: NostrFilter[] = scope === 'music' ? [
             { kinds: [30311], authors: STREAM_PUBKEYS, limit: PAGE_SIZE, ...timeFilter },
             { kinds: [30311], '#t': MUSIC_TAGS, limit: PAGE_SIZE, ...timeFilter },
             { kinds: [30311], '#p': STREAM_PUBKEYS, limit: PAGE_SIZE, ...timeFilter },
             { kinds: [1053], '#t': MUSIC_TAGS, limit: PAGE_SIZE, ...timeFilter },
+          ] : [
+            { kinds: [30311], limit: PAGE_SIZE, ...timeFilter },
+            { kinds: [1053], limit: PAGE_SIZE, ...timeFilter },
           ];
           if (relay === OSTRIFY_RELAY_URL) return { relay, events: [], ok: true };
           const events = await nostr.relay(relay).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]) });
@@ -487,7 +530,7 @@ export function useTunestrStreams(enabled = true) {
           return { relay, events: [], ok: false };
         }
       }));
-      if (relays.some(relay => relay !== OSTRIFY_RELAY_URL) && !responses.some(response => response.ok && response.relay !== OSTRIFY_RELAY_URL)) throw new Error('Could not query TuneStr streams from your read relays.');
+      if (relays.some(relay => relay !== OSTRIFY_RELAY_URL) && !responses.some(response => response.ok && response.relay !== OSTRIFY_RELAY_URL)) throw new Error(scope === 'music' ? 'Could not query TuneStr streams from your read relays.' : 'Could not query streams from your read relays.');
 
       const discoveredEvents = [...new Map(responses.filter(response => response.relay !== OSTRIFY_RELAY_URL).flatMap(response => response.events).map(event => [event.id, event])).values()];
       captureDiscoveredAudioEvents(nostr, discoveredEvents, user?.pubkey);
@@ -538,7 +581,7 @@ export function useTunestrStreams(enabled = true) {
         return event ? [event] : [];
       });
       const streams = discoveredEvents.flatMap(event => {
-        const stream = event.kind === 1053 ? parseN94Stream(event) : null;
+        const stream = event.kind === 1053 ? parseStreamForScope(event, scope) : null;
         return stream ? [stream] : [];
       });
       const allEvents = responses.filter(response => response.relay !== OSTRIFY_RELAY_URL).flatMap(response => response.events);

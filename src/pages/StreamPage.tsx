@@ -4,7 +4,7 @@ import { useSeoMeta } from '@unhead/react';
 import { LoaderCircle, Play, TriangleAlert, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageStatusBadge } from '@/components/music/PageStatusBadge';
-import { useTunestrStreamById } from '@/hooks/useTunestrStreams';
+import { isMusicStreamEvent, useTunestrStreamById } from '@/hooks/useTunestrStreams';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 
 /**
@@ -71,7 +71,7 @@ export default function StreamPage() {
           <Button type="button" onClick={() => openStream(data)}>
             <Play className="mr-2 size-4 fill-current" /> {playerShowing ? 'Video open' : 'Watch in Ostrify'}
           </Button>
-          <Button asChild variant="ghost"><Link to="/music?source=streams">Browse streams</Link></Button>
+          <Button asChild variant="ghost"><Link to={`/music?source=${data.event && !isMusicStreamEvent(data.event) ? 'non-music-streams' : 'streams'}`}>Browse streams</Link></Button>
         </div>
         {autoOpened && !playerShowing && <p role="status" className="text-xs text-muted-foreground">The video player was closed. Use “Watch in Ostrify” to open it again.</p>}
       </div>

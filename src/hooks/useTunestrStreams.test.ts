@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
-import { isMusicStreamLabel, parseN94Stream, parseTunestrStreamEvent, relayHintsFromStreams } from './useTunestrStreams';
+import { TUNESTR_PUBKEY } from '@/lib/sources';
+import { isMusicStreamLabel, parseN94Stream, parseStreamForScope, parseTunestrStreamEvent, relayHintsFromStreams } from './useTunestrStreams';
 
 const host = '26933229be6b45504c4d1ea674b0ab75ae698d6656d429b73e1f5f6de849cd79';
 
@@ -111,5 +112,46 @@ describe('independent music stream detection', () => {
       'wss://relay.grunq.com',
       'wss://new.example.org/',
     ]);
+  });
+});
+
+describe("Music Streams and Other Streams lists", () => {
+  function announcement(topic: string): NostrEvent {
+    return {
+      id: 'b'.repeat(64),
+      kind: 1053,
+      pubkey: host,
+      created_at: 1796366892,
+      content: '',
+      sig: '0'.repeat(128),
+      tags: [['title', `${topic} stream`], ['t', topic], ['variant', 'd 0', 'm video/mp2t']],
+    };
+  }
+
+  it("place every well-formed stream in exactly one of the two lists", () => {
+    const cases: [NostrEvent, 'music' | 'other'][] = [
+      [liveEvent([['t', 'gaming']]), 'other'],
+      [liveEvent([['category', 'Musik']]), 'music'],
+      [{ ...liveEvent([]), pubkey: TUNESTR_PUBKEY }, 'music'],
+      [announcement('gaming'), 'other'],
+      [announcement('radio'), 'music'],
+    ];
+    for (const [event, list] of cases) {
+      expect(parseStreamForScope(event, list), `${event.kind} ${event.tags.find(([name]) => name === 't')?.[1] ?? 'untagged'} is in ${list}`).not.toBeNull();
+      expect(parseStreamForScope(event, list === 'music' ? 'other' : 'music'), `${event.kind} ${event.tags.find(([name]) => name === 't')?.[1] ?? 'untagged'} is kept out of the other list`).toBeNull();
+    }
+  });
+
+  it("keep a stream without a usable title or media address out of both lists", () => {
+    const broken = liveEvent([['t', 'gaming']]).tags.filter(([name]) => name !== 'title');
+    expect(parseStreamForScope({ ...liveEvent([]), tags: broken }, 'music')).toBeNull();
+    expect(parseStreamForScope({ ...liveEvent([]), tags: broken }, 'other')).toBeNull();
+  });
+
+  it("collect relay hints for the Other Streams list from its own streams only", () => {
+    const music = liveEvent([['t', 'Musik'], ['relays', 'wss://music.example']]);
+    const gaming = liveEvent([['t', 'gaming'], ['relays', 'wss://gaming.example']]);
+    expect(relayHintsFromStreams([music, gaming], [], [], 'other')).toEqual(['wss://gaming.example']);
+    expect(relayHintsFromStreams([music, gaming], [], [], 'music')).toEqual(['wss://music.example']);
   });
 });

@@ -228,7 +228,7 @@ function FriendActivity({ pubkey, status, tags, updatedAt, statusUnavailable, st
   const listening = parseListeningStatus(status, tags?.find(([name]) => name === 'client')?.[1]);
   const trackReference = listening ? listeningStatusTrackPath(tags, listening) : undefined;
   const station = useResolvedStation(trackReference ? undefined : listening?.station);
-  // A status can point at a TuneStr stream (`e` tag on a kind 30311 event) or an Odysee claim.
+  // A status can point at a live stream or recording (`e` tag on a kind 30311 or 1053 event) or an Odysee claim.
   const odyseeVideo = odyseeVideoFromTags(tags);
   const streamEventId = odyseeVideo ? undefined : tags?.find(([name, value]) => name === 'e' && /^[0-9a-f]{64}$/i.test(value ?? ''))?.[1]?.toLowerCase();
   // A referenced event may be a stream or a plain music track, so resolve it before choosing a link.

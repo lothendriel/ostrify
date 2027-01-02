@@ -31,7 +31,7 @@ import { useFriendsLive } from "@/hooks/useFriendsLive";
 import { NotificationsBell, NotificationsPanel } from "./NotificationsBell";
 import { GlobalSearch } from "./GlobalSearch";
 import { useTunestrPlayer } from "@/lib/tunestrPlayerContext";
-import { parseTunestrStreamEvent } from "@/hooks/useTunestrStreams";
+import { parseNip53StreamEvent } from "@/hooks/useTunestrStreams";
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useToast } from '@/hooks/useToast';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -247,8 +247,8 @@ function ChatAddressQuote({ kind, pubkey, identifier, relays, bech32 }: { kind: 
   const authorName = author.data?.metadata?.display_name || author.data?.metadata?.name || genUserName(pubkey);
   const title = event?.tags.find(([name]) => name === 'title')?.[1] || event?.tags.find(([name]) => name === 'name')?.[1] || '';
   const summary = event?.tags.find(([name]) => name === 'summary')?.[1] || event?.tags.find(([name]) => name === 'description')?.[1] || event?.content || '';
-  // Any live stream tagged as music opens in Ostrify's video player.
-  const stream = event && event.kind === 30311 ? parseTunestrStreamEvent(event) : null;
+  // Any live stream, music or not, opens in Ostrify's video player.
+  const stream = event && event.kind === 30311 ? parseNip53StreamEvent(event) : null;
   const playableLive = !!stream?.isLive;
   // The link always opens the exact addressable event on njump, even when the card can't load it.
   const link = njumpUrl(nip19.naddrEncode({ kind, pubkey, identifier, relays }));

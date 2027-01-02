@@ -7,7 +7,7 @@ import { nostrAudiobookCatalogId } from "@/lib/audiobooks";
 import { eventToAudiobookChapter, eventToTrack, type Track } from "@/lib/music";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { isTrackVisibleInOstrify } from "@/lib/musicVisibility";
-import { parseN94Stream, parseTunestrStreamEvent } from "@/hooks/useTunestrStreams";
+import { parseStreamEvent } from "@/hooks/useTunestrStreams";
 import { fetchWavlakeTrack, wavlakeTrackUrl } from "./useWavlake";
 import { fetchFountainTrack, fetchPodcastIndexEpisodes, podcastIndexTrackUrl } from "./usePodcasts";
 import { captureDiscoveredAudioEvents } from '@/lib/audioCatalogCapture';
@@ -126,11 +126,9 @@ export function useTracksByIds(ids: string[] | undefined, enabled = true, additi
       const nostrEvents = [...new Map([...await eventsPromise, ...await addressEventsPromise].map(event => [event.id, event])).values()];
       captureDiscoveredAudioEvents(nostr, nostrEvents, user?.pubkey);
       for (const event of nostrEvents) {
-        const track = event.kind === 1053
-          ? parseN94Stream(event)?.track
-          : event.kind === 30311
-            ? parseTunestrStreamEvent(event)?.track
-            : eventToTrack(event) ?? eventToAudiobookChapter(event);
+        const track = event.kind === 1053 || event.kind === 30311
+          ? parseStreamEvent(event)?.track
+          : eventToTrack(event) ?? eventToAudiobookChapter(event);
         if (!track) continue;
         track.eventKind = event.kind;
         byId.set(event.id.toLowerCase(), track);

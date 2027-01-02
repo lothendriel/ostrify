@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { ExternalLink, Headphones, Maximize2, Minus, PictureInPicture2, ShieldAlert, X } from 'lucide-react';
 import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
-import { parseN94Stream, parseTunestrStreamEvent, type TunestrStream } from '@/hooks/useTunestrStreams';
+import { parseN94StreamEvent, parseNip53StreamEvent, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
 import { StreamSatsControl, StreamSatsProvider } from '@/components/music/StreamSatsControl';
 import { Button } from '@/components/ui/button';
@@ -81,11 +81,11 @@ function restoreVideoPlayer(owner: string): SavedVideoPlayer | null {
       if (!isRecord(event) || event.kind !== 1053 || typeof event.id !== 'string' || typeof event.pubkey !== 'string' || typeof event.sig !== 'string' || typeof event.content !== 'string' || typeof event.created_at !== 'number' || !Array.isArray(event.tags) || !event.tags.every(tag => Array.isArray(tag) && tag.every(part => typeof part === 'string'))) return null;
       const signed = event as unknown as NostrEvent;
       if (!verifyEvent(signed)) return null;
-      stream = parseN94Stream(signed);
+      stream = parseN94StreamEvent(signed);
     } else if (value.format === 'nip53') {
       if (isRecord(value.event) && value.event.kind === 30311 && typeof value.event.id === 'string' && typeof value.event.pubkey === 'string' && typeof value.event.sig === 'string' && typeof value.event.content === 'string' && typeof value.event.created_at === 'number' && Array.isArray(value.event.tags) && value.event.tags.every(tag => Array.isArray(tag) && tag.every(part => typeof part === 'string'))) {
         const signed = value.event as unknown as NostrEvent;
-        if (verifyEvent(signed)) stream = parseTunestrStreamEvent(signed);
+        if (verifyEvent(signed)) stream = parseNip53StreamEvent(signed);
       }
       const url = typeof value.url === 'string' ? sanitizeUrl(value.url) : undefined;
       if (typeof value.id !== 'string' || !value.id || typeof value.title !== 'string' || !value.title.trim() || !url || typeof value.isLive !== 'boolean') return null;

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
-import { parseN94Stream, parseTunestrStreamEvent, type TunestrStream } from '@/hooks/useTunestrStreams';
+import { parseStreamEvent, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { queryLibraryEvents, type LibraryCoverage } from '@/lib/libraryQuery';
 import { getUserDataReadRelays, OSTRIFY_RELAY_URL } from '@/lib/appRelays';
 import { isTrackVisibleInOstrify } from '@/lib/musicVisibility';
@@ -49,10 +49,9 @@ function savedIdLookup(id: string): { kind: 'event'; id: string } | { kind: 'add
   return null;
 }
 
+/** Any saved stream, music or not. */
 function streamFromEvent(event: NostrEvent): TunestrStream | null {
-  if (event.kind === 1053) return parseN94Stream(event);
-  if (event.kind === 30311) return parseTunestrStreamEvent(event);
-  return null;
+  return parseStreamEvent(event);
 }
 
 /** Saved IDs that a relay event satisfies: its event id, and its address when it has one. */
