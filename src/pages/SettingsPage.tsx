@@ -11,6 +11,7 @@ import { UserRelayListManager } from "@/components/UserRelayListManager";
 import { RelayHealthPanel } from "@/components/RelayHealthPanel";
 import { RelayAuthenticationPanel } from "@/components/RelayAuthenticationPanel";
 import { CollapsibleSection, CollapsibleSectionControls } from "@/components/CollapsibleSection";
+import { setSettingsSectionsOpen } from "@/lib/settingsSections";
 import { useTheme } from "@/hooks/useTheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAppContext } from "@/hooks/useAppContext";
@@ -68,7 +69,10 @@ const SettingsPage = () => {
           <TabsTrigger value="wallet">Wallet</TabsTrigger>
         </TabsList>
         <TabsContent value="relays" className="mt-0 space-y-6">
-      <CollapsibleSectionControls ids={RELAY_SECTION_IDS} />
+      <CollapsibleSectionControls
+        onExpandAll={() => setSettingsSectionsOpen(RELAY_SECTION_IDS, true)}
+        onCollapseAll={() => setSettingsSectionsOpen(RELAY_SECTION_IDS, false)}
+      />
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

@@ -5,7 +5,6 @@ import { cn } from '@/lib/utils';
 import {
   isSettingsSectionOpen,
   setSettingsSectionOpen,
-  setSettingsSectionsOpen,
   subscribeSettingsSections,
 } from '@/lib/settingsSections';
 
@@ -53,17 +52,27 @@ export function CollapsibleSection({ id, title, children }: CollapsibleSectionPr
 }
 
 interface CollapsibleSectionControlsProps {
-  ids: string[];
+  /** Opens every section the page shows. */
+  onExpandAll: () => void;
+  /** Collapses every section the page shows. */
+  onCollapseAll: () => void;
+  /** True when every section is already open, or already collapsed: the button that would change nothing is switched off. */
+  allExpanded?: boolean;
+  allCollapsed?: boolean;
+  className?: string;
 }
 
-/** Expand or collapse every listed section at once. */
-export function CollapsibleSectionControls({ ids }: CollapsibleSectionControlsProps) {
+/**
+ * Expand or collapse every section at once. Which sections count as "every" is left to the page,
+ * which also holds their state.
+ */
+export function CollapsibleSectionControls({ onExpandAll, onCollapseAll, allExpanded = false, allCollapsed = false, className }: CollapsibleSectionControlsProps) {
   return (
-    <div className="flex justify-end gap-2">
-      <Button type="button" variant="outline" size="sm" onClick={() => setSettingsSectionsOpen(ids, true)}>
+    <div className={cn('flex justify-end gap-2', className)}>
+      <Button type="button" variant="outline" size="sm" disabled={allExpanded} onClick={onExpandAll}>
         Expand all
       </Button>
-      <Button type="button" variant="outline" size="sm" onClick={() => setSettingsSectionsOpen(ids, false)}>
+      <Button type="button" variant="outline" size="sm" disabled={allCollapsed} onClick={onCollapseAll}>
         Collapse all
       </Button>
     </div>

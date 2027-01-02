@@ -3,6 +3,7 @@ import { useSeoMeta } from "@unhead/react";
 import { Ban, ChevronDown } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { CollapsibleSectionControls } from "@/components/CollapsibleSection";
 import { LoginArea } from "@/components/auth/LoginArea";
 import { AudioCatalogCapturePanel } from "@/components/AudioCatalogCapturePanel";
 import { SignerLogPanel } from "@/components/SignerLogPanel";
@@ -15,19 +16,38 @@ import { cn } from "@/lib/utils";
 import { isModeratorHubUser } from "@/lib/moderatorHub";
 import NotFound from "@/pages/NotFound";
 
+/** The tools of the hub, in the order the page shows them. */
+const HUB_CARD_IDS = [
+  "active-usage",
+  "artist-blocklist",
+  "audiobook-takedowns",
+  "chat-moderation",
+  "signer-request-log",
+  "audio-catalog-capture",
+] as const;
+
+type HubCardId = (typeof HUB_CARD_IDS)[number];
+
 /**
  * One tool of the moderator hub. Its whole heading is a switch that folds the tool away and opens
  * it again, so a tool further down can be reached without scrolling through the ones before it.
- * A folded tool is closed, not paused: opening it again loads its contents afresh.
+ * A folded tool is closed, not paused: opening it again loads its contents afresh. The page holds
+ * whether each tool is open, so it can also fold or open all of them at once.
  */
-function HubCard({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+function HubCard({ id, title, description, open, onOpenChange, children }: {
+  id: HubCardId;
+  title: string;
+  description: string;
+  open: boolean;
+  onOpenChange: (id: HubCardId, open: boolean) => void;
+  children: ReactNode;
+}) {
   const titleId = useId();
   const descriptionId = useId();
   return (
     // The folding wrapper stays outside the card: the card must keep its own marker, which the
     // colour palettes use to style it.
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible open={open} onOpenChange={(next) => onOpenChange(id, next)}>
       <Card className="gap-0 overflow-hidden py-0">
         <CollapsibleTrigger
           aria-labelledby={titleId}
@@ -55,6 +75,9 @@ function HubCard({ title, description, children }: { title: string; description:
 /** Moderator hub. Everyone else gets the standard 404, so the page isn't advertised. */
 export default function ModeratorHubPage() {
   const { user } = useCurrentUser();
+  // The tools that are open. The page starts with none, so every tool is folded until it is
+  // opened, and nothing is remembered between visits.
+  const [openCards, setOpenCards] = useState<ReadonlySet<HubCardId>>(() => new Set<HubCardId>());
   useSeoMeta({ title: "Moderator hub — Ostrify" });
   if (!user) {
     return (
@@ -67,37 +90,56 @@ export default function ModeratorHubPage() {
   }
   if (!isModeratorHubUser(user.pubkey)) return <NotFound />;
 
+  const setCardOpen = (id: HubCardId, open: boolean) => {
+    setOpenCards((current) => {
+      if (current.has(id) === open) return current;
+      const next = new Set(current);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+  // What a tool needs to fold and open itself.
+  const cardState = (id: HubCardId) => ({ id, open: openCards.has(id), onOpenChange: setCardOpen });
+
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 p-4 sm:p-6">
       <div>
         <h1 className="flex items-center gap-2 text-3xl font-bold"><Ban className="size-7 text-primary" aria-hidden="true" /> Moderator hub</h1>
         <p className="mt-2 text-sm text-muted-foreground">Only visible to the two Ostrify moderators.</p>
+        <CollapsibleSectionControls
+          className="mt-8"
+          onExpandAll={() => setOpenCards(new Set(HUB_CARD_IDS))}
+          onCollapseAll={() => setOpenCards(new Set<HubCardId>())}
+          allExpanded={openCards.size === HUB_CARD_IDS.length}
+          allCollapsed={openCards.size === 0}
+        />
       </div>
 
-      <HubCard
+      <HubCard {...cardState("active-usage")}
         title="Active usage"
         description="How many browsers used Ostrify, and when. Anonymous totals only: no names, accounts, tracks or pages. Your signer will be asked to approve one request to read them."
       >
         <UsageDashboardPanel />
       </HubCard>
 
-      <HubCard title="Artist blocklist" description="Block an artist's tracks site-wide.">
+      <HubCard {...cardState("artist-blocklist")} title="Artist blocklist" description="Block an artist's tracks site-wide.">
         <ModeratorBlocklist />
       </HubCard>
 
-      <HubCard title="Audiobook takedowns" description="Review reports and take down or restore audiobooks.">
+      <HubCard {...cardState("audiobook-takedowns")} title="Audiobook takedowns" description="Review reports and take down or restore audiobooks.">
         <AudiobookTakedowns />
       </HubCard>
 
-      <HubCard title="Chat moderation" description="Messages hidden in Ostrify Chat.">
+      <HubCard {...cardState("chat-moderation")} title="Chat moderation" description="Messages hidden in Ostrify Chat.">
         <ChatModerationPanel />
       </HubCard>
 
-      <HubCard title="Signer request log" description="Signing requests from this browser.">
+      <HubCard {...cardState("signer-request-log")} title="Signer request log" description="Signing requests from this browser.">
         <SignerLogPanel />
       </HubCard>
 
-      <HubCard title="Audio catalog capture" description="Capture status for the audio catalog.">
+      <HubCard {...cardState("audio-catalog-capture")} title="Audio catalog capture" description="Capture status for the audio catalog.">
         <AudioCatalogCapturePanel />
       </HubCard>
     </div>
