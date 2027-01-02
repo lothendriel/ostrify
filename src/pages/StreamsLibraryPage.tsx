@@ -7,7 +7,7 @@ import { ShareTrackButton } from '@/components/music/ShareTrackButton';
 import { PlayerZapButton } from '@/components/music/PlayerZapButton';
 import { useVerifiedEvent } from '@/hooks/useVerifiedEvent';
 import { LibrarySyncStatus } from '@/components/music/CollectionHeader';
-import { Skeleton } from '@/components/ui/skeleton';
+import { STREAM_GRID_CLASS, StreamGridSkeletons } from '@/components/music/StreamGrid';
 import { Button } from '@/components/ui/button';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -47,12 +47,12 @@ export default function StreamsLibraryPage() {
   const failed = tunestrPlaylist.isError || otherPlaylist.isError;
   const resolving = saved.isLoading && savedIds.length > 0;
 
-  return <div className="space-y-8 p-4 sm:p-6">
+  return <div className="@container space-y-8 p-4 sm:p-6">
     <header className="rounded-xl bg-gradient-to-br from-violet-900/70 via-slate-950 to-card p-6 sm:p-8"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-200"><Heart className="size-4" /> Your library</p><h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Streams</h1><p className="mt-2 max-w-2xl text-muted-foreground">Live streams and recordings you’ve saved from any host, synced with your Nostr library.</p></header>
     <LibrarySyncStatus name="Saved streams" hasReadRelays={hasRead} isFetching={fetching} isError={failed || saved.isError} isPartial={partial} onRetry={() => Promise.all([tunestrPlaylist.refetch(), otherPlaylist.refetch(), saved.refetch()])} isRetrying={fetching} extraIssues={saved.isError && streams.length === 0 ? [{ label: "Saved streams couldn't be loaded from the current relays" }] : []} />
-    {resolving && streams.length === 0 && <div className="grid gap-4 sm:grid-cols-2">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
+    {resolving && streams.length === 0 && <StreamGridSkeletons label="Loading saved streams" />}
     {!playlistsLoading && !resolving && streams.length === 0 && !saved.isError && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{partial || fetching || failed || !hasRead ? 'Your saved streams may not be fully loaded from your relays yet.' : 'No saved streams yet. Use the heart on any live stream or recording to save it here.'}</div>}
-    {streams.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{streams.map(stream => <SavedStreamCard key={stream.id} stream={stream} onOpen={openStream} />)}</div>}
+    {streams.length > 0 && <div className={STREAM_GRID_CLASS}>{streams.map(stream => <SavedStreamCard key={stream.id} stream={stream} onOpen={openStream} />)}</div>}
     {saved.missingCount > 0 && !resolving && <p role="status" className="text-sm text-muted-foreground">{saved.missingCount} saved stream(s) are unavailable from the current relays.</p>}
     {/* Only offer removal once every read relay has answered; a slow relay must not make a saved stream look orphaned. */}
     {!resolving && saved.coverage?.complete && unresolvedTuneStrIds.length > 0 && <UnresolvedEntries ids={unresolvedTuneStrIds} />}
@@ -99,12 +99,12 @@ function OtherHostEntries({ streams }: { streams: TunestrStream[] }) {
 function SavedStreamCard({ stream, onOpen }: { stream: TunestrStream; onOpen: (stream: TunestrStream) => void }) {
   const image = sanitizeUrl(stream.image);
   const verifiedEvent = useVerifiedEvent(stream.event);
-  return <article className="overflow-hidden rounded-xl border border-border/70 bg-secondary/30">
-    <button type="button" className="group relative block aspect-video w-full bg-black/80 text-white focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onOpen(stream)} aria-label={`${stream.isLive ? 'Watch live stream' : 'Watch recording'}: ${stream.title}`}>
+  return <article className="flex flex-col overflow-hidden rounded-xl border border-border/70 bg-secondary/30">
+    <button type="button" className="group relative block aspect-video w-full shrink-0 bg-black/80 text-white focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onOpen(stream)} aria-label={`${stream.isLive ? 'Watch live stream' : 'Watch recording'}: ${stream.title}`}>
       {image ? <img src={image} alt="" loading="lazy" className="size-full object-cover transition group-hover:scale-[1.02]" /> : <span className="flex size-full items-center justify-center"><Video className="size-10" /></span>}
       <span className="absolute right-3 top-3 rounded-full bg-black/70 px-2 py-1 text-xs font-bold">{stream.isLive ? 'Live' : 'Recording'}</span>
-      <span className="absolute bottom-3 left-3 inline-flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-sm font-semibold"><Video className="size-4" /> Watch in Ostrify</span>
+      <span aria-hidden="true" className="absolute bottom-3 left-3 rounded-full bg-black/70 px-2 py-1 text-xs font-semibold">Watch in Ostrify</span>
     </button>
-    <div className="flex items-start justify-between gap-2 p-4"><div className="min-w-0"><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}</div><div className="flex shrink-0 items-center gap-1"><LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />{verifiedEvent && <PlayerZapButton track={stream.track} className="size-9" iconClassName="size-4" />}<ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
+    <div className="flex flex-1 flex-col p-4"><div className="min-w-0"><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}</div><div className="mt-auto flex items-center justify-end gap-1 pt-3"><LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />{verifiedEvent && <PlayerZapButton track={stream.track} className="size-9" iconClassName="size-4" />}<ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
   </article>;
 }

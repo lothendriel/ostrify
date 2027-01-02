@@ -32,6 +32,7 @@ import { CATEGORIES, categoriesForTrack } from '@/lib/categories';
 import type { Track } from '@/lib/music';
 import { SharePageButton } from '@/components/music/SharePageButton';
 import { ShareTrackButton } from '@/components/music/ShareTrackButton';
+import { STREAM_GRID_CLASS, StreamGridSkeletons } from '@/components/music/StreamGrid';
 import { SaveAlbumButton } from '@/components/music/SaveAlbumButton';
 import { usePlayer } from '@/hooks/usePlayer';
 import { usePageParam } from '@/hooks/usePageParam';
@@ -172,11 +173,11 @@ function TunestrStreamCard({ stream, onSelect }: { stream: TunestrStream; onSele
   const safeImage = sanitizeUrl(stream.image);
   const imageUrl = safeImage ? cloudflareThumbnail(safeImage) ?? safeImage : undefined;
   const thumbnail = imageUrl || cloudflareThumbnail(stream.thumbnailSourceUrl ?? stream.url);
-  return <article className="ostrify-audio-card overflow-hidden rounded-xl">
-    <button type="button" className="group block w-full text-left focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onSelect(stream)} aria-label={`${stream.isLive ? 'Watch live stream' : 'Watch recording'}: ${stream.title}`}>
-      <div className="relative aspect-video bg-black/80">{thumbnail && !imageFailed ? <img src={thumbnail} alt="" loading="lazy" onError={() => setImageFailed(true)} className="size-full object-cover transition group-hover:scale-[1.02]" /> : <div className="flex size-full items-center justify-center text-white/70"><Video className="size-10" /></div>}<span className="absolute right-3 top-3 rounded-full bg-black/70 px-2 py-1 text-xs font-bold text-white">{stream.isLive ? 'LIVE' : 'Recording'}{stream.format === 'n94' ? ' · N94' : ''}</span></div>
+  return <article className="ostrify-audio-card flex flex-col overflow-hidden rounded-xl">
+    <button type="button" className="group block w-full shrink-0 text-left focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onSelect(stream)} aria-label={`${stream.isLive ? 'Watch live stream' : 'Watch recording'}: ${stream.title}`}>
+      <div className="relative aspect-video bg-black/80">{thumbnail && !imageFailed ? <img src={thumbnail} alt="" loading="lazy" onError={() => setImageFailed(true)} className="size-full object-cover transition group-hover:scale-[1.02]" /> : <div className="flex size-full items-center justify-center text-white/70"><Video className="size-10" /></div>}<span className="absolute right-3 top-3 rounded-full bg-black/70 px-2 py-1 text-xs font-bold text-white">{stream.isLive ? 'LIVE' : 'Recording'}{stream.format === 'n94' ? ' · N94' : ''}</span><span aria-hidden="true" className="absolute bottom-3 left-3 rounded-full bg-black/70 px-2 py-1 text-xs font-semibold text-white">Watch in Ostrify</span></div>
     </button>
-    <div className="flex items-start justify-between gap-2 p-4"><button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(stream)}><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}<span className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-primary"><Video className="size-4" /> Watch in Ostrify</span></button><div className="flex shrink-0 items-center gap-1">{!stream.isLive && <LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />}{verifiedEvent && <PlayerZapButton track={stream.track} className="size-9" iconClassName="size-4" />}<ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
+    <div className="flex flex-1 flex-col p-4"><button type="button" className="block w-full text-left" onClick={() => onSelect(stream)}><h3 className="truncate font-semibold">{stream.title}</h3>{stream.summary && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{stream.summary}</p>}</button><div className="mt-auto flex items-center justify-end gap-1 pt-3">{!stream.isLive && <LikeButton trackId={stream.track.id} collection={streamCollectionFor(stream.track)} />}{verifiedEvent && <PlayerZapButton track={stream.track} className="size-9" iconClassName="size-4" />}<ShareTrackButton track={stream.track} className="size-9" iconClassName="size-4" /></div></div>
   </article>;
 }
 
@@ -573,7 +574,7 @@ export default function MusicDiscovery() {
         </div>
       </TabsContent>
       <TabsContent value="streams" className="mt-0">
-        <div className="space-y-8">
+        <div className="@container space-y-8">
           <div><p className="text-sm text-muted-foreground">Music live streams and recordings published on Nostr by TuneStr and other hosts. HLS streams and supported video files play in Ostrify when the publisher’s server and your browser allow it.</p></div>
           <section aria-labelledby="tunestr-live-heading" className="space-y-4">
             <div className="rounded-xl bg-gradient-to-br from-rose-900/60 via-slate-950 to-card p-4 sm:p-5">
@@ -589,9 +590,9 @@ export default function MusicDiscovery() {
                 <Button type="button" variant="outline" size="sm" disabled={live.isFetching} onClick={() => void live.refetch()}><RefreshCw className={`size-4 ${live.isFetching ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" /> {live.isFetching ? 'Checking…' : 'Refresh live streams'}</Button>
               </div>
             </div>
-            {live.isLoading && liveStreams.length === 0 && live.completed === 0 && <div className="grid gap-3 sm:grid-cols-2" aria-label="Checking for live streams">{Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="aspect-video rounded-xl" />)}</div>}
+            {live.isLoading && liveStreams.length === 0 && live.completed === 0 && <StreamGridSkeletons label="Checking for live streams" />}
             {(!live.isLoading || live.completed > 0) && !liveStreams.length && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{live.completed === 0 ? 'Live streams could not be checked right now. Try refreshing or checking your relay settings.' : live.isLoading ? 'No live streams found so far. Still checking other relays…' : live.incomplete ? 'No live streams found in the available relay results. Some relays did not finish, so results may be incomplete.' : 'No live music streams found in this relay sample right now.'}</div>}
-            {liveStreams.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{liveStreams.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
+            {liveStreams.length > 0 && <div className={STREAM_GRID_CLASS}>{liveStreams.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
             {liveStreams.some(stream => stream.format === 'nip53' && stream.createdAt < Date.now() / 1000 - 60 * 60) && <p className="text-xs text-muted-foreground">Some live announcements have not been updated in over an hour and may have ended.</p>}
           </section>
 
@@ -610,9 +611,9 @@ export default function MusicDiscovery() {
               </div>
             </div>
             <div id="tunestr-recordings-content" className="space-y-4" hidden={!recordingsOpen}>
-              {tunestr.isLoading && recordings.length === 0 && <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 2 }, (_, index) => <Skeleton key={`recording-${index}`} className="aspect-video rounded-xl" />)}</div>}
+              {tunestr.isLoading && recordings.length === 0 && <StreamGridSkeletons label="Loading recordings" />}
               {!tunestr.isLoading && !recordings.length && !tunestr.isError && <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">No TuneStr recordings were found in the recent results.</div>}
-              {recordings.length > 0 && <div className="grid gap-4 sm:grid-cols-2">{visibleRecordings.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
+              {recordings.length > 0 && <div className={STREAM_GRID_CLASS}>{visibleRecordings.map(stream => <TunestrStreamCard key={stream.id} stream={stream} onSelect={openStream} />)}</div>}
               {visibleRecordingCount < recordings.length && <Button variant="outline" onClick={() => setVisibleRecordingCount(count => count + 24)}>Show more recordings</Button>}
               {tunestr.hasNextPage && <Button variant="outline" onClick={() => { setVisibleRecordingCount(count => count + 24); void tunestr.fetchNextPage(); }} disabled={tunestr.isFetchingNextPage}>{tunestr.isFetchingNextPage ? 'Loading older recordings…' : 'Load older recordings'}</Button>}
             </div>
