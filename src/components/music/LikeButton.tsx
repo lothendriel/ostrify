@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { LIKED_SONGS_ID, useIsLiked, usePlaylistActions } from "@/hooks/usePlaylists";
-import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from "@/lib/musicPlaylists";
+import { OTHER_STREAMS_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_TITLE, TUNESTR_FAVORITES_IDENTIFIER } from "@/lib/musicPlaylists";
 import { useToast } from "@/hooks/useToast";
 import { podcastEpisodeFavorite, usePodcastFavoriteActions, usePodcastFavorites } from "@/hooks/usePodcasts";
 import type { Track } from "@/lib/music";
@@ -51,7 +51,7 @@ function useTrackLike(trackId: string, collection?: LikeCollection) {
   const playlistId = collection === 'other-streams'
     ? OTHER_STREAMS_FAVORITES_IDENTIFIER
     : collection === 'tunestr' || trackId.startsWith('30311:') ? TUNESTR_FAVORITES_IDENTIFIER : LIKED_SONGS_ID;
-  const collectionTitle = playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'TuneStr Recordings' : playlistId === OTHER_STREAMS_FAVORITES_IDENTIFIER ? 'Other Streams' : 'Liked Songs';
+  const collectionTitle = playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'TuneStr Recordings' : playlistId === OTHER_STREAMS_FAVORITES_IDENTIFIER ? OTHER_STREAMS_FAVORITES_TITLE : 'Liked Songs';
   const liked = useIsLiked(trackId, playlistId);
   const { toggleLike } = usePlaylistActions();
   const { toast } = useToast();

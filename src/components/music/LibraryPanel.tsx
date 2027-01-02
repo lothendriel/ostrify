@@ -21,7 +21,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { LIKED_SONGS_ID, usePlaylists, type Playlist } from "@/hooks/usePlaylists";
 import { useCollabPlaylistInviteScan, useCollaborativePlaylists, type CollaborativePlaylist } from "@/hooks/useCollabPlaylists";
 import { collabPlaylistPath } from "@/lib/collabPlaylists";
-import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
+import { OTHER_STREAMS_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_TITLE, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
 import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useSavedStreams } from '@/hooks/useSavedStreams';
@@ -83,7 +83,7 @@ export function LibraryPanel({ onNavigate, variant = 'sidebar' }: { onNavigate?:
   const liked = playlists?.find((p) => p.isLiked);
   const likedPlaylist = liked ?? { id: LIKED_SONGS_ID, title: "Liked Songs", trackIds: [] };
   const tunestrFavorites = playlists?.find(playlist => playlist.isTunestrFavorites) ?? { id: TUNESTR_FAVORITES_IDENTIFIER, title: 'TuneStr Recordings', trackIds: [] };
-  const otherStreamsFavorites = playlists?.find(playlist => playlist.isOtherStreamsFavorites) ?? { id: OTHER_STREAMS_FAVORITES_IDENTIFIER, title: 'Other Streams', trackIds: [] };
+  const otherStreamsFavorites = playlists?.find(playlist => playlist.isOtherStreamsFavorites) ?? { id: OTHER_STREAMS_FAVORITES_IDENTIFIER, title: OTHER_STREAMS_FAVORITES_TITLE, trackIds: [] };
   const regular = useMemo(() => (playlists ?? []).filter((p) => !p.isLiked && !p.isTunestrFavorites && !p.isOtherStreamsFavorites), [playlists]);
   const player = usePlayer();
   const libraryOrg = useLibraryOrganization();
@@ -409,11 +409,11 @@ function StreamsLibraryItem({ tunestrPlaylist, otherPlaylist, onNavigate }: { tu
   };
 
   return <div className={libraryRowClass(isActive)}>
-    <Button type="button" variant="ghost" size="icon" className="group relative size-11 shrink-0 rounded-md bg-gradient-to-br from-rose-500 to-violet-700 text-white hover:text-white" onClick={handlePlay} disabled={shouldLoad && saved.isLoading} aria-label={isPlayingHere ? 'Pause Streams' : 'Play Streams'} title="Play Streams">
+    <Button type="button" variant="ghost" size="icon" className="group relative size-11 shrink-0 rounded-md bg-gradient-to-br from-rose-500 to-violet-700 text-white hover:text-white" onClick={handlePlay} disabled={shouldLoad && saved.isLoading} aria-label={isPlayingHere ? 'Pause Saved Streams' : 'Play Saved Streams'} title="Play Saved Streams">
       {isPlayingHere ? <Pause className="size-5 fill-current" /> : <><Video className="size-5 group-hover:hidden" /><Play className="absolute hidden size-5 fill-current group-hover:block" /></>}
     </Button>
     <NavLink to="/streams" onClick={onNavigate} className="min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <div className="truncate text-sm font-medium">Streams</div>
+      <div className="truncate text-sm font-medium">Saved Streams</div>
       <div className="text-xs text-muted-foreground">{savedIds.length} saved</div>
     </NavLink>
   </div>;

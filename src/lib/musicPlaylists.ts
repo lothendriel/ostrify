@@ -6,6 +6,10 @@ export const MUSIC_PLAYLIST_TOPIC = 'ostrify-music-playlist';
 export const LIKED_TRACKS_IDENTIFIER = 'nostr-tunes-liked';
 export const TUNESTR_FAVORITES_IDENTIFIER = 'ostrify-tunestr-recordings';
 export const OTHER_STREAMS_FAVORITES_IDENTIFIER = 'ostrify-other-streams';
+/** What Ostrify calls the saved list of streams from hosts other than TuneStr. */
+export const OTHER_STREAMS_FAVORITES_TITLE = 'Other Saved Streams';
+/** Names earlier versions of Ostrify stored in that list. Ostrify names the list, not its owner. */
+const FORMER_OTHER_STREAMS_FAVORITES_TITLES = ['Other Streams'];
 export const PLAYLIST_VISIBILITY_TAG = 'ostrify-visibility';
 
 /** Known Ostrify lists include older playlists created before the music tag existed. */
@@ -47,4 +51,17 @@ export function playlistTrackIds(event: Pick<NostrEvent, 'tags'>): string[] {
     const podcastIndex = name === 'i' && value ? podcastIndexTrackId(value) : undefined;
     return wavlake ? [wavlake] : fountain ? [fountain] : podcastIndex ? [podcastIndex] : [];
   });
+}
+
+/**
+ * The name to show for a playlist. The saved list of streams from other hosts is shown with
+ * Ostrify's current name when it is stored without a name or under one of its earlier names, so
+ * renaming the list does not require anyone to publish a new copy of it.
+ */
+export function playlistDisplayName(identifier: string, storedTitle: string | undefined): string | undefined {
+  if (identifier === OTHER_STREAMS_FAVORITES_IDENTIFIER) {
+    const trimmed = storedTitle?.trim();
+    if (!trimmed || FORMER_OTHER_STREAMS_FAVORITES_TITLES.includes(trimmed)) return OTHER_STREAMS_FAVORITES_TITLE;
+  }
+  return storedTitle;
 }

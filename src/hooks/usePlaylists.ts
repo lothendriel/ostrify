@@ -6,7 +6,7 @@ import { useAppContext } from "./useAppContext";
 import { useLibraryPublish } from "./useNostrPublish";
 import { wavlakeTrackId, wavlakeTrackUrl } from "./useWavlake";
 import { fountainTrackId, fountainTrackUrl, podcastIndexTrackId, podcastIndexTrackUrl } from "./usePodcasts";
-import { isOstrifyMusicPlaylist, isSupportedPlaylistTrackId, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER, PLAYLIST_VISIBILITY_TAG, playlistTrackIds } from '@/lib/musicPlaylists';
+import { isOstrifyMusicPlaylist, isSupportedPlaylistTrackId, MUSIC_PLAYLIST_TOPIC, LIKED_TRACKS_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_TITLE, PLAYLIST_VISIBILITY_TAG, playlistDisplayName, playlistTrackIds } from '@/lib/musicPlaylists';
 import {
   COLLABORATOR_TAG,
   COLLAB_APPLIED_TAG,
@@ -97,7 +97,7 @@ function parsePlaylist(event: NostrEvent): Playlist | null {
   if (!d) return null;
   return {
     id: d,
-    title: event.tags.find(([n]) => n === "title")?.[1] || (d === LIKED_SONGS_ID ? "Liked Songs" : "Untitled Playlist"),
+    title: playlistDisplayName(d, event.tags.find(([n]) => n === "title")?.[1]) || (d === LIKED_SONGS_ID ? "Liked Songs" : "Untitled Playlist"),
     description: event.tags.find(([n]) => n === "description")?.[1],
     image: event.tags.find(([n]) => n === "image")?.[1],
     trackIds: playlistTrackIds(event),
@@ -677,7 +677,7 @@ export function usePlaylistActions() {
   const toggleLike = useMutation({
     mutationFn: async (input: { trackId: string; liked: boolean; playlistId?: string; title?: string }) => {
       const playlistId = input.playlistId ?? LIKED_SONGS_ID;
-      const title = input.title ?? (playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'TuneStr Recordings' : playlistId === OTHER_STREAMS_FAVORITES_IDENTIFIER ? 'Other Streams' : 'Liked Songs');
+      const title = input.title ?? (playlistId === TUNESTR_FAVORITES_IDENTIFIER ? 'TuneStr Recordings' : playlistId === OTHER_STREAMS_FAVORITES_IDENTIFIER ? OTHER_STREAMS_FAVORITES_TITLE : 'Liked Songs');
       return withPlaylistWrite(playlistId, async existing => {
         const trackIds = existing?.trackIds ?? [];
         const has = trackIds.includes(input.trackId);

@@ -180,8 +180,10 @@ referenced by their event id using `e` tags. Wavlake catalog tracks use a NIP-73
   `ostrify-tunestr-recordings`. NIP-53 streams are referenced using their addressable
   `a` coordinate (`30311:<pubkey>:<d>`); NIP-94 recordings use their event id in an
   `e` tag. The collection is public NIP-51 data; it does not grant access control.
-- The **Other Streams** collection uses the reserved `d` tag `ostrify-other-streams`.
-  It holds NIP-53 streams from hosts other than TuneStr, referenced the same way
+- The **Other Saved Streams** collection uses the reserved `d` tag `ostrify-other-streams`.
+  Earlier versions of Ostrify called it **Other Streams** and stored that name in its `title`
+  tag; a list stored under that name is shown with the current one, and the `d` tag never
+  changes. It holds NIP-53 streams from hosts other than TuneStr, referenced the same way
   (`a` coordinate `30311:<pubkey>:<d>`). A stream belongs to TuneStr when its author
   is a TuneStr pubkey, its `client` tag names TuneStr, or it `p`-tags a TuneStr pubkey;
   otherwise it belongs here. Like TuneStr Recordings, it is public NIP-51 data and does

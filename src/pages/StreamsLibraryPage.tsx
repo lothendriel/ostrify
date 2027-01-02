@@ -13,7 +13,7 @@ import { useTunestrPlayer } from '@/lib/tunestrPlayerContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { usePlaylist, usePlaylistActions } from '@/hooks/usePlaylists';
 import { useToast } from '@/hooks/useToast';
-import { OTHER_STREAMS_FAVORITES_IDENTIFIER, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
+import { OTHER_STREAMS_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_TITLE, TUNESTR_FAVORITES_IDENTIFIER } from '@/lib/musicPlaylists';
 import { isTuneStrStreamEvent, streamCollectionFor, type TunestrStream } from '@/hooks/useTunestrStreams';
 import { useSavedStreams } from '@/hooks/useSavedStreams';
 import { sanitizeUrl } from '@/lib/sanitize';
@@ -22,7 +22,7 @@ import { sanitizeUrl } from '@/lib/sanitize';
 const SAVED_STREAM_PLAYLISTS = [TUNESTR_FAVORITES_IDENTIFIER, OTHER_STREAMS_FAVORITES_IDENTIFIER];
 
 export default function StreamsLibraryPage() {
-  useSeoMeta({ title: 'Streams — Ostrify' });
+  useSeoMeta({ title: 'Saved Streams — Ostrify' });
   const { user } = useCurrentUser();
   const { openStream } = useTunestrPlayer();
   const tunestrPlaylist = usePlaylist(SAVED_STREAM_PLAYLISTS[0]);
@@ -33,12 +33,12 @@ export default function StreamsLibraryPage() {
   const streams = saved.streams;
 
   // TuneStr entries that either don't resolve to a stream or belong to another host.
-  // They can be moved to Other Streams or removed from here.
+  // They can be moved to Other Saved Streams or removed from here.
   const resolvedIds = useMemo(() => new Set(streams.map(stream => stream.track.id.toLowerCase())), [streams]);
   const unresolvedTuneStrIds = useMemo(() => tunestrIds.filter(id => !resolvedIds.has(id.toLowerCase())), [tunestrIds, resolvedIds]);
   const otherHostTuneStrStreams = useMemo(() => streams.filter(stream => tunestrIds.includes(stream.track.id) && !isTuneStrStreamEvent(stream.track.event!)), [streams, tunestrIds]);
 
-  if (!user) return <div className="flex flex-col items-center gap-4 px-6 py-24 text-center"><Heart className="size-12 text-primary" /><h1 className="text-2xl font-bold">Your streams</h1><p className="max-w-sm text-muted-foreground">Log in with Nostr to save streams to your library across devices.</p><LoginArea className="max-w-60" /></div>;
+  if (!user) return <div className="flex flex-col items-center gap-4 px-6 py-24 text-center"><Heart className="size-12 text-primary" /><h1 className="text-2xl font-bold">Saved Streams</h1><p className="max-w-sm text-muted-foreground">Log in with Nostr to save streams to your library across devices.</p><LoginArea className="max-w-60" /></div>;
 
   const playlistsLoading = tunestrPlaylist.isLoading || otherPlaylist.isLoading;
   const hasRead = tunestrPlaylist.hasReadRelays;
@@ -48,7 +48,7 @@ export default function StreamsLibraryPage() {
   const resolving = saved.isLoading && savedIds.length > 0;
 
   return <div className="@container space-y-8 p-4 sm:p-6">
-    <header className="rounded-xl bg-gradient-to-br from-violet-900/70 via-slate-950 to-card p-6 sm:p-8"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-200"><Heart className="size-4" /> Your library</p><h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Streams</h1><p className="mt-2 max-w-2xl text-muted-foreground">Live streams and recordings you’ve saved from any host, synced with your Nostr library.</p></header>
+    <header className="rounded-xl bg-gradient-to-br from-violet-900/70 via-slate-950 to-card p-6 sm:p-8"><p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-200"><Heart className="size-4" /> Your library</p><h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Saved Streams</h1><p className="mt-2 max-w-2xl text-muted-foreground">Live streams and recordings you’ve saved from any host, synced with your Nostr library.</p></header>
     <LibrarySyncStatus name="Saved streams" hasReadRelays={hasRead} isFetching={fetching} isError={failed || saved.isError} isPartial={partial} onRetry={() => Promise.all([tunestrPlaylist.refetch(), otherPlaylist.refetch(), saved.refetch()])} isRetrying={fetching} extraIssues={saved.isError && streams.length === 0 ? [{ label: "Saved streams couldn't be loaded from the current relays" }] : []} />
     {resolving && streams.length === 0 && <StreamGridSkeletons label="Loading saved streams" />}
     {!playlistsLoading && !resolving && streams.length === 0 && !saved.isError && <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{partial || fetching || failed || !hasRead ? 'Your saved streams may not be fully loaded from your relays yet.' : 'No saved streams yet. Use the heart on any live stream or recording to save it here.'}</div>}
@@ -73,25 +73,25 @@ function UnresolvedEntries({ ids }: { ids: string[] }) {
   </section>;
 }
 
-/** TuneStr-list streams that come from other hosts. Each can be moved to Other Streams. */
+/** TuneStr-list streams that come from other hosts. Each can be moved to Other Saved Streams. */
 function OtherHostEntries({ streams }: { streams: TunestrStream[] }) {
   const { addToPlaylist, removeFromPlaylist } = usePlaylistActions();
   const { toast } = useToast();
   const busy = addToPlaylist.isPending || removeFromPlaylist.isPending;
   return <section aria-labelledby="other-host-heading" className="space-y-3">
-    <div><h2 id="other-host-heading" className="text-lg font-bold">Saved under TuneStr, from other hosts</h2><p className="text-sm text-muted-foreground">These streams were saved to TuneStr Recordings but come from other hosts. Move them to Other Streams.</p></div>
+    <div><h2 id="other-host-heading" className="text-lg font-bold">Saved under TuneStr, from other hosts</h2><p className="text-sm text-muted-foreground">These streams were saved to TuneStr Recordings but come from other hosts. Move them to {OTHER_STREAMS_FAVORITES_TITLE}.</p></div>
     <ul className="space-y-2">{streams.map(stream => <li key={stream.id} className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-secondary/30 p-3">
       <span className="min-w-0 truncate text-sm font-medium">{stream.title}</span>
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => {
-        // Add to Other Streams first so the stream is never lost if the removal fails.
+        // Add to Other Saved Streams first so the stream is never lost if the removal fails.
         addToPlaylist.mutate({ playlistId: OTHER_STREAMS_FAVORITES_IDENTIFIER, trackId: stream.track.id }, {
           onSuccess: () => removeFromPlaylist.mutate({ playlistId: TUNESTR_FAVORITES_IDENTIFIER, trackId: stream.track.id }, {
-            onSuccess: () => toast({ title: 'Moved to Other Streams' }),
-            onError: error => toast({ title: 'Added to Other Streams, but could not remove from TuneStr', description: error.message, variant: 'destructive' }),
+            onSuccess: () => toast({ title: `Moved to ${OTHER_STREAMS_FAVORITES_TITLE}` }),
+            onError: error => toast({ title: `Added to ${OTHER_STREAMS_FAVORITES_TITLE}, but could not remove from TuneStr`, description: error.message, variant: 'destructive' }),
           }),
           onError: error => toast({ title: 'Could not move stream', description: error.message, variant: 'destructive' }),
         });
-      }}><ArrowRightLeft className="size-4" /> Move to Other Streams</Button>
+      }}><ArrowRightLeft className="size-4" /> Move to {OTHER_STREAMS_FAVORITES_TITLE}</Button>
     </li>)}</ul>
   </section>;
 }
