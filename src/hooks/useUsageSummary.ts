@@ -3,7 +3,7 @@ import { NIP98, type NostrEvent } from "@nostrify/nostrify";
 import { N64 } from "@nostrify/nostrify/utils";
 import type { NUser } from "@nostrify/react/login";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { USAGE_AUTH_MAX_AGE_SECONDS, USAGE_SUMMARY_PATH, parseUsageSummary, type UsageSummary } from "@/lib/usageProtocol";
+import { USAGE_AUTH_MAX_AGE_SECONDS, USAGE_SUMMARY_PATH, USAGE_TIME_ZONE_HEADER, parseUsageSummary, usageDeviceTimeZone, type UsageSummary } from "@/lib/usageProtocol";
 
 /**
  * The usage totals for the moderator dashboard.
@@ -12,6 +12,10 @@ import { USAGE_AUTH_MAX_AGE_SECONDS, USAGE_SUMMARY_PATH, parseUsageSummary, type
  * address of the summary and a GET. The dashboard asks the signer for one such event and reuses
  * it for most of the time the Worker accepts it, so the signer is asked about once per 12 hours
  * per browser, not on every refresh. The saved request is kept per account.
+ *
+ * Each request also names the time zone of this device in a header, and the Worker counts dates
+ * and hours in that zone. The header is not part of the signed address, so one saved request
+ * serves every time zone.
  */
 
 const SAVED_REQUEST_KEY = "ostrify:usage-reader-request";
@@ -87,6 +91,9 @@ async function signReaderRequest(user: NUser): Promise<string> {
 async function readerRequest(user: NUser): Promise<Request> {
   const request = new Request(summaryUrl(), { method: "GET", cache: "no-store" });
   request.headers.set("Authorization", `Nostr ${readSavedReaderRequest(user.pubkey) ?? await signReaderRequest(user)}`);
+  // Read afresh for every request, so that the totals follow a change of this device's time zone.
+  const timeZone = usageDeviceTimeZone();
+  if (timeZone) request.headers.set(USAGE_TIME_ZONE_HEADER, timeZone);
   return request;
 }
 

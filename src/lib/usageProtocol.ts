@@ -14,6 +14,34 @@ export const USAGE_CHECKIN_PATH = "/api/usage/check-in";
 export const USAGE_FORGET_PATH = "/api/usage/forget";
 export const USAGE_SUMMARY_PATH = "/api/usage/summary";
 
+/**
+ * Header through which the dashboard names the time zone of the moderator's device, so that the
+ * Worker counts dates and hours in it. It is not part of the signed address of the request, so
+ * one signed request still serves every refresh and a change of time zone.
+ */
+export const USAGE_TIME_ZONE_HEADER = "X-Ostrify-Time-Zone";
+
+/** The zone the Worker counts in when the dashboard names none, or one its calendar does not know. */
+export const USAGE_FALLBACK_TIME_ZONE = "UTC";
+
+/** A time zone name as calendars give it, such as `America/New_York`, of at most 100 characters. */
+export function isUsageTimeZoneName(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 100 && /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/.test(value);
+}
+
+/**
+ * The time zone of this device, as its calendar names it (such as `America/New_York`), and
+ * undefined when it names none that is well-formed.
+ */
+export function usageDeviceTimeZone(): string | undefined {
+  try {
+    const zone: unknown = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return isUsageTimeZoneName(zone) ? zone : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Largest body the Worker reads for a check-in or a forget request. A valid one is far smaller. */
 export const USAGE_MAX_BODY_BYTES = 512;
 
@@ -216,7 +244,7 @@ export interface UsagePeriodSummary {
 }
 
 export interface UsageDayPoint extends UsageCounts {
-  /** UTC date, `YYYY-MM-DD`. */
+  /** Calendar date in the time zone of the summary, `YYYY-MM-DD`. */
   day: string;
 }
 
@@ -237,12 +265,24 @@ export interface UsageRangeSummary {
 
 /**
  * Answer of the summary route. One address answers for both ranges, so one signed moderator
- * request opens the whole dashboard. Every day and hour is UTC, and every count is of browsers.
+ * request opens the whole dashboard. Every count is of browsers, and every date and hour is
+ * counted in the time zone the answer names.
  */
 export interface UsageSummary {
-  v: 1;
+  /** 2, since dates and hours are counted in the time zone of the moderator's device. */
+  v: 2;
   /** When the Worker built the answer, in seconds. */
   generatedAt: number;
+  /**
+   * The time zone in which every date and hour below is counted, such as `America/New_York`: the
+   * one the dashboard named in its request, or `UTC` when it named none that the Worker could
+   * use. The dashboard compares this with the zone it named.
+   */
+  timeZone: string;
+  /** When the next date begins in that zone, in seconds. On most nights that is its midnight. */
+  nextDayStartsAt: number;
+  /** The hour of the clock in that zone at `generatedAt`, from 0 to 23. */
+  currentHour: number;
   onlineWindowSeconds: number;
   retentionDays: number;
   online: UsageCounts;
@@ -252,9 +292,12 @@ export interface UsageSummary {
   week: UsagePeriodSummary;
   /** The last 30 days including today, beside the 30 days before them. */
   month: UsagePeriodSummary;
-  /** One point per day of the last 90 days, ending today. The 30-day chart is its last 30 points. */
+  /** One point per date of the last 90 days, ending today. The 30-day chart is its last 30 points. */
   days: UsageDayPoint[];
-  /** 24 counts for today, by UTC hour. */
+  /**
+   * 24 counts for today so far, by hour of the clock from 0 to 23 in `timeZone`. An hour over
+   * which the clocks moved forward, so that it never came, has none.
+   */
   hoursToday: number[];
   ranges: Record<UsageRangeDays, UsageRangeSummary>;
 }
@@ -315,6 +358,11 @@ function readRange(value: unknown): UsageRangeSummary | undefined {
   return !total || !platforms || !sections || !countries ? undefined : { total, platforms, sections, countries };
 }
 
+/** 0 to 23 for the hour of the clock in an answer, and undefined for anything else. */
+function readClockHour(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 23 ? value : undefined;
+}
+
 function readHours(value: unknown): number[] | undefined {
   if (!Array.isArray(value) || value.length !== 24) return undefined;
   const hours: number[] = [];
@@ -331,8 +379,11 @@ function readHours(value: unknown): number[] | undefined {
  * an error instead of reaching the page.
  */
 export function parseUsageSummary(value: unknown): UsageSummary | undefined {
-  if (!isRecord(value) || value.v !== 1) return undefined;
+  if (!isRecord(value) || value.v !== 2) return undefined;
   const generatedAt = count(value.generatedAt);
+  const timeZone = isUsageTimeZoneName(value.timeZone) ? value.timeZone : undefined;
+  const nextDayStartsAt = count(value.nextDayStartsAt);
+  const currentHour = readClockHour(value.currentHour);
   const onlineWindowSeconds = count(value.onlineWindowSeconds);
   const retentionDays = count(value.retentionDays);
   const online = readCounts(value.online);
@@ -348,15 +399,31 @@ export function parseUsageSummary(value: unknown): UsageSummary | undefined {
     if (monthRange && quarterRange) ranges = { 30: monthRange, 90: quarterRange };
   }
   if (
-    generatedAt === undefined || onlineWindowSeconds === undefined || retentionDays === undefined
+    generatedAt === undefined || timeZone === undefined || nextDayStartsAt === undefined || currentHour === undefined
+    || onlineWindowSeconds === undefined || retentionDays === undefined
     || !online || !today || !week || !month || !days || !hoursToday || !ranges
   ) {
     return undefined;
   }
-  return { v: 1, generatedAt, onlineWindowSeconds, retentionDays, online, today, week, month, days, hoursToday, ranges };
+  return {
+    v: 2,
+    generatedAt,
+    timeZone,
+    nextDayStartsAt,
+    currentHour,
+    onlineWindowSeconds,
+    retentionDays,
+    online,
+    today,
+    week,
+    month,
+    days,
+    hoursToday,
+    ranges,
+  };
 }
 
-/** Day `offset` days from a UTC date, as another UTC date. */
+/** Day `offset` days from a calendar date `YYYY-MM-DD`, as another such date. */
 export function usageDayOffset(day: string, offset: number): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, date + offset)).toISOString().slice(0, 10);

@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useUsageSummary, usageSummaryErrorMessage } from "@/hooks/useUsageSummary";
 import {
   USAGE_RANGE_DAYS,
+  usageDeviceTimeZone,
   type UsageBreakdown,
   type UsageCounts,
   type UsageDayPoint,
@@ -19,7 +20,8 @@ import {
  *
  * Shows how many browsers used Ostrify, and when: online now, today, the last 7 and 30 days, a
  * chart by day, today by hour, and which app, area and country the use came from. Every figure is
- * a count of browsers over a period, so no row can be traced to a person. Days and hours are UTC.
+ * a count of browsers over a period, so no row can be traced to a person. Dates and hours are
+ * counted in the time zone of the moderator's device.
  */
 
 const PLATFORM_LABELS: Record<UsagePlatform, string> = { web: "Web app", desktop: "Desktop app", android: "Android app" };
@@ -52,9 +54,22 @@ function shortDate(day: string): string {
   return `${Number(date)} ${MONTHS[Number(month) - 1]}`;
 }
 
-/** A clock time from seconds, in UTC. */
-function utcClock(seconds: number): string {
-  return `${new Date(seconds * 1000).toISOString().slice(11, 19)} UTC`;
+/** A clock time from seconds, on this device's clock. */
+function localClock(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleTimeString(undefined, { hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/** A zone's short name where it has a letters-only one, such as `EST` for `America/New_York`, beside its own name. */
+function zoneName(zone: string): string {
+  try {
+    const short = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value;
+    // The world clock and zones named by their offset have no shorter name than their own.
+    return short && /^[A-Z]{2,5}$/.test(short) && short.toUpperCase() !== zone.toUpperCase() ? `${short}, ${zone}` : zone;
+  } catch {
+    return zone;
+  }
 }
 
 /** How one count compares with the count before it, as a short sentence. */
@@ -191,7 +206,15 @@ export function UsageDashboardPanel() {
   const rangeSummary = data.ranges[range];
   const chartDays = data.days.slice(-range);
   const hours = data.hoursToday;
-  const currentHour = new Date(data.generatedAt * 1000).getUTCHours();
+  const currentHour = data.currentHour;
+  // The Worker says which zone it counted in. It is usually this device's own, and the world
+  // clock when this device named none that the Worker could use. The hour chart is labelled
+  // accordingly.
+  const deviceZone = usageDeviceTimeZone();
+  const countedInDeviceZone = deviceZone !== undefined && data.timeZone === deviceZone;
+  const hourClockLabel = countedInDeviceZone ? "your time" : "world clock time, UTC";
+  const hourHintClock = countedInDeviceZone ? "" : " UTC";
+  const nextDayBegins = new Date(data.nextDayStartsAt * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const sections = rangeSummary.sections.map((row) => ({ ...row, value: SECTION_LABELS[row.value as UsageSection] ?? row.value }));
   const platforms = rangeSummary.platforms.map((row) => ({ ...row, value: PLATFORM_LABELS[row.value as UsagePlatform] ?? row.value }));
   const countries = rangeSummary.countries;
@@ -205,7 +228,7 @@ export function UsageDashboardPanel() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          Updated {utcClock(data.generatedAt)}. Refreshes every minute while this page is open.
+          Updated {localClock(data.generatedAt)} your time. Refreshes every minute while this page is open.
         </p>
         <Button variant="outline" size="sm" className="gap-2" disabled={summary.isFetching} onClick={() => void summary.refetch()}>
           <RefreshCw className="size-4" aria-hidden="true" /> {summary.isFetching ? "Updating…" : "Refresh"}
@@ -255,10 +278,10 @@ export function UsageDashboardPanel() {
       </section>
 
       <section className="space-y-3" aria-label="Today by hour">
-        <h3 className="text-sm font-semibold">Today by hour (UTC)</h3>
+        <h3 className="text-sm font-semibold">Today by hour ({hourClockLabel})</h3>
         <BarChart
           label="Browsers per hour today so far"
-          bars={hours.map((value, hour) => ({ key: String(hour), value, hint: hour === currentHour ? `${String(hour).padStart(2, "0")}:00 UTC so far: ${value.toLocaleString()} browsers` : `${String(hour).padStart(2, "0")}:00 UTC: ${value.toLocaleString()} browsers` }))}
+          bars={hours.map((value, hour) => ({ key: String(hour), value, hint: `${String(hour).padStart(2, "0")}:00${hourHintClock}${hour === currentHour ? " so far" : ""}: ${value.toLocaleString()} browsers` }))}
         />
         <div className="flex justify-between text-xs text-muted-foreground">
           {[0, 6, 12, 18, 23].map((hour) => <span key={hour}>{String(hour).padStart(2, "0")}:00</span>)}
@@ -279,7 +302,14 @@ export function UsageDashboardPanel() {
         <Note>Each open app reports every few minutes that it is active, with a random ID made up by that browser. A browser counts once per period however often it reports, so these are counts of browsers, not people: one person using a phone and a computer counts as two.</Note>
         <Note>“First seen” means the browser has no earlier day in the kept records, which reach back at most 90 days. Everything else in that period was seen before.</Note>
         <Note>For today, the last 7 days and the last 30 days, “Signed in” and “Playing” are browsers that said so at any point in that period. For online now, they said so in their latest report. Nothing names an account, a track or a page, and only totals are stored and shown.</Note>
-        <Note>Days and hours follow UTC. Records are kept for {data.retentionDays} days, and counting began when this feature reached the live site, so earlier days show none.</Note>
+        <Note>
+          {countedInDeviceZone
+            ? <>Days and hours follow the time zone of this device ({zoneName(data.timeZone)}), so a new day begins at {nextDayBegins} your time.</>
+            : deviceZone
+              ? <>Days and hours follow the world clock (UTC), because the server could not use the time zone of this device ({deviceZone}). For you, a new day begins at {nextDayBegins}.</>
+              : <>Days and hours follow the world clock (UTC), because this device did not name a time zone. For you, a new day begins at {nextDayBegins}.</>}
+        </Note>
+        <Note>Records are kept for {data.retentionDays} days, and counting began when this feature reached the live site, so earlier days show none.</Note>
       </section>
     </div>
   );
